@@ -7,6 +7,7 @@ const DIM = chalk.dim;
 
 const def: CommandDef = {
   name: 'start',
+  access: 'write',
   description: 'Start the stdio MCP server (foreground; launched by an MCP client)',
   setup(cmd) {
     cmd.option(
@@ -15,7 +16,7 @@ const def: CommandDef = {
     );
     cmd.option(
       '--include <groups>',
-      'Comma-separated top-level command groups to expose as tools (default: ticket,epic)',
+      'Comma-separated top-level command groups to expose as tools (default: ticket,epic,routine,workflow,memory,agenda,deliverable,factory)',
     );
   },
   extraHelp: `\n${SECTION('Foreground only:')}

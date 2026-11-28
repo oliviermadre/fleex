@@ -11,6 +11,7 @@ const machines: MachineSpec[] = [
   { id: 'desk', kind: 'desk', x: 0, y: 0, w: 3, h: 3 },
   { id: 'intake', kind: 'intake', x: 4, y: 0, w: 3, h: 3, source: 'gmail' },
   { id: 'exit', kind: 'exit', x: 20, y: 5, w: 3, h: 3, name: 'Shipped' },
+  { id: 'bin', kind: 'exit', x: 20, y: 12, w: 3, h: 3, name: 'Dropped', status: 'cancelled' },
   { id: 'dep', kind: 'teleporter', x: 30, y: 0, w: 1, h: 1, role: 'departure', to: 'arr' },
   { id: 'arr', kind: 'teleporter', x: 32, y: 0, w: 1, h: 1, role: 'arrival' },
 ];
@@ -26,6 +27,7 @@ describe('where a ticket taken in hand may be put', () => {
     expect(dropAt(floor, [], 10.4, 6.7)).toEqual({ target: { machineId: 'build' }, ok: true, can: true, text: 'Drop in Build' });
     expect(dropAt(floor, [], 1, 5)).toMatchObject({ target: { machineId: 'zone' }, ok: true, text: 'Drop in zone' });
     expect(dropAt(floor, [], 21, 6)).toMatchObject({ target: { machineId: 'exit' }, ok: true, text: 'Ship: sets it to done' });
+    expect(dropAt(floor, [], 21, 13)).toMatchObject({ target: { machineId: 'bin' }, ok: true, text: 'Cancel: sets it to cancelled' });
   });
 
   it('on a belt, which says where it leads', () => {

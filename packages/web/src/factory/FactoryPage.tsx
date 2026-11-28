@@ -15,6 +15,7 @@ import { useFactoryStore } from './factoryStore';
 import { watchFactory } from './factoryLive';
 import { stationModel } from './stationModel';
 import { FactoryMachinePopup } from './FactoryMachinePopup';
+import { FactorySkinContext } from './FactoryConsolePopup';
 import { FactoryBuildFrame } from './FactoryBuildFrame';
 import { HUD } from './hudShape';
 import { FactoryHudShadow } from './FactoryHudShadow';
@@ -97,7 +98,7 @@ const TOOLS: [Tool, string, string, string][] = [
   ['gate', 'G', 'Gate', 'Waits for your decision; each outcome leaves by its own arm'],
   ['native', 'T', 'Status', 'Sets a status on the ticket and lets it through'],
   ['zone', 'D', 'Zone', 'Tickets wait here until released'],
-  ['exit', 'O', 'Exit', 'Sets the ticket to done and hands it back to Fleex'],
+  ['exit', 'O', 'Exit', 'Hands the ticket back to Fleex, set to done or cancelled'],
   ['label', 'L', 'Label', 'A name on the floor'],
   ['area', '', 'Area', 'Drag a rectangle on the floor: an area, a part of it with a name and a colour. Areas nest or keep apart, never cross'],
   ['intake', 'I', 'Intake', 'Where items of one source come in: they wait while the conversation moves, what its rules recognise is dropped'],
@@ -969,9 +970,11 @@ function Floor() {
   const skinShown = useRef(skinKey);
   useEffect(() => { if (skinShown.current !== skinKey) { skinShown.current = skinKey; viewRef.current?.setSkin(makeSkin()); } }, [skinKey, makeSkin]);
 
+  const skinCtx = useMemo(() => ({ id: skin.id, chrome }), [skin.id, chrome]);
   const halted = snapshot?.floor.settings.halted === true;
   const toolHint = building && tool !== 'select' ? TOOLS.find((t) => t[0] === tool)?.[3] : null;
   return (
+    <FactorySkinContext.Provider value={skinCtx}>
     <div ref={rootRef} className="factory-page flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--theme-bg-base)]" data-skin={skin.id} style={chromeStyle}>
       <style>{EDGE_CSS}</style>
       <div className="flex min-h-0 flex-1">
@@ -1066,5 +1069,6 @@ function Floor() {
       {newItemAt && <FactoryNewItem intakeId={newItemAt} onClose={() => setNewItemAt(null)} />}
       {deskForm && <FactoryDeskForm desk={deskForm.desk} onClose={() => setDeskForm(undefined)} onOpenTicket={setOpenTicket} />}
     </div>
+    </FactorySkinContext.Provider>
   );
 }

@@ -1,11 +1,11 @@
 /**
  * Where a ticket taken in hand may be put: on a station, in a zone, on a belt (it then follows it), in an exit (it
  * ships), in a departure that is free, or on the bare floor, where it will not move by itself. Not on an arm, a desk,
- * an intake or an arrival. The page asks while a ticket is dragged; the phone asks when the floor is touched with a
+ * an intake or an arrival. An exit says what it sets the ticket to: done, or cancelled. The page asks while a ticket is dragged; the phone asks when the floor is touched with a
  * ticket in hand (`mobile/MobileFactoryMap.tsx`).
  */
 import { arrivalOf, portDrop } from './teleport';
-import type { FactoryTicket, MachineSpec, Target } from './types';
+import { exitStatus, type FactoryTicket, type MachineSpec, type Target } from './types';
 
 const ARROW = ['→', '↓', '←', '↑'];
 
@@ -30,5 +30,5 @@ export function dropAt(v: FloorReader, tickets: readonly FactoryTicket[], wx: nu
     return { target: drop.ok ? { machineId: m.id } : {}, ok: drop.ok, can: drop.ok, text: drop.text };
   }
   const dest = m.kind === 'belt' ? v.leadsTo(m) : null;
-  return { target: { machineId: m.id }, ok: true, can: true, text: m.kind === 'belt' ? `Belt ${ARROW[m.dir]}${dest ? ` towards ${dest.name ?? dest.kind}` : ': leads nowhere'}` : m.kind === 'exit' ? 'Ship: sets it to done' : `Drop in ${m.name ?? m.kind}` };
+  return { target: { machineId: m.id }, ok: true, can: true, text: m.kind === 'belt' ? `Belt ${ARROW[m.dir]}${dest ? ` towards ${dest.name ?? dest.kind}` : ': leads nowhere'}` : m.kind === 'exit' ? (exitStatus(m) === 'cancelled' ? 'Cancel: sets it to cancelled' : 'Ship: sets it to done') : `Drop in ${m.name ?? m.kind}` };
 }

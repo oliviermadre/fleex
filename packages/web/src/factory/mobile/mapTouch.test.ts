@@ -48,6 +48,7 @@ describe('what putting a ticket down does, in the line that can be undone', () =
     expect(putLine(m('inbound'))).toBe('put in Inbound');
     expect(putLine(m('belt'))).toBe('put on a belt');
     expect(putLine(m('exit'))).toBe('leaves by Shipped: it is done');
+    expect(putLine({ id: 'bin', kind: 'exit', x: 0, y: 0, w: 3, h: 3, name: 'Dropped', status: 'cancelled' })).toBe('leaves by Dropped: it is cancelled');
     expect(putLine(null)).toBe('put on the floor, where it will not move by itself');
   });
 });

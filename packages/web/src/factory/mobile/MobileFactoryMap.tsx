@@ -16,7 +16,7 @@ import { needsOf, standing } from '../needs';
 import { FactoryView, type ViewState } from '../renderer';
 import { isBox } from '../scene';
 import { stationModel, modelTag } from '../stationModel';
-import { RUNS, type DeskSpec, type FactoryTicket, type MachineSpec, type StationSpec } from '../types';
+import { exitStatus, RUNS, type DeskSpec, type FactoryTicket, type MachineSpec, type StationSpec } from '../types';
 import { useFactorySkin } from '../useFactorySkin';
 import { BTN, TicketActsBar, useLastWord } from './MobileFactoryActs';
 import { NeedChip } from './MobileFactoryTickets';
@@ -291,7 +291,7 @@ function MachineSheet({ machine: m, tickets, now, onClose, onTicket, onNewTicket
     ? runs ? `${model ? `${modelTag(model)} · ` : ''}${here.filter((t) => t.phase === 'running').length}/${station.cap} at work${station.off ? ' · switched off: it takes tickets in and starts nothing' : ''}`
       : station.exec === 'human_gate' ? `${here.length} to decide` : 'Sets a status on what goes through'
     : m.kind === 'zone' ? (m.needsYou ? 'Its tickets wait for you: release one when your part is done.' : m.release === 'auto' ? 'It lets tickets out by itself.' : 'Nothing leaves until it is released.')
-    : m.kind === 'desk' ? 'Where a ticket is born on the floor.' : m.kind === 'intake' ? 'Where items come in from their source.' : 'A ticket that reaches it is done, and leaves the floor.';
+    : m.kind === 'desk' ? 'Where a ticket is born on the floor.' : m.kind === 'intake' ? 'Where items come in from their source.' : `A ticket that reaches it is ${m.kind === 'exit' && exitStatus(m) === 'cancelled' ? 'cancelled' : 'done'}, and leaves the floor.`;
   return (
     <MobileSheet grabber onClose={onClose}>
       <div className="flex items-center gap-2.5">

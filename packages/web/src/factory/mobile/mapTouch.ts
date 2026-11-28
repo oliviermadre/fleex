@@ -4,7 +4,7 @@
  */
 import { isBox } from '../scene';
 import { needKind } from '../needs';
-import type { FactoryLayout, FactoryTicket, MachineSpec } from '../types';
+import { exitStatus, type FactoryLayout, type FactoryTicket, type MachineSpec } from '../types';
 
 /** Where the view looks from, and its size on screen: what turns a place of the floor into a point of the screen. */
 export interface Lens { cam: { x: number; y: number; z: number }; w: number; h: number }
@@ -57,6 +57,6 @@ export function dropPoint(m: MachineSpec | null, wx: number, wy: number): { x: n
 export function putLine(into: MachineSpec | null): string {
   if (!into) return 'put on the floor, where it will not move by itself';
   if (into.kind === 'belt') return 'put on a belt';
-  if (into.kind === 'exit') return `leaves by ${into.name || 'the exit'}: it is done`;
+  if (into.kind === 'exit') return `leaves by ${into.name || 'the exit'}: it is ${exitStatus(into) === 'cancelled' ? 'cancelled' : 'done'}`;
   return `put in ${('name' in into && into.name) || (into.kind === 'zone' ? 'the zone' : into.kind === 'teleporter' ? 'the departure' : 'the station')}`;
 }
