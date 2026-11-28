@@ -1,6 +1,8 @@
 import type { TicketStatus } from '@fleex/shared';
 import type { SetOp } from './set-ops.js';
 import type { ScriptSpec } from './script-runner.js';
+import type { DispatchRule } from './dispatch.js';
+export type { DispatchRule } from './dispatch.js';
 export type { ScriptSpec, ScriptLine } from './script-runner.js';
 export type { SetOp } from './set-ops.js';
 
@@ -9,7 +11,7 @@ export type Dir = 0 | 1 | 2 | 3;
 export const DX = [1, 0, -1, 0] as const;
 export const DY = [0, 1, 0, -1] as const;
 
-export type StationExec = 'agent' | 'skill' | 'panel' | 'script' | 'human_gate' | 'native';
+export type StationExec = 'agent' | 'skill' | 'panel' | 'script' | 'human_gate' | 'native' | 'dispatch';
 /** What an arm can look at on a ticket, and how it compares it. */
 export type ArmField = 'type' | 'priority' | 'complexity' | 'board' | 'favorite' | 'tag' | 'tagkey' | 'outcome';
 export type ArmOp = 'is' | 'is_not' | 'gte' | 'lte' | 'gt' | 'lt' | 'between';
@@ -74,6 +76,12 @@ export interface StationSpec extends MachineBase {
   sets?: TicketStatus;
   /** A script station: the shell commands it runs for a ticket (see `script-runner.ts`). */
   script?: ScriptSpec;
+  /**
+   * A dispatch station (see `dispatch.ts`): its table, tried in order, the first rule that holds naming the lane; and
+   * the lane of what no rule takes. Its `outcomes` follow from them.
+   */
+  rules?: DispatchRule[];
+  fallback?: string;
 }
 /** Where tickets wait. Sets a status on entry; an arm only takes what has been released. */
 export interface ZoneSpec extends MachineBase {
@@ -285,6 +293,8 @@ export interface FactoryTicketInfo {
   id: string; displayId: number; title: string; type: string; priority: string; status: TicketStatus; tags: string[];
   /** What the page needs to tell tickets apart and to filter them; the engine routes on none of it. */
   boardId: string; complexity: string | null; favorite: boolean; blocked: boolean;
+  /** The repositories it links (`org/name`): what a Set gantry adds to and removes from. */
+  repos?: string[];
 }
 
 /**

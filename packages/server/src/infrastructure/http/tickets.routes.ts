@@ -18,6 +18,7 @@ import { parseDeliverableBody } from './deliverable-body.js';
 import { BoardNotFoundError, TicketNotFoundError, LastBoardError, MentionNotFoundError, CommentNotFoundError, DeliverableNotFoundError, WorkflowRefusedError } from '../../domain/errors.js';
 import type { MentionExecutionMode, MentionStatus, UpdateTicketExecutionConfigRequest } from '@fleex/shared';
 import type { Container } from '../container.js';
+import { ensureRepoWorktree, removeRepoWorktree } from '../ticket-repo-links.js';
 import type { DeliverableQueryFilters } from '../../application/ports/deliverable-store.port.js';
 
 const INVALID_COMPLEXITY_MESSAGE = `complexity must be one of ${TICKET_COMPLEXITIES.join(', ')} (or null to clear)`;
@@ -646,85 +647,7 @@ export function ticketRoutes(container: Container) {
           checkoutRef,
         );
 
-        // When adding a repository link, create worktree if ticket already has a workspace
-        if (request.body.type === 'repository' && ref.includes('/')) {
-          const slashIdx = ref.indexOf('/');
-          const org = ref.substring(0, slashIdx);
-          const name = ref.substring(slashIdx + 1);
-          const workspaceId = buildTicketWorkspaceId(ticket.title, ticket.id);
-          const workspaceRoot = container.resolver.workspacePath(workspaceId);
-          const manifestPath = join(workspaceRoot, '.fleex.json');
-
-          // Create the workspace rather than wait for one. This used to run only
-          // when the manifest already existed, so attaching a repo to a ticket
-          // that had none stored the link and derived nothing — silently, with
-          // no log line. It then depended on whether something else (a reconcile,
-          // a session) happened to write the manifest first, which is what made
-          // a repo go missing on one ticket and not the next.
-          try {
-            mkdirSync(workspaceRoot, { recursive: true });
-            if (!existsSync(manifestPath)) {
-              writeFileSync(manifestPath, JSON.stringify({ ticketId: ticket.id }, null, 2));
-            }
-          } catch (err) {
-            container.logger.warn('Failed to create workspace for added repo', {
-              ticketId: ticket.id, repo: ref, error: err instanceof Error ? err.message : String(err),
-            });
-          }
-
-          if (existsSync(manifestPath)) {
-            const wtPath = container.resolver.workspaceRepoPath(workspaceId, name);
-            if (!existsSync(wtPath)) {
-              // Decide the worktree target via the shared precedence
-              // (checkoutRef > baseBranch > PR head > default). The PR's head
-              // branch is fetched only when it would actually be used — a PR link
-              // with no explicit checkoutRef/baseBranch (legacy dashboard import).
-              const ticketBranch = buildTicketBranchName(ticket.title, ticket.id);
-              const repoLink = ticket.links.find((l) => l.type === 'repository' && l.ref === `${org}/${name}`);
-              const prLink = ticket.links.find(
-                (l) => l.type === 'github_pr' && l.ref.toLowerCase().startsWith(`${org}/${name}#`.toLowerCase()),
-              );
-              let prHeadRefName: string | undefined;
-              if (prLink && !repoLink?.checkoutRef && !repoLink?.baseBranch) {
-                const prNumber = parseInt(prLink.ref.split('#')[1] ?? '', 10) || undefined;
-                if (prNumber) {
-                  // Try cache first, then fetch. Use the mixed-state `pulls-all:`
-                  // cache (open+merged+closed) since a linked PR may already be
-                  // merged/closed — the dashboard's `pulls:` cache is open-only.
-                  const cached = container.repositoryCache.get<import('@fleex/shared').PullRequest[]>(`pulls-all:${org}/${name}`);
-                  const pr = cached?.data?.find((p) => p.number === prNumber);
-                  if (pr) {
-                    prHeadRefName = pr.headRefName;
-                  } else {
-                    try {
-                      const result = await container.githubGraphql.fetchRepoBatch([{ org, name }]);
-                      const repoData = result.get(`${org}/${name}`);
-                      const fetchedPR = repoData?.pulls?.find((p: { number: number; headRefName: string }) => p.number === prNumber);
-                      if (fetchedPR) prHeadRefName = fetchedPR.headRefName;
-                    } catch { /* ignore — fall through to ticket branch */ }
-                  }
-                }
-              }
-
-              const target = resolveWorktreeTarget(ticket.links, org, name, ticketBranch, prHeadRefName);
-
-              try {
-                await container.createWorktree.execute(org, name, wtPath, {
-                  branch: target.branch,
-                  createNewBranch: target.createNewBranch,
-                  ...(target.baseBranch ? { baseBranch: target.baseBranch } : {}),
-                  ...(target.prNumber ? { prNumber: target.prNumber } : {}),
-                });
-                ticket.addLink('worktree', wtPath, target.branch, null, randomUUID());
-                container.logger.info('Worktree created for added repo', { ticketId: ticket.id, repo: ref, branch: target.branch, wtPath });
-              } catch (err) {
-                container.logger.warn('Failed to create worktree for added repo', {
-                  ticketId: ticket.id, repo: ref, error: err instanceof Error ? err.message : String(err),
-                });
-              }
-            }
-          }
-        }
+        if (request.body.type === 'repository') await ensureRepoWorktree(container, ticket, ref);
 
         // Still saved: the block above may have attached a worktree link even
         // when the requested link already existed.
@@ -927,53 +850,7 @@ export function ticketRoutes(container: Container) {
           }
         }
 
-        // When removing a repository link, clean up the worktree from the workspace
-        if (link?.type === 'repository') {
-          const workspaceId = buildTicketWorkspaceId(ticket.title, ticket.id);
-          const workspaceBase = container.resolver.workspacePath(workspaceId);
-          try {
-            const slashIdx = link.ref.indexOf('/');
-            if (slashIdx > 0) {
-              const org = link.ref.substring(0, slashIdx);
-              const name = link.ref.substring(slashIdx + 1);
-              const wtPath = container.resolver.workspaceRepoPath(workspaceId, name);
-              if (existsSync(wtPath)) {
-                const barePath = container.resolver.barePath(org, name);
-                // Resolve the branch before removal so the audit event is informative.
-                let branch: string | undefined;
-                try {
-                  const worktrees = await container.git.listWorktrees(barePath);
-                  branch = worktrees.find((wt) => wt.path === wtPath)?.branch;
-                } catch {
-                  // Best-effort — don't block deletion on a failed branch lookup.
-                }
-                await container.git.removeWorktree(barePath, wtPath);
-                container.logger.info('Worktree removed from workspace on repo unlink', { wtPath, ticketId: ticket.id });
-                emit({
-                  type: 'worktree.deleted',
-                  repoPath: barePath,
-                  worktreePath: wtPath,
-                  ...(branch ? { branch } : {}),
-                  occurredAt: new Date(),
-                });
-              }
-              // Also remove any worktree link that pointed to this repo's workspace path
-              const wtLink = ticket.links.find((l) => l.type === 'worktree' && (l.ref === wtPath || l.ref.startsWith(`${org}/${name}:`)));
-              if (wtLink) ticket.removeLink(wtLink.id);
-            }
-            // Clean up empty workspace folder
-            if (existsSync(workspaceBase)) {
-              const entries = readdirSync(workspaceBase).filter((e) => e !== '.DS_Store');
-              if (entries.length === 0) {
-                rmSync(workspaceBase, { recursive: true, force: true });
-              }
-            }
-          } catch (err) {
-            container.logger.warn('Failed to clean up workspace worktree on repo unlink', {
-              ticketId: ticket.id, ref: link.ref, error: err instanceof Error ? err.message : String(err),
-            });
-          }
-        }
+        if (link?.type === 'repository') await removeRepoWorktree(container, ticket, link);
 
         const removed = ticket.removeLink(request.params.linkId);
         if (removed) {

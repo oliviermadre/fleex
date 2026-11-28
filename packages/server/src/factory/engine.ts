@@ -1,4 +1,5 @@
 import { normaliseScript, scriptOutcomes } from './script-runner.js';
+import { describeChoice, dispatch, dispatchOutcomes, normaliseFallback, normaliseRules } from './dispatch.js';
 import { applyOps, normaliseOps, type TicketChange } from './set-ops.js';
 import { randomUUID } from 'node:crypto';
 import { LAYOUT_VERSION, upgradeLayout } from './layout-versions.js';
@@ -147,6 +148,8 @@ export interface FactoryEngineDeps {
   cancelExecution?(executionId: string): Promise<unknown>;
   /** Write a gate decision in the ticket's thread, in the human's name. */
   recordDecision?(ticketId: string, gate: string, outcome: string, reason: string): Promise<void>;
+  /** A dispatch station sent a ticket to a lane: a line in its thread says where and by which rule. */
+  recordDispatch?(ticketId: string, station: string, lane: string, why: string): Promise<void>;
   /** Paces of the floor, for tests that do not want to wait for them. */
   timing?: { armSwing?: number; stationRestMs?: number; teleportRestMs?: number };
   /**
@@ -163,6 +166,7 @@ export interface FactoryEngineDeps {
 export function setupGap(spec: StationSpec): string | null {
   if (spec.exec === 'agent' || spec.exec === 'skill' || spec.exec === 'panel') return spec.ref ? null : `no ${spec.exec === 'agent' ? 'persona' : spec.exec}`;
   if (spec.exec === 'script') return spec.script && (spec.script.lines.some((l) => l.value.trim()) || spec.script.action) ? null : 'nothing to run';
+  if (spec.exec === 'dispatch') return spec.rules?.length ? null : 'no rule';
   return null;
 }
 
@@ -261,9 +265,12 @@ export function normaliseLayout(input: FactoryLayout): FactoryLayout {
       m.outcomes = Array.isArray(m.outcomes) && m.outcomes.length ? m.outcomes.map(String).filter(Boolean) : ['ok'];
       if (!m.outcomes.length) m.outcomes = ['ok'];
       m.cap = Math.max(1, Math.min(50, Math.floor(m.cap || 8)));
-      if (!['agent', 'skill', 'panel', 'script', 'human_gate', 'native'].includes(m.exec)) throw new FactoryError(`unknown station executor "${String(m.exec)}"`);
+      if (!['agent', 'skill', 'panel', 'script', 'human_gate', 'native', 'dispatch'].includes(m.exec)) throw new FactoryError(`unknown station executor "${String(m.exec)}"`);
       /* a script station concludes by itself: its ways out are its own, and follow what it is told about a repository it has nothing to run for */
       if (m.exec === 'script') { m.script = normaliseScript(m.script); m.outcomes = scriptOutcomes(m.script); } else delete m.script;
+      /* a dispatch station's ways out are the lanes its table names, then its fallback */
+      if (m.exec === 'dispatch') { m.rules = normaliseRules(m.rules); m.fallback = normaliseFallback(m.fallback); m.outcomes = dispatchOutcomes(m.rules, m.fallback); }
+      else { delete m.rules; delete m.fallback; }
       m.model = (m.exec === 'agent' || m.exec === 'skill') && typeof m.model === 'string' && m.model.trim() ? m.model.trim().slice(0, 120) : undefined;
       if (m.off === true && RUNS.includes(m.exec)) m.off = true; else delete m.off;
       if (typeof m.prompt === 'string' && m.prompt.length > 60_000) throw new FactoryError(`the instructions of ${m.name || 'a station'} are too long`);
@@ -350,6 +357,8 @@ export class FactoryEngine {
   private grid = new Map<string, Machine>();
   private tickets = new Map<string, Ticket>();
   private dirty = new Set<string>();
+  /** Tickets a dispatch station is reading again before it decides: not twice at once. */
+  private dispatching = new Set<string>();
   private runStarts: number[] = [];
   /** Runs in flight, by id: what a human stopping one needs to find its execution. */
   private openRuns = new Map<string, FactoryRunRow>();
@@ -545,8 +554,11 @@ export class FactoryEngine {
     else if (spec.kind === 'bridge') { t.s.phase = 'belt'; t.s.p = p ?? 0; t.s.fx = fx ?? 1; t.s.fy = fy ?? 0; if (t.s.fx !== 0) m.item = t; else m.item2 = t; }
     else if (spec.kind === 'teleporter') { m.item = t; t.s.phase = 'port'; t.s.p = 0; }
     else if (spec.kind === 'station') {
+      /* a dispatch station reads what the station before concluded: keep it until it has decided */
+      const before = t.s.outcome;
       t.s.outcome = '';
-      if (spec.exec === 'human_gate') { t.s.phase = 'review'; this.openRun(spec, t, 'needs_review'); }
+      if (spec.exec === 'dispatch') { t.s.phase = 'wait'; t.s.outcome = before; }
+      else if (spec.exec === 'human_gate') { t.s.phase = 'review'; this.openRun(spec, t, 'needs_review'); }
       else if (spec.exec === 'native') {
         t.s.phase = 'out'; t.s.outcome = spec.outcomes[0] ?? 'ok';
         if (spec.sets) this.applyStatus(t, spec.sets);
@@ -570,6 +582,43 @@ export class FactoryEngine {
       });
       this.tickets.delete(t.ticketId); this.dirty.delete(t.ticketId);
       void this.deps.store.removeTicket(t.ticketId).catch((err) => this.deps.logger.warn('Factory: could not release a shipped ticket', { ticketId: t.ticketId, error: String(err) }));
+    }
+  }
+
+  /**
+   * A dispatch station decides on what the ticket is now: it is read again first (what the station before wrote may
+   * not have reached the floor yet), then the first rule that holds names the lane. Nothing runs and no limit applies;
+   * the visit is recorded as a run whose outcome is the lane. While it waits in the station, its `outcome` is what the
+   * station before concluded, which a rule can look at. A station with no rule keeps what it takes until it has one.
+   */
+  private updateDispatch(m: Machine): void {
+    const spec = m.spec as StationSpec;
+    for (const t of this.inside(m)) {
+      if (t.s.phase !== 'wait' || this.dispatching.has(t.ticketId)) continue;
+      if (!spec.rules?.length) {
+        const note = `${spec.name || 'The dispatch'} is not set up (no rule): it sends nothing on until it has one`;
+        if (t.s.note !== note) { t.s.note = note; this.dirty.add(t.ticketId); }
+        continue;
+      }
+      this.dispatching.add(t.ticketId);
+      const decide = () => {
+        this.dispatching.delete(t.ticketId);
+        /* moved off the station, or the station changed, meanwhile: the next tick sees it again */
+        const now = this.byId.get(spec.id)?.spec as StationSpec | undefined;
+        if (t.machineId !== spec.id || t.s.phase !== 'wait' || !now?.rules?.length) return;
+        const { to, rule } = dispatch(now.rules, now.fallback ?? 'triage', t.info, t.s.outcome);
+        const nowIso = new Date(this.now()).toISOString();
+        this.saveRun({
+          id: randomUUID(), ticketId: t.ticketId, floorId: this.floor.id, machineId: now.id, machineName: now.name || 'Dispatch', executor: 'dispatch',
+          status: 'completed', outcome: to, executionId: null, error: null, startedAt: t.s.since, finishedAt: nowIso,
+          ...(t.item ? { reply: `${now.name || 'Dispatch'} → ${to} (${describeChoice(now.rules, rule)})`, deliverableId: null } : {}),
+        });
+        t.s.phase = 'out'; t.s.outcome = to; t.s.since = nowIso; t.s.runId = null; t.s.note = '';
+        this.dirty.add(t.ticketId);
+        if (this.deps.recordDispatch && !t.item) void this.deps.recordDispatch(t.ticketId, now.name || 'Dispatch', to, describeChoice(now.rules, rule))
+          .catch((err) => this.deps.logger.warn('Factory: could not write a dispatch in the thread', { ticketId: t.ticketId, error: String(err) }));
+      };
+      if (t.item) decide(); else void this.reread(t).then(decide, decide);
     }
   }
 
@@ -785,6 +834,7 @@ export class FactoryEngine {
 
   private updateStation(m: Machine): void {
     const spec = m.spec as StationSpec;
+    if (spec.exec === 'dispatch') { this.updateDispatch(m); return; }
     if (spec.exec === 'human_gate' || spec.exec === 'native') return;
     const inside = this.inside(m);
     let running = inside.filter((t) => t.s.phase === 'running').length;

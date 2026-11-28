@@ -6,7 +6,6 @@
  * the next, and it moves when the floor does: a column of machines built further out pushes the wall out with it.
  * Nothing here is kept, nothing takes a tile, nothing answers a click. Pure functions; the skins paint.
  */
-import { hash } from './skins/pixelArt';
 import type { FactoryLayout, MachineSpec } from './types';
 
 export interface Rect { x: number; y: number; w: number; h: number }
@@ -30,6 +29,8 @@ export function hallOf(layout: FactoryLayout, floor: Rect, wall: DecorOptions['w
   return { x: x0 - ROOM, y: y0 - ROOM, w: x1 - x0 + 2 * ROOM, h: y1 - y0 + 2 * ROOM };
 }
 
+/** A number from a string, the same each time: what lets a flicker be random and kept by no one. */
+function hash(s: string): number { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 /** A number between 0 and 1, the same each time for a tile and a purpose. */
 export const seed = (x: number, y: number, k = 0): number => hash(`${x},${y},${k}`) / 0xffffffff;
 

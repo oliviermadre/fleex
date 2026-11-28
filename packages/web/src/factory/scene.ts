@@ -565,9 +565,9 @@ export class FloorScene {
 
   private dock(m: DeskSpec | IntakeSpec, tickets: FactoryTicket[]): DockView {
     const { x, y, h } = m, intake = m.kind === 'intake', takers = this.takersOf(m), D = this.leavers(m, takers, tickets);
-    /* two at most, far enough apart for a pixel skin's icon (eleven pixels of sixteen to the tile); the rest is a count */
+    /* two at most, far enough apart that their icons do not touch; the rest is a count */
     const inDock = tickets.filter((t) => !D.quay.has(t.ticketId)), x0 = x + (intake ? 1.55 : 1.15);
-    /* not faded while it waits: what stands in the dock waits by definition (what is let out goes to a quay), HELD says so, and a faded pixel icon loses its outline */
+    /* not faded while it waits: what stands in the dock waits by definition (what is let out goes to a quay), HELD says so, and a faded icon loses its outline */
     const held = inDock.slice(0, 2).map((t, i) => this.place(t, x0 + i * 0.72, y + h - 0.52, intake ? 0.3 : 0.34, ''));
     for (const t of inDock.slice(2)) this.shown.set(t.ticketId, { x: x0 + 0.72, y: y + h - 0.52 });
     return {

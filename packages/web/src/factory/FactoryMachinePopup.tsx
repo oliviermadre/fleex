@@ -10,13 +10,13 @@ import type { FactoryView } from './renderer';
 import { acceptsOutcome, armTag, isConditional } from './armRules';
 import { bridgeFlow, flowLabel } from './bridges';
 import { FactoryArmForm } from './FactoryArmForm';
-import { blankOp, choicesFor, incompleteOp, SET_FIELD_LABEL, SET_FIELDS, TAG_OP_HINT, TAG_OP_LABEL, type AnyField, type SetOp } from './setOps';
-import { TAG_OPS, type TagOp } from './tags';
+import type { SetOp } from './setOps';
 import { ANY_REPO, incompleteLine, scriptOf, targetLabel, WORKSPACE, whatRuns, type ScriptLine, type ScriptSpec } from './script';
 import { useSettingsStore } from '../stores/settingsStore';
 import { arrivalOf, arrivalsOn, departuresOf, portName, portOwnColor } from './teleport';
 import { FactoryPopup } from './FactoryPopup';
 import { FactoryMachineConsole } from './FactoryMachineConsole';
+import { FactoryGantryConsole } from './FactoryGantryConsole';
 import { isConsole } from './stationConsole';
 import { TicketGlyphs, TicketToken } from './FactoryTicketMeta';
 import { since, span } from './format';
@@ -25,7 +25,7 @@ import { ITEM_SOURCES, refOf, SOURCE_LABEL } from './items';
 import { COMMON_FIELDS, opsFor, PULLED_SOURCES, SOURCE_FIELDS, type SourceField } from './itemSources';
 import { FactoryMailSetup, useMailStatus } from './FactoryMailSetup';
 import { toast } from '../lib/toast';
-import { canSetAside, exitStatus, LABEL_COLORS, needsHuman, PALETTE, SET_ASIDE, type AreaLabel, type ArmSpec, type DeskSpec, type Dir, type IntakeSpec, type ItemFields, type ItemRule, type FactoryTicket, type MachineSpec, type StationSpec, type TeleporterSpec, type ZoneSpec } from './types';
+import { canSetAside, exitStatus, LABEL_COLORS, needsHuman, PALETTE, SET_ASIDE, type AreaLabel, type ArmSpec, type BeltSpec, type DeskSpec, type IntakeSpec, type ItemFields, type ItemRule, type FactoryTicket, type MachineSpec, type StationSpec, type TeleporterSpec, type ZoneSpec } from './types';
 
 export const STATUS_OPTIONS = [{ value: '', label: 'none' }, ...(['backlog', 'todo', 'doing', 'reviewing'] as TicketStatus[]).map((s) => ({ value: s, label: s }))];
 export const PHASE: Record<FactoryTicket['phase'], string> = {
@@ -44,7 +44,7 @@ export const when = (iso: string) => { const d = new Date(iso); return Number.is
 export function machineKind(m: MachineSpec): string {
   if (m.kind === 'belt' && m.toll) return 'Toll';
   if (m.kind === 'belt' && m.set !== undefined) return 'Set gantry';
-  if (m.kind === 'station') return m.exec === 'human_gate' ? 'Gate' : m.exec === 'native' ? 'Status station' : `${m.exec[0]!.toUpperCase()}${m.exec.slice(1)} station`;
+  if (m.kind === 'station') return m.exec === 'human_gate' ? 'Gate' : m.exec === 'native' ? 'Status station' : m.exec === 'dispatch' ? 'Dispatch' : `${m.exec[0]!.toUpperCase()}${m.exec.slice(1)} station`;
   if (m.kind === 'teleporter') return m.role === 'arrival' ? 'Arrival teleporter' : 'Departure teleporter';
   if (m.kind === 'intake') return `${SOURCE_LABEL[m.source]} intake`;
   return m.kind === 'zone' && m.inbound ? 'Inbound zone' : `${m.kind[0]!.toUpperCase()}${m.kind.slice(1)}`;
@@ -98,53 +98,6 @@ const ArmColour = ({ arm, onChange }: { arm: ArmSpec; onChange: (color: string |
   <ColourPicker label="Arm colour" value={arm.color} own={isConditional(arm) ? 'var(--theme-warning)' : 'var(--theme-text-secondary)'} ownTitle="Grey, and amber once the arm has a condition"
     hint="Its quay, the arrow under it and its tag take the same colour." onChange={onChange} />
 );
-
-/**
- * A Set gantry: the list of what it does to every ticket that goes under it, in order. An operation that has nothing
- * to set yet stays in this form only: the floor is saved with the complete ones.
- */
-function GantrySettings({ ops, toll, onChange, onRemove, children }: { ops: SetOp[]; toll: boolean; onChange: (ops: SetOp[]) => void; onRemove: () => void; children?: React.ReactNode }) {
-  const boards = useTicketStore((s) => s.boards), list = useMemo(() => boards.map((b) => ({ id: b.id, name: b.name })), [boards]);
-  const savedKey = JSON.stringify(ops);
-  const [rows, setRows] = useState<SetOp[]>(ops), [adding, setAdding] = useState<AnyField>('tag');
-  useEffect(() => { setRows((cur) => (JSON.stringify(cur.filter((o) => !incompleteOp(o))) === savedKey ? cur : (JSON.parse(savedKey) as SetOp[]))); }, [savedKey]);
-  const commit = (next: SetOp[]) => { setRows(next); const complete = next.filter((o) => !incompleteOp(o)); if (JSON.stringify(complete) !== savedKey) onChange(complete); };
-  const patch = (i: number, o: SetOp) => commit(rows.map((r, k) => (k === i ? o : r)));
-  return (
-    <>
-      <Hint>{toll
-        ? 'A toll: a gantry over a belt, with an arm of its own. It sets things on every ticket that goes under it, then takes off the belt the ones it rejects. No agent runs here.'
-        : 'A gantry over a belt. A ticket goes under it without leaving the line: it stops the time it takes to write these changes on it, then goes on. No agent runs here.'}</Hint>
-      <div className="text-xs font-medium text-[var(--theme-text-secondary)]">On every ticket, in this order</div>
-      {rows.length === 0 && <Hint>Nothing yet: tickets go under it unchanged.</Hint>}
-      {rows.map((o, i) => {
-        const choices = choicesFor(o.field, list);
-        return (
-          <div key={i} className="flex items-center gap-1.5" role="group" aria-label={`Operation ${i + 1}`}>
-            <span className="w-20 flex-none text-xs text-[var(--theme-text-primary)]">{SET_FIELD_LABEL[o.field]}</span>
-            {o.field === 'tag' && (
-              <div className="w-36 flex-none"><Select id={`f-set-op-${i}`} aria-label="What to do with the tag" value={o.op} onChange={(e) => patch(i, { ...o, op: e.target.value as TagOp })} options={TAG_OPS.map((t) => ({ value: t, label: TAG_OP_LABEL[t] }))} /></div>
-            )}
-            <div className="min-w-0 flex-1">
-              {choices
-                ? <Select id={`f-set-value-${i}`} aria-label={`${SET_FIELD_LABEL[o.field]} to set`} value={o.value} onChange={(e) => patch(i, { ...o, value: e.target.value })} options={[...choices, ...(o.value && !choices.some((c) => c.value === o.value) ? [{ value: o.value, label: o.value }] : [])]} />
-                : <CommitInput id={`f-set-value-${i}`} label="" value={o.value} placeholder={o.field === 'tag' ? TAG_OP_HINT[o.op] : ''} onCommit={(v) => patch(i, { ...o, value: v.trim() })} />}
-            </div>
-            <Button size="sm" variant="ghost" aria-label={`Remove operation ${i + 1}`} title="Remove this operation" onClick={() => commit(rows.filter((_, k) => k !== i))}>×</Button>
-          </div>
-        );
-      })}
-      {rows.some((o) => incompleteOp(o)) && <p className="text-xs text-[var(--theme-warning)]">An operation with nothing to set is not applied. A value to set on a key is written key:value.</p>}
-      <div className="flex items-center gap-1.5">
-        <div className="w-36"><Select id="f-set-add" aria-label="Field to set" value={adding} onChange={(e) => setAdding(e.target.value as AnyField)} options={SET_FIELDS.map((f) => ({ value: f, label: SET_FIELD_LABEL[f] }))} /></div>
-        <Button size="sm" onClick={() => commit([...rows, blankOp(adding, list)])}>Add an operation</Button>
-      </div>
-      <Hint>A tag written key:value has one value per key: "set" replaces it, "add 1" counts on it from nothing, "remove key" clears it. An arm can then sort on that value.</Hint>
-      {children}
-      <div><Button size="sm" variant="ghost" onClick={onRemove} title="The belt stays, without it">{toll ? 'Remove the toll' : 'Remove the gantry'}</Button></div>
-    </>
-  );
-}
 
 /**
  * The sizes a machine of a fixed size can be given, odd so that what comes in and goes out lines up on its middle: a
@@ -540,19 +493,6 @@ function Settings({ m, view, onPatch, onSelect, onNewItem }: { m: MachineSpec; v
           <Hint>{m.w} × {m.h} tiles. A part of the floor with a name: machines stand on it, nothing runs on it, and nothing links it to them. In build mode, drag its sides or corners to resize it and its name to move it; out of build mode it is decor.</Hint>
         </>
       )}
-      {m.kind === 'belt' && m.set !== undefined && (
-        <GantrySettings key={m.id} ops={m.set} toll={!!m.toll} onChange={(set) => onPatch({ set })} onRemove={() => onPatch({ set: undefined, toll: undefined })}>
-          {m.toll && (
-            <>
-              <FactoryArmForm arm={{ id: m.id, kind: 'arm', x: m.x, y: m.y, w: 1, h: 1, dir: m.dir, when: m.toll.when }} view={view} layout={layout} heading="Then rejects the ticket when" any
-                onChange={(when) => onPatch({ toll: { ...m.toll!, when } })} />
-              <Select id="f-toll-out" label="Rejects to" value={String(m.toll.out)} onChange={(e) => onPatch({ toll: { ...m.toll!, out: Number(e.target.value) as Dir } })}
-                options={[(m.dir + 1) % 4, (m.dir + 3) % 4].map((d) => ({ value: String(d), label: `${SIDE[d]!} · ${view.at(m.x + DX[d]!, m.y + DY[d]!)?.name ?? (view.at(m.x + DX[d]!, m.y + DY[d]!) ? 'a machine' : 'the floor')}` }))} />
-              <Hint>Its own arm takes what is rejected off the belt, to the tile on that side. What is not rejected goes on along the belt. The operations above are applied first: with "add 1 to passes" and "passes above 3", a ticket goes round three times.</Hint>
-            </>
-          )}
-        </GantrySettings>
-      )}
       {m.kind === 'belt' && m.set === undefined && <Hint>One tile, one ticket. It pushes it to the tile it points at when that tile is free. Leads to: {view.leadsTo(m)?.name ?? 'nowhere'}.</Hint>}
       {m.kind === 'bridge' && (() => {
         const flow = bridgeFlow((px, py) => view.at(px, py), m);
@@ -687,6 +627,9 @@ export function FactoryMachinePopup({ machineId, view, onClose, onPatch, onRemov
   view.use(layout);
   if (isConsole(m)) {
     return <FactoryMachineConsole key={m.id} m={m as StationSpec | ZoneSpec} view={view} onClose={onClose} onPatch={(p) => onPatch(m.id, p)} onRemove={() => onRemove(m.id)} onOpenTicket={onOpenTicket} onOpenMachine={onOpenMachine} />;
+  }
+  if (m.kind === 'belt' && m.set !== undefined) {
+    return <FactoryGantryConsole key={m.id} m={m as BeltSpec & { set: SetOp[] }} view={view} onClose={onClose} onPatch={(p) => onPatch(m.id, p)} onRemove={() => onRemove(m.id)} />;
   }
   /* what is left here: the machines with settings only, and a status station (lot B of the console) */
   const box = m.kind === 'station';

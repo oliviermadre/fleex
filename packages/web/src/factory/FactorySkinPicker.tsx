@@ -2,7 +2,7 @@
  * Settings › Appearance, under the theme: how the Factory floor is painted. One card a skin, each with the made-up
  * floor of `shots/fixture.ts` painted by the real renderer in that skin and the theme in use, as the theme cards
  * above show their colours. Under the cards, the switch of the chosen skin's decor (`factoryDecor`, kept skin by skin:
- * on by default for the pixel skins, off for the others). Shown only while the Factory is on; it saves by itself.
+ * off by default). Shown only while the Factory is on; it saves by itself.
  */
 import { useEffect, useRef } from 'react';
 import { useActiveTheme } from '../hooks/useActiveTheme';
@@ -43,9 +43,9 @@ export function FactorySkinPicker() {
         <h3 className="mb-1 text-sm font-semibold text-[var(--theme-text-primary)]">Factory skin</h3>
         <p className="text-xs text-[var(--theme-text-muted)]">How the Factory floor is painted. The page around the floor takes its colours; a skin follows the theme where it can.</p>
       </div>
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 gap-3">
         {SKINS.map((s) => {
-          const active = s.id === chosen;
+          const active = s.id === skin.id;
           return (
             <button
               key={s.id} type="button" aria-pressed={active} onClick={() => void saveSettings({ factorySkin: s.id })}

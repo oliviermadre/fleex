@@ -33,6 +33,18 @@ export function handleAt(a: Rect, px: number, py: number, reach: number): Handle
   return null;
 }
 
+/**
+ * The handle at a point among every area's (they all show in build mode): the selected area's first, then the
+ * innermost one whose edge is there, since nested areas may share an edge.
+ */
+export function handleOfAny(areas: readonly AreaSpec[], selected: string | null, px: number, py: number, reach: number): { area: AreaSpec; h: Handle } | null {
+  const sel = selected ? areas.find((a) => a.id === selected) : null, h0 = sel ? handleAt(sel, px, py, reach) : null;
+  if (sel && h0) return { area: sel, h: h0 };
+  let best: { area: AreaSpec; h: Handle } | null = null;
+  for (const a of areas) { const h = handleAt(a, px, py, reach); if (h && (!best || a.w * a.h <= best.area.w * best.area.h)) best = { area: a, h }; }
+  return best;
+}
+
 /** The area with that handle dragged to a point: on whole tiles, the opposite side staying where it is, never under a tile. */
 export function resize(a: Rect, h: Handle, px: number, py: number): Rect {
   let x0 = a.x, y0 = a.y, x1 = a.x + a.w, y1 = a.y + a.h;

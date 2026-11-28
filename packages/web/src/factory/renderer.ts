@@ -202,9 +202,9 @@ export class FactoryView {
   }
 
   /*
-   * A skin with steps (the pixel skin: its pixels are whole only there) rests on them only. The zoom glides from one to
-   * the next and never stops between two; whatever puts it elsewhere (a jump to a ticket, a paste) is glided to the
-   * nearest step at the next frames.
+   * A skin with steps rests on them only (no skin has any today: Fleex's and the neon one zoom freely). The zoom
+   * glides from one to the next and never stops between two; whatever puts it elsewhere (a jump to a ticket, a paste)
+   * is glided to the nearest step at the next frames.
    */
   /** Where the zoom is gliding to, round which point, and the wheel's travel towards the next notch. */
   private glideTo: number | null = null;

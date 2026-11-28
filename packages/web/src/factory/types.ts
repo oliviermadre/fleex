@@ -13,11 +13,13 @@ export type Dir = 0 | 1 | 2 | 3;
 export const DX = [1, 0, -1, 0] as const;
 export const DY = [0, 1, 0, -1] as const;
 
-export type StationExec = 'agent' | 'skill' | 'panel' | 'script' | 'human_gate' | 'native';
+export type StationExec = 'agent' | 'skill' | 'panel' | 'script' | 'human_gate' | 'native' | 'dispatch';
 /** What an arm can look at on a ticket, and how it compares it. Mirrors the server's `types.ts`. */
 export type ArmField = 'type' | 'priority' | 'complexity' | 'board' | 'favorite' | 'tag' | 'tagkey' | 'outcome';
 export type ArmOp = 'is' | 'is_not' | 'gte' | 'lte' | 'gt' | 'lt' | 'between';
 export interface ArmCondition { field: ArmField; op: ArmOp; values: string[] }
+/** A line of a dispatch station's table: when all of `when` holds, the ticket goes to the lane `to` (an outcome). */
+export interface DispatchRule { when: ArmCondition[]; to: string }
 
 interface MachineBase { id: string; x: number; y: number; w: number; h: number; name?: string }
 export interface BeltSpec extends MachineBase {
@@ -48,6 +50,9 @@ export interface StationSpec extends MachineBase {
   off?: boolean;
   /** A script station: the shell commands it runs for a ticket (see `script.ts`). */
   script?: ScriptSpec;
+  /** A dispatch station: its table, tried in order (the first rule that holds names the lane), and where what no rule takes goes. */
+  rules?: DispatchRule[];
+  fallback?: string;
 }
 export interface ZoneSpec extends MachineBase {
   kind: 'zone'; status?: TicketStatus | ''; release: 'manual' | 'auto'; limit?: number; inbound?: boolean;

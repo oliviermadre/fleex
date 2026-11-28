@@ -127,11 +127,9 @@ one (not built yet). Its content is not copied: a title, who it is from, a few l
   said); an arm then takes it. A new message on a known key updates the item where it is (in its intake, it waits
   again); an archived item comes back to its intake. Nothing on the floor can put anything into an intake.
 - **On the page** desks and intakes are one view of the scene (`DockView`, `dock` in `scene.ts`) that each skin
-  paints (`dock` in `skins/fleex.ts`, which Neon and the pixel skins inherit; seen from three quarters a dock stands
-  0.375 tile high). An item is an object in relief, as a ticket is (`ticketToken.ts`), drawn from its source's mark
-  instead of a type's icon, in its source's colour (`items.ts`); the pixel skins draw that mark as an eleven-pixel
-  icon like a type's object (a solid shape in a one-pixel outline, one pixel of light), at any zoom, where a ticket
-  would be a crate. A dock shows two of what it holds, far enough apart for those icons, then a count. The marks: four capsules in a pinwheel for Slack, an envelope
+  paints (`dock` in `skins/fleex.ts`, which Neon inherits). An item is an object in relief, as a ticket is
+  (`ticketToken.ts`), drawn from its source's mark instead of a type's icon, in its source's colour (`items.ts`). A
+  dock shows two of what it holds, far enough apart that their icons do not touch, then a count. The marks: four capsules in a pinwheel for Slack, an envelope
   for Gmail, a cat's head for GitHub, a written sheet for one made by hand. These marks recall the sources; they are not their logos.
   An intake shows its source's mark in relief on its badge, `HELD` (what waits for its conversation to be quiet,
   drawn faded in the dock) and `DROPPED` (over 24 hours). A click on an item opens its card beside it
@@ -273,10 +271,11 @@ refuses a layout where two cross; the page refuses to draw, move, resize or past
 
 It is changed in build mode only (Build › Place › Area): a drag draws it, it is resized by its sides and corners,
 moved by its name (a drag elsewhere on the floor stays the frame that selects machines, which never takes an area),
-selected by a click on the floor where nothing stands, edited in its popup and removed like a machine; undo, copy and
-paste work as for machines (`packages/web/src/factory/areas.ts`). Out of build mode it answers no click. The flat
-skins paint it as a tinted slab bordered in its colour with its name on the floor; Pixel 3D raises it as a platform,
-and what stands wholly on it with it.
+selected by its name or by a click on one of its handles, which every area shows in build mode (the selected one's
+first, else the innermost where two share an edge), edited in its popup and removed like a machine. The floor inside
+an area is the floor: a click there clears the selection, as anywhere else; undo, copy and
+paste work as for machines (`packages/web/src/factory/areas.ts`). Out of build mode it answers no click. The skins
+paint it as a tinted slab bordered in its colour with its name on the floor.
 
 ## The decor
 
@@ -284,10 +283,9 @@ Each skin can give the floor a decor (`packages/web/src/factory/decor.ts`): a ha
 off it, with a yard outside; on its top wall windows, a sign over what is built, a clock at the real time, a door,
 notice boards; props on free tiles (a tile off every machine, never in an area); trees in the yard. It is generated
 from the layout and a seed per tile, so it is the same from one visit to the next and moves when the floor does;
-nothing of it is kept or answers a click, and props fade in build mode. The pixel skins draw it in pixel art, Fleex's
-skin as an architect's plan, the neon one in lit tubes. A switch under the skins in Settings › Appearance turns it on
-or off for the skin in use (`factoryDecor` in the settings, skin by skin): on by default for Pixel and Pixel 3D, off for
-Fleex and Neon. The server knows nothing of it.
+nothing of it is kept or answers a click, and props fade in build mode. Fleex's skin draws it as an architect's plan, the
+neon one in lit tubes. A switch under the skins in Settings › Appearance turns it on or off for the skin in use
+(`factoryDecor` in the settings, skin by skin): off by default. The server knows nothing of it.
 
 With the decor come the people (`packages/web/src/factory/people.ts`): a few walkers about the hall on the free tiles,
 a reviewer who comes in by the door to wait at the foot of a gate that waits for a decision, and at each station that
@@ -469,7 +467,8 @@ Nothing is stored anywhere else: these are the ticket's own tags, seen and filte
 ## The Set gantry
 
 A gantry over a belt tile that sets things on every ticket that goes under it, with no agent: status, priority,
-type, complexity, board, favourite, blocked, and tags (add, remove, set a `key:value`, add 1 to a key, remove a key).
+type, complexity, board, favourite, blocked, tags (add, remove, set a `key:value`, add 1 to a key, remove a key), and
+repositories (link or unlink an `org/name`). A line of belts per app can so link that app's repositories by itself.
 It is not a machine of its own: it is `set` on a belt (`set-ops.ts`), so a ticket never leaves the line for it, and
 everything that is true of a belt (direction, speed, bends, bridges) stays true.
 
@@ -481,12 +480,18 @@ was written, and the engine's periodic re-read cannot bring an older value back.
 under the gantry, which says so in red and tries again every few seconds. A ticket the gantry has dealt with is
 marked (`released`), so a restart of the server does not count it twice.
 
+A repository is linked as from the ticket (`infrastructure/ticket-repo-links.ts`, the code the ticket route uses):
+the link, then the ticket's workspace and the repository's worktree in it, and unlinking removes the worktree. A
+worktree that cannot be made (a clone that fails) is logged, never a reason to hold the ticket: the link stands, and
+the next agent run derives what is missing. A repository never cloned on this machine is cloned there and then, so the
+first ticket of a repository may wait under the gantry the time of that clone. The engine knows a ticket's
+repositories (`repos` on what it reads of it), so a ticket that has them already goes under without a write.
+
 On the page it is two posts and a beam, with a plate beside it that lists what it does, one operation a line: its
 setting is read from the floor. It is placed from Build › Station › Set, on a belt that is there or with a belt of
-its own, and its popup edits the list.
-
-Only what cannot fail is here. Attaching a worktree or a pull request can fail, so it needs a station with two ways
-out: that is not built.
+its own. Its popup is a console as a station's (`FactoryGantryConsole.tsx`): its plate, what it does as numbered steps
+(each with its icon, its value as chips where the choice is short), a toolbox to add a step, the plate as it reads on
+the floor, and for a toll what it rejects and the two sides across the belt, drawn as arrows.
 
 ## The toll
 
@@ -510,6 +515,34 @@ A toll with no operation is a plain filter on a belt ("reject when type is not b
 The engine keeps the toll's arm on the belt's own machine (`armState`, `item2`) and tells the page about it among
 the arms, under the belt's id. A ticket in that arm is `arm` on the belt's id; after a restart it is back under the
 toll, already dealt with, and is rejected again without being counted again.
+
+## Qualifying, then dispatching
+
+A ticket created in a few words (a dictated one) is qualified before it is sent anywhere, and the two are kept apart:
+stations upstream write what they find on the ticket's own fields and tags, a dispatch station downstream reads them
+to choose a lane. Nothing passes between the two but the ticket.
+
+**Qualify** (Build › Station › Qualify) is an agent station whose instructions are written (`qualifyPrompt.ts` on the
+page): it links the repositories the work touches (`fleex repo list`, `fleex ticket link`), sets the type, estimates
+the complexity on the Fibonacci scale against the closest finished tickets (`fleex ticket list --status done
+--json-full`), tags what the ticket needs (`needs:spec`, `needs:design`, `scope:front|back|full`, `risk:low|medium|high`,
+one value a key), pins an annotation on the timeline saying why, and re-assesses what was set already, saying what it
+changed. It runs in edit mode, the only one with a shell for the CLI, and leaves by `qualified` or `unsure` (it could
+not tell the repositories, or the ticket is too vague to estimate). Only its persona is to choose. It is an agent
+station like any other: the instructions are a starting point, edited in its console.
+
+**Dispatch** (`exec: 'dispatch'`, Build › Station › Dispatch, `dispatch.ts`) runs nothing. Its `rules` are tried in
+order, each an arm's conditions and a lane; the first whose conditions all hold names the lane, and a ticket no rule
+takes goes to its `fallback` (`triage` unless said). Its outcomes are its lanes, then the fallback, deduced at the
+save, so each lane leaves by the arm that takes its outcome, and a lane no arm takes yet shows on its Routing tab: a
+line to build. A condition on the outcome reads what the station before concluded (a Qualify's `unsure`, sent to a
+human). The ticket is read again as it arrives, so what the station before wrote counts even before its event reached
+the floor; the visit is recorded as a run whose outcome is the lane, and a line in the ticket's thread says the lane
+and the rule that chose it (`recordDispatch`, an agent's comment that creates no mention). A dispatch with no rule
+keeps what it takes, and sends it on once it has one. A new one starts with a table to adapt: `unsure` → human,
+`needs:design` → design, complexity 13 and up → product, `needs:spec` → spec, 0 to 3 points → direct.
+
+From the CLI: `fleex factory machine add --exec dispatch --spec '{"rules":[{"when":[…],"to":"direct"}],"fallback":"triage"}'`.
 
 ## Named actions, and the script station
 
@@ -937,7 +970,6 @@ database. With the flag off nothing is read at all, not even the floor. What doe
 | web: `SettingsPanel.tsx`, `settingsStore.ts` | the switch |
 | `application/ports/config.port.ts`, web: `settingsStore.ts` | `factorySkin`: how the floor is painted, read by the page only |
 | web: `components/settings/AppearanceTab.tsx` | one line to mount the choice of skin under the theme |
-| web: `public/fonts/` | the pixel skin's fonts and their licences (Silkscreen, Pixelify Sans, SIL OFL); only the Factory under the pixel skin loads them |
 | web: `lib/themes.ts` | `themeVars(theme)`: the CSS variables of a theme, which `applyTheme` sets on the root; the Factory sets those of a night theme on its own page under the neon skin. Pure, it can stay |
 | `application/ports/config.port.ts` | `namedActions`, and `actions` in a repository's config: the named actions script stations run |
 | `infrastructure/container.ts` | gives the module the host's shell and where a ticket's workspace and worktrees are (`host`), for script stations |
@@ -973,7 +1005,8 @@ a layer, and what is carried just after what carries it). See `docs/factory/skin
 
 The skin is chosen in Settings › Appearance, under the theme (`factorySkin` in the settings, `FactorySkinPicker.tsx`,
 shown only while the Factory is on): one card a skin, each with a made-up floor painted live by the real renderer in
-that skin and the theme in use. There are four (`skins/index.ts`):
+that skin and the theme in use. There are two (`skins/index.ts`); a saved skin that is no longer offered falls back
+to Fleex (`skinInfo`):
 
 - **Fleex** (`skins/fleex.ts`), the default: the floor as it has always been drawn, following the theme. A flat skin:
   everything on one layer, its depth the order the floor has always been painted in.
@@ -985,41 +1018,18 @@ that skin and the theme in use. There are four (`skins/index.ts`):
   made from the theme in use (`nightTheme`, set on the page's own element through `themeVars`), and a monospace
   font. Popups, which open over the whole app, keep the theme. `neon.test.ts` holds every ink of the floor and of
   the page to 4.5 on every ground it is written on, for every built-in theme.
-- **Pixel** (`skins/pixel.ts`), chosen on `docs/factory/pixel-flat.html`: a workshop in pixel art, by day on a light
-  theme and at night on a dark one, the theme's accent made to read on it. The same painters as Fleex, painted at
-  16 art pixels a tile and enlarged without smoothing; the words are written crisp after, in pixel fonts (Silkscreen,
-  Pixelify Sans) that Fleex serves itself (`packages/web/public/fonts`, under the SIL Open Font License, declared in
-  `skins/pixelFonts.css`). Its own drawing: a floor of tiles, flat bodies with a thick outline in their kind's hue,
-  hard shadows, tickets as crates in the colour of their type, and a worker at the foot of
-  each station that runs something, busy while a ticket runs there. Workers are procedural: drawn from the scene at
-  each frame, kept by no one. The light of a lamp that needs someone (or is off) is solid rings round its station,
-  paler the farther they are, that flicker a few times a second: the rings breathe, their tint shifts, a few pixels
-  flare, at random from the station and the moment, so nothing is kept; it stands still when the floor does. The page
-  around the floor is painted in the same workshop (`workshopTheme`), in
-  Pixelify Sans; `pixel.test.ts` holds its inks as the neon's are held.
 
-- **Pixel 3D** (`skins/pixelTq.ts`), chosen on `docs/factory/pixel-3q.html`: the pixel workshop seen from three
-  quarters. Every machine keeps its tiles, where its shadow and feet are, and its top is painted higher by a height of
-  its kind (a station half a tile, a belt or a bridge a quarter, a teleporter an eighth; zones and exits are paint on
-  the floor), its front face filling the gap. What stands is painted by depth (the foot of its tiles: lower on the
-  screen passes in front), what is overhead (arms with what they carry, gantries, tolls) after it, what is carried
-  just after its carrier, at its height (`order` in `skins/skin.ts`); words and plates rise with what they are written
-  on. A ticket hidden behind a station of the row below has its outline drawn through it. Build mode goes flat:
-  things are placed on tiles, seen from above. A platform raises what stands wholly on it (none yet: see lot 8 in
-  `docs/factory/skins-handover.md`).
-
-A skin seen from three quarters says how high it paints each machine (`liftOf` on `Skin`). The view then answers
-for what is seen: a click hits the top or the front face of a machine, the nearest first (`pick`); a ticket is where
+A skin seen from three quarters (none today) would say how high it paints each machine (`liftOf` on `Skin`). The
+view then answers for what is seen: a click hits the top or the front face of a machine, the nearest first (`pick`); a ticket is where
 it is drawn, as high as what carries it, for a click, a frame dragged over the floor, the card beside it and the
 names over it (`ticketPos`, `ticketPlaces`, `anchorOf`). What is dropped (a ticket let go, a machine placed, a ghost)
 stays on its tiles.
 
-A skin may give the steps its zoom rests on (`steps` on `Skin`): the pixel skin's pixels are whole only at 16, 32,
-48, 64 and 80 pixels a tile (and it does not pixelate at 4 and 8, from far). The view then zooms by steps
+A skin may give the steps its zoom rests on (`steps` on `Skin`; none does today). The view then zooms by steps
 (`FactoryView.wheel`, `zoomAt`, `glide`): a notch of the wheel, or a click on the zoom buttons, sends it to the next
 step, it glides there and lands exactly on it; whatever puts it elsewhere (a jump to a ticket, a paste) glides to
-the nearest step; framing picks the closest step that still shows everything. It never rests between two. Other
-skins zoom freely.
+the nearest step; framing picks the closest step that still shows everything. It never rests between two. Fleex and
+Neon zoom freely.
 
 How the floor is painted is checked by eye, in a browser against a made-up server: what is tested is the scene and the
 geometry and the sorting it draws from (`quays.ts`, `machineArt.ts`, `armRules.ts`, `ticketMotion.ts`).
