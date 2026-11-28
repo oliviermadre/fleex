@@ -10,6 +10,16 @@ whether it is a favourite (is / is not), and on the priority and the complexity,
 above, below, between). With no condition it takes what the arms next to it leave. Floors saved with the earlier single
 `filter` are still read, and rewritten as conditions at their next save.
 
+Arms and tolls can also look at the links of a ticket (#842): its repositories (has any of, all of, exactly, none of,
+or how many), its pull requests (at least one, every one, none, with state, CI and merge ticks that must all hold on
+one same pull request), how many open pull requests it has, and whether it links a GitHub issue or a Slack message.
+Pull requests are read on GitHub (`readPrs`, the PR chip's adapter, 15 s cache) only for a ticket an arm or a toll
+that looks at them is in front of: at once, then every 30 s. Until GitHub answers, a condition on them is not known
+(`evaluate` returns `unknown`), and no arm of that departure takes the ticket; when GitHub fails, it does not hold, the
+ticket follows the other arms, and the snapshot carries the error. A toll rejects when any condition holds, or, with
+`mode: 'pass'`, lets through what all of them hold for and rejects the rest. Dispatch stations do not offer these
+fields: they decide at once and cannot wait for GitHub.
+
 An arm takes a little over a second to swing one way, and a ticket that is done in a station rests there a second
 before an arm may take it: the floor is meant to be watched. The page draws the swing itself between two snapshots.
 

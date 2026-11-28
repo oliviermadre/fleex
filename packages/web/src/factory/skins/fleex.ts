@@ -9,6 +9,7 @@
 import type { LensLayer } from '../lens';
 import { layoutNames, tie, type NamedTicket } from '../nameTags';
 import { armColor } from '../armRules';
+import { mergeTimedOut } from '../linkRules';
 import type { LaneFlow } from '../bridges';
 import { fadeIn, floorLook, isLight, legible, luminance, MAJOR, mix, veil } from '../floorLook';
 import { refOf, SOURCE_COLORS, SOURCE_LABEL, SOURCE_TYPE_COLORS, sourceType } from '../items';
@@ -43,6 +44,13 @@ export const SET = '#f472b6';
 /** A plate of several lines beside a machine: what it is set to do, readable from the floor. */
 export interface Board { /** How high it stands (see `lifted`). */ lift?: number; lines: string[]; inks: string[]; wx: number; wy: number; side: 'above' | 'below' | 'right' | 'left'; col: string }
 const SANS = 'ui-sans-serif, system-ui, sans-serif';
+/** Which GitHub badge a ticket carries: waiting for an answer, GitHub unavailable (or a merge state computed too long), or none. */
+export function githubBadge(info: FactoryTicket['info'], now: number): 'wait' | 'error' | null {
+  const gh = info?.github;
+  if (!gh) return null;
+  if (gh.status === 'error' || gh.prs.some((p) => mergeTimedOut(p, now))) return 'error';
+  return gh.waiting ? 'wait' : null;
+}
 const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 
 export interface Palette { bg: string; floor: string; grid: string; belt: string; edge: string; chev: string; /** Fast belts and fast lanes of bridges: their chevrons and their rails. */ fast: string; body: string; text: string; text2: string; text3: string; ok: string; warn: string; danger: string; accent: string; /** A light theme: the floor is light, and what is written on it is dark. */ light: boolean; /** The amber of gates and of what waits for someone, as paint: a theme's warning colour is a text colour, brown on a light theme. */ amber: string }
@@ -459,6 +467,13 @@ export class FleexSkin implements Skin {
         ctx.closePath(); ctx.fillStyle = STAR; ctx.fill(); ctx.lineWidth = 0.03; ctx.strokeStyle = 'rgba(0,0,0,0.75)'; ctx.stroke();
       }
     }
+    /* GitHub: "GitHub…" while an arm or a toll waits for its pull requests, "GitHub unavailable" when it could not be read */
+    const gh = githubBadge(info, Date.now());
+    if (gh && !dragging && B * z >= 9) {
+      const still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const by = py + B / 2 + B * 0.22, dot = gh === 'wait' ? (still ? '●' : Math.floor(this.clock * 2) % 2 === 0 ? '●' : '○') : '';
+      this.label(gh === 'wait' ? `${dot} GitHub…` : 'GitHub unavailable', px, by, B * 0.22, gh === 'wait' ? pal.text2 : '#ffffff', { align: 'center', weight: 700, min: 7, max: 13, plate: gh === 'wait' ? 'rgba(9,9,11,0.78)' : pal.danger });
+    }
     if (found) { ctx.strokeStyle = pal.accent; ctx.lineWidth = 0.07; rr(ctx, px - B / 2 - 0.09, py - B / 2 - 0.09, B + 0.18, B + 0.18, B * 0.3); ctx.stroke(); }
     if (selected) { ctx.strokeStyle = pal.text; ctx.lineWidth = 0.07; ctx.beginPath(); ctx.arc(px, py, Math.max(B * 0.92, 0.3), 0, 6.3); ctx.stroke(); }
     /* in the frame being dragged: it will be in the selection. The frame's own colour, filled, so it shows before the mouse is let go */
@@ -780,7 +795,7 @@ export class FleexSkin implements Skin {
    */
   protected gantry(v: BeltView, pal: Palette): void {
     const ctx = this.ctx, b = v.m, g = v.gantry!, { x, y } = b, across = g.across;
-    const under = g.under, col = g.failed ? pal.danger : SET;
+    const under = g.under, col = g.failed ? pal.danger : g.pass ? pal.ok : SET;
     /* laid out for a belt that runs east-west; turned a quarter for one that runs north-south */
     const box = (rx: number, ry: number, rw: number, rh: number, r: number) => { if (across) rr(ctx, x + rx, y + ry, rw, rh, r); else rr(ctx, x + ry, y + rx, rh, rw, r); };
     if (!this.gantryFrame(v, col, pal)) {
@@ -790,7 +805,7 @@ export class FleexSkin implements Skin {
     }
     if (this.cam.z < 13 && !g.asked) return;
     const lines = g.lines, side = g.side;
-    this.boards.push({ lift: this.lifted, lines, inks: lines.map((l, i) => (l.endsWith(' yet') || l.endsWith(' more') ? pal.text3 : i >= g.set ? pal.danger : col)), col, side, wx: x + (side === 'right' ? 1 : side === 'left' ? 0 : 0.5), wy: y + (side === 'below' ? 1.1 : side === 'above' ? -0.1 : 0.5) });
+    this.boards.push({ lift: this.lifted, lines, inks: lines.map((l, i) => (l.endsWith(' yet') || l.endsWith(' more') || l === 'lets everything through' ? pal.text3 : i >= g.set ? (g.pass ? pal.ok : pal.danger) : col)), col, side, wx: x + (side === 'right' ? 1 : side === 'left' ? 0 : 0.5), wy: y + (side === 'below' ? 1.1 : side === 'above' ? -0.1 : 0.5) });
   }
 
   /**

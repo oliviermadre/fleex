@@ -2,7 +2,19 @@ import { cn } from '../../lib/cn';
 
 interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
   label?: string;
-  options: { value: string; label: string }[];
+  /** Options that carry a `group` are shown under it (an optgroup), in the order the groups first appear. */
+  options: { value: string; label: string; group?: string }[];
+}
+
+type Opt = SelectProps['options'][number];
+function grouped(options: Opt[]): (Opt | { group: string; items: Opt[] })[] {
+  const out: (Opt | { group: string; items: Opt[] })[] = [], at = new Map<string, Opt[]>();
+  for (const o of options) {
+    if (!o.group) { out.push(o); continue; }
+    const items = at.get(o.group);
+    if (items) items.push(o); else { const list = [o]; at.set(o.group, list); out.push({ group: o.group, items: list }); }
+  }
+  return out;
 }
 
 export function Select({ label, options, className, id, ...props }: SelectProps) {
@@ -23,11 +35,15 @@ export function Select({ label, options, className, id, ...props }: SelectProps)
         )}
         {...props}
       >
-        {options.map((opt) => (
+        {grouped(options).map((opt) => ('items' in opt ? (
+          <optgroup key={`g:${opt.group}`} label={opt.group}>
+            {opt.items.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </optgroup>
+        ) : (
           <option key={opt.value} value={opt.value}>
             {opt.label}
           </option>
-        ))}
+        )))}
       </select>
     </div>
   );

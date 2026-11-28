@@ -1017,6 +1017,11 @@ function Floor() {
               <Button size="sm" onClick={() => void store.ackNotice()}>Got it</Button>
             </div>
           )}
+          {snapshot?.github && !halted && !snapshot.notice && (
+            <div className={cn('absolute inset-x-3 top-3 z-10 mx-auto flex max-w-3xl items-start gap-3 rounded-lg px-3 py-2 text-xs shadow-lg', tint('red'))} role="status">
+              <span className="min-w-0 flex-1">GitHub can't be reached (last try {new Date(snapshot.github.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}). Pull request conditions don't hold until it answers: tickets follow the other arms.</span>
+            </div>
+          )}
           {layer && !building && (
             <div className={cn('absolute top-3 flex max-w-[min(560px,calc(100%-24px))] items-center gap-2 rounded-lg border border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)] px-2.5 py-1.5 shadow-lg', needs.length + unset.length ? 'left-[292px]' : 'left-3')} role="status">
               <span className="flex-none text-xs font-semibold text-[var(--theme-text-primary)]">{LENS_LABEL[layer.kind]}</span>

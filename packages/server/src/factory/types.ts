@@ -13,8 +13,14 @@ export const DY = [0, 1, 0, -1] as const;
 
 export type StationExec = 'agent' | 'skill' | 'panel' | 'script' | 'human_gate' | 'native' | 'dispatch';
 /** What an arm can look at on a ticket, and how it compares it. */
-export type ArmField = 'type' | 'priority' | 'complexity' | 'board' | 'favorite' | 'tag' | 'tagkey' | 'outcome';
-export type ArmOp = 'is' | 'is_not' | 'gte' | 'lte' | 'gt' | 'lt' | 'between';
+export type ArmField = 'type' | 'priority' | 'complexity' | 'board' | 'favorite' | 'tag' | 'tagkey' | 'outcome'
+  /* the links of the ticket: its repositories, its pull requests (read on GitHub), its GitHub issues, its Slack messages */
+  | 'repo' | 'pr' | 'prcount' | 'issue' | 'slack';
+export type ArmOp = 'is' | 'is_not' | 'gte' | 'lte' | 'gt' | 'lt' | 'between'
+  /* repositories, as a set: `values` are `org/name` refs, or `*` for any repository */
+  | 'any_of' | 'all_of' | 'exactly' | 'none_of' | 'count_is' | 'count_gte' | 'count_lte'
+  /* pull requests: at least one, every one (and at least one), none, matches every state token of `values` */
+  | 'some' | 'every' | 'no';
 /**
  * One thing an arm asks of a ticket. `values` are type names, priorities, complexity points, board ids, tags or
  * station outcomes; `none` stands for no type, no priority or not estimated. `between` takes two, the ordered
@@ -41,8 +47,13 @@ export interface BeltSpec extends MachineBase {
    * next to it, on the side `out` (across the belt). Otherwise it goes on. So "add 1 to passes, reject when passes
    * is above 3" lets a ticket round a loop three times.
    */
-  toll?: { when: ArmCondition[]; out: Dir };
+  toll?: { when: ArmCondition[]; out: Dir; mode?: TollMode };
 }
+/**
+ * How a toll reads its conditions. `reject` (the default, and what a toll without `mode` is): it rejects the ticket
+ * when any of them holds. `pass`: it lets the ticket through when all of them hold, and rejects it otherwise.
+ */
+export type TollMode = 'reject' | 'pass';
 /** Takes from the tile behind it, drops on the tile in front; with conditions, only a ticket that meets them all. */
 export interface ArmSpec extends MachineBase {
   kind: 'arm'; dir: Dir;
@@ -295,6 +306,33 @@ export interface FactoryTicketInfo {
   boardId: string; complexity: string | null; favorite: boolean; blocked: boolean;
   /** The repositories it links (`org/name`): what a Set gantry adds to and removes from. */
   repos?: string[];
+  /** Its other links: pull requests (`org/name#n`, lowercase), and how many GitHub issues and Slack messages. An item has none. */
+  links?: { prs: string[]; issues: number; slack: number };
+  /**
+   * What GitHub said of its pull requests, the last time it was asked: only for a ticket waiting before an arm or a
+   * toll that has a condition on them. `pending` until a first answer; `error` when GitHub could not be asked.
+   */
+  github?: GithubSnapshot;
+}
+export interface PrSnapshot {
+  ref: string; repo: string; number: number;
+  state: 'OPEN' | 'MERGED' | 'CLOSED'; isDraft: boolean; ciStatus: 'none' | 'running' | 'failed' | 'passed';
+  /** Only when a condition looks at the merge state (it costs a request per pull request). */
+  mergeable?: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN';
+  mergeStateStatus?: 'BEHIND' | 'BLOCKED' | 'CLEAN' | 'DIRTY' | 'DRAFT' | 'HAS_HOOKS' | 'UNKNOWN' | 'UNSTABLE';
+  /** Since when GitHub has said it is still computing the merge state (ISO). */
+  unknownSince?: string;
+}
+export interface GithubSnapshot {
+  status: 'pending' | 'ok' | 'error';
+  /** When it was last read successfully (ISO). */
+  readAt: string | null;
+  error?: string;
+  prs: PrSnapshot[];
+  /** Whether the merge state was asked for. */
+  detail?: boolean;
+  /** Whether an arm or a toll is waiting on it right now: the page shows "GitHub…". */
+  waiting?: boolean;
 }
 
 /**

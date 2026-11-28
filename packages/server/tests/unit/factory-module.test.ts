@@ -207,3 +207,48 @@ describe('FactoryModule: a script station on an item', () => {
     expect(res.reply).toContain('Archived 1 message');
   });
 });
+
+describe('FactoryModule: the links of a ticket, and its pull requests read on GitHub (#842)', () => {
+  const links = [
+    { type: 'repository', ref: 'o/fleex' }, { type: 'github_pr', ref: 'O/Fleex#12' }, { type: 'github_pr', ref: 'o/fleex#12' },
+    { type: 'github_issue', ref: 'o/fleex#3' }, { type: 'slack_message', ref: 'C1/p1' }, { type: 'slack_message', ref: 'C1/p2' },
+  ];
+  const summary = (ref: string) => ({ ref, state: 'OPEN' as const, isDraft: false, ciStatus: 'failed' as const, counts: {} });
+  let gh: { fetchPRCiSummaries: ReturnType<typeof vi.fn>; fetchPRCiDetail: ReturnType<typeof vi.fn> };
+  let mod: FactoryModule;
+  beforeEach(() => {
+    gh = {
+      fetchPRCiSummaries: vi.fn(async (prs: { org: string; name: string; number: number }[]) => new Map(prs.filter((p) => p.number !== 404).map((p) => { const ref = `${p.org}/${p.name}#${p.number}`; return [ref, summary(ref)]; }))),
+      fetchPRCiDetail: vi.fn(async (p: { org: string; name: string; number: number }) => ({ ...summary(`${p.org}/${p.name}#${p.number}`), mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' })),
+    };
+    const ticket = { toDTO: () => ({ id: 'a', displayId: 1, title: 'A', status: 'todo', boardId: 'b1', archivedAt: null, links }) };
+    mod = createFactoryModule({
+      store: memoryStore(), eventBus: new EventBus(), config: { get: () => ({ factoryEnabled: true }) } as never,
+      ticketStore: { getTicketById: async () => ticket } as never,
+      skillStore: {} as never, personaStore: {} as never, agentEventStore: {} as never, executeAgent: {} as never, runPanel: {} as never,
+      applyTicketMutation: { execute: async () => {} } as never, submitDeliverable: {} as never, postComment: {} as never,
+      logger: { warn: () => {}, info: () => {} }, github: gh as never,
+    })!;
+  });
+  const readPrs = (refs: string[], detail: string[] = []) => (mod as unknown as { readPrs(r: string[], d: string[]): Promise<Map<string, unknown>> }).readPrs(refs, detail);
+
+  it('gives the floor the pull requests of a ticket (lowercase, once each) and how many issues and Slack messages it links', async () => {
+    await mod.ensureReady(); await mod.engine.transfer('a');
+    expect(mod.engine.snapshot().tickets[0]!.info!.links).toEqual({ prs: ['o/fleex#12'], issues: 1, slack: 2 });
+  });
+
+  it('asks the merge state only of the pull requests that need it, and keeps what GitHub said for a moment', async () => {
+    const first = await readPrs(['o/a#1', 'o/a#2'], ['o/a#2']);
+    expect(first.get('o/a#2')).toMatchObject({ mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' });
+    expect(first.get('o/a#1')).toEqual({ state: 'OPEN', isDraft: false, ciStatus: 'failed' });
+    expect(gh.fetchPRCiDetail).toHaveBeenCalledTimes(1);
+    await readPrs(['o/a#1', 'o/a#2'], ['o/a#2']);
+    expect(gh.fetchPRCiSummaries).toHaveBeenCalledTimes(1);
+    expect(gh.fetchPRCiDetail).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails when GitHub answered for none of them, so that the floor says GitHub cannot be reached', async () => {
+    await expect(readPrs(['o/a#404'])).rejects.toThrow('GitHub did not answer');
+    expect((await readPrs(['o/a#404', 'o/a#5'])).has('o/a#5')).toBe(true);
+  });
+});
