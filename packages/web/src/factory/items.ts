@@ -4,8 +4,7 @@
  * type's icon: its type is `src:<source>` (the server gives it so), which is all the floor needs to draw it.
  *
  * The marks are drawn for the floor, in strokes on a 24-unit box like Fleex's icons: they recall each source (four
- * capsules in a pinwheel, an envelope with its flap, a cat's head, a written sheet), they are not the sources' own
- * logos. The pixel skins draw the same four as eleven-pixel icons (`TYPE_ICONS` in `skins/pixel.ts`).
+ * capsules in a pinwheel, an envelope with its flap, a cat's head, a written sheet), they are not the sources' own logos.
  */
 import type { Part } from './ticketToken';
 import type { FactoryTicket } from './types';

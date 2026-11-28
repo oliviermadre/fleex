@@ -127,11 +127,9 @@ one (not built yet). Its content is not copied: a title, who it is from, a few l
   said); an arm then takes it. A new message on a known key updates the item where it is (in its intake, it waits
   again); an archived item comes back to its intake. Nothing on the floor can put anything into an intake.
 - **On the page** desks and intakes are one view of the scene (`DockView`, `dock` in `scene.ts`) that each skin
-  paints (`dock` in `skins/fleex.ts`, which Neon and the pixel skins inherit; seen from three quarters a dock stands
-  0.375 tile high). An item is an object in relief, as a ticket is (`ticketToken.ts`), drawn from its source's mark
-  instead of a type's icon, in its source's colour (`items.ts`); the pixel skins draw that mark as an eleven-pixel
-  icon like a type's object (a solid shape in a one-pixel outline, one pixel of light), at any zoom, where a ticket
-  would be a crate. A dock shows two of what it holds, far enough apart for those icons, then a count. The marks: four capsules in a pinwheel for Slack, an envelope
+  paints (`dock` in `skins/fleex.ts`, which Neon inherits). An item is an object in relief, as a ticket is
+  (`ticketToken.ts`), drawn from its source's mark instead of a type's icon, in its source's colour (`items.ts`). A
+  dock shows two of what it holds, far enough apart that their icons do not touch, then a count. The marks: four capsules in a pinwheel for Slack, an envelope
   for Gmail, a cat's head for GitHub, a written sheet for one made by hand. These marks recall the sources; they are not their logos.
   An intake shows its source's mark in relief on its badge, `HELD` (what waits for its conversation to be quiet,
   drawn faded in the dock) and `DROPPED` (over 24 hours). A click on an item opens its card beside it
@@ -274,9 +272,8 @@ refuses a layout where two cross; the page refuses to draw, move, resize or past
 It is changed in build mode only (Build › Place › Area): a drag draws it, it is resized by its sides and corners,
 moved by its name (a drag elsewhere on the floor stays the frame that selects machines, which never takes an area),
 selected by a click on the floor where nothing stands, edited in its popup and removed like a machine; undo, copy and
-paste work as for machines (`packages/web/src/factory/areas.ts`). Out of build mode it answers no click. The flat
-skins paint it as a tinted slab bordered in its colour with its name on the floor; Pixel 3D raises it as a platform,
-and what stands wholly on it with it.
+paste work as for machines (`packages/web/src/factory/areas.ts`). Out of build mode it answers no click. The skins
+paint it as a tinted slab bordered in its colour with its name on the floor.
 
 ## The decor
 
@@ -284,10 +281,9 @@ Each skin can give the floor a decor (`packages/web/src/factory/decor.ts`): a ha
 off it, with a yard outside; on its top wall windows, a sign over what is built, a clock at the real time, a door,
 notice boards; props on free tiles (a tile off every machine, never in an area); trees in the yard. It is generated
 from the layout and a seed per tile, so it is the same from one visit to the next and moves when the floor does;
-nothing of it is kept or answers a click, and props fade in build mode. The pixel skins draw it in pixel art, Fleex's
-skin as an architect's plan, the neon one in lit tubes. A switch under the skins in Settings › Appearance turns it on
-or off for the skin in use (`factoryDecor` in the settings, skin by skin): on by default for Pixel and Pixel 3D, off for
-Fleex and Neon. The server knows nothing of it.
+nothing of it is kept or answers a click, and props fade in build mode. Fleex's skin draws it as an architect's plan, the
+neon one in lit tubes. A switch under the skins in Settings › Appearance turns it on or off for the skin in use
+(`factoryDecor` in the settings, skin by skin): off by default. The server knows nothing of it.
 
 With the decor come the people (`packages/web/src/factory/people.ts`): a few walkers about the hall on the free tiles,
 a reviewer who comes in by the door to wait at the foot of a gate that waits for a decision, and at each station that
@@ -937,7 +933,6 @@ database. With the flag off nothing is read at all, not even the floor. What doe
 | web: `SettingsPanel.tsx`, `settingsStore.ts` | the switch |
 | `application/ports/config.port.ts`, web: `settingsStore.ts` | `factorySkin`: how the floor is painted, read by the page only |
 | web: `components/settings/AppearanceTab.tsx` | one line to mount the choice of skin under the theme |
-| web: `public/fonts/` | the pixel skin's fonts and their licences (Silkscreen, Pixelify Sans, SIL OFL); only the Factory under the pixel skin loads them |
 | web: `lib/themes.ts` | `themeVars(theme)`: the CSS variables of a theme, which `applyTheme` sets on the root; the Factory sets those of a night theme on its own page under the neon skin. Pure, it can stay |
 | `application/ports/config.port.ts` | `namedActions`, and `actions` in a repository's config: the named actions script stations run |
 | `infrastructure/container.ts` | gives the module the host's shell and where a ticket's workspace and worktrees are (`host`), for script stations |
@@ -973,7 +968,8 @@ a layer, and what is carried just after what carries it). See `docs/factory/skin
 
 The skin is chosen in Settings › Appearance, under the theme (`factorySkin` in the settings, `FactorySkinPicker.tsx`,
 shown only while the Factory is on): one card a skin, each with a made-up floor painted live by the real renderer in
-that skin and the theme in use. There are four (`skins/index.ts`):
+that skin and the theme in use. There are two (`skins/index.ts`); a saved skin that is no longer offered falls back
+to Fleex (`skinInfo`):
 
 - **Fleex** (`skins/fleex.ts`), the default: the floor as it has always been drawn, following the theme. A flat skin:
   everything on one layer, its depth the order the floor has always been painted in.
@@ -985,41 +981,18 @@ that skin and the theme in use. There are four (`skins/index.ts`):
   made from the theme in use (`nightTheme`, set on the page's own element through `themeVars`), and a monospace
   font. Popups, which open over the whole app, keep the theme. `neon.test.ts` holds every ink of the floor and of
   the page to 4.5 on every ground it is written on, for every built-in theme.
-- **Pixel** (`skins/pixel.ts`), chosen on `docs/factory/pixel-flat.html`: a workshop in pixel art, by day on a light
-  theme and at night on a dark one, the theme's accent made to read on it. The same painters as Fleex, painted at
-  16 art pixels a tile and enlarged without smoothing; the words are written crisp after, in pixel fonts (Silkscreen,
-  Pixelify Sans) that Fleex serves itself (`packages/web/public/fonts`, under the SIL Open Font License, declared in
-  `skins/pixelFonts.css`). Its own drawing: a floor of tiles, flat bodies with a thick outline in their kind's hue,
-  hard shadows, tickets as crates in the colour of their type, and a worker at the foot of
-  each station that runs something, busy while a ticket runs there. Workers are procedural: drawn from the scene at
-  each frame, kept by no one. The light of a lamp that needs someone (or is off) is solid rings round its station,
-  paler the farther they are, that flicker a few times a second: the rings breathe, their tint shifts, a few pixels
-  flare, at random from the station and the moment, so nothing is kept; it stands still when the floor does. The page
-  around the floor is painted in the same workshop (`workshopTheme`), in
-  Pixelify Sans; `pixel.test.ts` holds its inks as the neon's are held.
 
-- **Pixel 3D** (`skins/pixelTq.ts`), chosen on `docs/factory/pixel-3q.html`: the pixel workshop seen from three
-  quarters. Every machine keeps its tiles, where its shadow and feet are, and its top is painted higher by a height of
-  its kind (a station half a tile, a belt or a bridge a quarter, a teleporter an eighth; zones and exits are paint on
-  the floor), its front face filling the gap. What stands is painted by depth (the foot of its tiles: lower on the
-  screen passes in front), what is overhead (arms with what they carry, gantries, tolls) after it, what is carried
-  just after its carrier, at its height (`order` in `skins/skin.ts`); words and plates rise with what they are written
-  on. A ticket hidden behind a station of the row below has its outline drawn through it. Build mode goes flat:
-  things are placed on tiles, seen from above. A platform raises what stands wholly on it (none yet: see lot 8 in
-  `docs/factory/skins-handover.md`).
-
-A skin seen from three quarters says how high it paints each machine (`liftOf` on `Skin`). The view then answers
-for what is seen: a click hits the top or the front face of a machine, the nearest first (`pick`); a ticket is where
+A skin seen from three quarters (none today) would say how high it paints each machine (`liftOf` on `Skin`). The
+view then answers for what is seen: a click hits the top or the front face of a machine, the nearest first (`pick`); a ticket is where
 it is drawn, as high as what carries it, for a click, a frame dragged over the floor, the card beside it and the
 names over it (`ticketPos`, `ticketPlaces`, `anchorOf`). What is dropped (a ticket let go, a machine placed, a ghost)
 stays on its tiles.
 
-A skin may give the steps its zoom rests on (`steps` on `Skin`): the pixel skin's pixels are whole only at 16, 32,
-48, 64 and 80 pixels a tile (and it does not pixelate at 4 and 8, from far). The view then zooms by steps
+A skin may give the steps its zoom rests on (`steps` on `Skin`; none does today). The view then zooms by steps
 (`FactoryView.wheel`, `zoomAt`, `glide`): a notch of the wheel, or a click on the zoom buttons, sends it to the next
 step, it glides there and lands exactly on it; whatever puts it elsewhere (a jump to a ticket, a paste) glides to
-the nearest step; framing picks the closest step that still shows everything. It never rests between two. Other
-skins zoom freely.
+the nearest step; framing picks the closest step that still shows everything. It never rests between two. Fleex and
+Neon zoom freely.
 
 How the floor is painted is checked by eye, in a browser against a made-up server: what is tested is the scene and the
 geometry and the sorting it draws from (`quays.ts`, `machineArt.ts`, `armRules.ts`, `ticketMotion.ts`).

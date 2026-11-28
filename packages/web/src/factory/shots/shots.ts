@@ -8,8 +8,6 @@ import { applyTheme, BUILT_IN_THEMES } from '../../lib/themes';
 import { FactoryView, type ViewState } from '../renderer';
 import { FleexSkin } from '../skins/fleex';
 import { NeonSkin, type NeonOptions } from '../skins/neon';
-import { PIXEL_FONTS, PixelSkin } from '../skins/pixel';
-import { PixelTqSkin } from '../skins/pixelTq';
 import type { Skin } from '../skins/skin';
 import { DECOR, PEOPLE } from '../skins';
 import { floorState, later, lens } from './fixture';
@@ -42,12 +40,6 @@ const SHOTS: Shot[] = [
   { name: 'moving-light', theme: 'light', cam: { x: 13, y: 10, z: 38 }, st: { hoverMachine: null }, then: { tickets: later }, after: 30 },
   { name: 'neon-dark', theme: 'verdant', cam: { x: 13, y: 10, z: 38 }, st: {}, skin: () => new NeonSkin() },
   { name: 'neon-light', theme: 'light', cam: { x: 13, y: 10, z: 38 }, st: { edit: true, selMachine: 'a4' }, skin: () => new NeonSkin() },
-  { name: 'pixel-dark', theme: 'verdant', cam: { x: 13, y: 10, z: 32 }, st: {}, skin: () => new PixelSkin() },
-  { name: 'pixel-light', theme: 'light', cam: { x: 11, y: 6, z: 48 }, st: { selMachine: 'st_agent' }, skin: () => new PixelSkin() },
-  { name: 'pixel3d-dark', theme: 'verdant', cam: { x: 13, y: 10, z: 32 }, st: { hoverMachine: 'st_skill' }, skin: () => new PixelTqSkin() },
-  { name: 'pixel3d-light', theme: 'light', cam: { x: 11, y: 6, z: 48 }, st: { selMachine: 'st_agent' }, skin: () => new PixelTqSkin({ platforms: [{ x: 4, y: 0, w: 17, h: 4, color: '#3d6fd1', name: 'Build line' }] }) },
-  { name: 'decor-pixel-light', theme: 'light', cam: { x: 13, y: 2, z: 32 }, st: { selTicket: null }, skin: () => decorated(new PixelSkin()) },
-  { name: 'decor-pixel3d-dark', theme: 'verdant', cam: { x: 13, y: 1, z: 48 }, st: { edit: true, selTicket: null }, skin: () => decorated(new PixelTqSkin()) },
   { name: 'decor-fleex-light', theme: 'light', cam: { x: 13, y: 6, z: 24 }, st: { selTicket: null }, skin: () => decorated(new FleexSkin()) },
   { name: 'decor-neon-dark', theme: 'verdant', cam: { x: 13, y: 6, z: 24 }, st: { selTicket: null }, skin: () => decorated(new NeonSkin()) },
   {
@@ -57,18 +49,13 @@ const SHOTS: Shot[] = [
 ];
 
 /** The skins side by side on the two kinds of theme, for a mock-up: each skin and theme, the same floor. */
-const SKINS: { name: string; skin: () => Skin; z?: number }[] = [
+const SKINS: { name: string; skin: () => Skin }[] = [
   { name: 'fleex', skin: () => new FleexSkin() },
   ...(['soft', 'strong'] as const).flatMap((glow) => (['accent', 'cyan'] as const).map((chevrons) => ({ name: `neon-${glow}-${chevrons}`, skin: () => new NeonSkin({ glow, chevrons } satisfies NeonOptions) }))),
 ];
-/* the pixel skin rests on whole steps of its art (see `PIXEL_STEPS`) */
-SKINS.push(
-  { name: 'pixel-32', skin: () => new PixelSkin(), z: 32 }, { name: 'pixel-48', skin: () => new PixelSkin(), z: 48 },
-);
-const looks = (): Shot[] => SKINS.flatMap(({ name, skin, z }) => ['verdant', 'light'].map((theme) => ({ name: `${name}-${theme}`, theme, cam: { x: 13, y: 9.6, z: z ?? 44 }, st: {}, skin })));
+const looks = (): Shot[] => SKINS.flatMap(({ name, skin }) => ['verdant', 'light'].map((theme) => ({ name: `${name}-${theme}`, theme, cam: { x: 13, y: 9.6, z: 44 }, st: {}, skin })));
 
 async function shoot(which: 'checks' | 'looks' = 'checks', type = 'image/png'): Promise<Record<string, string>> {
-  await Promise.all(PIXEL_FONTS.map((f) => document.fonts.load(f).catch(() => undefined)));
   await document.fonts.ready;
   const out: Record<string, string> = {};
   for (const s of which === 'looks' ? looks() : SHOTS) {

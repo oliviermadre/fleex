@@ -1,6 +1,6 @@
 /**
- * The decor of Fleex's skin and of the neon one, from the same generation as the pixel skins' (`decor.ts`): the same
- * hall, its walls, what is on the top wall, the props on the free tiles, the yard. Asked for on
+ * The decor of Fleex's skin and of the neon one, as `decor.ts` generates it: the hall, its walls, what is on the top
+ * wall, the props on the free tiles, the yard. Asked for on
  * `docs/factory/decor.html`: off by default for these two skins (`skins/index.ts`).
  *
  * Fleex's is an architect's plan: walls as a solid band, windows as a double line in it, a door as a gap with the arc

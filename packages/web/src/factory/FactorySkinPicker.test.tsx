@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { FactorySkinPicker } from './FactorySkinPicker';
 import { useFactoryStore } from './factoryStore';
 import { useSettingsStore } from '../stores/settingsStore';
+import { decorOn, SKINS, skinInfo } from './skins';
 
 afterEach(() => { cleanup(); useFactoryStore.setState({ enabled: false }); });
 
@@ -24,7 +25,7 @@ describe('choosing the skin of the Factory', () => {
     expect(save).toHaveBeenCalledWith({ factorySkin: 'neon' });
   });
 
-  it('switches the decor of the skin in use, on by default for the pixel skins and off for the others, and keeps it skin by skin', () => {
+  it('switches the decor of the skin in use, off by default, and keeps it skin by skin', () => {
     const save = vi.fn(async () => {});
     useFactoryStore.setState({ enabled: true });
     useSettingsStore.setState((s) => ({ settings: { ...s.settings, factorySkin: 'fleex', factoryDecor: undefined }, saveSettings: save }));
@@ -34,10 +35,32 @@ describe('choosing the skin of the Factory', () => {
     fireEvent.click(sw());
     expect(save).toHaveBeenCalledWith({ factoryDecor: { fleex: true } });
     unmount();
-    useSettingsStore.setState((s) => ({ settings: { ...s.settings, factorySkin: 'pixel', factoryDecor: { fleex: true } } }));
+    useSettingsStore.setState((s) => ({ settings: { ...s.settings, factorySkin: 'neon', factoryDecor: { fleex: true } } }));
     render(<FactorySkinPicker />);
-    expect(sw().getAttribute('aria-checked')).toBe('true');
+    expect(sw().getAttribute('aria-checked')).toBe('false');
     fireEvent.click(sw());
-    expect(save).toHaveBeenLastCalledWith({ factoryDecor: { fleex: true, pixel: false } });
+    expect(save).toHaveBeenLastCalledWith({ factoryDecor: { fleex: true, neon: true } });
+  });
+
+  it.each(['pixel', 'pixel-3d'])('shows Fleex as the skin in use for a saved %s, a skin that is no longer offered', (old) => {
+    useFactoryStore.setState({ enabled: true });
+    useSettingsStore.setState((s) => ({ settings: { ...s.settings, factorySkin: old, factoryDecor: { [old]: true } }, saveSettings: vi.fn(async () => {}) }));
+    render(<FactorySkinPicker />);
+    expect(screen.getAllByRole('button', { name: /Fleex|Neon/ })).toHaveLength(2);
+    expect(screen.getByRole('button', { name: /Fleex/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('switch', { name: /Decor for/ }).getAttribute('aria-checked')).toBe('false');
+  });
+});
+
+describe('the skins offered', () => {
+  it('are Fleex and neon only', () => {
+    expect(SKINS.map((s) => s.id)).toEqual(['fleex', 'neon']);
+  });
+
+  it.each(['pixel', 'pixel-3d', 'nope', null, undefined])('fall back to Fleex for a saved skin that is not known: %s', (old) => {
+    const skin = skinInfo(old);
+    expect(skin.id).toBe('fleex');
+    /* the decor set for the old skin is not carried over: the fallback reads its own */
+    expect(decorOn(skin, old ? { [old]: true } : undefined)).toBe(false);
   });
 });

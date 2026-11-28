@@ -21,12 +21,11 @@ const HEIGHT: Record<PopupSize, string> = {
   large: 'mt-[var(--header-height)] h-[min(860px,calc(100vh-var(--header-height)-24px))]',
   fit: 'max-h-[calc(100vh-2*var(--header-height)-24px)]',
 };
-/* how each skin frames a popup: Fleex's own is the theme's; neon glows in its accent; pixel is square, with a hard shadow */
+/* how each skin frames a popup: Fleex's own is the theme's; neon glows in its accent */
 const FRAME: Record<string, CSSProperties> = {
   neon: { borderColor: 'var(--theme-accent)', boxShadow: '0 0 0 1px var(--theme-accent), 0 0 28px color-mix(in srgb, var(--theme-accent) 40%, transparent), 0 24px 64px rgba(0, 0, 0, 0.5)' },
-  pixel: { borderRadius: 0, borderWidth: 2, boxShadow: '6px 6px 0 rgba(0, 0, 0, 0.45)' },
 };
-const frameOf = (id: string): CSSProperties | undefined => FRAME[id.startsWith('pixel') ? 'pixel' : id];
+const frameOf = (id: string): CSSProperties | undefined => FRAME[id];
 
 /**
  * The Factory's console popup: `FactoryPopup`'s frame (the same Modal, sizes and keys) with an identity plate instead
