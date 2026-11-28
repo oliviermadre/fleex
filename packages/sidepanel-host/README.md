@@ -73,6 +73,7 @@ Client → server:
 | `type` | Fields | Effect |
 |---|---|---|
 | `list_sessions` / `new_session` / `open_session` / `rename_session` / `delete_session` / `set_workspace` / `set_model` / `record_exchange` | as before | Conversation management. `open_session` also re-sends pending confirmations and the MCP status; `delete_session` deletes the folder too |
+| `generate_title` | `id` | ✨: Haiku 5.5 titles the conversation (also run after each turn while the title is still the default or the first message, never once renamed by hand). New title via `sessions`; failure → `title_failed` to the asker |
 | `user` | `sessionId`, `text` | Run a turn |
 | `continue` | `sessionId` | Go on after `max_turns` (a technical "Continue." turn) |
 | `stop` | `sessionId` | Interrupt the turn; a pending confirmation is refused |
@@ -87,7 +88,7 @@ Server → client (all carry `sessionId`):
 
 | `type` | Fields |
 |---|---|
-| `sessions` | `[{ id, title, workspace?, model?, status, messageCount, createdAt, lastMessageAt, workDir?, outsideWritesAllowed, legacy }]` |
+| `sessions` | `[{ id, title, workspace?, model?, status, messageCount, createdAt, lastMessageAt, workDir?, outsideWritesAllowed, legacy, titleSource, titleGenerating }]` |
 | `session_history` | `id`, `transcript` (`{role,text}`, `{tool}`, `{artifact}`, `{notice}`) |
 | `text` | `text` (a whole text block, appended) |
 | `tool_call` | `id`, `name`, `toolKind`, `target`, `input`, `access?` (fleex badge), `outsideWorkDir?` |
@@ -96,6 +97,7 @@ Server → client (all carry `sessionId`):
 | `artifact` | `turnId`, `card`, `replaces?` · `artifact_modified` `path` |
 | `mcp_status` | `servers: [{ name, status, error? }]` |
 | `max_turns` | `limit` · `notice` `notice` |
+| `title_failed` | `id`, `message` (no `sessionId`) |
 | `auth_missing` · `tickets` · `error` · `done` · `page_attached` | |
 
 Tested in `tests/runner.test.ts` (whole turns against a scripted SDK), plus one

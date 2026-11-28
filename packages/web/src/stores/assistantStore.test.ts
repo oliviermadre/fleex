@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useAssistantStore, __resetAssistantSocketForTests } from './assistantStore';
 import { useSettingsStore } from './settingsStore';
+import { toast } from '../lib/toast';
 
 // Minimal WebSocket stand-in: records what the store sends, and reports OPEN so
 // sendMsg() actually pushes frames. onopen is never auto-fired, so the
@@ -93,6 +94,20 @@ describe('assistantStore — the Assistant on the SDK', () => {
   }
 
   const outsideWrite = { type: 'confirm_request', sessionId: 's1', id: 'c1', tool: 'Edit', path: '/Users/x/.zshrc', diff: '+alias fx=fleex', isNewFile: false };
+
+  it('✨ asks the companion for a title of that conversation', () => {
+    useAssistantStore.getState().ensureConnected();
+    useAssistantStore.getState().generateTitle('s1');
+    expect(sentMessages()).toContainEqual({ type: 'generate_title', id: 's1' });
+  });
+
+  it('a failed ✨ is told with a toast and its reason (RG12)', () => {
+    const error = vi.spyOn(toast, 'error').mockImplementation(() => '');
+    useAssistantStore.getState().ensureConnected();
+    receive({ type: 'title_failed', id: 's1', message: 'aucun login Claude Code ni ANTHROPIC_API_KEY' });
+    expect(error).toHaveBeenCalledWith('Titre non généré', { detail: 'aucun login Claude Code ni ANTHROPIC_API_KEY' });
+    error.mockRestore();
+  });
 
   it('answers an outside-folder write with the decision, "always" included', () => {
     useAssistantStore.getState().ensureConnected();

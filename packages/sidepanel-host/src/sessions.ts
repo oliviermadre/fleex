@@ -57,9 +57,18 @@ export type TranscriptItem =
   | { artifact: ArtifactCard & { turnId: string } }
   | { notice: NoticeKind; limit?: number };
 
+/**
+ * Where the title came from: the default, the first message (provisional), Haiku
+ * (`auto`) or the user (`manual`). Only `default`/`first-message` titles are
+ * replaced automatically, so a title the user typed is never overwritten.
+ */
+export type TitleSource = 'default' | 'first-message' | 'auto' | 'manual';
+
 export interface SessionData {
   id: string;
   title: string;
+  /** Absent on sessions persisted before it existed: see `titleSourceOf`. */
+  titleSource?: TitleSource;
   workspace?: string;
   /** Anthropic model id for this conversation; falls back to the host default. */
   model?: string;
@@ -99,9 +108,20 @@ export interface SessionSummary {
   outsideWritesAllowed: boolean;
   /** A conversation from before the SDK that has not been resumed yet. */
   legacy: boolean;
+  titleSource: TitleSource;
+  /** A title is being generated right now (the ✨ button pulses and is disabled). */
+  titleGenerating: boolean;
 }
 
-const DEFAULT_TITLE = 'New conversation';
+export const DEFAULT_TITLE = 'New conversation';
+
+/**
+ * A session's title source. Sessions from before the field are read as `manual`
+ * when their title is not the default, so their titles never change on their own.
+ */
+export function titleSourceOf(s: SessionData): TitleSource {
+  return s.titleSource ?? (s.title === DEFAULT_TITLE ? 'default' : 'manual');
+}
 
 function defaultDir(): string {
   const home = process.env.FLEEX_HOME ?? path.join(os.homedir(), '.fleex');
@@ -117,7 +137,7 @@ export function isLegacy(s: SessionData): boolean {
   return s.engine !== 'sdk' && !s.sdkSessionId && s.messages.length > 0;
 }
 
-export function toSummary(s: SessionData): SessionSummary {
+export function toSummary(s: SessionData, titleGenerating = false): SessionSummary {
   return {
     id: s.id,
     title: s.title,
@@ -130,11 +150,15 @@ export function toSummary(s: SessionData): SessionSummary {
     ...(s.workDir ? { workDir: s.workDir } : {}),
     outsideWritesAllowed: s.outsideWritesAllowed === true,
     legacy: isLegacy(s),
+    titleSource: titleSourceOf(s),
+    titleGenerating,
   };
 }
 
 export class SessionStore {
   private dir: string;
+  /** Conversations whose title is being generated (not persisted). */
+  readonly titleGenerating = new Set<string>();
   private sessions = new Map<string, SessionData>();
 
   constructor(dir?: string) {
@@ -197,7 +221,7 @@ export class SessionStore {
     return [...this.sessions.values()]
       .reverse()
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .map(toSummary);
+      .map((s) => toSummary(s, this.titleGenerating.has(s.id)));
   }
 
   create(opts: { workspace?: string; title?: string; model?: string; id?: string } = {}): SessionData {
@@ -206,6 +230,7 @@ export class SessionStore {
       // exists; everything else lets the store mint one.
       id: opts.id ?? randomUUID(),
       title: opts.title?.trim() || DEFAULT_TITLE,
+      titleSource: opts.title?.trim() ? 'manual' : 'default',
       ...(opts.workspace ? { workspace: opts.workspace } : {}),
       ...(opts.model ? { model: opts.model } : {}),
       status: 'idle',
@@ -235,8 +260,19 @@ export class SessionStore {
     const s = this.sessions.get(id);
     if (!s) return undefined;
     s.title = title.trim() || DEFAULT_TITLE;
+    s.titleSource = 'manual';
     this.save(id);
     return s;
+  }
+
+  /** Store a title Haiku generated. False when the conversation is gone (never recreates its file). */
+  setGeneratedTitle(id: string, title: string): boolean {
+    const s = this.sessions.get(id);
+    if (!s) return false;
+    s.title = title;
+    s.titleSource = 'auto';
+    this.save(id);
+    return true;
   }
 
   setStatus(id: string, status: SessionStatus): void {
@@ -307,13 +343,14 @@ export class SessionStore {
     return s;
   }
 
-  /** Set the title from the first user message if it's still the default. */
+  /** Set a provisional title from the first user message if it's still the default. */
   maybeTitleFrom(id: string, text: string): void {
     const s = this.sessions.get(id);
-    if (!s || s.title !== DEFAULT_TITLE) return;
+    if (!s || titleSourceOf(s) !== 'default') return;
     const t = text.trim().replace(/\s+/g, ' ');
     if (t) {
       s.title = t.length > 60 ? t.slice(0, 60) + '…' : t;
+      s.titleSource = 'first-message';
       this.save(id);
     }
   }
