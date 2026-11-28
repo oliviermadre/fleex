@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { areaAt, fits, freshArea, handleAt, laidArea, moved, nameAt, nameBox, resize, shapedArea, spanOf } from './areas';
+import { areaAt, fits, freshArea, handleAt, handleOfAny, laidArea, moved, nameAt, nameBox, resize, shapedArea, spanOf } from './areas';
 import type { AreaSpec } from './types';
 
 const area = (id: string, x: number, y: number, w: number, h: number): AreaSpec => ({ id, kind: 'area', x, y, w, h, name: id, color: '#60a5fa' });
@@ -79,5 +79,16 @@ describe('an area on the floor', () => {
     expect(nameBox({ ...outer, label: 'tr' }).x).toBeGreaterThan(5);
     expect(nameAt([outer, inner], 0.5, 5.5)?.id).toBe('inner');
     expect(nameAt([outer, inner], 0.5, 2)).toBeNull();
+  });
+});
+
+describe('the handles of every area', () => {
+  const area = (id: string, x: number, y: number, w: number, h: number): AreaSpec => ({ id, kind: 'area', x, y, w, h, name: id, color: '#3d6fd1' });
+  const outer = area('outer', 0, 0, 20, 10), inner = area('inner', 0, 0, 8, 5);
+  it('takes any area by a handle, not only the one selected, and the innermost where two share an edge', () => {
+    expect(handleOfAny([outer, inner], null, 20, 10, 0.3)).toEqual({ area: outer, h: 'se' });
+    expect(handleOfAny([outer, inner], null, 0, 2, 0.3)).toEqual({ area: inner, h: 'w' });   // a shared west edge
+    expect(handleOfAny([outer, inner], 'outer', 0, 2, 0.3)).toEqual({ area: outer, h: 'w' }); // the one selected first
+    expect(handleOfAny([outer, inner], null, 10, 5, 0.3)).toBeNull();                         // inside is the floor
   });
 });

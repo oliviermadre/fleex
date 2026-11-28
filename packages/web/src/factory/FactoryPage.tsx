@@ -29,7 +29,7 @@ import { slotOfCode } from './keys';
 import { FactoryView, type DragState, type Ghost, type ViewState } from './renderer';
 import { MAX_STEP_S, frameGap } from './frameRate';
 import { armFacing, canPaste, canPlace, clipAt, copyOf, erase, eraseMany, machineAt, machinesIn, moveMany, newId, paintBelts, pasteAt, place, rotate, setBelt, setSpeed, specFor, update, type Clip, type Tool, gantryAt } from './layoutOps';
-import { areaAt, areasOf, fits, handleAt, laidArea, moved as movedArea, nameAt, resize, shapedArea, spanOf, type Handle } from './areas';
+import { areasOf, fits, handleOfAny, laidArea, moved as movedArea, nameAt, resize, shapedArea, spanOf, type Handle } from './areas';
 import { find, NO_FINDER, type Finder } from './finder';
 import { FactoryFinder, FiltersTab } from './FactoryFinder';
 import { ConsoleStrip, FactoryCounters } from './FactoryHudOverlay';
@@ -439,12 +439,16 @@ function Floor() {
     return { cells: [{ x: spec.x, y: spec.y, w: spec.w, h: spec.h, dir: spec.kind === 'belt' || spec.kind === 'arm' ? spec.dir : undefined, arm: spec.kind === 'arm' }], ok: canPlace(l, spec) };
   };
 
-  /** In build mode, what a press on an area takes hold of: a handle of the one selected, or the name of one, to move it. */
+  /**
+   * In build mode, what a press on an area takes hold of: one of its handles, which every area shows (the selected
+   * one's first), or its name, to move it. Nothing else of an area answers a click: the floor inside it is the floor,
+   * where a click clears the selection.
+   */
   const grabArea = (v: FactoryView, wx: number, wy: number): Press => {
     const l = useFactoryStore.getState().layout; if (!l) return null;
-    const areas = areasOf(l.machines), sel = live.current.selection, picked = sel && 'machine' in sel ? areas.find((a) => a.id === sel.machine) : null;
-    const h = picked ? handleAt(picked, wx, wy, Math.max(0.2, 8 / v.cam.z)) : null;
-    if (picked && h) return { kind: 'area-resize', id: picked.id, h };
+    const areas = areasOf(l.machines), sel = live.current.selection;
+    const grip = handleOfAny(areas, sel && 'machine' in sel ? sel.machine : null, wx, wy, Math.max(0.2, 8 / v.cam.z));
+    if (grip) return { kind: 'area-resize', id: grip.area.id, h: grip.h };
     const named = nameAt(areas, wx, wy);
     return named ? { kind: 'area-move', id: named.id, ax: wx, ay: wy, from: named } : null;
   };
@@ -468,8 +472,9 @@ function Floor() {
       else if (t === 'area') { const r = spanOf(w.x, w.y, w.x, w.y); live.current.areaGhost = { ...r, ok: fits(r, areasOf(st.layout.machines), 'nest') }; press.current = { kind: 'area-draw', ax: w.x, ay: w.y }; }
       else if (t === 'select') {
         const hit = v.pick(p.x, p.y, st, false), m = hit && 'machineId' in hit ? v.machine(hit.machineId) : null, area = grabArea(v, w.x, w.y);
-        /* the handles of the area selected first, then what stands on the floor, then an area's name, which moves it */
-        if (area?.kind === 'area-resize' || (area && !m)) { press.current = area; if (area.kind === 'area-move') setSelection({ machine: area.id }); }
+        /* an area's handles first, then what stands on the floor, then an area's name, which moves it */
+        /* a handle, or a name, selects its area at once: a click on it is enough */
+        if (area?.kind === 'area-resize' || (area && !m)) { press.current = area; if (area.kind === 'area-resize' || area.kind === 'area-move') setSelection({ machine: area.id }); }
         else if (m) { const sel = live.current.selection, group = sel && 'machines' in sel && sel.machines.includes(m.id) ? sel.machines : [m.id]; press.current = { kind: 'machine', id: m.id, sx: tx, sy: ty, dragging: false, group }; }
         else press.current = { kind: 'marquee', x0: w.x, y0: w.y };
       } else press.current = { kind: 'place' };
@@ -564,9 +569,7 @@ function Floor() {
       } else { const done = shapedArea(st.layout, pr.id, r); if (done) commit(done); else toast.warning(CROSSING); }
     } else if (pr?.kind === 'marquee') {
       const q = live.current.marquee; live.current.marquee = null;
-      /* a click on the floor selects the area there (the innermost), if any; a frame selects machines, never areas */
-      const under = click && !e.shiftKey ? areaAt(areasOf(st.layout.machines), w.x, w.y) : null;
-      if (under) { setSelection({ machine: under.id }); return; }
+      /* a click on the floor clears the selection, inside an area as outside (an area is taken by its name or a handle); a frame selects machines, never areas */
       const ids = q && !click ? machinesIn(st.layout, q.x0, q.y0, q.x1, q.y1) : [];
       /* with Shift a frame adds to the selection, and a click on bare floor leaves it as it is */
       setSelection(machinesSel(e.shiftKey ? addTo(machineIds(live.current.selection), ids, true) : ids));
@@ -632,9 +635,10 @@ function Floor() {
     /* an exit opens on what left by it; its settings are a button away there, and in build mode */
     if (m?.kind === 'exit' && !live.current.building) { setExitLog({ machineId: m.id }); return; }
     if (m && hasPopup(m)) { setOpenMachine(m.id); return; }
-    /* in build mode, an area opens where nothing stands on it */
+    /* in build mode, an area opens from its name or one of its handles, as it is selected */
     if (!hit && live.current.building && live.current.tool === 'select') {
-      const w = v.toWorld(p.x, p.y), a = areaAt(areasOf(st.layout.machines), w.x, w.y);
+      const w = v.toWorld(p.x, p.y), areas = areasOf(st.layout.machines);
+      const a = nameAt(areas, w.x, w.y) ?? handleOfAny(areas, null, w.x, w.y, Math.max(0.2, 8 / v.cam.z))?.area ?? null;
       if (a) { setSelection({ machine: a.id }); setOpenMachine(a.id); }
     }
   };
