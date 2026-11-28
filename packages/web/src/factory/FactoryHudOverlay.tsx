@@ -18,14 +18,19 @@ const ICON = {
   runs: <path d="M13 2 4 14h7l-1 8 9-12h-7z" />,
   waiting: <><circle cx="12" cy="8" r="4" /><path d="M4 21c1-4 4-6 8-6s7 2 8 6" /></>,
 } as const;
-/* each counter its own ink, as resources are told apart in a game; the one that waits for you in the warning colour */
-const INK: Record<keyof typeof ICON, string> = { ticket: '#c4b5fd', item: '#7dd3fc', running: '#86efac', runs: '#fdba74', waiting: 'var(--theme-warning)' };
+/*
+ * each counter its own ink, as resources are told apart in a game; the one that waits for you in the warning colour.
+ * The theme's tints, which are dark enough on a light floor and bright enough on a dark one, and a halo of the floor's
+ * own colour rather than a black shadow (which smears on a light floor).
+ */
+const INK: Record<keyof typeof ICON, string> = { ticket: 'var(--tint-purple-text)', item: 'var(--tint-blue-text)', running: 'var(--tint-green-text)', runs: 'var(--tint-orange-text)', waiting: 'var(--theme-warning)' };
+const HALO = 'drop-shadow(0 0 2px var(--theme-bg-base)) drop-shadow(0 0 1px var(--theme-bg-base))';
 
 function Counter({ icon, label, value, of, hot }: { icon: keyof typeof ICON; label: string; value: number; of?: number; hot?: boolean }) {
   return (
     <Tooltip label={label} placement="bottom">
-      <span tabIndex={0} aria-label={label} className={cn('flex items-center gap-1.5 font-mono text-sm font-bold tabular-nums [text-shadow:0_1px_3px_rgba(0,0,0,0.85)]', hot ? 'text-[var(--theme-warning)]' : 'text-[var(--theme-text-primary)]')}>
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={INK[icon]} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]" style={{ color: INK[icon] }} aria-hidden="true">{ICON[icon]}</svg>
+      <span tabIndex={0} aria-label={label} style={{ filter: HALO }} className={cn('flex items-center gap-1.5 font-mono text-sm font-bold tabular-nums', hot ? 'text-[var(--theme-warning)]' : 'text-[var(--theme-text-primary)]')}>
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={INK[icon]} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: INK[icon] }} aria-hidden="true">{ICON[icon]}</svg>
         {value}{of !== undefined && <small className="text-[11px] font-medium text-[var(--theme-text-secondary)]">/{of}</small>}
       </span>
     </Tooltip>
