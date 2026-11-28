@@ -22,7 +22,18 @@ const SYSTEM_PROMPT = [
   "Tu donnes un titre à une conversation entre un utilisateur et un assistant.",
   'Réponds uniquement par le titre : 3 à 8 mots, dans la langue de la conversation, qui disent son sujet.',
   'Pas de guillemets, pas d\'emoji, pas de point final, majuscule seulement au premier mot.',
+  'Pas de préambule comme « Titre : » : ta réponse entière est le titre.',
 ].join('\n');
+
+/** The conversation goes in tags, the instruction after it: Haiku otherwise answers with a preamble. */
+function titlePrompt(input: string): string {
+  return `<conversation>\n${input}\n</conversation>\n\nDonne uniquement le titre de cette conversation, sans préambule ni guillemets.`;
+}
+
+/** Text inside the first pair of quotes, when the answer quotes its title. */
+const QUOTED_RE = /«\s*([^»]+?)\s*»|“([^”]+)”|"([^"]+)"/u;
+/** A preamble announcing the title: « Titre : », « Titre de la conversation : », « Pour titrer cette conversation : », « Title: »… */
+const PREAMBLE_RE = /^(?:[^:\n]{0,40}\b(?:titre|titrer|title)\b[^:\n]{0,40}):\s*/iu;
 
 const AUTH_RE = /invalid api key|please run \/login|not logged in|authentication|oauth_org_not_allowed/i;
 
@@ -37,7 +48,9 @@ export function buildTitleInput(transcript: TranscriptItem[]): string {
 
 /** First line, no quotes or trailing punctuation, 60 characters at most (RG10). Empty = failure. */
 export function cleanTitle(raw: string): string {
-  const line = raw.trim().split('\n')[0] ?? '';
+  let line = (raw.trim().split('\n')[0] ?? '').replace(PREAMBLE_RE, '');
+  const quoted = line.match(QUOTED_RE);
+  if (quoted) line = quoted[1] ?? quoted[2] ?? quoted[3] ?? line;
   const t = line
     .replace(/^[\s"'«“‘`*#]+|[\s"'»”’`*]+$/g, '')
     .replace(/[.!?;:,…\s]+$/u, '')
@@ -57,10 +70,9 @@ export function titleSdkOptions(apiKey?: string): Record<string, unknown> {
   const base = buildSdkOptions('talk', {
     model: TITLE_MODEL,
     systemPrompt: SYSTEM_PROMPT,
-    extraEnv: {
-      CLAUDE_CODE_MAX_OUTPUT_TOKENS: '50',
-      ...(apiKey ? { ANTHROPIC_API_KEY: apiKey } : {}),
-    },
+    // No CLAUDE_CODE_MAX_OUTPUT_TOKENS: Haiku 5.5 may think first, and a cap of 50 made
+    // about half the calls fail with "response exceeded the 50 output token maximum".
+    ...(apiKey ? { extraEnv: { ANTHROPIC_API_KEY: apiKey } } : {}),
     // Claude Code's own login comes first, as for a turn (an inherited key would win).
     omitEnv: [...(apiKey ? [] : ['ANTHROPIC_API_KEY']), 'FLEEX_ACTOR_PERSONA'],
   });
@@ -78,7 +90,7 @@ export function titleSdkOptions(apiKey?: string): Record<string, unknown> {
 /** One Haiku call. Resolves to the raw answer; throws `TitleError` (auth flagged) otherwise. */
 async function askHaiku(query: QueryFn, input: string, apiKey: string | undefined, timeoutMs: number): Promise<string> {
   const abort = new AbortController();
-  const q = query({ prompt: input, options: { ...titleSdkOptions(apiKey), abortController: abort } });
+  const q = query({ prompt: titlePrompt(input), options: { ...titleSdkOptions(apiKey), abortController: abort } });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {

@@ -49,6 +49,16 @@ describe('cleanTitle (RG10)', () => {
     expect(cleanTitle('"Statuts des commandes."\nAutre ligne')).toBe('Statuts des commandes');
     expect(cleanTitle('« Livraisons fleex » !')).toBe('Livraisons fleex');
   });
+  it('drops the preamble Haiku sometimes puts before the title (answers seen in QA)', () => {
+    expect(cleanTitle('Titre : Livraisons Fleex depuis le 14 octobre')).toBe('Livraisons Fleex depuis le 14 octobre');
+    expect(cleanTitle('Titre de la conversation : « Livraisons Fleex depuis le 14 octobre »')).toBe('Livraisons Fleex depuis le 14 octobre');
+    expect(cleanTitle('Pour titrer cette conversation : « Livraisons fleex depuis le 14 octobre »')).toBe('Livraisons fleex depuis le 14 octobre');
+    expect(cleanTitle('Title: Open tickets on the QA board')).toBe('Open tickets on the QA board');
+  });
+  it('keeps a title whose colon is part of the subject', () => {
+    expect(cleanTitle('Fleex : timeline compacte')).toBe('Fleex : timeline compacte');
+    expect(cleanTitle('Titres de conversation : bouton ✨')).toBe('Titres de conversation : bouton ✨');
+  });
   it('cuts at 60 characters and reports an empty answer as empty', () => {
     expect(cleanTitle('a'.repeat(80))).toBe('a'.repeat(60) + '…');
     expect(cleanTitle('  ""  ')).toBe('');
@@ -96,7 +106,9 @@ describe('generateTitle', () => {
     expect(opts.settingSources).toEqual([]);
     // An inherited key would win over the login: it is only passed on the fallback.
     expect((opts.env as Record<string, string>).ANTHROPIC_API_KEY).toBeUndefined();
-    expect((opts.env as Record<string, string>).CLAUDE_CODE_MAX_OUTPUT_TOKENS).toBe('50');
+    // A 50-token cap made Haiku 5.5 fail whenever it thought before answering (QA of PR #378).
+    expect((opts.env as Record<string, string>).CLAUDE_CODE_MAX_OUTPUT_TOKENS).toBeUndefined();
+    expect(h.calls[0]!.prompt).toMatch(/<conversation>[\s\S]*q[\s\S]*<\/conversation>/);
   });
 
   it('falls back to the API key when Claude Code has no login', async () => {
@@ -120,7 +132,7 @@ describe('generateTitle', () => {
     await expect(generateTitle(h.query, [{ role: 'user', text: 'q' }])).rejects.toThrow(/vide/);
   });
 
-  it('options disable thinking so 50 output tokens are enough', () => {
+  it('options disable tools, MCP and thinking', () => {
     expect(titleSdkOptions().thinking).toEqual({ type: 'disabled' });
   });
 });
