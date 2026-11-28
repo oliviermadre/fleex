@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { QueryFn, QueryHandle, SdkMessage } from '../src/agent-turn.ts';
 import { SessionStore, DEFAULT_TITLE, type SessionData } from '../src/sessions.ts';
-import { buildTitleInput, cleanTitle, generateTitle, titleSdkOptions, Titler, TITLE_MODEL } from '../src/title.ts';
+import { buildTitleInput, cleanTitle, extractTitle, generateTitle, titleSdkOptions, Titler, TITLE_MODEL } from '../src/title.ts';
 
 let dir: string;
 beforeEach(() => {
@@ -65,6 +65,15 @@ describe('cleanTitle (RG10)', () => {
   });
 });
 
+describe('extractTitle', () => {
+  it('keeps the <title> and drops the <language>', () => {
+    expect(extractTitle('<language>French</language>\n<title>Livraisons fleex</title>')).toBe('Livraisons fleex');
+    expect(extractTitle('<language>English</language>\n<title>Open tickets')).toBe('Open tickets');
+    expect(extractTitle('<language>English</language> Open tickets').trim()).toBe('Open tickets');
+    expect(extractTitle('Livraisons fleex')).toBe('Livraisons fleex');
+  });
+});
+
 describe('buildTitleInput (RG8)', () => {
   it('sends only user and assistant texts — a tool output could leak secrets and drown the subject', () => {
     const input = buildTitleInput([
@@ -112,8 +121,8 @@ describe('generateTitle', () => {
   });
 
   it('falls back to the API key when Claude Code has no login', async () => {
-    const h = haiku(authFail, answer('Titre'));
-    expect(await generateTitle(h.query, [{ role: 'user', text: 'q' }], { apiKey: 'sk-x' })).toBe('Titre');
+    const h = haiku(authFail, answer('Statuts des commandes'));
+    expect(await generateTitle(h.query, [{ role: 'user', text: 'q' }], { apiKey: 'sk-x' })).toBe('Statuts des commandes');
     expect((h.calls[1]!.options.env as Record<string, string>).ANTHROPIC_API_KEY).toBe('sk-x');
   });
 
@@ -130,6 +139,35 @@ describe('generateTitle', () => {
   it('treats an empty answer as a failure', async () => {
     const h = haiku(answer('  '));
     await expect(generateTitle(h.query, [{ role: 'user', text: 'q' }])).rejects.toThrow(/vide/);
+  });
+
+  // QA of PR #378: an English conversation ending with "Should I start the stack?" got the title "no".
+  const endsWithQuestion = [
+    { role: 'user' as const, text: 'list my open tickets on the QA board' },
+    { role: 'assistant' as const, text: "The stack isn't running. Should I start the stack and retry the listing?" },
+  ];
+
+  it('asks again when Haiku answers the conversation instead of titling it', async () => {
+    const h = haiku(answer('no'), answer('QA board open tickets'));
+    expect(await generateTitle(h.query, endsWithQuestion)).toBe('QA board open tickets');
+    expect(h.calls).toHaveLength(2);
+  });
+
+  it('never saves a one-word reply as a title: it is a failure, so the auto title retries next turn', async () => {
+    const h = haiku(answer('no'), answer('Yes.'));
+    await expect(generateTitle(h.query, endsWithQuestion)).rejects.toThrow(/pas un titre.*Yes/);
+    expect(h.calls).toHaveLength(2);
+  });
+
+  it('has Haiku name the user\'s language before the title, with no language named in the instructions (an English chat got a French title)', async () => {
+    const h = haiku(answer('<language>English</language>\n<title>QA board open tickets</title>'));
+    expect(await generateTitle(h.query, endsWithQuestion)).toBe('QA board open tickets');
+    const { prompt, options } = h.calls[0]!;
+    expect(prompt).toMatch(/Do not answer the conversation/);
+    expect(prompt).toMatch(/<language>…<\/language>\n<title>…<\/title>/);
+    expect(prompt).not.toMatch(/Utilisateur/);
+    // Even an example such as "French conversation → French title" biased English chats to French.
+    expect(`${prompt}\n${String(options.systemPrompt)}`.replace(/User: list my open tickets[\s\S]*?<\/conversation>/, '')).not.toMatch(/french|français/i);
   });
 
   it('options disable tools, MCP and thinking', () => {
@@ -208,7 +246,7 @@ describe('Titler', () => {
 
   it('runs one generation at a time and flags it in the list (CA9)', async () => {
     let release!: () => void;
-    const { store, h, titler } = setup(() => new Promise((r) => (release = () => r(answer('Unique')))));
+    const { store, h, titler } = setup(() => new Promise((r) => (release = () => r(answer('Titre unique')))));
     const s = answered(store);
     const first = titler.generate(s.id);
     expect(store.list()[0]!.titleGenerating).toBe(true);
@@ -221,7 +259,7 @@ describe('Titler', () => {
 
   it('a rename during the generation wins (CA4)', async () => {
     let release!: () => void;
-    const { store, titler } = setup(() => new Promise((r) => (release = () => r(answer('Haiku')))));
+    const { store, titler } = setup(() => new Promise((r) => (release = () => r(answer('Titre de Haiku')))));
     const s = answered(store);
     const pending = titler.afterTurn(s);
     titler.cancel(s.id);
@@ -234,7 +272,7 @@ describe('Titler', () => {
 
   it('a delete during the generation does not recreate the session file (CA11)', async () => {
     let release!: () => void;
-    const { store, titler } = setup(() => new Promise((r) => (release = () => r(answer('Haiku')))));
+    const { store, titler } = setup(() => new Promise((r) => (release = () => r(answer('Titre de Haiku')))));
     const s = answered(store);
     const pending = titler.generate(s.id);
     titler.cancel(s.id);

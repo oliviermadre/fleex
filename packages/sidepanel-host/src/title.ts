@@ -18,16 +18,31 @@ const MAX_TITLE_CHARS = 60;
 /** Half of the 12 000 characters of conversation sent to Haiku (RG8). */
 const HALF_INPUT_CHARS = 6_000;
 
+// In English and without naming any language: French instructions, or even a "French
+// conversation → French title" example, pulled titles of English conversations into French
+// (QA of PR #378). Naming the user's language before the title fixes it.
 const SYSTEM_PROMPT = [
-  "Tu donnes un titre à une conversation entre un utilisateur et un assistant.",
-  'Réponds uniquement par le titre : 3 à 8 mots, dans la langue de la conversation, qui disent son sujet.',
-  'Pas de guillemets, pas d\'emoji, pas de point final, majuscule seulement au premier mot.',
-  'Pas de préambule comme « Titre : » : ta réponse entière est le titre.',
+  'You write the title of a conversation between a user and an assistant.',
+  'You are not a participant: never answer, continue or comment on the conversation, even when it ends with a question.',
+  'The title is in the language the user writes in, and says what the conversation is about in 3 to 8 words.',
+  'No quotes, no emoji, no final period, capital letter on the first word only.',
 ].join('\n');
 
-/** The conversation goes in tags, the instruction after it: Haiku otherwise answers with a preamble. */
+/**
+ * The conversation goes in tags, the instruction after it: Haiku otherwise answers with a
+ * preamble, or answers the conversation's last question (a title "no" in QA).
+ */
 function titlePrompt(input: string): string {
-  return `<conversation>\n${input}\n</conversation>\n\nDonne uniquement le titre de cette conversation, sans préambule ni guillemets.`;
+  return [
+    `<conversation>\n${input}\n</conversation>`,
+    'Do not answer the conversation. First name the language the user writes in, then give the title in that language, exactly in this format:',
+    '<language>…</language>\n<title>…</title>',
+  ].join('\n\n');
+}
+
+/** The `<title>` of the answer; the whole answer when Haiku forgot the tags. */
+export function extractTitle(raw: string): string {
+  return raw.match(/<title>([\s\S]*?)(?:<\/title>|$)/i)?.[1] ?? raw.replace(/<language>[\s\S]*?<\/language>/i, '');
 }
 
 /** Text inside the first pair of quotes, when the answer quotes its title. */
@@ -40,7 +55,7 @@ const AUTH_RE = /invalid api key|please run \/login|not logged in|authentication
 /** User and Assistant texts only (no tools, artefacts or notices), capped to 12 000 characters (RG8). */
 export function buildTitleInput(transcript: TranscriptItem[]): string {
   const text = transcript
-    .flatMap((i) => ('role' in i && i.text.trim() ? [`${i.role === 'user' ? 'Utilisateur' : 'Assistant'} : ${i.text.trim()}`] : []))
+    .flatMap((i) => ('role' in i && i.text.trim() ? [`${i.role === 'user' ? 'User' : 'Assistant'}: ${i.text.trim()}`] : []))
     .join('\n\n');
   if (text.length <= HALF_INPUT_CHARS * 2) return text;
   return `${text.slice(0, HALF_INPUT_CHARS)}\n[…]\n${text.slice(-HALF_INPUT_CHARS)}`;
@@ -88,9 +103,9 @@ export function titleSdkOptions(apiKey?: string): Record<string, unknown> {
 }
 
 /** One Haiku call. Resolves to the raw answer; throws `TitleError` (auth flagged) otherwise. */
-async function askHaiku(query: QueryFn, input: string, apiKey: string | undefined, timeoutMs: number): Promise<string> {
+async function askHaiku(query: QueryFn, prompt: string, apiKey: string | undefined, timeoutMs: number): Promise<string> {
   const abort = new AbortController();
-  const q = query({ prompt: titlePrompt(input), options: { ...titleSdkOptions(apiKey), abortController: abort } });
+  const q = query({ prompt, options: { ...titleSdkOptions(apiKey), abortController: abort } });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
@@ -127,6 +142,11 @@ async function askHaiku(query: QueryFn, input: string, apiKey: string | undefine
   }
 }
 
+/** Fewer words than this is not a title but a reply to the conversation ("no", "Sure"). */
+const MIN_TITLE_WORDS = 2;
+/** Haiku is asked again once when its answer is not a title. */
+const MAX_ATTEMPTS = 2;
+
 /** A title for this transcript: login first, then the API key on an auth failure. */
 export async function generateTitle(
   query: QueryFn,
@@ -135,18 +155,25 @@ export async function generateTitle(
 ): Promise<string> {
   const input = buildTitleInput(transcript);
   if (!input) throw new TitleError('conversation vide');
+  const prompt = titlePrompt(input);
   const timeoutMs = opts.timeoutMs ?? TITLE_TIMEOUT_MS;
-  let raw: string;
-  try {
-    raw = await askHaiku(query, input, undefined, timeoutMs);
-  } catch (e) {
-    if (!(e instanceof TitleError) || !e.auth) throw e;
-    if (!opts.apiKey) throw new TitleError('aucun login Claude Code ni ANTHROPIC_API_KEY', true);
-    raw = await askHaiku(query, input, opts.apiKey, timeoutMs);
+  let apiKey: string | undefined;
+  let rejected = '';
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    let raw: string;
+    try {
+      raw = await askHaiku(query, prompt, apiKey, timeoutMs);
+    } catch (e) {
+      if (!(e instanceof TitleError) || !e.auth || apiKey) throw e;
+      if (!opts.apiKey) throw new TitleError('aucun login Claude Code ni ANTHROPIC_API_KEY', true);
+      apiKey = opts.apiKey;
+      raw = await askHaiku(query, prompt, apiKey, timeoutMs);
+    }
+    const title = cleanTitle(extractTitle(raw));
+    if (title.split(/\s+/u).filter(Boolean).length >= MIN_TITLE_WORDS) return title;
+    rejected = title;
   }
-  const title = cleanTitle(raw);
-  if (!title) throw new TitleError('réponse vide');
-  return title;
+  throw new TitleError(rejected ? `réponse qui n'est pas un titre : « ${rejected} »` : 'réponse vide');
 }
 
 export interface TitlerDeps {
