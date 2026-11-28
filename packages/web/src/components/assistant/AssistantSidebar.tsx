@@ -42,6 +42,7 @@ export function AssistantSidebar() {
   const openSession = useAssistantStore((s) => s.openSession);
   const deleteSession = useAssistantStore((s) => s.deleteSession);
   const renameSession = useAssistantStore((s) => s.renameSession);
+  const generateTitle = useAssistantStore((s) => s.generateTitle);
 
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
@@ -161,6 +162,29 @@ export function AssistantSidebar() {
                   {s.workspace ? ` · ${s.workspace}` : ''}
                 </p>
               </div>
+              {/* Generate a title with Haiku (not on an empty conversation) */}
+              {s.messageCount > 0 && (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!s.titleGenerating) generateTitle(s.id);
+                  }}
+                  disabled={s.titleGenerating}
+                  className={cn(
+                    'shrink-0 rounded p-1 text-[var(--theme-text-faint)]',
+                    s.titleGenerating
+                      ? 'block animate-pulse cursor-default text-[var(--theme-accent)]'
+                      : 'hidden hover:text-[var(--theme-text-secondary)] group-hover:block',
+                  )}
+                  title="Générer un titre"
+                  aria-label="Générer un titre"
+                >
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round">
+                    <path d="M7 1.5l1.3 3.7L12 6.5l-3.7 1.3L7 11.5 5.7 7.8 2 6.5l3.7-1.3L7 1.5z" />
+                    <path d="M12.5 10l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6.6-1.4z" />
+                  </svg>
+                </button>
+              )}
               {/* Rename */}
               <button
                 onClick={(e) => {

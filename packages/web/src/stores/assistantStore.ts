@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { useSettingsStore } from './settingsStore';
+import { toast } from '../lib/toast';
 
 /**
  * Shared client for the Fleex assistant companion (packages/sidepanel-host) —
@@ -33,6 +34,8 @@ export interface AssistantSession {
   outsideWritesAllowed?: boolean;
   /** A conversation from before the SDK, not resumed yet. */
   legacy?: boolean;
+  /** Haiku is writing this conversation's title (✨ pulses, disabled). */
+  titleGenerating?: boolean;
 }
 
 export interface AssistantWorkspace {
@@ -179,6 +182,8 @@ interface AssistantState {
   openSession: (id: string, prompt?: string) => void;
   deleteSession: (id: string) => void;
   renameSession: (id: string, title: string) => void;
+  /** ✨: ask Haiku 5.5 for a title (the new one arrives with the session list). */
+  generateTitle: (id: string) => void;
   setModel: (id: string, model: string | undefined) => void;
   sendUser: (text: string) => void;
   /** `always` also lets every later outside write of this conversation through. */
@@ -425,6 +430,9 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
         // A confirmation never outlives its turn: Stop or the end refused it.
         if (sessionId) set((s) => ({ confirmReqs: s.confirmReqs.filter((r) => r.sessionId !== sessionId) }));
         break;
+      case 'title_failed':
+        toast.error('Titre non généré', { detail: (msg.message as string) || undefined });
+        break;
       case 'error':
         if (!sessionId || sessionId === get().activeId) {
           set({ errorMsg: msg.message as string });
@@ -543,6 +551,10 @@ export const useAssistantStore = create<AssistantState>((set, get) => {
       const trimmed = title.trim();
       if (!trimmed) return;
       sendMsg({ type: 'rename_session', id, title: trimmed });
+    },
+
+    generateTitle: (id) => {
+      sendMsg({ type: 'generate_title', id });
     },
 
     setModel: (id, model) => {

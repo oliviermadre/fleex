@@ -39,6 +39,7 @@ import { allWorkspacesRoots, removeWorkDir, workspacesRootFor } from './work-dir
 import { deliverableTypeFor, lastCitedTicket } from './artifacts.ts';
 import { attachDeliverable, createRunCli, listTickets } from './fleex-cli.ts';
 import { isAllowedOrigin, LISTEN_HOSTNAME } from './origin.ts';
+import { Titler } from './title.ts';
 
 export const DEFAULT_MODEL = 'claude-opus-5';
 
@@ -146,6 +147,14 @@ function broadcastEvent(sessionId: string, event: ClientEvent): void {
   }
 }
 
+const titler = new Titler({
+  store,
+  query: sdkQuery as unknown as QueryFn,
+  apiKey: () => process.env.ANTHROPIC_API_KEY || undefined,
+  sessionsChanged: broadcastSessions,
+  log: (m) => process.stderr.write(`fleex-sidepanel-host: ${m}\n`),
+});
+
 const runner = new Runner({
   store,
   query: sdkQuery as unknown as QueryFn,
@@ -159,7 +168,11 @@ const runner = new Runner({
   apiKey: () => process.env.ANTHROPIC_API_KEY || undefined,
   log: (m) => process.stderr.write(`fleex-sidepanel-host: ${m}\n`),
   // When this conversation goes quiet, offer it to the workspace's memory.
-  onTurnEnd: (session) => scheduleRemember(session, (msg, meta) => console.log(msg, meta ?? '')),
+  onTurnEnd: (session) => {
+    scheduleRemember(session, (msg, meta) => console.log(msg, meta ?? ''));
+    // Name the conversation once the Assistant has answered (in the background).
+    void titler.afterTurn(session);
+  },
 });
 
 /** Open a file or reveal a folder with the machine's default app (desktop / local web only). */
@@ -178,6 +191,7 @@ async function deleteConversation(id: string): Promise<void> {
   const s = store.get(id);
   await runner.forget(id);
   cancelRemember(id);
+  titler.cancel(id);
   const workDir = s?.workDir;
   store.delete(id);
   if (workDir) {
@@ -294,9 +308,21 @@ Bun.serve<WsData>({
           const id = asString(msg.id);
           const title = asString(msg.title);
           if (id && title !== undefined) {
+            // A rename during a generation wins over Haiku's answer.
+            titler.cancel(id);
             store.rename(id, title);
             broadcastSessions();
           }
+          break;
+        }
+        case 'generate_title': {
+          // The ✨ button. Success reaches every client through `sessions`;
+          // a failure is told to the one that asked.
+          const id = asString(msg.id);
+          if (!id) break;
+          void titler.generate(id).then((out) => {
+            if (!out.ok && !out.skipped) send(ws, { type: 'title_failed', id, message: out.reason });
+          });
           break;
         }
         case 'delete_session': {
