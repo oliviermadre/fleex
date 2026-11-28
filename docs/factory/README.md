@@ -189,3 +189,33 @@ vue Work comme lieu de travail manuel quand les tickets sont dans la Factory. Ve
 
 Ce que la maquette ne montre pas : le mode build, les calques et les réglages du HUD (dessinés, inertes), et les panneaux de
 Work autres que Context, Diff, Docs et Todo. Le floor est une seule ligne, sans déplacement de caméra.
+
+## Mobile : le poste de garde
+
+Troisième maquette, [`mobile.html`](./mobile.html) (un seul fichier, données simulées, même enveloppe que `workbench.html`).
+Elle répond à une question : que devient la Factory sur un téléphone. Elle ne rétrécit pas la page du bureau. Deuxième
+version, resserrée sur l'urgence : suivre les tickets, les résoudre, en créer un, en faire venir un de Fleex. Rien ne se
+construit sur téléphone.
+
+- **Tickets, l'accueil.** « Needs you » est la liste de `needs.ts`, la plus ancienne d'abord, chaque carte avec ses boutons :
+  les issues d'un gate, les réponses fermées d'un agent, « Run again » ou « Leave as… » (une issue de la station) pour un
+  ticket mis de côté ou un run échoué, « Release » pour une zone. « All tickets » range tous les tickets du plan par
+  machine, dans l'ordre du flux, avec une recherche et « Release all » sur une zone. Chaque geste s'annule pendant cinq
+  secondes.
+- **Un ticket, en plein écran** (la barre disparaît, comme dans Fleex mobile) : une vignette du plan dit où il se trouve, son
+  fil, et au pied ce que l'usine attend, avec la raison facultative d'un gate, la réponse libre à une question, « Set aside »
+  sur un ticket qui tourne, « Take » et « Take back from Factory ».
+- **« + »** au centre de la barre : « New ticket » (le ticket naît à un desk et part aussitôt) ou « From Fleex » (chercher un
+  ticket de Fleex, « Send » : il attend dans Inbound).
+- **Map.** Le plan, lu plus que manipulé : un doigt déplace, deux doigts zooment ; de loin une station est sa couleur, son
+  feu et un compte, de près ses places et ses tickets. « Next » emmène la vue au ticket suivant. Toucher une machine ouvre sa
+  feuille (une zone y liste ses tickets, avec « Release »). **Déplacer un ticket** ne se fait pas en glissant : « Take », les
+  machines qui peuvent le recevoir s'allument, un toucher choisit, un autre confirme.
+
+**Implémentée** dans `packages/web/src/factory/mobile/` (mode à part, Tickets · + · Map) : voir « On a phone » dans
+`packages/server/src/factory/README.md`. La maquette reste l'intention visuelle ; l'app suit les primitives du mobile
+(`MobileSheet`, l'en-tête commun, le toast unique).
+
+La page liste le périmètre avec la route de chaque geste : aucune n'est à ajouter côté serveur. Un choix reste à trancher (la
+Factory comme mode à part ou comme onglet de Fleex) ; il change le téléphone de la maquette. Reportés à plus tard : l'arrêt
+d'urgence et les limites, l'interrupteur d'une station, la ligne pour parler, les calques, les items, les notifications.
