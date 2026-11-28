@@ -55,6 +55,8 @@ export interface FactoryModuleDeps {
   postComment: PostCommentUseCase;
   eventBus: EventBus;
   /** What a script station needs of the machine: a shell, and where a ticket's workspace and worktrees are. Without it script stations cannot run. */
+  /** What a Set gantry's repository lines do: link one (with its worktree) or unlink one (and remove its worktree). Without it they write nothing. */
+  repos?: { link(ticketId: string, ref: string): Promise<unknown>; unlink(ticketId: string, ref: string): Promise<unknown> };
   host?: { shell: Shell; exists(path: string): Promise<boolean>; workspacePath(workspaceId: string): string; workspaceRepoPath(workspaceId: string, repoName: string): string };
   logger: { warn(msg: string, meta?: Record<string, unknown>): void; info(msg: string, meta?: Record<string, unknown>): void };
   /** What reads the mailbox for the Gmail intakes (gogcli today). Without it they say they cannot be pulled. */
@@ -137,13 +139,20 @@ export class FactoryModule {
         if (!entity) return null;
         const t = entity.toDTO();
         if (t.archivedAt) return null;
-        return { id: t.id, displayId: t.displayId, title: t.title, type: t.type ?? '', priority: t.priority ?? '', status: t.status, tags: t.tags ?? [], boardId: t.boardId, complexity: t.complexity ?? null, favorite: t.favorite === true, blocked: t.blocked === true };
+        return { id: t.id, displayId: t.displayId, title: t.title, type: t.type ?? '', priority: t.priority ?? '', status: t.status, tags: t.tags ?? [], boardId: t.boardId, complexity: t.complexity ?? null, favorite: t.favorite === true, blocked: t.blocked === true,
+          repos: (t.links ?? []).filter((l) => l.type === 'repository').map((l) => l.ref) };
       },
       setStatus: async (ticketId: string, status: TicketStatus) => {
         await deps.applyTicketMutation.execute({ ticketId, move: { status }, actor: { actorType: 'agent', actorName: 'Factory' } });
       },
       /* by the ordinary path, as any automation would: a status is a move, the rest are fields */
       applyChange: async (ticketId, change) => {
+        /* repositories first, each with its worktree, as when they are linked from the page */
+        if (change.repos && deps.repos) {
+          for (const ref of change.repos.add) await deps.repos.link(ticketId, ref);
+          for (const ref of change.repos.remove) await deps.repos.unlink(ticketId, ref);
+        }
+        if (!change.status && !Object.keys(change.fields).length) return;
         await deps.applyTicketMutation.execute({
           ticketId, ...(change.status ? { move: { status: change.status } } : {}),
           ...(Object.keys(change.fields).length ? { fields: change.fields as NonNullable<Parameters<typeof deps.applyTicketMutation.execute>[0]['fields']> } : {}),
@@ -165,6 +174,13 @@ export class FactoryModule {
         const body = `**${gate}: ${outcome}**${reason ? `\n\n${reason.replace(/@(?=[\w-]+:?)/g, '@\u200b')}` : ''}`;
         const { comment } = await deps.postComment.execute({ ticketId, authorType: 'user', authorName, body, visibility: 'public' });
         deps.eventBus.emit({ type: 'comment.posted', commentId: comment.id, ticketId, authorType: 'user', authorName, createdMentions: [], occurredAt: new Date() });
+      },
+      recordDispatch: async (ticketId, station, lane, why) => {
+        const authorName = `Factory → ${station}`;
+        const body = `**${station} → ${lane}**${why ? ` · ${why}` : ''}`;
+        const { comment } = await deps.postComment.execute({ ticketId, authorType: 'agent', authorName, body });
+        /* no created mentions: the floor routes the ticket, a comment must not start agents */
+        deps.eventBus.emit({ type: 'comment.posted', commentId: comment.id, ticketId, authorType: 'agent', authorName, createdMentions: [], occurredAt: new Date() });
       },
     });
     this.mail = deps.mail ?? null;

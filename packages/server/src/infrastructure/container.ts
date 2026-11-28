@@ -1,4 +1,5 @@
 import { createFactoryModule } from '../factory/factory.module.js';
+import { linkRepository, unlinkRepository, type RepoLinkDeps } from './ticket-repo-links.js';
 import { GogMailSource } from './google/gog-mail.source.js';
 import { hostname } from 'node:os';
 import { existsSync, realpathSync } from 'node:fs';
@@ -475,12 +476,18 @@ export async function createContainer() {
   const createTicket = new CreateTicketUseCase(ticketStore_, eventBus);
   const applyTicketMutation = new ApplyTicketMutationUseCase(ticketStore_, eventBus);
 
+  const repoLinks: RepoLinkDeps = { ticketStore: ticketStore_, resolver, git, createWorktree: createWorktreeUC, repositoryCache, githubGraphql, eventBus, logger };
   // Experimental Factory (src/factory), behind `factoryEnabled`. Null where the storage driver has no factory tables.
   const factory = createFactoryModule({
     store: factoryStore, config, ticketStore: ticketStore_, skillStore, personaStore: personaStore_, agentEventStore: agentEventStore_,
     executeAgent, runPanel, applyTicketMutation, submitDeliverable, postComment, eventBus, logger,
     /* the Gmail intakes read the mailbox through gogcli, as the agenda reads the calendar */
     mail: new GogMailSource({ logger }),
+    /* a Set gantry's repository lines: linked as from the page, with the worktree */
+    repos: {
+      link: (ticketId, ref) => linkRepository(repoLinks, ticketId, ref),
+      unlink: (ticketId, ref) => unlinkRepository(repoLinks, ticketId, ref),
+    },
     /* script stations: the host's shell, and where a ticket's workspace and worktrees are */
     host: {
       shell: (command, options) => shellExecFn(command, { cwd: options.cwd, timeout: options.timeoutMs }),

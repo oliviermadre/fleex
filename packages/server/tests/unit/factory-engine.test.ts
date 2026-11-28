@@ -65,6 +65,7 @@ let statuses: [string, string][];
 let pending: { station: string; ticketId: string; resolve: (r: StationRunResult) => void; started: (executionId: string) => void; item?: ItemRunTarget }[];
 let cancelled: string[];
 let decisions: [string, string, string, string][];
+let dispatched: [string, string, string, string][];
 let clock: number;
 /** What gantries wrote on tickets, and how the write behaves: at once, held until released, or failing. */
 let changes: [string, TicketChange][];
@@ -92,16 +93,18 @@ async function boot(machines: MachineSpec[], w = 30, h = 12, timing: { armSwing?
       if (writes.fail) throw new Error('database is away');
       changes.push([id, change]);
       const was = infos.get(id)!;
-      infos.set(id, { ...was, ...(change.status ? { status: change.status } : {}), ...change.fields } as FactoryTicketInfo);
+      const repos = change.repos ? [...(was.repos ?? []).filter((r) => !change.repos!.remove.includes(r)), ...change.repos.add] : was.repos;
+      infos.set(id, { ...was, ...(change.status ? { status: change.status } : {}), ...change.fields, ...(repos ? { repos } : {}) } as FactoryTicketInfo);
     },
     recordDecision: async (ticketId, gate, outcome, reason) => { decisions.push([ticketId, gate, outcome, reason]); },
+    recordDispatch: async (ticketId, st, lane, why) => { dispatched.push([ticketId, st, lane, why]); },
   });
   await engine.init();
   await engine.setLayout(layout);
 }
 
 beforeEach(() => {
-  store = new MemoryStore(); infos = new Map(); statuses = []; pending = []; cancelled = []; decisions = []; changes = []; writes = { hold: false, fail: false, release: [] }; clock = Date.parse('2026-11-15T10:00:00.000Z');
+  store = new MemoryStore(); infos = new Map(); statuses = []; pending = []; cancelled = []; decisions = []; dispatched = []; changes = []; writes = { hold: false, fail: false, release: [] }; clock = Date.parse('2026-11-15T10:00:00.000Z');
   for (const id of ['a', 'b', 'c']) infos.set(id, info(id));
 });
 
@@ -648,6 +651,78 @@ describe('FactoryEngine', () => {
     await run(2);
     expect(statuses).toEqual([['a', 'doing']]);
     expect(where('a')).toBe('z:zone');
+  });
+
+  describe('a dispatch station', () => {
+    const rules = [
+      { when: [{ field: 'outcome', op: 'is', values: ['unsure'] }], to: 'human' },
+      { when: [{ field: 'complexity', op: 'lte', values: ['2'] }, { field: 'tag', op: 'is_not', values: ['needs:design'] }], to: 'direct' },
+      { when: [{ field: 'tag', op: 'is', values: ['needs:design'] }], to: 'design' },
+      { when: [{ field: 'complexity', op: 'gte', values: ['13'] }], to: 'product' },
+    ] as { when: ArmCondition[]; to: string }[];
+    const floor = () => [
+      station('dispatch', 1, 1, { exec: 'dispatch', rules, fallback: 'spec', h: 5 } as Partial<StationSpec>),
+      arm('to-direct', 4, 1, 0, 'outcome', ['direct']), zone('direct', 5, 0),
+      arm('to-design', 4, 2, 0, 'outcome', ['design']), zone('design', 5, 2),
+      arm('to-spec', 4, 4, 0, 'outcome', ['spec']), zone('spec', 5, 4),
+      arm('to-human', 2, 6, 1, 'outcome', ['human']), zone('human', 1, 7),
+    ];
+
+    it('takes its ways out from its table, then its fallback', () => {
+      const out = normaliseLayout({ w: 20, h: 20, machines: [station('d', 1, 1, { exec: 'dispatch', rules: [...rules, { when: [], to: '' }, { when: [], to: 'question' }], outcomes: ['x'] } as Partial<StationSpec>)] });
+      const d = out.machines[0] as StationSpec;
+      expect(d.outcomes).toEqual(['human', 'direct', 'design', 'product', 'triage']);
+      expect(d.rules).toHaveLength(4);                    // a rule with no lane, or on the reserved outcome, is dropped
+      expect(d.fallback).toBe('triage');
+    });
+
+    it('sends a ticket to the lane of the first rule that holds, runs nothing, and says why in the thread', async () => {
+      infos.set('a', info('a', { complexity: '1' }));
+      infos.set('b', info('b', { complexity: '1', tags: ['needs:design'] }));
+      infos.set('c', info('c', { complexity: '5' }));
+      await boot(floor());
+      for (const id of ['a', 'b', 'c']) await engine.transfer(id, { machineId: 'dispatch' });
+      await run(4);
+      expect(pending).toHaveLength(0);
+      expect(where('a')).toBe('direct:zone');
+      expect(where('b')).toBe('design:zone');
+      expect(where('c')).toBe('spec:zone');               // no rule held: the fallback
+      const runs = [...store.runs.values()].filter((r) => r.executor === 'dispatch');
+      expect(runs.map((r) => [r.ticketId, r.status, r.outcome]).sort()).toEqual([['a', 'completed', 'direct'], ['b', 'completed', 'design'], ['c', 'completed', 'spec']]);
+      expect(dispatched.find((d) => d[0] === 'a')).toEqual(['a', 'dispatch', 'direct', 'rule 2: complexity ≤ 2, tag is not needs:design']);
+      expect(dispatched.find((d) => d[0] === 'c')?.[3]).toBe('no rule held: fallback');
+    });
+
+    it('decides on what the ticket is when it arrives, not on what the floor last read', async () => {
+      await boot(floor());
+      infos.set('a', info('a', { complexity: '21' }));   // written by the station before, no event yet
+      await engine.transfer('a', { machineId: 'dispatch' });
+      await run(1);
+      expect(dispatched[0]?.[2]).toBe('product');
+    });
+
+    it('reads what the station before concluded', async () => {
+      infos.set('a', info('a', { complexity: '1' }));
+      await boot([
+        station('qualify', 1, 1, { outcomes: ['qualified', 'unsure'] }), arm('q', 4, 2, 0), ...floor().map((m) => ({ ...m, x: m.x + 4 }) as MachineSpec),
+      ]);
+      await engine.transfer('a', { machineId: 'qualify' });
+      await run(0.3);
+      pending[0]!.resolve({ status: 'completed', outcome: 'unsure', executionId: 'e1', error: null });
+      await run(6);
+      expect(where('a')).toBe('human:zone');
+    });
+
+    it('with no rule, keeps what it takes and says it is not set up', async () => {
+      await boot([station('dispatch', 1, 1, { exec: 'dispatch' } as Partial<StationSpec>), arm('o', 4, 1, 0), zone('z', 5, 1)]);
+      await engine.transfer('a', { machineId: 'dispatch' });
+      await run(2);
+      expect(where('a')).toBe('dispatch:wait');
+      expect(engine.snapshot().tickets[0]?.note).toMatch(/not set up/);
+      await engine.setLayout({ w: 30, h: 12, machines: [station('dispatch', 1, 1, { exec: 'dispatch', rules: [{ when: [], to: 'go' }] } as Partial<StationSpec>), arm('o', 4, 1, 0, 'outcome', ['go']), zone('z', 5, 1)] });
+      await run(3);
+      expect(where('a')).toBe('z:zone');
+    });
   });
 
   it('a ticket rests a second in a station before an arm takes it out, however fast the station was', async () => {
@@ -1278,6 +1353,34 @@ describe('a Set gantry over a belt', () => {
     await boot([gantry('g', 0, 0, [inc]), belt('b2', 1, 0)]);
     for (let i = 0; i < 3; i++) { await engine.move('a', { machineId: 'g' }).catch(() => engine.transfer('a', { machineId: 'g' })); await run(2); }
     expect(info1().tags).toEqual(['passes:3']);
+  });
+
+  it('links and unlinks repositories, once each, and writes nothing else for them', async () => {
+    infos.set('a', info('a', { repos: ['acme/api', 'acme/legacy'] }));
+    await boot([belt('b1', 0, 0), gantry('g', 1, 0, [
+      { field: 'repo', op: 'add', value: 'acme/web' }, { field: 'repo', op: 'add', value: 'acme/api' },
+      { field: 'repo', op: 'remove', value: 'acme/legacy' }, { field: 'repo', op: 'add', value: 'acme/web' },
+    ]), belt('b2', 2, 0), belt('b3', 3, 0)]);
+    await engine.transfer('a', { machineId: 'b1' });
+    await run(3);
+    expect(where('a')).toBe('b3:belt');
+    expect(changes).toEqual([['a', { fields: {}, repos: { add: ['acme/web'], remove: ['acme/legacy'] } }]]);
+    expect(info1().repos).toEqual(['acme/api', 'acme/web']);
+  });
+
+  it('a ticket that has its repositories already goes under without a write', async () => {
+    infos.set('a', info('a', { repos: ['acme/web'] }));
+    await boot([belt('b1', 0, 0), gantry('g', 1, 0, [{ field: 'repo', op: 'add', value: 'acme/web' }, { field: 'repo', op: 'remove', value: 'acme/api' }]), belt('b2', 2, 0)]);
+    await engine.transfer('a', { machineId: 'b1' });
+    await run(2);
+    expect(changes).toEqual([]);
+  });
+
+  it('keeps a repository line only for an org/name and a known operation', () => {
+    const out = normaliseLayout({ w: 9, h: 9, machines: [
+      { ...belt('g', 0, 0), set: [{ field: 'repo', op: 'add', value: ' acme/web ' }, { field: 'repo', op: 'add', value: 'web' }, { field: 'repo', op: 'clone', value: 'acme/api' }, { field: 'repo', op: 'remove', value: 'acme/api' }] } as unknown as MachineSpec,
+    ] }).machines as (MachineSpec & { set?: SetOp[] })[];
+    expect(out[0]!.set).toEqual([{ field: 'repo', op: 'add', value: 'acme/web' }, { field: 'repo', op: 'remove', value: 'acme/api' }]);
   });
 
   it('keeps of a gantry the operations that can be applied, on belts only', () => {

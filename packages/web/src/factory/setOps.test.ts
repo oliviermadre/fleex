@@ -27,8 +27,8 @@ describe('what a Set gantry does, in words', () => {
     expect(plateLines(['a', 'b', 'c', 'd', 'e', 'f'], 12)).toHaveLength(6);
   });
 
-  it('every field has a finite list to choose from, except a tag', () => {
-    for (const f of SET_FIELDS) expect(choicesFor(f, boards) === null).toBe(f === 'tag');
+  it('every field has a finite list to choose from, except a tag and a repository', () => {
+    for (const f of SET_FIELDS) expect(choicesFor(f, boards) === null).toBe(f === 'tag' || f === 'repo');
     expect(choicesFor('board', boards)).toEqual([{ value: 'b1', label: 'Core product' }, { value: 'b2', label: 'Bugfix' }]);
     expect(blankOp('priority', boards)).toMatchObject({ field: 'priority' });
     expect(blankOp('tag', boards)).toEqual({ field: 'tag', op: 'add', value: '' });

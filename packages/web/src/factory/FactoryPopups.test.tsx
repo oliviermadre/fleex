@@ -296,23 +296,41 @@ describe('<FactoryMachinePopup/>', () => {
     expect(there.onOpenMachine).toHaveBeenCalledWith('go');
   });
 
-  it('sets up a gantry: the list of what it does to a ticket, saved once an operation is complete', () => {
+  it('sets up a gantry: its steps, a toolbox to add one, saved once a step is complete', () => {
     const g: MachineSpec = { id: 'g', kind: 'belt', x: 20, y: 1, w: 1, h: 1, dir: 0, set: [{ field: 'priority', value: 'high' }] };
     seed([], [dev, g]);
     const on = open('g'), popup = screen.getByRole('region', { name: 'Machine' });
     expect(popup.textContent).toContain('Set gantry');
-    expect((screen.getByLabelText('Priority to set') as HTMLSelectElement).value).toBe('high');
-    /* a tag operation has nothing to set at first: it is not saved until it has */
-    fireEvent.click(screen.getByRole('button', { name: 'Add an operation' }));
+    expect(within(screen.getByRole('radiogroup', { name: 'Priority to set' })).getByRole('radio', { checked: true }).textContent).toBe('high');
+    expect(popup.textContent).toContain('priority → high');                             // the plate, as it reads on the floor
+    /* a tag step has nothing to set at first: it is not saved until it has */
+    fireEvent.click(screen.getByRole('button', { name: 'Add Tag' }));
     expect(on.onPatch).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText('What to do with the tag'), { target: { value: 'inc' } });
-    const value = within(screen.getByRole('group', { name: 'Operation 2' })).getByRole('textbox');
+    const step = within(screen.getByRole('group', { name: 'Operation 2' }));
+    fireEvent.click(step.getByRole('radio', { name: 'add 1 to key' }));
+    const value = step.getByRole('textbox');
     fireEvent.change(value, { target: { value: 'passes' } }); fireEvent.blur(value);
     expect(on.onPatch).toHaveBeenLastCalledWith('g', { set: [{ field: 'priority', value: 'high' }, { field: 'tag', op: 'inc', value: 'passes' }] });
-    fireEvent.click(screen.getByRole('button', { name: 'Remove operation 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move operation 2 earlier' }));
+    expect(on.onPatch).toHaveBeenLastCalledWith('g', { set: [{ field: 'tag', op: 'inc', value: 'passes' }, { field: 'priority', value: 'high' }] });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove operation 2' }));
     expect(on.onPatch).toHaveBeenLastCalledWith('g', { set: [{ field: 'tag', op: 'inc', value: 'passes' }] });
     fireEvent.click(screen.getByRole('button', { name: 'Remove the gantry' }));
     expect(on.onPatch).toHaveBeenLastCalledWith('g', { set: undefined });
+  });
+
+  it('links and unlinks a repository from a gantry, picked among those Fleex knows', () => {
+    const g: MachineSpec = { id: 'g', kind: 'belt', x: 20, y: 1, w: 1, h: 1, dir: 0, set: [] };
+    seed([], [dev, g]);
+    useSettingsStore.setState((s) => ({ settings: { ...s.settings, resolvedRepositories: ['acme/api', 'acme/front'] } }) as never);
+    const on = open('g');
+    fireEvent.click(screen.getByRole('button', { name: 'Add Repository' }));
+    expect(on.onPatch).not.toHaveBeenCalled();                                            // no repository chosen yet
+    const step = within(screen.getByRole('group', { name: 'Operation 1' }));
+    fireEvent.change(step.getByLabelText('Repository'), { target: { value: 'acme/front' } });
+    expect(on.onPatch).toHaveBeenLastCalledWith('g', { set: [{ field: 'repo', op: 'add', value: 'acme/front' }] });
+    fireEvent.click(step.getByRole('radio', { name: 'unlink' }));
+    expect(on.onPatch).toHaveBeenLastCalledWith('g', { set: [{ field: 'repo', op: 'remove', value: 'acme/front' }] });
   });
 
   it('sets up a toll in one popup: what it sets, what it rejects, and to which side', () => {
@@ -323,9 +341,9 @@ describe('<FactoryMachinePopup/>', () => {
     expect(popup.textContent).toContain('Then rejects the ticket when');
     expect((within(screen.getByRole('group', { name: 'Operation 1' })).getByRole('textbox') as HTMLInputElement).value).toBe('passes');
     /* the two sides across the belt, and nothing else */
-    const out = screen.getByLabelText('Rejects to') as HTMLSelectElement;
-    expect([...out.options].map((o) => o.value)).toEqual(['1', '3']);
-    fireEvent.change(out, { target: { value: '3' } });
+    const out = screen.getByRole('radiogroup', { name: 'Rejects to' });
+    expect(within(out).getAllByRole('radio').map((r) => r.textContent?.slice(1, 6))).toEqual(['north', 'south']);
+    fireEvent.click(within(out).getByRole('radio', { name: /north/ }));
     expect(on.onPatch).toHaveBeenLastCalledWith('g', { toll: { when: [{ field: 'tagkey', op: 'gt', values: ['passes', '3'] }], out: 3 } });
     fireEvent.click(screen.getByRole('button', { name: 'Remove condition 1' }));
     expect(on.onPatch).toHaveBeenLastCalledWith('g', { toll: { when: [], out: 1 } });

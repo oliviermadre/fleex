@@ -96,6 +96,8 @@ const TOOLS: [Tool, string, string, string][] = [
   ['panel', 'N', 'Panel', 'A station that runs a panel of personas'],
   ['script', 'C', 'Script', 'A station that runs shell commands in the ticket\'s worktrees or its workspace'],
   ['gate', 'G', 'Gate', 'Waits for your decision; each outcome leaves by its own arm'],
+  ['qualify', '', 'Qualify', 'An agent station with instructions to qualify the ticket: repositories, complexity on history, needs'],
+  ['dispatch', '', 'Dispatch', 'Sends each ticket to a lane by rules on what it is; the first rule that holds wins'],
   ['native', 'T', 'Status', 'Sets a status on the ticket and lets it through'],
   ['zone', 'D', 'Zone', 'Tickets wait here until released'],
   ['exit', 'O', 'Exit', 'Hands the ticket back to Fleex, set to done or cancelled'],

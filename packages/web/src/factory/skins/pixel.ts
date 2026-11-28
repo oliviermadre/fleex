@@ -116,6 +116,7 @@ const ICONS: Record<string, readonly string[]> = {
   skill: ['....XX.', '...X..X', '...X.X.', '..X.X..', '.X.X...', 'X.X....', 'XX.....'],
   panel: ['XX...XX', 'XX...XX', '.......', '..XXX..', '..XXX..', '.......', 'XXXXXXX'],
   script: ['XXXXXXX', 'X.....X', 'X.X...X', 'X..X..X', 'X.X.XXX', 'X.....X', 'XXXXXXX'],
+  dispatch: ['....XXX', '...X...', '...X...', 'XXXXXXX', '...X...', '...X...', '....XXX'],
   human_gate: ['XXXXXXX', 'X.....X', 'X....XX', 'XX..X.X', 'X.XX..X', '.X...X.', '..XXX..'],
 };
 /**

@@ -7,12 +7,19 @@ import { TICKET_COMPLEXITIES, TICKET_PRIORITIES, TICKET_TYPE_LABELS, TICKET_TYPE
 import { tagKey, type TagOp } from './tags';
 
 export type SetField = 'status' | 'priority' | 'type' | 'complexity' | 'board' | 'favorite' | 'blocked';
-export type SetOp = { field: SetField; value: string } | { field: 'tag'; op: TagOp; value: string };
-export type AnyField = SetField | 'tag';
+export type RepoOp = 'add' | 'remove';
+export const REPO_OPS: readonly RepoOp[] = ['add', 'remove'];
+export type SetOp = { field: SetField; value: string } | { field: 'tag'; op: TagOp; value: string } | { field: 'repo'; op: RepoOp; value: string };
+export type AnyField = SetField | 'tag' | 'repo';
+/** A repository as a ticket links it, `org/name`: what the engine keeps of a repository line. */
+export const isRepoRef = (v: string): boolean => /^[\w.-]+\/[\w.-]+$/.test(v) && v.length <= 140;
 
 export const NO_VALUE = 'none';
-export const SET_FIELDS: readonly AnyField[] = ['status', 'priority', 'type', 'complexity', 'board', 'favorite', 'blocked', 'tag'];
-export const SET_FIELD_LABEL: Record<AnyField, string> = { status: 'Status', priority: 'Priority', type: 'Type', complexity: 'Complexity', board: 'Board', favorite: 'Favourite', blocked: 'Blocked', tag: 'Tag' };
+export const SET_FIELDS: readonly AnyField[] = ['status', 'priority', 'type', 'complexity', 'board', 'repo', 'tag', 'favorite', 'blocked'];
+export const SET_FIELD_LABEL: Record<AnyField, string> = { status: 'Status', priority: 'Priority', type: 'Type', complexity: 'Complexity', board: 'Board', favorite: 'Favourite', blocked: 'Blocked', tag: 'Tag', repo: 'Repository' };
+/** The icon of each field, on its tile in the gantry's console. */
+export const SET_FIELD_ICON: Record<AnyField, string> = { status: 'status', priority: 'priority', type: 'ticket', complexity: 'numbers', board: 'layers', favorite: 'star', blocked: 'stop', tag: 'tag', repo: 'repo' };
+export const REPO_OP_LABEL: Record<RepoOp, string> = { add: 'link', remove: 'unlink' };
 export const TAG_OP_LABEL: Record<TagOp, string> = { add: 'add', remove: 'remove', set: 'set key:value', inc: 'add 1 to key', clear: 'remove key' };
 export const TAG_OP_HINT: Record<TagOp, string> = { add: 'a tag', remove: 'a tag', set: 'key:value', inc: 'key', clear: 'key' };
 
@@ -33,10 +40,11 @@ export function choicesFor(field: AnyField, boards: readonly { id: string; name:
 /** A new operation on a field, ready to be filled in. */
 export function blankOp(field: AnyField, boards: readonly { id: string; name: string }[]): SetOp {
   if (field === 'tag') return { field: 'tag', op: 'add', value: '' };
+  if (field === 'repo') return { field: 'repo', op: 'add', value: '' };
   return { field, value: choicesFor(field, boards)?.[0]?.value ?? '' };
 }
-/** An operation the engine would drop: it has nothing to set yet, or a `key:value` that is not one. */
-export const incompleteOp = (o: SetOp): boolean => !o.value.trim() || (o.field === 'tag' && o.op === 'set' && tagKey(o.value.trim()) === null);
+/** An operation the engine would drop: it has nothing to set yet, a `key:value` that is not one, a repository that is not `org/name`. */
+export const incompleteOp = (o: SetOp): boolean => !o.value.trim() || (o.field === 'tag' && o.op === 'set' && tagKey(o.value.trim()) === null) || (o.field === 'repo' && !isRepoRef(o.value.trim()));
 
 /** An operation in a few characters, as written on the gantry's plate. */
 export function opText(o: SetOp, boardName: (id: string) => string = (id) => id): string {
@@ -45,6 +53,7 @@ export function opText(o: SetOp, boardName: (id: string) => string = (id) => id)
     const key = tagKey(v) ?? v;
     return o.op === 'add' ? `+ ${v}` : o.op === 'remove' ? `− ${v}` : o.op === 'set' ? v : o.op === 'inc' ? `${key} +${tagKey(v) ? v.slice(key.length + 1) || 1 : 1}` : `${key} ✕`;
   }
+  if (o.field === 'repo') return `${o.op === 'add' ? '+' : '−'} ${v}`;
   if (o.field === 'favorite') return v === 'true' ? '★ favourite' : 'not favourite';
   if (o.field === 'blocked') return v === 'true' ? 'blocked' : 'not blocked';
   if (o.field === 'board') return `board → ${boardName(v)}`;

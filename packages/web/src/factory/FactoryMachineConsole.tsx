@@ -17,6 +17,8 @@ import { armTag, takesQuestions } from './armRules';
 import { CloseButton, ConsoleTabs, EmptyState, FactoryConsolePopup, legible, Plate, SectionHead, Skeleton, type Counter, type TabSpec } from './FactoryConsolePopup';
 import { CommitInput, DX, DY, machineIcon, machineKind, PHASE, ScriptSettings, sizesOf, STATUS_OPTIONS, when } from './FactoryMachinePopup';
 import { FactoryPromptEditor } from './FactoryPromptEditor';
+import { FactoryArmForm } from './FactoryArmForm';
+import { DEFAULT_FALLBACK, dispatchOutcomes, STARTER_RULES } from './dispatch';
 import { PeriodSelect, periodLabel } from './FactoryStatsBits';
 import { TicketGlyphs, TicketToken } from './FactoryTicketMeta';
 import { money, since, span } from './format';
@@ -27,7 +29,7 @@ import { scriptOutcomes, whatRuns, scriptOf } from './script';
 import {
   armFor, badgesOf, familyOf, lampOf, machineColour, normalizeOutcome, openingTab, outcomeSuggestions, rememberTab, runBars, TABS, waitingOnYou, type TabId,
 } from './stationConsole';
-import { canSetAside, humanCall, QUESTION_OUTCOME, RUNS, SET_ASIDE, type ArmSpec, type FactoryRun, type FactoryTicket, type MachineSpec, type MachineStats, type StationExec, type StationSpec, type ZoneSpec } from './types';
+import { canSetAside, humanCall, QUESTION_OUTCOME, RUNS, SET_ASIDE, type ArmSpec, type FactoryRun, type FactoryTicket, type MachineSpec, type MachineStats, type StationExec, type StationSpec, type ZoneSpec, type DispatchRule } from './types';
 
 const REFRESH_MS = 4000;
 const TAB_LABEL: Record<TabId, { label: string; icon: string }> = {
@@ -231,6 +233,53 @@ function SetupScript({ m, onPatch }: { m: StationSpec; onPatch: Patch }) {
   );
 }
 
+/**
+ * A dispatch station: its table, in order (the first rule whose conditions all hold names the lane), and where what no
+ * rule takes goes. A rule is an arm's conditions and a lane; the lanes are its outcomes, so the doors follow.
+ */
+function SetupDispatch({ m, view, onPatch }: { m: StationSpec; view: FactoryView; onPatch: Patch }) {
+  const layout = useFactoryStore((s) => s.layout);
+  const rules = m.rules ?? [], fallback = m.fallback ?? DEFAULT_FALLBACK;
+  const save = (next: DispatchRule[], fb = fallback) => onPatch({ rules: next, fallback: fb, outcomes: dispatchOutcomes(next, fb) } as Partial<StationSpec>);
+  const edit = (i: number, rule: Partial<DispatchRule>) => save(rules.map((r, j) => (j === i ? { ...r, ...rule } : r)));
+  const move = (i: number, d: -1 | 1) => { const j = i + d; if (j < 0 || j >= rules.length) return; const next = [...rules]; [next[i], next[j]] = [next[j]!, next[i]!]; save(next); };
+  const lane = (raw: string) => { const v = normalizeOutcome(raw); return v === QUESTION_OUTCOME ? '' : v; };
+  return (
+    <Columns wide="left">
+      <Card>
+        <SectionHead icon="dispatch">Rules, in order</SectionHead>
+        <Hint>The first rule whose conditions all hold sends the ticket to its lane. A condition on the outcome reads what the station before concluded (a Qualify station's unsure, for instance).</Hint>
+        {rules.length === 0 && <Hint tone="warning">No rule: this station keeps what it takes until it has one.</Hint>}
+        {layout && rules.map((r, i) => (
+          <div key={i} className="flex flex-col gap-2 rounded-lg border border-[var(--theme-border)] p-2.5">
+            <div className="flex items-end gap-2">
+              <span className="fx-display pb-2 font-mono text-[11px] text-[var(--theme-text-muted)]">{i + 1}</span>
+              <div className="min-w-0 flex-1"><CommitInput id={`f-rule-${i}`} label="Lane" value={r.to} onCommit={(v) => { const to = lane(v); if (to) edit(i, { to }); }} /></div>
+              <Button size="sm" variant="ghost" aria-label="Earlier" disabled={i === 0} onClick={() => move(i, -1)}>↑</Button>
+              <Button size="sm" variant="ghost" aria-label="Later" disabled={i === rules.length - 1} onClick={() => move(i, 1)}>↓</Button>
+              <Button size="sm" variant="ghost" aria-label="Remove this rule" onClick={() => save(rules.filter((_, j) => j !== i))}><FIcon name="trash" size={13} /></Button>
+            </div>
+            {/* the conditions are an arm's: the form is the arm's own, standing for an arm that would leave this station */}
+            <FactoryArmForm key={`${m.id}:${i}:${rules.length}`} arm={{ id: `${m.id}:rule:${i}`, kind: 'arm', x: m.x + m.w, y: m.y, w: 1, h: 1, dir: 0, when: r.when }}
+              view={view} layout={layout} heading={r.when.length ? 'When' : 'When (no condition: anything)'} onChange={(when) => edit(i, { when })} />
+          </div>
+        ))}
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" onClick={() => save([...rules, { when: [], to: `lane-${rules.length + 1}` }])}>Add a rule</Button>
+          {rules.length === 0 && <Button size="sm" variant="secondary" onClick={() => save(STARTER_RULES.map((r) => ({ ...r, when: r.when.map((c) => ({ ...c, values: [...c.values] })) })))}>Start from the usual lanes</Button>}
+        </div>
+      </Card>
+      <Card>
+        <SectionHead icon="dispatch">Otherwise</SectionHead>
+        <CommitInput id="f-name" label="Name" value={m.name ?? ''} onCommit={(v) => onPatch({ name: v })} />
+        <CommitInput id="f-fallback" label="Lane when no rule holds" value={fallback} onCommit={(v) => save(rules, lane(v) || DEFAULT_FALLBACK)} />
+        <Hint>Lanes: {dispatchOutcomes(rules, fallback).join(' · ')}. Each leaves through the arm that takes its outcome (Routing). Nothing runs here and nothing waits: the ticket is read again as it arrives, and the lane and the rule that chose it are written in its thread.</Hint>
+        <SizeField m={m} onPatch={onPatch} />
+      </Card>
+    </Columns>
+  );
+}
+
 /** The arms a machine leaves through, each opening; or what it means when there is none. */
 function Takers({ m, takers, onOpenMachine }: { m: Box; takers: ArmSpec[]; onOpenMachine: (id: string) => void }) {
   return (
@@ -301,7 +350,7 @@ function Places({ m, tickets, onPatch }: { m: StationSpec; tickets: FactoryTicke
 function Doors({ m, takers, view, onPatch, onOpenMachine }: { m: StationSpec; takers: ArmSpec[]; view: FactoryView; onPatch: Patch; onOpenMachine: (id: string) => void }) {
   const machines = useFactoryStore((s) => s.layout?.machines) ?? [];
   const [typed, setTyped] = useState('');
-  const fixed = m.exec === 'script', asks = m.exec !== 'script' && m.exec !== 'human_gate';
+  const fixed = m.exec === 'script' || m.exec === 'dispatch', asks = m.exec !== 'script' && m.exec !== 'human_gate' && m.exec !== 'dispatch';
   const beyond = (a: ArmSpec) => view.leadsTo(view.at(a.x + DX[a.dir]!, a.y + DY[a.dir]!));
   const save = (outcomes: string[]) => onPatch({ outcomes } as Partial<StationSpec>);
   const add = (raw: string) => {
@@ -379,7 +428,7 @@ function Doors({ m, takers, view, onPatch, onOpenMachine }: { m: StationSpec; ta
           ];
         })}
       </div>
-      {fixed ? <Hint>Deduced from the script: not edited by hand.</Hint> : (
+      {fixed ? <Hint>{m.exec === 'dispatch' ? 'The lanes of its rules, then its fallback: change them in Setup. A lane no arm takes is one to build.' : 'Deduced from the script: not edited by hand.'}</Hint> : (
         <div className="flex flex-col gap-2 rounded-lg border border-dashed border-[var(--theme-border-input)] p-2.5">
           <Input id="f-outcome-add" aria-label="Add an outcome" placeholder="Add an outcome: type a name, or pick one already used" value={typed} onChange={(e) => setTyped(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(typed); } }} />
@@ -657,6 +706,7 @@ export function FactoryMachineConsole({ m, view, onClose, onPatch, onRemove, onO
           ? <SetupZone m={m} takers={takers} onPatch={onPatch} onOpenMachine={onOpenMachine} />
           : m.exec === 'human_gate' ? <SetupGate m={m} tickets={tickets} takers={takers} view={view} onPatch={onPatch} onOpenMachine={onOpenMachine} />
           : m.exec === 'script' ? <SetupScript m={m} onPatch={onPatch} />
+          : m.exec === 'dispatch' ? <SetupDispatch m={m} view={view} onPatch={onPatch} />
           : <SetupRuns m={m} onPatch={onPatch} />)}
         {tab === 'routing' && station && (
           <Columns wide="left">

@@ -3,7 +3,7 @@ import { c, die } from '../../../core/colors.ts';
 import { parseDir, parseInteger, parseObject, type MachineDetail } from '../_shared.ts';
 
 export const MACHINE_KINDS = ['belt', 'arm', 'station', 'zone', 'exit', 'label', 'bridge', 'teleporter', 'area', 'desk', 'intake'] as const;
-export const STATION_EXECS = ['agent', 'skill', 'panel', 'script', 'human_gate', 'native'] as const;
+export const STATION_EXECS = ['agent', 'skill', 'panel', 'script', 'human_gate', 'native', 'dispatch'] as const;
 
 /** The settings most machines are built with, as flags; anything else a machine has goes through `--spec`. */
 export interface SpecOptions {
@@ -58,6 +58,8 @@ export const SPEC_NOTES = `  --spec takes the machine's settings as the layout h
                 condition: {"field":"outcome|type|priority|complexity|board|favorite|tag|tagkey",
                             "op":"is|is_not|gte|lte|gt|lt|between","values":["ok"]}
     station     "off": true · "sets": "doing" (exec native) · "script": {"lines":[{"target":"workspace","value":"make test"}]}
+                · exec dispatch: "rules": [{"when":[<condition>],"to":"direct"}] (first that holds names the lane;
+                  its outcomes are the lanes) · "fallback": "triage" (where what no rule takes goes)
     zone        "status": "todo" (set on entry, "" for none) · "release": "manual|auto" · "limit": 5 · "needsYou": true
     exit        "status": "cancelled" (done unless said)
     intake      "source": "slack|gmail|github|manual" · "quietSec": 120 · "query": "from:@acme.com" · "everySec": 300
