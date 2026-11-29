@@ -293,8 +293,12 @@ export class SqliteFactoryStore implements FactoryStorePort, WebhookStorePort {
     return !!this.conn.db.prepare("INSERT OR IGNORE INTO factory_webhook_tickets (machine_id, external_id, ticket_id, created_at) VALUES (?, ?, '', ?) RETURNING machine_id").get(machineId, externalId, atIso);
   }
 
-  async swapWebhookTicket(machineId: string, externalId: string, from: string, to: string): Promise<boolean> {
-    return !!this.conn.db.prepare('UPDATE factory_webhook_tickets SET ticket_id = ? WHERE machine_id = ? AND external_id = ? AND ticket_id = ? RETURNING machine_id').get(to, machineId, externalId, from);
+  async swapWebhookTicket(machineId: string, externalId: string, from: string, to: string, atIso?: string): Promise<boolean> {
+    return !!this.conn.db.prepare('UPDATE factory_webhook_tickets SET ticket_id = ?, created_at = COALESCE(?, created_at) WHERE machine_id = ? AND external_id = ? AND ticket_id = ? RETURNING machine_id').get(to, atIso ?? null, machineId, externalId, from);
+  }
+
+  async releaseStaleWebhookClaim(machineId: string, externalId: string, beforeIso: string): Promise<boolean> {
+    return !!this.conn.db.prepare("DELETE FROM factory_webhook_tickets WHERE machine_id = ? AND external_id = ? AND ticket_id = '' AND created_at < ? RETURNING machine_id").get(machineId, externalId, beforeIso);
   }
 
   async releaseWebhookTicket(machineId: string, externalId: string): Promise<void> {

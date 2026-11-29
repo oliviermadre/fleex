@@ -45,6 +45,22 @@ describe('052_factory_webhooks', () => {
     expect(await store.getWebhookTicket('w1', 'sentry-1')).toBeNull();
   });
 
+  it('drops a claim only when it is still empty and older than asked: a call that died must not lock its external_id', async () => {
+    const LATER = '2099-01-01T00:00:00.000Z';
+    await store.claimWebhookTicket('w1', 'dead', NOW);
+    /* too recent: the call that made it may still be creating its ticket */
+    expect(await store.releaseStaleWebhookClaim('w1', 'dead', NOW)).toBe(false);
+    expect(await store.releaseStaleWebhookClaim('w1', 'dead', LATER)).toBe(true);
+    expect(await store.getWebhookTicket('w1', 'dead')).toBeNull();
+    /* one that has its ticket is never stale, however old */
+    await store.claimWebhookTicket('w1', 'done', NOW);
+    await store.swapWebhookTicket('w1', 'done', '', 't1');
+    expect(await store.releaseStaleWebhookClaim('w1', 'done', LATER)).toBe(false);
+    /* a creation that starts over is dated again */
+    await store.swapWebhookTicket('w1', 'done', 't1', '', LATER);
+    expect(await store.releaseStaleWebhookClaim('w1', 'done', LATER)).toBe(false);
+  });
+
   it('keeps the log latest first, and counters per hour as written', async () => {
     const call = (id: string, at: string) => ({ id, machineId: 'w1', at, status: 401, reason: 'invalid key', ticketId: null, ticketDisplayId: null, repeat: 1, minute: at.slice(0, 16) });
     await store.saveWebhookCall(call('c1', NOW));

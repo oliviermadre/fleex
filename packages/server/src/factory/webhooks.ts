@@ -22,6 +22,8 @@ const LOG_DAYS = 7;
 const HOUR_MS = 3_600_000, DAY_MS = 24 * HOUR_MS;
 /** How long a call waits for another one with the same `external_id` to finish creating its ticket. */
 const CLAIM_WAIT_MS = 5_000, CLAIM_POLL_MS = 50;
+/** A claim still empty after this long was left by a call that died (the server stopped mid-creation): it is taken over. */
+const CLAIM_STALE_MS = 30_000;
 
 export const TITLE_MAX = 200, EXTERNAL_ID_MAX = 200, URL_MAX = 2000, TAGS_MAX = 20, TAG_MAX = 64;
 /** Tags only Fleex sets on what a webhook creates: what a caller sends of them is ignored. */
@@ -256,7 +258,7 @@ export class WebhookService {
     /* an external_id already known: its ticket, unless that one was deleted since (T4) */
     if (ext && !(await this.deps.store.claimWebhookTicket(m.id, ext, nowIso))) {
       const known = await this.settled(m.id, ext);
-      /* the call that claimed it gave up meanwhile: claim it again */
+      /* the call that claimed it gave up meanwhile, or died long ago: claim it again */
       if (known === null) return this.create(m, boardId, p, origin);
       if (known === '') throw new Error(`another call with external_id ${ext} is still creating its ticket`);
       const number = await this.deps.ticketNumber(known);
@@ -265,7 +267,7 @@ export class WebhookService {
         return { status: 200, body: { id: known, number, url: `${origin}/work/${known}`, duplicate: true } };
       }
       /* its ticket is gone: take the external_id over, unless another call just did */
-      if (!(await this.deps.store.swapWebhookTicket(m.id, ext, known, ''))) return this.create(m, boardId, p, origin);
+      if (!(await this.deps.store.swapWebhookTicket(m.id, ext, known, '', nowIso))) return this.create(m, boardId, p, origin);
     }
     let ticket: { id: string; displayId: number };
     try {
@@ -280,8 +282,12 @@ export class WebhookService {
       if (ext) await this.deps.store.releaseWebhookTicket(m.id, ext).catch(() => undefined);
       throw e;
     }
-    if (ext) await this.deps.store.swapWebhookTicket(m.id, ext, '', ticket.id);
-    /* the ticket exists: whatever happens to the hand-over, the call succeeded (P7) */
+    /* the ticket exists: whatever happens to what follows, the call succeeded (P7) */
+    if (ext) {
+      /* not remembered: a retry will not find this ticket and, once the claim is stale, will create another */
+      await this.deps.store.swapWebhookTicket(m.id, ext, '', ticket.id)
+        .catch((e) => this.deps.logger.warn('Factory: a webhook could not remember the external_id of its ticket', { machineId: m.id, ticketId: ticket.id, error: String(e) }));
+    }
     let reason = p.title;
     try { await this.deps.transfer(ticket.id, m.id); } catch {
       await this.deps.transfer(ticket.id).catch((e) => this.deps.logger.warn('Factory: a webhook ticket could not be handed over', { ticketId: ticket.id, error: String(e) }));
@@ -293,13 +299,14 @@ export class WebhookService {
 
   /**
    * The ticket of an external_id, once the call that claimed it has created it: null when the claim is gone (that call
-   * failed), '' when it is still in progress after a few seconds.
+   * failed, or died and its claim was dropped as stale), '' when it is still in progress after a few seconds.
    */
   private async settled(machineId: string, ext: string): Promise<string | null> {
-    const until = Date.now() + CLAIM_WAIT_MS;
-    for (;;) {
+    const until = Date.now() + CLAIM_WAIT_MS, staleBefore = new Date(this.now() - CLAIM_STALE_MS).toISOString();
+    for (let first = true; ; first = false) {
       const id = await this.deps.store.getWebhookTicket(machineId, ext);
       if (id === null || id !== '') return id;
+      if (first && await this.deps.store.releaseStaleWebhookClaim(machineId, ext, staleBefore)) return null;
       if (Date.now() >= until) return '';
       await new Promise((r) => setTimeout(r, CLAIM_POLL_MS));
     }

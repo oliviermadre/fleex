@@ -42,6 +42,7 @@ class MemoryWebhookStore implements WebhookStorePort {
   calls = new Map<string, WebhookCallRow>();
   stats = new Map<string, WebhookStatRow>();
   tickets = new Map<string, string>();
+  claimedAt = new Map<string, string>();
   async getWebhookKey(id: string) { return structuredClone(this.keys.get(id) ?? null); }
   async listWebhookKeys(floorId: string) { return [...this.keys.values()].filter((k) => k.floorId === floorId); }
   async saveWebhookKey(r: WebhookKeyRow) { this.keys.set(r.machineId, { ...r }); }
@@ -53,8 +54,9 @@ class MemoryWebhookStore implements WebhookStorePort {
   async listWebhookStats(since: string) { return [...this.stats.values()].filter((s) => s.hour >= since); }
   async saveWebhookStat(r: WebhookStatRow) { this.stats.set(`${r.machineId}|${r.hour}`, { ...r }); }
   async getWebhookTicket(id: string, ext: string) { return this.tickets.get(`${id}|${ext}`) ?? null; }
-  async claimWebhookTicket(id: string, ext: string) { const k = `${id}|${ext}`; if (this.tickets.has(k)) return false; this.tickets.set(k, ''); return true; }
-  async swapWebhookTicket(id: string, ext: string, from: string, to: string) { const k = `${id}|${ext}`; if (this.tickets.get(k) !== from) return false; this.tickets.set(k, to); return true; }
+  async claimWebhookTicket(id: string, ext: string, at: string) { const k = `${id}|${ext}`; if (this.tickets.has(k)) return false; this.tickets.set(k, ''); this.claimedAt.set(k, at); return true; }
+  async swapWebhookTicket(id: string, ext: string, from: string, to: string, at?: string) { const k = `${id}|${ext}`; if (this.tickets.get(k) !== from) return false; this.tickets.set(k, to); if (at) this.claimedAt.set(k, at); return true; }
+  async releaseStaleWebhookClaim(id: string, ext: string, before: string) { const k = `${id}|${ext}`; if (this.tickets.get(k) !== '' || !(this.claimedAt.get(k)! < before)) return false; this.tickets.delete(k); return true; }
   async releaseWebhookTicket(id: string, ext: string) { this.tickets.delete(`${id}|${ext}`); }
 }
 
@@ -318,6 +320,27 @@ describe('a retried call creates no second ticket', () => {
     const [a, b] = await Promise.all([call({ title: 'a', external_id: 'same' }), call({ title: 'a', external_id: 'same' })]);
     expect([a.statusCode, b.statusCode].sort()).toEqual([200, 201]);
     expect(store.tickets.size).toBe(1);
+  });
+
+  it('takes over an external_id whose creation died with the server, instead of refusing it for ever', async () => {
+    /* the server stopped between the claim and the ticket: the claim is empty, and a minute old */
+    hooks.tickets.set('w1|sentry-9', ''); hooks.claimedAt.set('w1|sentry-9', new Date(Date.now() - 60_000).toISOString());
+    const r = await call({ title: 'retried after the crash', external_id: 'sentry-9' });
+    expect(r.statusCode).toBe(201);
+    expect(store.tickets.size).toBe(1);
+    /* and it is remembered again: the next retry is a duplicate */
+    expect((await call({ title: 'retried after the crash', external_id: 'sentry-9' })).json()).toMatchObject({ id: r.json().id, duplicate: true });
+  });
+
+  it('answers 201 when the ticket exists, even if its external_id could not be remembered (P7)', async () => {
+    const swap = hooks.swapWebhookTicket.bind(hooks);
+    hooks.swapWebhookTicket = async () => { throw new Error('database is locked'); };
+    const r = await call({ title: 'created all the same', external_id: 'sentry-10' });
+    hooks.swapWebhookTicket = swap;
+    /* saying "Nothing was created" here would make the caller create it twice */
+    expect(r.statusCode).toBe(201);
+    expect(store.tickets.get(r.json().id)!.toDTO().title).toBe('created all the same');
+    expect((await log())[0]).toMatchObject({ status: 201, ticketDisplayId: r.json().number });
   });
 });
 

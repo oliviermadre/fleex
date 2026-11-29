@@ -259,9 +259,15 @@ export class SupabaseFactoryStore implements FactoryStorePort, WebhookStorePort 
     return true;
   }
 
-  async swapWebhookTicket(machineId: string, externalId: string, from: string, to: string): Promise<boolean> {
-    const { data, error } = await this.conn.client.from('factory_webhook_tickets').update({ ticket_id: to }).eq('machine_id', machineId).eq('external_id', externalId).eq('ticket_id', from).select('machine_id');
+  async swapWebhookTicket(machineId: string, externalId: string, from: string, to: string, atIso?: string): Promise<boolean> {
+    const { data, error } = await this.conn.client.from('factory_webhook_tickets').update({ ticket_id: to, ...(atIso ? { created_at: atIso } : {}) }).eq('machine_id', machineId).eq('external_id', externalId).eq('ticket_id', from).select('machine_id');
     if (error) this.fail('swapWebhookTicket', error.message);
+    return (data as unknown[]).length === 1;
+  }
+
+  async releaseStaleWebhookClaim(machineId: string, externalId: string, beforeIso: string): Promise<boolean> {
+    const { data, error } = await this.conn.client.from('factory_webhook_tickets').delete().eq('machine_id', machineId).eq('external_id', externalId).eq('ticket_id', '').lt('created_at', beforeIso).select('machine_id');
+    if (error) this.fail('releaseStaleWebhookClaim', error.message);
     return (data as unknown[]).length === 1;
   }
 

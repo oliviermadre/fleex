@@ -35,7 +35,12 @@ export interface WebhookStorePort {
   getWebhookTicket(machineId: string, externalId: string): Promise<string | null>;
   /** Reserve an `external_id` before creating its ticket: false when it is already known (the unique key decides). */
   claimWebhookTicket(machineId: string, externalId: string, atIso: string): Promise<boolean>;
-  /** Point an `external_id` at another ticket, only if it still points at `from`: false when another call got there first. */
-  swapWebhookTicket(machineId: string, externalId: string, from: string, to: string): Promise<boolean>;
+  /**
+   * Point an `external_id` at another ticket, only if it still points at `from`: false when another call got there
+   * first. With `atIso`, the claim is dated again: a creation that starts over is not an abandoned one.
+   */
+  swapWebhookTicket(machineId: string, externalId: string, from: string, to: string, atIso?: string): Promise<boolean>;
+  /** Drop a claim still empty and made before `beforeIso` (the call that made it died): false when there was none. */
+  releaseStaleWebhookClaim(machineId: string, externalId: string, beforeIso: string): Promise<boolean>;
   releaseWebhookTicket(machineId: string, externalId: string): Promise<void>;
 }
