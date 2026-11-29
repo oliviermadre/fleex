@@ -67,4 +67,61 @@ describe('AgentEventStream', () => {
     show([call('t1', 'Bash', { command: 'sleep 60' }, '2026-01-01T00:00:00.000Z')]);
     expect(screen.queryByRole('status')).toBeNull();
   });
+
+  describe('JSON results', () => {
+    const structured = JSON.stringify({
+      deliverable: { title: 'Execution log', status: 'final', meta: { pr: 382 } },
+      comment: 'line one\nline two',
+      questions: null,
+    });
+
+    it('turns a JSON final result into a foldable tree, not one unreadable line', () => {
+      show([ev('message_stop', { result: structured })]);
+
+      // Pretty-printed: each key is its own node, string newlines are real ones.
+      expect(screen.getByText('"deliverable"')).toBeTruthy();
+      expect(screen.getByText('"Execution log"')).toBeTruthy();
+      expect(screen.getByText(/line one/).textContent).toBe('"line one\nline two"');
+      // Deeper levels start folded so a big payload stays scannable…
+      expect(screen.queryByText('"pr"')).toBeNull();
+      // …and unfold on demand.
+      fireEvent.click(screen.getByRole('button', { name: /"meta"/ }));
+      expect(screen.getByText('"pr"')).toBeTruthy();
+      // Folding a node hides its children.
+      fireEvent.click(screen.getByRole('button', { name: /"deliverable"/ }));
+      expect(screen.queryByText('"Execution log"')).toBeNull();
+    });
+
+    it('can switch back to the raw text exactly as the agent returned it', () => {
+      show([ev('message_stop', { result: structured })]);
+
+      fireEvent.click(screen.getByRole('button', { name: 'raw' }));
+      expect(screen.getByText(structured)).toBeTruthy();
+      expect(screen.queryByText('"deliverable"')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'json' }));
+      expect(screen.getByText('"deliverable"')).toBeTruthy();
+    });
+
+    it('shows an unparsable result as plain text instead of crashing', () => {
+      show([ev('message_stop', { result: '{"deliverable": broken' })]);
+
+      expect(screen.getByText('{"deliverable": broken')).toBeTruthy();
+      expect(screen.queryByRole('group', { name: 'Result view' })).toBeNull();
+    });
+
+    it('keeps a bare scalar as text: a tree of one value adds nothing', () => {
+      show([ev('message_stop', { result: '42' })]);
+
+      expect(screen.getByText('42')).toBeTruthy();
+      expect(screen.queryByRole('group', { name: 'Result view' })).toBeNull();
+    });
+
+    it('applies the same tree to a command output that is JSON', () => {
+      show([call('t1', 'Bash', { command: 'gh pr view --json state' }), result('t1', '{"state":"MERGED"}', false), ev('execution_end', { status: 'completed' })]);
+
+      fireEvent.click(screen.getByRole('button', { name: /Bash/ }));
+      expect(screen.getByText('"state"')).toBeTruthy();
+      expect(screen.getByText('"MERGED"')).toBeTruthy();
+    });
+  });
 });
