@@ -260,7 +260,7 @@ function SetupDispatch({ m, view, onPatch }: { m: StationSpec; view: FactoryView
               <Button size="sm" variant="ghost" aria-label="Remove this rule" onClick={() => save(rules.filter((_, j) => j !== i))}><FIcon name="trash" size={13} /></Button>
             </div>
             {/* the conditions are an arm's: the form is the arm's own, standing for an arm that would leave this station */}
-            <FactoryArmForm key={`${m.id}:${i}:${rules.length}`} arm={{ id: `${m.id}:rule:${i}`, kind: 'arm', x: m.x + m.w, y: m.y, w: 1, h: 1, dir: 0, when: r.when }}
+            <FactoryArmForm links={false} key={`${m.id}:${i}:${rules.length}`} arm={{ id: `${m.id}:rule:${i}`, kind: 'arm', x: m.x + m.w, y: m.y, w: 1, h: 1, dir: 0, when: r.when }}
               view={view} layout={layout} heading={r.when.length ? 'When' : 'When (no condition: anything)'} onChange={(when) => edit(i, { when })} />
           </div>
         ))}

@@ -62,6 +62,8 @@ export interface GantryView {
   across: boolean; under: boolean; failed: boolean; asked: boolean;
   /** Its plate: what it sets, then what it rejects; `set` lines are the first ones. */
   lines: string[]; set: number; side: PlateSide;
+  /** A toll in "pass if" mode: what follows the set lines is what lets a ticket through, written green. */
+  pass?: boolean;
 }
 export interface TollView { ex: number; ey: number; hx: number; hy: number; carried: Placed | null }
 export type PlateSide = 'above' | 'below' | 'right' | 'left';
@@ -434,13 +436,15 @@ export class FloorScene {
     const st = this.st, across = b.dir % 2 === 0;
     const under = riding.some((r) => Math.abs(r.pos.p - 0.5) < 0.18), failed = riding.some((r) => !!r.t.note);
     const asked = st.selMachine === b.id || st.hoverMachine === b.id;
-    const ops = b.set ?? [], rejects = (b.toll?.when ?? []).map((c) => `reject: ${shortCondition(c, st.boardName)}`);
+    const pass = b.toll?.mode === 'pass', when = (b.toll?.when ?? []).map((c) => shortCondition(c, st.boardName));
+    /* reject if: a line a condition, any is enough; pass if: one line, all of them, joined by "+" */
+    const ops = b.set ?? [], rejects = pass ? (when.length ? [`✓ ${when.join(' + ')}`] : []) : when.map((c) => `reject: ${c}`);
     const set = ops.length ? plateLines(ops.map((o) => opText(o, st.boardName)), asked ? 12 : 4) : b.toll ? [] : ['nothing set yet'];
-    const lines = [...set, ...(b.toll ? (rejects.length ? plateLines(rejects, asked ? 8 : 3) : ['rejects nothing yet']) : [])];
+    const lines = [...set, ...(b.toll ? (rejects.length ? plateLines(rejects, asked ? 8 : 3) : [pass ? 'lets everything through' : 'rejects nothing yet']) : [])];
     /* the plate keeps clear of the side the toll's arm works on */
     let side = this.freeSide(b.x, b.y, across);
     if (b.toll && side === (['right', 'below', 'left', 'above'] as const)[b.toll.out]) side = (['left', 'above', 'right', 'below'] as const)[b.toll.out];
-    return { across, under, failed, asked, lines, set: set.length, side };
+    return { across, under, failed, asked, lines, set: set.length, side, ...(pass ? { pass } : {}) };
   }
   /** The arm of a toll: it takes what the toll rejects from the middle of the belt to the middle of the next tile. */
   private tollArm(b: BeltSpec, carried: FactoryTicket | null): TollView {

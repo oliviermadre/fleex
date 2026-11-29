@@ -1,5 +1,5 @@
 import type { ArmCondition, FactoryTicketInfo } from './types.js';
-import { holds, normaliseList, QUESTION_OUTCOME } from './conditions.js';
+import { holds, LINK_FIELDS, normaliseList, QUESTION_OUTCOME } from './conditions.js';
 
 /**
  * A dispatch station: no agent, no run. It reads what the stations before it set on the ticket (complexity, type,
@@ -26,7 +26,8 @@ export function normaliseRules(raw: unknown): DispatchRule[] {
     if (!r || typeof r !== 'object') continue;
     const to = lane((r as { to?: unknown }).to);
     if (!to || to === QUESTION_OUTCOME) continue;
-    out.push({ when: normaliseList(((r as { when?: unknown }).when ?? []) as ArmCondition[]), to });
+    /* the links of a ticket are left to arms: a dispatch decides at once, it cannot wait for GitHub */
+    out.push({ when: normaliseList(((r as { when?: unknown }).when ?? []) as ArmCondition[]).filter((c) => !LINK_FIELDS.includes(c.field)), to });
   }
   return out.slice(0, MAX_RULES);
 }

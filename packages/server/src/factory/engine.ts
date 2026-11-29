@@ -7,11 +7,11 @@ import { PULLED_SOURCES, SOURCE_FIELDS } from './item-sources.js';
 import { htmlToText, looksLikeHtml, type TicketStatus } from '@fleex/shared';
 import type { FactoryStorePort } from './factory-store.port.js';
 import type { StationRunnerPort } from './station-runner.js';
-import { acceptsOutcome, holds, isConditional, matches as armMatches, normaliseConditions, normaliseList, QUESTION_OUTCOME, takesQuestions } from './conditions.js';
+import { acceptsOutcome, conditionsOf, evaluateAll, evaluateAny, isConditional, needsGithub, needsMergeState, normaliseConditions, normaliseList, QUESTION_OUTCOME, takesQuestions, type Verdict } from './conditions.js';
 import {
   AREA_LABELS, DEFAULT_FLOOR_ID, DEFAULT_SETTINGS, DX, DY, GROUP_SLOTS, ITEM_SOURCES, RUNS, SET_ASIDE,
   type AreaLabel, type ArmSpec, type BeltSpec, type ItemFields, type ItemRule, type FactoryFloorRow, type FactoryGroup, type FactoryItemInfo, type FactoryItemRow, type FactoryLayout, type FactoryRunRow, type FactorySettings,
-  type FactoryTicketInfo, type FactoryTicketState, type IntakeSpec, type IntakePullRow, type ItemBody, type ItemInput, type ItemReading, type MachineSpec, type StationSpec, type ZoneSpec,
+  type FactoryTicketInfo, type FactoryTicketState, type GithubSnapshot, type PrSnapshot, type ArmCondition, type IntakeSpec, type IntakePullRow, type ItemBody, type ItemInput, type ItemReading, type MachineSpec, type StationSpec, type ZoneSpec,
 } from './types.js';
 
 /** Tiles per second on a belt. */
@@ -38,6 +38,10 @@ const DROPPED_WINDOW_MS = 24 * HOUR_MS;
 const DEFAULT_QUIET_SEC = 120;
 /** How much of a message's body an item keeps: its text, and its HTML part. */
 const BODY_TEXT_MAX = 100_000, BODY_HTML_MAX = 500_000;
+/** How often the pull requests of a ticket waiting on them are read again on GitHub; sooner while a merge state is being computed. */
+const GITHUB_EVERY_MS = 30_000, GITHUB_MERGE_EVERY_MS = 10_000;
+/** A ticket an arm or a toll looked at within this long is still waiting on GitHub. */
+const GITHUB_WANTED_MS = 2_000;
 
 interface Machine {
   spec: MachineSpec;
@@ -63,7 +67,15 @@ interface Ticket {
   info: FactoryTicketInfo | null;
   /** Set when this is an item and not a ticket: its row, which is where it is saved. */
   item?: FactoryItemRow;
+  /** What GitHub said of its pull requests: read for a ticket waiting before an arm or a toll that looks at them, let go when it moves on. */
+  gh?: GithubSnapshot;
+  /** When an arm or a toll last looked at its pull requests, whether it wanted their merge state, and when one last had to wait for GitHub. */
+  ghWantAt?: number; ghWantMerge?: boolean; ghWaitAt?: number;
+  /** When its pull requests were last asked for, answered or not. */
+  ghTriedAt?: number;
 }
+/** What GitHub says of one pull request; the merge state only when it was asked for. */
+export interface PrRead { state: PrSnapshot['state']; isDraft: boolean; ciStatus: PrSnapshot['ciStatus']; mergeable?: PrSnapshot['mergeable']; mergeStateStatus?: PrSnapshot['mergeStateStatus'] }
 
 /**
  * What arms and tolls see of an item: the type `src:<its source>` (what the page draws it from), no priority, no board,
@@ -132,6 +144,8 @@ export interface FactorySnapshot {
   serverTime: string;
   /** Something to tell the human once (the floor was started over for a new layout version), or null. */
   notice: string | null;
+  /** GitHub could not be asked the last time it was (and when): the conditions on pull requests do not hold until it answers. */
+  github?: { error: string; at: string } | null;
 }
 
 export interface FactoryEngineDeps {
@@ -157,6 +171,12 @@ export interface FactoryEngineDeps {
    * kept before its message was kept whole is filled from. Null when its source cannot be asked.
    */
   readItem?(item: FactoryItemRow): Promise<ItemReading | null>;
+  /**
+   * Read pull requests on GitHub (`org/name#n`, lowercase): each one's state and CI, and the merge state of those in
+   * `detail`. A pull request missing from the answer could not be read. Throws when GitHub cannot be asked at all.
+   * Without it, a ticket with pull requests never gets an answer: its conditions on them are taken for errors.
+   */
+  readPrs?(refs: string[], detail: string[]): Promise<Map<string, PrRead>>;
 }
 
 /**
@@ -244,7 +264,8 @@ export function normaliseLayout(input: FactoryLayout): FactoryLayout {
         if (m.toll) {
           /* a toll is a gantry, and its arm reaches across the belt, never along it */
           const out = [0, 1, 2, 3].includes(m.toll.out) && (m.toll.out + m.dir) % 2 === 1 ? m.toll.out : (((m.dir + 1) % 4) as 0 | 1 | 2 | 3);
-          m.toll = { when: normaliseList(m.toll.when), out };
+          /* reject is the default and is written as nothing: the tolls saved before modes stay as they were */
+          m.toll = { when: normaliseList(m.toll.when), out, ...(m.toll.mode === 'pass' ? { mode: 'pass' as const } : {}) };
           if (m.set === undefined) m.set = [];
         } else delete m.toll;
         if (m.set !== undefined) m.set = normaliseOps(m.set);
@@ -381,6 +402,10 @@ export class FactoryEngine {
   private readonly armSwing: number;
   private readonly restMs: number;
   private readonly portMs: number;
+  /** A read of pull requests in flight: never two at once. */
+  private ghReading = false;
+  /** GitHub could not be asked the last time: what went wrong, and when. */
+  private ghError: { error: string; at: string } | null = null;
 
   constructor(private readonly deps: FactoryEngineDeps) {
     this.now = deps.now ?? (() => Date.now());
@@ -543,6 +568,8 @@ export class FactoryEngine {
     if (m && m.item === t) { m.item = null; if (m.spec.kind === 'arm') m.armState = 'back'; if (m.gate === 'failed') m.gate = 'idle'; }
     if (m && m.item2 === t) { m.item2 = null; if (m.spec.kind === 'belt') m.armState = 'back'; }
     t.machineId = null;
+    /* what GitHub said was for where it stood: wherever it goes next asks again */
+    this.forgetGithub(t);
   }
 
   /** The only way a ticket changes place. */
@@ -650,20 +677,102 @@ export class FactoryEngine {
 
   // ---------- arms ----------
 
-  private matches(arm: ArmSpec, t: Ticket): boolean {
-    return armMatches(arm, t.info, t.s.outcome);
+  // ---------- GitHub ----------
+
+  /** What arms and tolls see of a ticket: its info, with what GitHub said of its pull requests when it was asked. */
+  private view(t: Ticket): FactoryTicketInfo | null {
+    if (!t.info || t.info.github === t.gh) return t.info;
+    const { github: _, ...rest } = t.info;
+    t.info = t.gh ? { ...rest, github: t.gh } : rest;
+    return t.info;
+  }
+  private forgetGithub(t: Ticket): void {
+    t.gh = undefined; t.ghWantAt = undefined; t.ghWantMerge = undefined; t.ghWaitAt = undefined; t.ghTriedAt = undefined;
   }
 
-  /** An arm with no condition is the "otherwise" of its source: it leaves alone what a conditional neighbour is after. */
+  /**
+   * Evaluate conditions on a ticket, all of which must hold (`all`) or any of which is enough. Conditions on pull
+   * requests mark the ticket as waiting on GitHub, which `pumpGithub` then reads: only tickets an arm or a toll looks
+   * at are ever read, and the first time at once.
+   */
+  private verdict(list: readonly ArmCondition[], t: Ticket, all: boolean): Verdict {
+    if (!t.item && needsGithub(list) && (t.info?.links?.prs.length ?? 0) > 0) {
+      t.ghWantAt = this.now();
+      if (needsMergeState(list)) t.ghWantMerge = true;
+      if (!t.gh) t.gh = { status: 'pending', readAt: null, prs: [] };
+    }
+    const v = (all ? evaluateAll : evaluateAny)(list, this.view(t), t.s.outcome, this.now());
+    if (v === 'unknown') t.ghWaitAt = this.now();
+    return v;
+  }
+
+  /** Read on GitHub the pull requests of the tickets waiting on them: those never read, read too long ago, or read without the merge state now wanted. */
+  private pumpGithub(): void {
+    if (this.ghReading) return;
+    const now = this.now(), due: Ticket[] = [];
+    for (const t of this.tickets.values()) {
+      if (t.item || !t.gh || t.ghWantAt === undefined || now - t.ghWantAt > GITHUB_WANTED_MS) continue;
+      const computing = t.gh.prs.some((p) => p.state === 'OPEN' && (p.mergeable === 'UNKNOWN' || p.mergeStateStatus === 'UNKNOWN'));
+      /* a pull request linked since the last read is read at once */
+      const moved = t.gh.status === 'ok' && (t.info?.links?.prs ?? []).some((r) => !t.gh!.prs.some((p) => p.ref === r));
+      const stale = t.gh.status === 'pending' || moved || (t.ghWantMerge && !t.gh.detail) || now - (t.ghTriedAt ?? 0) >= (computing ? GITHUB_MERGE_EVERY_MS : GITHUB_EVERY_MS);
+      if (stale) due.push(t);
+    }
+    if (!due.length) return;
+    const refs = new Set<string>(), detail = new Set<string>();
+    for (const t of due) for (const r of t.info?.links?.prs ?? []) { refs.add(r); if (t.ghWantMerge) detail.add(r); }
+    this.ghReading = true;
+    for (const t of due) t.ghTriedAt = now;
+    const at = new Date(now).toISOString();
+    const read = this.deps.readPrs ? this.deps.readPrs([...refs], [...detail]) : Promise.reject(new Error('GitHub is not connected'));
+    void read.then((answers) => {
+      this.ghError = null;
+      for (const t of due) {
+        if (!t.gh || this.tickets.get(t.ticketId) !== t) continue;
+        const was = new Map(t.gh.prs.map((p) => [p.ref, p])), prs: PrSnapshot[] = [], missing: string[] = [];
+        for (const ref of t.info?.links?.prs ?? []) {
+          const a = answers.get(ref);
+          if (!a) { missing.push(ref); continue; }
+          const [repo = '', n = '0'] = ref.split('#');
+          const unknown = a.state === 'OPEN' && (a.mergeable === 'UNKNOWN' || a.mergeStateStatus === 'UNKNOWN');
+          prs.push({ ref, repo, number: Number(n), state: a.state, isDraft: a.isDraft, ciStatus: a.ciStatus,
+            ...(a.mergeable ? { mergeable: a.mergeable } : {}), ...(a.mergeStateStatus ? { mergeStateStatus: a.mergeStateStatus } : {}),
+            ...(unknown ? { unknownSince: was.get(ref)?.unknownSince ?? at } : {}) });
+        }
+        t.gh = missing.length
+          ? { status: 'error', readAt: at, error: `GitHub did not answer for ${missing.join(', ')}`, prs, detail: !!t.ghWantMerge }
+          : { status: 'ok', readAt: at, prs, detail: !!t.ghWantMerge };
+      }
+    }).catch((err) => {
+      const error = err instanceof Error ? err.message : String(err);
+      this.ghError = { error, at };
+      this.deps.logger.warn('Factory: could not read pull requests on GitHub', { error });
+      for (const t of due) if (t.gh && this.tickets.get(t.ticketId) === t) t.gh = { ...t.gh, status: 'error', error };
+    }).finally(() => { this.ghReading = false; });
+  }
+
+  // ---------- arms ----------
+
+  private armVerdict(arm: Machine, t: Ticket): Verdict { return this.verdict(conditionsOf(arm.spec as ArmSpec), t, true); }
+
+  /**
+   * An arm with no condition is the "otherwise" of its source: it leaves alone what a conditional neighbour is after.
+   * While any conditional arm of the same source cannot tell yet (GitHub has not answered), no arm of that source
+   * takes the ticket: where it goes does not depend on which answer comes first.
+   */
   private wants(arm: Machine, t: Ticket): boolean {
     const spec = arm.spec as ArmSpec;
-    if (!this.matches(spec, t)) return false;
-    if (isConditional(spec)) return true;
-    for (const other of arm.src ? arm.src.takers : []) {
-      const o = other.spec as ArmSpec;
-      if (other !== arm && isConditional(o) && this.matches(o, t)) return false;
-    }
-    return true;
+    const others = (arm.src ? arm.src.takers : []).filter((o) => o !== arm && isConditional(o.spec as ArmSpec));
+    const mine = isConditional(spec) ? this.armVerdict(arm, t) : 'yes';
+    if (mine === 'no') return false;
+    const theirs = others.map((o) => this.armVerdict(o, t));
+    if (mine === 'unknown' || theirs.includes('unknown')) return false;
+    return isConditional(spec) || !theirs.includes('yes');
+  }
+
+  /** Whether the arms that take from a machine are waiting on GitHub for this ticket: it is then held where it is. */
+  private armsWait(m: Machine, t: Ticket): boolean {
+    return m.takers.some((a) => isConditional(a.spec as ArmSpec) && this.armVerdict(a, t) === 'unknown');
   }
 
   /** A ticket that is done in a station stays in view a moment before an arm takes it, however fast the station was. */
@@ -717,8 +826,12 @@ export class FactoryEngine {
     const gated = spec.set !== undefined && !this.underGantry(b, t);
     /* an arm that wants this ticket gets it: the belt holds it in the middle of the tile */
     /* a toll then tests it: what it rejects stays in the middle too, until the toll's arm is free to take it */
-    const rejected = !!spec.toll && !gated && t.s.p <= 0.5 && spec.toll.when.some((c) => holds(c, t.info, t.s.outcome));
-    const held = gated || rejected || b.takers.some((a) => this.wants(a, t));
+    /* reject mode: one condition that holds rejects; pass mode: all must hold, or it is rejected. Not known yet: it waits there */
+    const toll: Verdict = !spec.toll || gated || t.s.p > 0.5 ? 'no'
+      : spec.toll.mode === 'pass' ? ({ yes: 'no', no: 'yes', unknown: 'unknown' } as const)[this.verdict(spec.toll.when, t, true)]
+      : this.verdict(spec.toll.when, t, false);
+    const rejected = toll === 'yes';
+    const held = gated || rejected || toll === 'unknown' || this.armsWait(b, t) || b.takers.some((a) => this.wants(a, t));
     t.s.p = Math.min(t.s.p + BELT_SPEED * (spec.fast ? FAST_BELT : 1) * dt, held && t.s.p <= 0.5 ? 0.5 : 1);
     if (rejected && spec.toll) {
       if (t.s.p < 0.5 || b.armState !== 'rest') return;
@@ -964,6 +1077,7 @@ export class FactoryEngine {
       else if (k === 'intake') this.updateIntake(m);
     }
     this.updateTeleporters();
+    this.pumpGithub();
   }
 
   /** Write what moved since the last time. One write at a time: a slow database never gets two in flight. */
@@ -1424,14 +1538,22 @@ export class FactoryEngine {
     await this.flush();
   }
 
+  /** What the page is told of a ticket: with what GitHub said, and whether an arm or a toll is waiting on it right now. */
+  private shown(t: Ticket): FactoryTicketInfo | null {
+    const info = this.view(t);
+    if (!info?.github) return info;
+    return { ...info, github: { ...info.github, waiting: t.ghWaitAt !== undefined && this.now() - t.ghWaitAt < GITHUB_WANTED_MS } };
+  }
+
   /** The page has shown the notice. */
   ackNotice(): void { this.notice = null; }
 
   snapshot(): FactorySnapshot {
     return {
       notice: this.notice,
+      github: this.ghError,
       floor: { id: this.floor.id, name: this.floor.name, layout: this.floor.layout, settings: this.floor.settings },
-      tickets: [...this.tickets.values()].map((t) => ({ ticketId: t.ticketId, machineId: t.machineId, info: t.info, handedAt: t.createdAt, ...t.s, ...(t.item ? { item: itemOf(t.item) } : {}) })),
+      tickets: [...this.tickets.values()].map((t) => ({ ticketId: t.ticketId, machineId: t.machineId, info: this.shown(t), handedAt: t.createdAt, ...t.s, ...(t.item ? { item: itemOf(t.item) } : {}) })),
       intakes: Object.fromEntries(this.machines.filter((m) => m.spec.kind === 'intake').map((m) => {
         const pull = PULLED_SOURCES[(m.spec as IntakeSpec).source] ? this.pulls.get(m.spec.id) : undefined;
         return [m.spec.id, { dropped: this.dropped.get(m.spec.id) ?? 0, ...(PULLED_SOURCES[(m.spec as IntakeSpec).source] ? { pulledAt: pull?.lastPulledAt ?? null, pullError: pull?.error ?? null } : {}) }];

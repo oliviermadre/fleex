@@ -15,8 +15,12 @@ export const DY = [0, 1, 0, -1] as const;
 
 export type StationExec = 'agent' | 'skill' | 'panel' | 'script' | 'human_gate' | 'native' | 'dispatch';
 /** What an arm can look at on a ticket, and how it compares it. Mirrors the server's `types.ts`. */
-export type ArmField = 'type' | 'priority' | 'complexity' | 'board' | 'favorite' | 'tag' | 'tagkey' | 'outcome';
-export type ArmOp = 'is' | 'is_not' | 'gte' | 'lte' | 'gt' | 'lt' | 'between';
+export type ArmField = 'type' | 'priority' | 'complexity' | 'board' | 'favorite' | 'tag' | 'tagkey' | 'outcome'
+  /* the links of the ticket: repositories, pull requests (read on GitHub), GitHub issues, Slack messages */
+  | 'repo' | 'pr' | 'prcount' | 'issue' | 'slack';
+export type ArmOp = 'is' | 'is_not' | 'gte' | 'lte' | 'gt' | 'lt' | 'between'
+  | 'any_of' | 'all_of' | 'exactly' | 'none_of' | 'count_is' | 'count_gte' | 'count_lte'
+  | 'some' | 'every' | 'no';
 export interface ArmCondition { field: ArmField; op: ArmOp; values: string[] }
 /** A line of a dispatch station's table: when all of `when` holds, the ticket goes to the lane `to` (an outcome). */
 export interface DispatchRule { when: ArmCondition[]; to: string }
@@ -28,8 +32,10 @@ export interface BeltSpec extends MachineBase {
   fast?: boolean;
   /** A Set gantry over the tile: what it does to every ticket that goes under it (see `setOps.ts`). Present, even empty, the belt carries a gantry. */ set?: SetOp[];
   /** A toll: once the gantry has done its work, a ticket any of these conditions holds for is taken off the belt by the toll's own arm, to the tile on the side `out`. */
-  toll?: { when: ArmCondition[]; out: Dir };
+  toll?: { when: ArmCondition[]; out: Dir; mode?: TollMode };
 }
+/** `reject` (default, written as nothing): rejects when any condition holds. `pass`: lets through when all hold, rejects otherwise. */
+export type TollMode = 'reject' | 'pass';
 export interface ArmSpec extends MachineBase {
   kind: 'arm'; dir: Dir;
   /** Takes a ticket when all of these hold; with none, what its neighbours' conditions leave. */
@@ -125,6 +131,23 @@ export interface FactoryTicketInfo {
   boardId: string; complexity: string | null; favorite: boolean;
   /** Absent on a snapshot from a server older than this field. */
   blocked?: boolean;
+  /** Its repositories (`org/name`), and its other links: pull requests (`org/name#n`), how many GitHub issues and Slack messages. */
+  repos?: string[];
+  links?: { prs: string[]; issues: number; slack: number };
+  /** What GitHub said of its pull requests: only while an arm or a toll that looks at them is in front of it. */
+  github?: GithubSnapshot;
+}
+export interface PrSnapshot {
+  ref: string; repo: string; number: number;
+  state: 'OPEN' | 'MERGED' | 'CLOSED'; isDraft: boolean; ciStatus: 'none' | 'running' | 'failed' | 'passed';
+  mergeable?: 'MERGEABLE' | 'CONFLICTING' | 'UNKNOWN';
+  mergeStateStatus?: 'BEHIND' | 'BLOCKED' | 'CLEAN' | 'DIRTY' | 'DRAFT' | 'HAS_HOOKS' | 'UNKNOWN' | 'UNSTABLE';
+  unknownSince?: string;
+}
+export interface GithubSnapshot {
+  status: 'pending' | 'ok' | 'error'; readAt: string | null; error?: string; prs: PrSnapshot[]; detail?: boolean;
+  /** An arm or a toll is waiting on it right now: the ticket carries "GitHub…". */
+  waiting?: boolean;
 }
 export interface FactoryTicket {
   ticketId: string; machineId: string | null; info: FactoryTicketInfo | null;
@@ -150,6 +173,8 @@ export interface FactorySnapshot {
   serverTime: string;
   /** Something to tell once (the floor was started over for a new layout version). */
   notice?: string | null;
+  /** GitHub could not be asked the last time (and when): conditions on pull requests do not hold until it answers. */
+  github?: { error: string; at: string } | null;
   /** What each intake dropped over the last 24 hours, by its id. */
   intakes?: Record<string, IntakeState>;
   /** The server's live feed, and the last of its patches this snapshot already holds (see `FactoryPatch`). */
@@ -174,6 +199,7 @@ export interface FactoryPatch {
   runsLastHour: number;
   running: number;
   notice?: string | null;
+  github?: { error: string; at: string } | null;
   /** What each intake dropped over the last 24 hours, by its id: every intake's, when one count changed. */
   intakes?: Record<string, IntakeState>;
   serverTime: string;
@@ -260,7 +286,7 @@ export const LABEL_COLORS = ['#a1a1aa', '#c084fc', '#60a5fa', '#2dd4bf', '#4ade8
 export const hasPopup = (m: { kind: MachineSpec['kind']; set?: unknown }): boolean => (m.kind !== 'belt' || m.set !== undefined) && m.kind !== 'bridge';
 /** A belt that carries a Set gantry. */
 /** A belt that carries a toll: a gantry with something to reject, and an arm for it. */
-export const isToll = (m: MachineSpec | null | undefined): m is BeltSpec & { set: SetOp[]; toll: { when: ArmCondition[]; out: Dir } } => !!m && m.kind === 'belt' && !!m.toll;
+export const isToll = (m: MachineSpec | null | undefined): m is BeltSpec & { set: SetOp[]; toll: { when: ArmCondition[]; out: Dir; mode?: TollMode } } => !!m && m.kind === 'belt' && !!m.toll;
 export const isGantry = (m: MachineSpec | null | undefined): m is BeltSpec & { set: SetOp[] } => !!m && m.kind === 'belt' && m.set !== undefined;
 
 /** What left the floor by one exit over a period (`GET /api/factory/exits/:id/log`): the tickets it shipped, as they are now, and the items archived there. */

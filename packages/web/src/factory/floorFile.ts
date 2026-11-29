@@ -8,6 +8,7 @@
  */
 import { copyOf, newId } from './layoutOps';
 import { relink } from './teleport';
+import { OPS_BY_FIELD } from './armRules';
 import type { ArmCondition, FactoryLayout, MachineSpec } from './types';
 
 export const FLOOR_FILE = 1;
@@ -67,7 +68,13 @@ export function readFloor(text: string, layoutVersion: number, known: Known): Re
 
   const machines = file.layout.machines.filter((m) => m && typeof m === 'object' && typeof m.kind === 'string').map((raw) => {
     const m = structuredClone(raw) as MachineSpec, off = (what: string, nothing?: boolean) => dropped.push({ machineId: m.id, name: label(m), what, ...(nothing ? { nothing } : {}) });
-    const conds = (when: ArmCondition[] | undefined): ArmCondition[] | undefined => when?.map((c) => {
+    /* a condition this Fleex cannot read would be dropped by the save without a word: it is taken off, and said */
+    const readable = (c: ArmCondition): boolean => {
+      if (OPS_BY_FIELD[c?.field]?.includes(c.op)) return true;
+      off(`condition \`${String(c?.field)}${OPS_BY_FIELD[c?.field] ? ` ${String(c.op)}` : ''}\` not supported, removed`);
+      return false;
+    };
+    const conds = (when: ArmCondition[] | undefined): ArmCondition[] | undefined => when?.filter(readable).map((c) => {
       if (c.field !== 'board') return c;
       const values = c.values.map((v) => { const b = board(v); if (!b) off(boardName(v)); return b; }).filter((v): v is string => !!v);
       /* left with no board, "board is" would be dropped as empty and let everything through: it keeps the boards it
@@ -78,6 +85,8 @@ export function readFloor(text: string, layoutVersion: number, known: Known): Re
     if (m.kind === 'station') {
       const list = m.exec === 'agent' ? known.personas : m.exec === 'skill' ? known.skills : m.exec === 'panel' ? known.panels : null;
       if (list && m.ref && !list.includes(m.ref)) { off(`${m.exec === 'agent' ? 'persona' : m.exec} "${m.ref}"`); m.ref = ''; }
+      if (m.exec === 'dispatch' && m.rules) m.rules = m.rules.map((r) => ({ ...r, when: (r.when ?? []).filter(readable) }));
+
       if (m.model && known.models && !known.models.includes(m.model)) { off(`model "${m.model}": its persona's own is used`); delete m.model; }
     }
     if (m.kind === 'desk' && m.defaults?.boardId) {

@@ -4,7 +4,7 @@
  * the safety limits and what survives a restart.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
-import { FactoryEngine, FactoryError, normaliseLayout } from '../../src/factory/engine.js';
+import { FactoryEngine, FactoryError, normaliseLayout, type PrRead } from '../../src/factory/engine.js';
 import type { SetOp, TicketChange } from '../../src/factory/set-ops.js';
 import { LAYOUT_VERSION, upgradeLayout, versionOf } from '../../src/factory/layout-versions.js';
 import type { FactoryStorePort } from '../../src/factory/factory-store.port.js';
@@ -71,6 +71,8 @@ let clock: number;
 let changes: [string, TicketChange][];
 let writes: { hold: boolean; fail: boolean; release: (() => void)[] };
 let engine: FactoryEngine;
+/** A fake GitHub: what it answers for each pull request, whether it fails or holds its answer, and what it was asked. */
+let github: { answers: Map<string, PrRead>; fail: boolean; hold: boolean; release: (() => void)[]; calls: [string[], string[]][] } | null;
 
 const info = (id: string, over: Partial<FactoryTicketInfo> = {}): FactoryTicketInfo => ({ id, displayId: 1, title: id, type: 'build', priority: 'medium', status: 'todo', tags: [], boardId: 'b1', complexity: null, favorite: false, blocked: false, ...over });
 const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
@@ -98,12 +100,19 @@ async function boot(machines: MachineSpec[], w = 30, h = 12, timing: { armSwing?
     },
     recordDecision: async (ticketId, gate, outcome, reason) => { decisions.push([ticketId, gate, outcome, reason]); },
     recordDispatch: async (ticketId, st, lane, why) => { dispatched.push([ticketId, st, lane, why]); },
+    ...(github ? { readPrs: async (refs: string[], detail: string[]) => {
+      const gh = github!; gh.calls.push([refs, detail]);
+      if (gh.hold) await new Promise<void>((resolve) => { gh.release.push(resolve); });
+      if (gh.fail) throw new Error('GitHub is away');
+      return new Map(refs.filter((r) => gh.answers.has(r)).map((r) => { const a = gh.answers.get(r)!; return [r, detail.includes(r) ? a : { state: a.state, isDraft: a.isDraft, ciStatus: a.ciStatus }] as const; }));
+    } } : {}),
   });
   await engine.init();
   await engine.setLayout(layout);
 }
 
 beforeEach(() => {
+  github = null;
   store = new MemoryStore(); infos = new Map(); statuses = []; pending = []; cancelled = []; decisions = []; dispatched = []; changes = []; writes = { hold: false, fail: false, release: [] }; clock = Date.parse('2026-11-15T10:00:00.000Z');
   for (const id of ['a', 'b', 'c']) infos.set(id, info(id));
 });
@@ -1616,5 +1625,179 @@ describe('FactoryEngine saved selections', () => {
     const saved = store.floor!.settings.groups!;
     expect(saved).toHaveLength(10);
     expect(saved.slice(0, 5)).toEqual([null, null, null, null, { ticket: 't1' }]);
+  });
+});
+
+describe('conditions on the links of a ticket (#842)', () => {
+  const when = (id: string, x: number, y: number, dir: 0 | 1 | 2 | 3, conds: ArmCondition[]): MachineSpec => ({ id, kind: 'arm', x, y, w: 1, h: 1, dir, when: conds } as MachineSpec);
+  const ciRed: ArmCondition = { field: 'pr', op: 'some', values: ['open', 'ci_failing'] };
+  /* a belt; above it the arm "PR open · CI ✗" to Fix, below it the arm without condition to Review; what nobody takes goes on to End */
+  const floor = (ci: ArmCondition[] = [ciRed], extra: MachineSpec[] = []) => [belt('b1', 1, 4), when('ci', 1, 3, 3, ci), zone('fix', 1, 1), arm('else', 1, 5, 1), zone('review', 1, 6), zone('end', 2, 4), ...extra];
+  const withPr = (id: string, ...prs: string[]) => infos.set(id, info(id, { links: { prs, issues: 0, slack: 0 } }));
+  const answer = (ref: string, over: Partial<PrRead> = {}) => github!.answers.set(ref, { state: 'OPEN', isDraft: false, ciStatus: 'failed', ...over });
+  const gh = (id: string) => engine.snapshot().tickets.find((t) => t.ticketId === id)!.info!.github;
+  beforeEach(() => { github = { answers: new Map(), fail: false, hold: false, release: [], calls: [] }; });
+
+  it('a ticket without any pull request is routed at once, and GitHub is not asked', async () => {
+    await boot(floor());
+    infos.set('a', info('a', { links: { prs: [], issues: 0, slack: 0 } }));
+    await engine.transfer('a', { machineId: 'b1' });
+    await run(2);
+    expect(where('a')).toBe('review:zone');
+    expect(github!.calls).toEqual([]);
+  });
+
+  it('while GitHub has not answered, no arm of the departure takes the ticket, not even the one without condition', async () => {
+    await boot(floor());
+    withPr('a', 'o/r#1'); answer('o/r#1'); github!.hold = true;
+    await engine.transfer('a', { machineId: 'b1' });
+    await run(2);
+    expect(where('a')).toBe('b1:belt');
+    expect(gh('a')).toMatchObject({ status: 'pending', waiting: true });
+    expect(github!.calls).toEqual([[['o/r#1'], []]]);                       // asked at once, and once
+    github!.release.forEach((r) => r()); await run(2);
+    expect(where('a')).toBe('fix:zone');
+  });
+
+  it('waits even when a neighbouring arm already holds: where it goes does not depend on which answer comes first', async () => {
+    /* the arm "type is build" holds at once; the CI arm cannot tell yet */
+    await boot([...floor(), when('build', 0, 4, 2, [{ field: 'type', op: 'is', values: ['build'] }]), zone('builds', -2, 4)]);
+    withPr('a', 'o/r#1'); answer('o/r#1', { ciStatus: 'passed' }); github!.hold = true;
+    await engine.transfer('a', { machineId: 'b1' });
+    await run(2);
+    expect(where('a')).toBe('b1:belt');
+    github!.release.forEach((r) => r()); await run(2);
+    expect(where('a')).toBe('builds:zone');
+  });
+
+  it('an arm that is out on another condition never makes the ticket wait', async () => {
+    await boot(floor([ciRed, { field: 'type', op: 'is', values: ['fix'] }]));
+    withPr('a', 'o/r#1'); answer('o/r#1'); github!.hold = true;
+    await engine.transfer('a', { machineId: 'b1' });
+    await run(2);
+    expect(where('a')).toBe('review:zone');
+  });
+
+  it('when GitHub fails, the conditions on pull requests do not hold: the arm without condition takes the ticket, and the floor says so', async () => {
+    await boot(floor());
+    withPr('a', 'o/r#1'); github!.fail = true;
+    await engine.transfer('a', { machineId: 'b1' });
+    await run(2);
+    expect(where('a')).toBe('review:zone');
+    expect(engine.snapshot().github).toMatchObject({ error: 'GitHub is away' });
+    /* the next good read clears the banner */
+    github!.fail = false; withPr('b', 'o/r#2'); answer('o/r#2');
+    await engine.transfer('b', { machineId: 'b1' }); await run(2);
+    expect(where('b')).toBe('fix:zone');
+    expect(engine.snapshot().github).toBeNull();
+  });
+
+  it('a pull request GitHub does not answer for marks the ticket in error', async () => {
+    await boot(floor());
+    withPr('a', 'o/r#404');
+    await engine.transfer('a', { machineId: 'b1' });
+    await run(2);
+    expect(where('a')).toBe('review:zone');
+  });
+
+  it('asks for the merge state only when a condition looks at it, and goes on once it is known', async () => {
+    await boot(floor([{ field: 'pr', op: 'some', values: ['open', 'merge_conflicting'] }]));
+    withPr('a', 'o/r#1'); answer('o/r#1', { mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN' });
+    await engine.transfer('a', { machineId: 'b1' });
+    await run(3);
+    expect(where('a')).toBe('b1:belt');                                     // GitHub is computing it: the ticket waits
+    expect(github!.calls[0]).toEqual([['o/r#1'], ['o/r#1']]);
+    answer('o/r#1', { mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' });
+    await run(11);
+    expect(where('a')).toBe('fix:zone');
+  });
+
+  it('a merge state still computed after 2 minutes is taken for an error, and the ticket goes on', async () => {
+    await boot(floor([{ field: 'pr', op: 'some', values: ['merge_conflicting'] }]));
+    withPr('a', 'o/r#1'); answer('o/r#1', { mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN' });
+    await engine.transfer('a', { machineId: 'b1' });
+    await run(60);
+    expect(where('a')).toBe('b1:belt');
+    await run(65);
+    expect(where('a')).toBe('review:zone');
+  });
+
+  it('only the summary is asked when no condition looks at the merge state', async () => {
+    await boot(floor());
+    withPr('a', 'o/r#1'); answer('o/r#1');
+    await engine.transfer('a', { machineId: 'b1' }); await run(2);
+    expect(github!.calls).toEqual([[['o/r#1'], []]]);
+  });
+
+  it('a floor with no condition on pull requests never asks GitHub', async () => {
+    await boot(floor([{ field: 'type', op: 'is', values: ['fix'] }, { field: 'repo', op: 'any_of', values: ['*'] }, { field: 'issue', op: 'is', values: ['linked'] }]));
+    withPr('a', 'o/r#1');
+    await engine.transfer('a', { machineId: 'b1' }); await run(2);
+    expect(where('a')).toBe('review:zone');
+    expect(github!.calls).toEqual([]);
+  });
+
+  describe('a toll on pull requests', () => {
+    const toll = (when: ArmCondition[], mode?: 'pass'): MachineSpec => ({ ...belt('toll', 1, 0), set: [], toll: { when, out: 1, ...(mode ? { mode } : {}) } } as unknown as MachineSpec);
+    const tollFloor = (t: MachineSpec) => [belt('b1', 0, 0), t, belt('b2', 2, 0), zone('on', 3, 0), zone('off', 1, 1)];
+
+    it('reject if: rejects when a condition holds, waits under the toll (and so does the line) while it cannot tell', async () => {
+      await boot(tollFloor(toll([ciRed])));
+      withPr('a', 'o/r#1'); answer('o/r#1'); github!.hold = true;
+      await engine.transfer('a', { machineId: 'b1' }); await run(1);
+      await engine.transfer('b', { machineId: 'b1' }); await run(1);
+      expect([where('a'), where('b')]).toEqual(['toll:belt', 'b1:belt']);
+      expect(gh('a')).toMatchObject({ waiting: true });
+      github!.release.forEach((r) => r()); await run(4);
+      expect([where('a'), where('b')]).toEqual(['off:zone', 'on:zone']);
+    });
+
+    it('reject if: one condition that holds rejects even while another is not known', async () => {
+      await boot(tollFloor(toll([ciRed, { field: 'type', op: 'is', values: ['build'] }])));
+      withPr('a', 'o/r#1'); github!.hold = true;
+      await engine.transfer('a', { machineId: 'b1' }); await run(3);
+      expect(where('a')).toBe('off:zone');
+    });
+
+    it('reject if: GitHub down rejects nothing', async () => {
+      await boot(tollFloor(toll([ciRed])));
+      withPr('a', 'o/r#1'); github!.fail = true;
+      await engine.transfer('a', { machineId: 'b1' }); await run(3);
+      expect(where('a')).toBe('on:zone');
+    });
+
+    it('pass if: lets through what meets every condition, rejects the rest, and rejects when GitHub is down', async () => {
+      const green: ArmCondition = { field: 'pr', op: 'every', values: ['ci_passing'] };
+      await boot(tollFloor(toll([green, { field: 'type', op: 'is', values: ['build'] }], 'pass')));
+      withPr('a', 'o/r#1'); answer('o/r#1', { ciStatus: 'passed' });
+      withPr('b', 'o/r#2'); answer('o/r#2', { ciStatus: 'running' });
+      for (const id of ['a', 'b']) { await engine.transfer(id, { machineId: 'b1' }); await run(3); }
+      expect([where('a'), where('b')]).toEqual(['on:zone', 'off:zone']);
+      github!.fail = true; withPr('c', 'o/r#3');
+      await engine.transfer('c', { machineId: 'b1' }); await run(3);
+      expect(where('c')).toBe('off:zone');
+    });
+
+    it('pass if: waits while it cannot tell, and an empty toll lets everything through', async () => {
+      await boot(tollFloor(toll([{ field: 'pr', op: 'every', values: ['ci_passing'] }], 'pass')));
+      withPr('a', 'o/r#1'); answer('o/r#1', { ciStatus: 'passed' }); github!.hold = true;
+      await engine.transfer('a', { machineId: 'b1' }); await run(2);
+      expect(where('a')).toBe('toll:belt');
+      github!.release.forEach((r) => r()); await run(3);
+      expect(where('a')).toBe('on:zone');
+    });
+
+    it('pass if: an empty toll lets everything through', async () => {
+      await boot(tollFloor(toll([], 'pass')));
+      await engine.transfer('b', { machineId: 'b1' }); await run(3);
+      expect(where('b')).toBe('on:zone');
+    });
+
+    it('saves "pass" as the mode, and writes nothing for reject', () => {
+      const pass = normaliseLayout({ w: 3, h: 1, machines: [toll([], 'pass')] }).machines[0] as { toll: object };
+      const reject = normaliseLayout({ w: 3, h: 1, machines: [{ ...toll([]), toll: { when: [], out: 1, mode: 'reject' } } as unknown as MachineSpec] }).machines[0] as { toll: object };
+      expect(pass.toll).toEqual({ when: [], out: 1, mode: 'pass' });
+      expect(reject.toll).toEqual({ when: [], out: 1 });
+    });
   });
 });

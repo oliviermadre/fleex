@@ -176,7 +176,8 @@ export function FactoryGantryConsole({ m, view, onClose, onPatch, onRemove }: {
             {toll && layout && (
               <Card>
                 <SectionHead icon="toll">What it rejects</SectionHead>
-                <FactoryArmForm arm={{ id: m.id, kind: 'arm', x: m.x, y: m.y, w: 1, h: 1, dir: m.dir, when: toll.when }} view={view} layout={layout} heading="Then rejects the ticket when" any
+                <FactoryArmForm arm={{ id: m.id, kind: 'arm', x: m.x, y: m.y, w: 1, h: 1, dir: m.dir, when: toll.when }} view={view} layout={layout} mode={toll.mode === 'pass' ? 'pass' : 'reject'}
+                  onMode={(mode) => { const { mode: _, ...rest } = toll; onPatch({ toll: mode === 'pass' ? { ...rest, mode } : rest }); }}
                   onChange={(when) => onPatch({ toll: { ...toll, when } })} />
                 <div role="radiogroup" aria-label="Rejects to" className="grid grid-cols-2 gap-1.5">
                   {[(m.dir + 3) % 4, (m.dir + 1) % 4].map((d) => {

@@ -483,6 +483,8 @@ export async function createContainer() {
     executeAgent, runPanel, applyTicketMutation, submitDeliverable, postComment, eventBus, logger,
     /* the Gmail intakes read the mailbox through gogcli, as the agenda reads the calendar */
     mail: new GogMailSource({ logger }),
+    /* the conditions of arms and tolls on pull requests read them as the PR chip does */
+    github: githubGraphql,
     /* a Set gantry's repository lines: linked as from the page, with the worktree */
     repos: {
       link: (ticketId, ref) => linkRepository(repoLinks, ticketId, ref),

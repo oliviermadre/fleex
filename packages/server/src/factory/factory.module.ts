@@ -25,6 +25,9 @@ import { buildTicketWorkspaceId } from '@fleex/shared';
 import { basename } from 'node:path';
 import { computeStats, type ExecutionCost, type FactoryStats } from './stats.js';
 import type { ExitLog, FactoryItemRow, FactoryTicketInfo, StationSpec } from './types.js';
+import type { PrRead } from './engine.js';
+import type { PrCiDetail, PrCiSummary } from '@fleex/shared';
+import { parsePRRef, type ParsedPRRef } from '../domain/services/pr-ref.js';
 import { itemEnv } from './item-env.js';
 import type { StationRunResult } from './station-runner.js';
 import type { CommentPostedEvent } from '../domain/events.js';
@@ -37,6 +40,10 @@ const DAY_MS = 86_400_000;
 const STATS_TTL_MS = 60_000;
 /* a floor that could not be loaded is tried again after this, not at every tick */
 const INIT_RETRY_MS = 30_000;
+/* what GitHub said of a pull request is kept this long: the PR chips ask for the same ones */
+const PR_CACHE_MS = 15_000;
+/* merge states asked at once: one request each */
+const PR_DETAIL_CONCURRENCY = 4;
 /* what changes a ticket as the floor sees it: its type, priority, status, tags, flags, or its removal */
 const TICKET_EVENTS = ['ticket.updated', 'ticket.moved', 'ticket.blocked', 'ticket.unblocked', 'ticket.favorited', 'ticket.unfavorited', 'ticket.deleted'] as const;
 
@@ -59,6 +66,8 @@ export interface FactoryModuleDeps {
   repos?: { link(ticketId: string, ref: string): Promise<unknown>; unlink(ticketId: string, ref: string): Promise<unknown> };
   host?: { shell: Shell; exists(path: string): Promise<boolean>; workspacePath(workspaceId: string): string; workspaceRepoPath(workspaceId: string, repoName: string): string };
   logger: { warn(msg: string, meta?: Record<string, unknown>): void; info(msg: string, meta?: Record<string, unknown>): void };
+  /** What reads pull requests on GitHub, as the PR chip does: the conditions of arms and tolls on them. Without it they never hold. */
+  github?: { fetchPRCiSummaries(prs: ParsedPRRef[]): Promise<Map<string, PrCiSummary>>; fetchPRCiDetail(pr: ParsedPRRef): Promise<PrCiDetail | null> };
   /** What reads the mailbox for the Gmail intakes (gogcli today). Without it they say they cannot be pulled. */
   mail?: MailSourcePort | null;
 }
@@ -140,7 +149,12 @@ export class FactoryModule {
         const t = entity.toDTO();
         if (t.archivedAt) return null;
         return { id: t.id, displayId: t.displayId, title: t.title, type: t.type ?? '', priority: t.priority ?? '', status: t.status, tags: t.tags ?? [], boardId: t.boardId, complexity: t.complexity ?? null, favorite: t.favorite === true, blocked: t.blocked === true,
-          repos: (t.links ?? []).filter((l) => l.type === 'repository').map((l) => l.ref) };
+          repos: (t.links ?? []).filter((l) => l.type === 'repository').map((l) => l.ref),
+          links: {
+            prs: [...new Set((t.links ?? []).filter((l) => l.type === 'github_pr' && l.ref).map((l) => l.ref.toLowerCase()))],
+            issues: (t.links ?? []).filter((l) => l.type === 'github_issue').length,
+            slack: (t.links ?? []).filter((l) => l.type === 'slack_message').length,
+          } };
       },
       setStatus: async (ticketId: string, status: TicketStatus) => {
         await deps.applyTicketMutation.execute({ ticketId, move: { status }, actor: { actorType: 'agent', actorName: 'Factory' } });
@@ -160,6 +174,7 @@ export class FactoryModule {
         });
       },
       cancelExecution: (executionId) => deps.executeAgent.cancelExecution(executionId),
+      ...(deps.github ? { readPrs: (refs: string[], detail: string[]) => this.readPrs(refs, detail) } : {}),
       /* a mail is asked again for its whole thread: what a station is told, and what an older item is filled from */
       readItem: async (item) => {
         if (item.source !== 'gmail' || !deps.mail) return null;
@@ -189,6 +204,41 @@ export class FactoryModule {
   }
 
   enabled(): boolean { return isFactoryEnabled(this.deps.config.get()); }
+
+  private readonly prCache = new Map<string, { read: PrRead; at: number; detail: boolean }>();
+  /**
+   * Pull requests as the arms and tolls see them: state and CI for all in one request, the merge state one request
+   * each for those in `detail`. What GitHub said is kept 15 seconds. Throws when GitHub answered for none of them.
+   */
+  private async readPrs(refs: string[], detail: string[]): Promise<Map<string, PrRead>> {
+    const github = this.deps.github!, now = Date.now(), out = new Map<string, PrRead>(), wantDetail = new Set(detail);
+    const fresh = (ref: string) => { const c = this.prCache.get(ref); return c && now - c.at < PR_CACHE_MS && (c.detail || !wantDetail.has(ref)) ? c : null; };
+    const parsed = new Map<string, ParsedPRRef>();
+    for (const ref of refs) { const c = fresh(ref); if (c) out.set(ref, c.read); else { const p = parsePRRef(ref); if (p) parsed.set(ref, p); } }
+    const summaries = [...parsed].filter(([ref]) => !wantDetail.has(ref)), details = [...parsed].filter(([ref]) => wantDetail.has(ref));
+    if (summaries.length) {
+      const got = await github.fetchPRCiSummaries(summaries.map(([, p]) => p));
+      for (const [ref] of summaries) {
+        const s = got.get(ref); if (!s) continue;
+        const read: PrRead = { state: s.state, isDraft: s.isDraft, ciStatus: s.ciStatus };
+        out.set(ref, read); this.prCache.set(ref, { read, at: now, detail: false });
+      }
+    }
+    let failure: unknown = null;
+    for (let i = 0; i < details.length; i += PR_DETAIL_CONCURRENCY) {
+      await Promise.all(details.slice(i, i + PR_DETAIL_CONCURRENCY).map(async ([ref, p]) => {
+        try {
+          const d = await github.fetchPRCiDetail(p); if (!d) return;
+          const read: PrRead = { state: d.state, isDraft: d.isDraft, ciStatus: d.ciStatus, mergeable: d.mergeable, mergeStateStatus: d.mergeStateStatus };
+          out.set(ref, read); this.prCache.set(ref, { read, at: now, detail: true });
+        } catch (err) { failure = err; }
+      }));
+    }
+    /* nothing came back for anything asked: GitHub cannot be reached (the summaries swallow their errors) */
+    if (parsed.size && ![...parsed.keys()].some((ref) => out.has(ref))) throw failure instanceof Error ? failure : new Error('GitHub did not answer');
+    for (const [ref, c] of this.prCache) if (now - c.at > PR_CACHE_MS * 4) this.prCache.delete(ref);
+    return out;
+  }
 
   /**
    * What a person writes in a ticket's thread reaches the floor: launching an agent, a skill or a panel sets the ticket

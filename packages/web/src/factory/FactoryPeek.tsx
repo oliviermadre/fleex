@@ -13,6 +13,7 @@ import { useUIStore } from '../stores/uiStore';
 import * as api from '../services/api';
 import { cn } from '../lib/cn';
 import { useFactoryStore } from './factoryStore';
+import { FactoryTicketWhy } from './FactoryTicketWhy';
 import { complexityOf, priorityOf, TicketToken } from './FactoryTicketMeta';
 import { NEED_LABEL, needKind } from './needs';
 import { useTicketRuns } from './useTicketRuns';
@@ -153,6 +154,7 @@ export const FactoryPeek = forwardRef<PeekHandle, { ticketId: string; onOpen: ()
       {view === 'run' && <FactoryPeekRun runs={runs} shown={shown} next={next} onPick={setPick} onOpen={onOpen} onPopOut={onPopOut && ((id, title) => { onPopOut(id, title); onClose(); })} />}
       {/* the thread stays mounted behind the Run tab: its scroll, its comments and a draft survive a look at the log */}
       <div className={view === 'run' ? 'hidden' : 'contents'}>
+      {store.layout && <FactoryTicketWhy t={ft} layout={store.layout} serverTime={store.snapshot?.serverTime} />}
       {latest.length > 0 && (
         <div className="flex flex-none gap-1.5 overflow-x-auto border-b border-[var(--theme-border)] px-2.5 py-1.5 [scrollbar-width:none]" aria-label="Latest deliverables">
           {latest.map((d) => (

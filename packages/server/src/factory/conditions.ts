@@ -1,5 +1,5 @@
 import { TICKET_COMPLEXITIES, TICKET_PRIORITIES } from '@fleex/shared';
-import type { ArmCondition, ArmField, ArmOp, ArmSpec, FactoryTicketInfo } from './types.js';
+import type { ArmCondition, ArmField, ArmOp, ArmSpec, FactoryTicketInfo, PrSnapshot } from './types.js';
 import { compareTag, type TagCompare } from './tags.js';
 
 /**
@@ -18,10 +18,24 @@ const ORDERED: ArmOp[] = ['is', 'is_not', 'gte', 'lte', 'gt', 'lt', 'between'];
 const PLAIN: ArmOp[] = ['is', 'is_not'];
 /** The value of a `key:value` tag is compared as a number when it is one: no "between", which nothing needs yet. */
 const KEYED: ArmOp[] = ['is', 'is_not', 'gte', 'lte', 'gt', 'lt'];
+const REPO_SET: ArmOp[] = ['any_of', 'all_of', 'exactly', 'none_of'];
+const REPO: ArmOp[] = [...REPO_SET, 'count_is', 'count_gte', 'count_lte'];
+const PR: ArmOp[] = ['some', 'every', 'no'];
+const COUNT: ArmOp[] = ['is', 'gte', 'lte', 'between'];
 /** Which operators make sense on which field: only priority and complexity have an order. */
 export const OPS_BY_FIELD: Record<ArmField, readonly ArmOp[]> = {
   type: PLAIN, board: PLAIN, favorite: PLAIN, tag: PLAIN, tagkey: KEYED, outcome: PLAIN, priority: ORDERED, complexity: ORDERED,
+  repo: REPO, pr: PR, prcount: COUNT, issue: PLAIN, slack: PLAIN,
 };
+/** The fields read from the ticket's links. A dispatch station does not offer them: it cannot wait for GitHub. */
+export const LINK_FIELDS: readonly ArmField[] = ['repo', 'pr', 'prcount', 'issue', 'slack'];
+/** Stands for "any repository" in a repository condition. */
+export const ANY_REPO = '*';
+/** What a pull request condition can ask of one pull request: its state, its CI, its merge state. */
+export const PR_TOKENS = ['open', 'draft', 'ready', 'merged', 'closed', 'ci_passing', 'ci_failing', 'ci_running', 'ci_none', 'merge_clean', 'merge_conflicting', 'merge_behind', 'merge_blocked'] as const;
+export type PrToken = (typeof PR_TOKENS)[number];
+/** How long GitHub may say it is still computing a merge state before it is taken for an error. */
+export const MERGE_UNKNOWN_MAX_MS = 120_000;
 
 const SCALES: Partial<Record<ArmField, readonly string[]>> = { priority: TICKET_PRIORITIES, complexity: TICKET_COMPLEXITIES };
 
@@ -40,12 +54,22 @@ export function normaliseList(list: readonly ArmCondition[]): ArmCondition[] {
   for (const raw of (Array.isArray(list) ? list : []) as ArmCondition[]) {
     const ops = OPS_BY_FIELD[raw?.field];
     if (!ops) continue;
-    const op: ArmOp = ops.includes(raw.op) ? raw.op : 'is';
+    const op: ArmOp = ops.includes(raw.op) ? raw.op : ops[0]!;
     let values = (Array.isArray(raw.values) ? raw.values : []).map((v) => String(v).trim()).filter(Boolean);
     if (raw.field === 'tagkey') {
       /* a key, without its colon, then what its value is compared to: both are needed, and they may be equal */
       const key = (values[0] ?? '').replace(/:.*$/, ''), to = values[1] ?? '';
       if (key && to) out.push({ field: raw.field, op, values: [key, to] });
+      continue;
+    }
+    if (raw.field === 'issue' || raw.field === 'slack') { out.push({ field: raw.field, op, values: ['linked'] }); continue; }
+    if (raw.field === 'pr') { out.push({ field: raw.field, op, values: [...new Set(values.filter((v) => (PR_TOKENS as readonly string[]).includes(v)))] }); continue; }
+    if (raw.field === 'repo' || raw.field === 'prcount') {
+      const counted = raw.field === 'prcount' || op.startsWith('count_');
+      if (counted) values = values.filter((v) => /^\d+$/.test(v)).slice(0, op === 'between' ? 2 : 1);
+      else values = values.map((v) => v.toLowerCase()).filter((v) => v === ANY_REPO || v.includes('/')).filter((v) => op !== 'exactly' || v !== ANY_REPO);
+      if (!values.length || (op === 'between' && values.length < 2)) continue;
+      out.push({ field: raw.field, op, values: counted ? values : [...new Set(values)] });
       continue;
     }
     if (raw.field === 'favorite') values = ['true'];
@@ -71,9 +95,41 @@ function ordered(field: ArmField, op: ArmOp, value: string, values: string[]): b
   }
 }
 
-export function holds(c: ArmCondition, info: FactoryTicketInfo | null, outcome: string): boolean {
+/**
+ * Whether one condition holds: yes, no, or not known yet (a pull request GitHub has not answered for, or whose merge
+ * state it is still computing). Only the conditions on pull requests can be unknown. `now` is the clock the 2 minutes
+ * a merge state may stay unknown are counted on.
+ */
+export type Verdict = 'yes' | 'no' | 'unknown';
+export function evaluate(c: ArmCondition, info: FactoryTicketInfo | null, outcome: string, now = Date.now()): Verdict {
+  return c.field === 'pr' || c.field === 'prcount' ? evaluatePrs(c, info, now) : holdsPlain(c, info, outcome) ? 'yes' : 'no';
+}
+/** A condition as a yes or a no, for what cannot wait (a dispatch station): not known yet is a no. */
+export function holds(c: ArmCondition, info: FactoryTicketInfo | null, outcome: string, now = Date.now()): boolean { return evaluate(c, info, outcome, now) === 'yes'; }
+
+/** Conditions that must all hold: one that does not wins over one not known yet, so an arm that is out anyway never waits. */
+export function evaluateAll(list: readonly ArmCondition[], info: FactoryTicketInfo | null, outcome: string, now = Date.now()): Verdict {
+  let unknown = false;
+  for (const c of list) { const v = evaluate(c, info, outcome, now); if (v === 'no') return 'no'; if (v === 'unknown') unknown = true; }
+  return unknown ? 'unknown' : 'yes';
+}
+/** Conditions any of which is enough (a toll in reject mode): one that holds wins over one not known yet. */
+export function evaluateAny(list: readonly ArmCondition[], info: FactoryTicketInfo | null, outcome: string, now = Date.now()): Verdict {
+  let unknown = false;
+  for (const c of list) { const v = evaluate(c, info, outcome, now); if (v === 'yes') return 'yes'; if (v === 'unknown') unknown = true; }
+  return unknown ? 'unknown' : 'no';
+}
+/** Whether a list looks at pull requests (what GitHub must be asked for), and at their merge state (a request per pull request). */
+export const needsGithub = (list: readonly ArmCondition[]): boolean => list.some((c) => c.field === 'pr' || c.field === 'prcount');
+export const needsMergeState = (list: readonly ArmCondition[]): boolean => list.some((c) => c.field === 'pr' && c.values.some((v) => v.startsWith('merge_')));
+
+function holdsPlain(c: ArmCondition, info: FactoryTicketInfo | null, outcome: string): boolean {
   const not = c.op === 'is_not';
   if (c.field === 'outcome') return c.values.includes(outcome) !== not;
+  if (c.field === 'repo') return holdsRepo(c, (info?.repos ?? []).map((r) => r.toLowerCase()));
+  /* an item has no link: "linked" never holds for it, "not linked" always does */
+  if (c.field === 'issue') return ((info?.links?.issues ?? 0) > 0) !== not;
+  if (c.field === 'slack') return ((info?.links?.slack ?? 0) > 0) !== not;
   if (!info) return false;
   if (c.field === 'favorite') return info.favorite !== not;
   if (c.field === 'tag') return info.tags.some((tag) => c.values.includes(tag)) !== not;
@@ -84,8 +140,107 @@ export function holds(c: ArmCondition, info: FactoryTicketInfo | null, outcome: 
   return ordered(c.field, c.op, value, c.values);
 }
 
+function holdsRepo(c: ArmCondition, mine: string[]): boolean {
+  const n = Number(c.values[0]);
+  if (c.op === 'count_is') return mine.length === n;
+  if (c.op === 'count_gte') return mine.length >= n;
+  if (c.op === 'count_lte') return mine.length <= n;
+  const any = c.values.includes(ANY_REPO), refs = c.values.filter((v) => v !== ANY_REPO).map((v) => v.toLowerCase());
+  switch (c.op) {
+    case 'any_of': return (any && mine.length > 0) || mine.some((r) => refs.includes(r));
+    case 'all_of': return (!any || mine.length > 0) && refs.every((r) => mine.includes(r));
+    case 'exactly': { const set = new Set(mine); return set.size === new Set(refs).size && refs.every((r) => set.has(r)); }
+    case 'none_of': return any ? mine.length === 0 : !mine.some((r) => refs.includes(r));
+    default: return false;
+  }
+}
+
+/** Whether one state token holds on a pull request: null when it cannot be told yet (its merge state is being computed). */
+function tokenHolds(t: string, pr: PrSnapshot): boolean | null {
+  const open = pr.state === 'OPEN';
+  switch (t) {
+    case 'open': return open;
+    case 'draft': return open && pr.isDraft;
+    case 'ready': return open && !pr.isDraft;
+    case 'merged': return pr.state === 'MERGED';
+    case 'closed': return pr.state === 'CLOSED';
+    case 'ci_passing': return pr.ciStatus === 'passed';
+    case 'ci_failing': return pr.ciStatus === 'failed';
+    case 'ci_running': return pr.ciStatus === 'running';
+    case 'ci_none': return pr.ciStatus === 'none';
+  }
+  /* a merge state is a matter of open pull requests only */
+  if (!open) return false;
+  const m = pr.mergeable, s = pr.mergeStateStatus;
+  if (m === undefined || s === undefined || m === 'UNKNOWN' || s === 'UNKNOWN') {
+    if (t === 'merge_conflicting' && (m === 'CONFLICTING' || s === 'DIRTY')) return true;
+    return null;
+  }
+  switch (t) {
+    case 'merge_clean': return m === 'MERGEABLE' && ['CLEAN', 'HAS_HOOKS', 'UNSTABLE', 'DRAFT'].includes(s);
+    case 'merge_conflicting': return m === 'CONFLICTING' || s === 'DIRTY';
+    case 'merge_behind': return s === 'BEHIND';
+    case 'merge_blocked': return s === 'BLOCKED';
+    default: return false;
+  }
+}
+
+/** Whether a merge state GitHub still computes has been so for too long: it is then taken for an error. */
+export const mergeTimedOut = (pr: PrSnapshot, now: number): boolean => !!pr.unknownSince && now - Date.parse(pr.unknownSince) > MERGE_UNKNOWN_MAX_MS;
+
+/** Whether one pull request matches every token: yes, no, unknown, or `error` (a merge state unknown for too long). */
+function prMatches(tokens: readonly string[], pr: PrSnapshot, now: number): Verdict | 'error' {
+  let unknown = false;
+  for (const t of tokens) {
+    const v = tokenHolds(t, pr);
+    if (v === false) return 'no';
+    if (v === null) unknown = true;
+  }
+  if (!unknown) return 'yes';
+  return mergeTimedOut(pr, now) ? 'error' : 'unknown';
+}
+
+function evaluatePrs(c: ArmCondition, info: FactoryTicketInfo | null, now: number): Verdict {
+  const refs = info?.links?.prs ?? [];
+  /* no pull request linked: nothing to ask GitHub, the answer is known at once */
+  if (!refs.length) {
+    if (c.field === 'prcount') return countHolds(c, 0) ? 'yes' : 'no';
+    return c.op === 'no' ? 'yes' : 'no';
+  }
+  const gh = info?.github;
+  if (!gh || gh.status === 'pending') return 'unknown';
+  /* GitHub could not be asked: the condition does not hold, and the ticket follows the other rules */
+  if (gh.status === 'error') return 'no';
+  const prs = gh.prs;
+  if (c.field === 'prcount') return countHolds(c, prs.filter((p) => p.state === 'OPEN').length) ? 'yes' : 'no';
+  const verdicts = prs.map((p) => prMatches(c.values, p, now));
+  if (c.op === 'some') {
+    if (verdicts.includes('yes')) return 'yes';
+    if (verdicts.includes('error')) return 'no';
+    return verdicts.includes('unknown') ? 'unknown' : 'no';
+  }
+  if (c.op === 'every') {
+    if (!prs.length || verdicts.includes('no') || verdicts.includes('error')) return 'no';
+    return verdicts.includes('unknown') ? 'unknown' : 'yes';
+  }
+  /* no pull request matches */
+  if (verdicts.includes('yes') || verdicts.includes('error')) return 'no';
+  return verdicts.includes('unknown') ? 'unknown' : 'yes';
+}
+
+function countHolds(c: ArmCondition, n: number): boolean {
+  const a = Number(c.values[0]), b = Number(c.values[1]);
+  switch (c.op) {
+    case 'is': return n === a;
+    case 'gte': return n >= a;
+    case 'lte': return n <= a;
+    case 'between': return n >= Math.min(a, b) && n <= Math.max(a, b);
+    default: return false;
+  }
+}
+
 /** True when every condition holds. An arm with no condition matches everything. */
-export const matches = (arm: ArmSpec, info: FactoryTicketInfo | null, outcome: string): boolean => conditionsOf(arm).every((c) => holds(c, info, outcome));
+export const matches = (arm: ArmSpec, info: FactoryTicketInfo | null, outcome: string): boolean => evaluateAll(conditionsOf(arm), info, outcome) === 'yes';
 export const isConditional = (arm: ArmSpec): boolean => conditionsOf(arm).length > 0;
 
 /**

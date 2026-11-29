@@ -84,3 +84,17 @@ describe('a floor as a file', () => {
     expect(setupGap(LAYOUT.machines[0]!)).toBeNull();
   });
 });
+
+describe('importing a floor with conditions this Fleex cannot read (#842)', () => {
+  it('takes them off and says so, instead of letting the save drop them without a word', () => {
+    const file = exportFloor({ version: 2, w: 2, h: 1, machines: [
+      { id: 'a', kind: 'arm', x: 0, y: 0, w: 1, h: 1, dir: 0, when: [{ field: 'pr', op: 'some', values: ['open'] }, { field: 'reviews' as never, op: 'is', values: ['approved'] }] },
+      { id: 't', kind: 'belt', x: 1, y: 0, w: 1, h: 1, dir: 0, set: [], toll: { when: [{ field: 'repo', op: 'sometimes' as never, values: ['*'] }], out: 1, mode: 'pass' } },
+    ] as MachineSpec[] }, [], null);
+    const r = readFloor(JSON.stringify(file), 2, HERE);
+    if (!r.ok) throw new Error(r.error);
+    expect(r.dropped.map((d) => d.what)).toEqual(['condition `reviews` not supported, removed', 'condition `repo sometimes` not supported, removed']);
+    expect(r.machines.find((m) => m.kind === 'arm')).toMatchObject({ when: [{ field: 'pr', op: 'some', values: ['open'] }] });
+    expect(r.machines.find((m) => m.kind === 'belt')).toMatchObject({ toll: { when: [], mode: 'pass' } });
+  });
+});

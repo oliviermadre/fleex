@@ -53,10 +53,17 @@ export function specFromFlags(opts: SpecOptions): Record<string, unknown> {
 /** What `--spec` takes, kind by kind: the layout's own fields, so the help is the reference. */
 export const SPEC_NOTES = `  --spec takes the machine's settings as the layout holds them. Beyond the flags:
     belt        "fast": true · "set": [{"field":"priority","op":"set","value":"high"}] (a Set gantry)
-                · "toll": {"when":[<condition>],"out":1} (rejects what any condition holds for)
+                · "toll": {"when":[<condition>],"out":1} (rejects what any condition holds for;
+                  "mode":"pass" lets through what all of them hold for, and rejects the rest)
     arm         "when": [<condition>] (takes a ticket when all hold) · "fast": true · "color": "#rrggbb"
                 condition: {"field":"outcome|type|priority|complexity|board|favorite|tag|tagkey",
                             "op":"is|is_not|gte|lte|gt|lt|between","values":["ok"]}
+                links:     {"field":"repo","op":"any_of|all_of|exactly|none_of","values":["org/name"|"*"]}
+                           · repo "count_is|count_gte|count_lte" ["2"] · prcount "is|gte|lte|between" ["1","3"]
+                           · {"field":"pr","op":"some|every|no","values":["open","ci_failing"]} (all on one PR;
+                             open draft ready merged closed ci_passing ci_failing ci_running ci_none
+                             merge_clean merge_conflicting merge_behind merge_blocked)
+                           · issue|slack "is|is_not" (linked or not). Not in dispatch rules.
     station     "off": true · "sets": "doing" (exec native) · "script": {"lines":[{"target":"workspace","value":"make test"}]}
                 · exec dispatch: "rules": [{"when":[<condition>],"to":"direct"}] (first that holds names the lane;
                   its outcomes are the lanes) · "fallback": "triage" (where what no rule takes goes)
