@@ -11,6 +11,7 @@ import { factoryApi } from './factoryApi';
 import type { FactoryView } from './renderer';
 import type { ArmSpec, FactorySnapshot, MachineSpec, SchedulerRun, SchedulerSpec, SchedulerState } from './types';
 
+vi.mock('../components/tickets/ExecutionModal', () => ({ FloatingExecutionPanel: ({ executionId, title }: { executionId: string; title: string }) => <section aria-label="live log" data-execution-id={executionId}>{title}</section> }));
 vi.mock('../components/agents/ModelSelect', () => ({ ModelSelect: ({ value, ariaLabel }: { value: string; ariaLabel: string }) => <output aria-label={ariaLabel}>{value || 'own'}</output> }));
 vi.mock('./factoryApi', () => ({
   factoryApi: {
@@ -119,5 +120,18 @@ describe('the console of a Scheduler', () => {
     open(ready, idle);
     tab('History');
     expect((await screen.findByText('No run yet')).closest('div')!.parentElement!.querySelector('button')!.textContent).toBe('Run now');
+  });
+
+  it('opens the live log of a run in flight, from the banner and from the runs listed; one not yet started says so', async () => {
+    open(ready, { ...idle, running: [
+      { runId: 'r1', trigger: 'run_now', startedAt: '2026-11-29T09:28:36.000Z', executionId: 'exec-1' },
+      { runId: 'r2', trigger: 'run_now', startedAt: '2026-11-29T09:29:00.000Z', executionId: null },
+    ] } as SchedulerState);
+    fireEvent.click(screen.getByRole('button', { name: 'Open the latest log' }));
+    expect(screen.getByLabelText('live log').getAttribute('data-execution-id')).toBe('exec-1');
+    tab('Schedule');
+    expect(screen.getByText('starting…')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Log' }));
+    expect(screen.getByLabelText('live log').getAttribute('data-execution-id')).toBe('exec-1');
   });
 });

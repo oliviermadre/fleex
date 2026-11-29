@@ -9,6 +9,7 @@ import { useSkillStore } from '../stores/skillStore';
 import { usePanelStore } from '../stores/panelStore';
 import { openTicketInWork } from '../components/work/openInWork';
 import { toast, useToastOffset, useToastSkin } from '../lib/toast';
+import { factoryApi } from './factoryApi';
 import { cn } from '../lib/cn';
 import { tint } from '../lib/tints';
 import { useFactoryStore } from './factoryStore';
@@ -833,11 +834,17 @@ function Floor() {
     const movers = ids && layout ? layout.machines.filter((m) => (m.kind === 'belt' || m.kind === 'arm') && ids.has(m.id)) : [];
     return movers.length === 0 ? null : movers.some((m) => (m.kind === 'belt' || m.kind === 'arm') && !m.fast) ? 'up' : 'down';
   }, [selMany, selMachine, layout]);
+  /* a Scheduler selected: why Run now cannot start a run, as its popup's button says (null when it can) */
+  const schedState = selMachine?.kind === 'scheduler' ? snapshot?.schedulers?.[selMachine.id] ?? null : null;
+  const schedRefusal = selMachine?.kind !== 'scheduler' ? null
+    : snapshot?.floor.settings.halted ? 'the Factory is halted'
+    : schedState?.paused ? 'paused after 3 failures, Resume it first (Edit)'
+    : schedState?.gap ? `set it up first (${schedState.gap})` : null;
   const root = useMemo(() => factoryMenu({
     building, tool, dir, mod: MOD, many: selMany.length, undoable: store.undoable > 0, redoable: store.redoable > 0, hasClip,
     ticket: selTicket ? { phase: selTicket.phase, released: selTicket.released, favorite: selTicket.info ? selTicket.info.favorite : null, outcomes: gate?.kind === 'station' ? gate.outcomes : [], canAside: canSetAside(selTicket, gate), ...(selTicket.item ? { item: { url: selTicket.item.url } } : {}) } : null,
     waiting: needs.length, speed: beltSpeed, group,
-    machine: selMachine ? { kind: selMachine.kind, waiting: !!zoneNext, popup: hasPopup(selMachine), power: selMachine.kind === 'station' && RUNS.includes(selMachine.exec) ? (selMachine.off ? 'off' : 'on') : null } : null,
+    machine: selMachine ? { kind: selMachine.kind, waiting: !!zoneNext, popup: hasPopup(selMachine), power: selMachine.kind === 'station' && RUNS.includes(selMachine.exec) ? (selMachine.off ? 'off' : 'on') : null, ...(selMachine.kind === 'scheduler' ? { runNow: schedRefusal } : {}) } : null,
     act: {
       build: () => { setBuilding(true); setSelection(null); },
       done: () => setBuilding(false),
@@ -881,6 +888,15 @@ function Floor() {
       putBack: (o) => { if (selTicket) void store.putBack(selTicket.ticketId, o); },
       openMachine: () => { if (selMachine && hasPopup(selMachine)) setOpenMachine(selMachine.id); },
       power: () => { if (selMachine?.kind === 'station') void store.power(selMachine.id, !!selMachine.off); },
+      /* as the popup's Run now: a run beside those running; a refusal (floor limit…) says why, nothing is queued */
+      runNow: () => {
+        if (selMachine?.kind !== 'scheduler') return;
+        const name = selMachine.name || 'Scheduler';
+        void factoryApi.runScheduler(selMachine.id).then(
+          () => { void store.refresh(); toast.success(`${name}: run started`, { detail: 'Its agent proposes one ticket, born on the dock' }); },
+          (err: unknown) => toast.error(err instanceof Error ? err.message : String(err)),
+        );
+      },
       floor: () => setFloorOpen(true),
       limits: () => setLimitsOpen(true),
       viewExit: () => { if (selMachine?.kind === 'exit') setExitLog({ machineId: selMachine.id }); },
@@ -891,7 +907,7 @@ function Floor() {
       speed: () => { const l = useFactoryStore.getState().layout; if (l && beltSpeed) commit(setSpeed(l, new Set(selMany.length > 1 ? selMany : selMachine ? [selMachine.id] : []), beltSpeed === 'up')); },
       releaseNext: () => { if (zoneNext) void store.release(zoneNext.ticketId); },
     },
-  }), [building, tool, dir, selMany, selTicket, selMachine, gate, zoneNext, hasClip, store, fit, paste, copy, commit, removeMachine, needs.length, stepWaiting, beltSpeed, group, selTickets, layout, downloadFloor]);
+  }), [building, tool, dir, selMany, selTicket, selMachine, gate, zoneNext, hasClip, store, fit, paste, copy, commit, removeMachine, needs.length, stepWaiting, beltSpeed, group, selTickets, layout, downloadFloor, schedRefusal]);
   const card = useMemo(() => menuAt(root, path), [root, path]);
   /* a sub-menu belongs to what was on screen when it was opened: selecting something, or leaving build mode, closes it */
   const selKind = selection ? Object.keys(selection)[0] : '';

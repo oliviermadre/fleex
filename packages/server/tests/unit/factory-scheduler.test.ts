@@ -209,6 +209,14 @@ describe('Scheduler runs', () => {
     expect(view().today).toBe(3);
   });
 
+  it('gives the page each run in flight with its agent execution once started, so its live log can be opened', async () => {
+    await boot();
+    await svc.runNow('pm');
+    expect(view().running).toEqual([expect.objectContaining({ trigger: 'run_now', executionId: null })]);
+    agents[0]!.started('exec-42');
+    expect(view().running[0]!.executionId).toBe('exec-42');
+  });
+
   it('skips a slot while one of its runs (a Run now) is still running, and says so (D7, CA-08)', async () => {
     await boot();
     await svc.tick();

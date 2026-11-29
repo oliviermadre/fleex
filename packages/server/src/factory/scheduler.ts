@@ -136,7 +136,8 @@ export interface SchedulerView {
   gap: string | null;
   paused: { at: string; reason: string | null } | null;
   failures: number;
-  running: { runId: string; trigger: SchedulerTrigger; startedAt: string }[];
+  /** Runs in flight, each with its agent execution once it has started (null before): the page opens its live log. */
+  running: { runId: string; trigger: SchedulerTrigger; startedAt: string; executionId: string | null }[];
   last: Pick<SchedulerRunRow, 'id' | 'trigger' | 'outcome' | 'dueAt' | 'startedAt' | 'finishedAt' | 'ticketId' | 'reason'> | null;
   /** Tickets born on this dock since midnight in the Scheduler's time zone. */
   today: number;
@@ -513,7 +514,7 @@ export class SchedulerService {
         gap: schedulerGap(spec),
         paused: st.pausedAt ? { at: st.pausedAt, reason: st.pausedReason } : null,
         failures: st.consecutiveFailures,
-        running: this.runsOf(spec.id).map((r) => ({ runId: r.row.id, trigger: r.row.trigger, startedAt: r.row.startedAt })),
+        running: this.runsOf(spec.id).map((r) => ({ runId: r.row.id, trigger: r.row.trigger, startedAt: r.row.startedAt, executionId: r.executionId })),
         last: done ? { id: done.id, trigger: done.trigger, outcome: done.outcome, dueAt: done.dueAt, startedAt: done.startedAt, finishedAt: done.finishedAt, ticketId: done.ticketId, reason: done.reason } : null,
         today: recent.filter((x) => x.outcome === 'ticket' && x.finishedAt && day(x.finishedAt) === today).length,
       };
