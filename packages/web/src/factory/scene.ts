@@ -19,7 +19,8 @@ import { arrivalOf, departuresOf, isArrival, isDeparture, isPort, portBad, portC
 import { opText, plateLines } from './setOps';
 import { scriptPlate, scriptSummary } from './script';
 import { PULLED_SOURCES } from './itemSources';
-import { DX, DY, humanCall, type AreaSpec, type ArmSpec, type BeltSpec, type DeskSpec, type FactoryLayout, type IntakeSpec, type FactoryTicket, type HumanCall, type MachineSpec, type StationSpec, type TeleporterSpec, type ZoneSpec } from './types';
+import { isLocalOrigin } from './webhook';
+import { DX, DY, humanCall, type AreaSpec, type ArmSpec, type BeltSpec, type DeskSpec, type FactoryLayout, type IntakeSpec, type WebhookSpec, type FactoryTicket, type HumanCall, type MachineSpec, type StationSpec, type TeleporterSpec, type ZoneSpec } from './types';
 import type { DragState, ViewState } from './renderer';
 
 /** What is left of a ticket's way after a second: when it is moved (it must not jump), and when it slides to its quay (it must be seen going). */
@@ -29,7 +30,7 @@ const FADE_S = 0.75;
 /** Seconds a ticket is drawn jumping from a departure to its arrival. The engine moves it at once; this is for the eye. */
 export const JUMP_S = 0.6;
 
-export const isBox = (m: MachineSpec | null | undefined): boolean => !!m && (m.kind === 'station' || m.kind === 'zone' || m.kind === 'exit' || m.kind === 'desk' || m.kind === 'intake');
+export const isBox = (m: MachineSpec | null | undefined): boolean => !!m && (m.kind === 'station' || m.kind === 'zone' || m.kind === 'exit' || m.kind === 'desk' || m.kind === 'intake' || m.kind === 'webhook');
 
 /** How a ticket is marked where it stands: at work, waiting for someone, failed, on its way out, held. */
 export type Mark = 'run' | 'human' | 'fail' | 'out' | 'wait' | '';
@@ -107,7 +108,11 @@ export interface PortView {
  * let out waits at the quays of its arms. An intake counts what waits (`waiting`) and what its rules dropped over 24 h;
  * a pulled one (Gmail) has no rules, and says instead when its last pull failed.
  */
-export interface DockView { kind: 'dock'; m: DeskSpec | IntakeSpec; held: Placed[]; more: number; quays: Quay[]; noArm: boolean; waiting: number; dropped: number; /** A pulled intake (Gmail): whether its last pull failed; null for one that is not pulled. */ pullFailed: boolean | null }
+export interface DockView {
+  kind: 'dock'; m: DeskSpec | IntakeSpec | WebhookSpec; held: Placed[]; more: number; quays: Quay[]; noArm: boolean; waiting: number; dropped: number; /** A pulled intake (Gmail): whether its last pull failed; null for one that is not pulled. */ pullFailed: boolean | null;
+  /** A webhook: its 24-hour counters, and what keeps calls out (no key, paused) or callers away (an address only this machine reaches). */
+  hook?: { received: number; refused: number; noKey: boolean; paused: boolean; local: boolean };
+}
 export type BoxView = LabelView | ZoneView | StationView | StatusView | ExitView | PortView | DockView;
 
 export interface ArmView {
@@ -349,7 +354,7 @@ export class FloorScene {
       else if (m.kind === 'station') boxes.push(m.exec === 'native' ? this.statusStation(m, inside.get(m.id) ?? []) : this.station(m, inside.get(m.id) ?? []));
       else if (m.kind === 'exit') boxes.push({ kind: 'exit', m, count: st.exits ? (st.exits[m.id] ?? 0) + (this.passed.get(m.id) ?? 0) : null, days: st.exitDays ?? 7 });
       else if (m.kind === 'teleporter') boxes.push(this.port(m, inside.get(m.id)?.[0] ?? null, noEntry));
-      else if (m.kind === 'desk' || m.kind === 'intake') boxes.push(this.dock(m, inside.get(m.id) ?? []));
+      else if (m.kind === 'desk' || m.kind === 'intake' || m.kind === 'webhook') boxes.push(this.dock(m, inside.get(m.id) ?? []));
     }
     const belts: BeltView[] = beltSpecs.map((b) => this.belt(b, onTrack.get(b.id) ?? []));
     const loose: Placed[] = [];
@@ -567,7 +572,7 @@ export class FloorScene {
     return { kind: 'zone', m, held: placed, more: held.length - n, stock, quays: this.quays(takers, D) };
   }
 
-  private dock(m: DeskSpec | IntakeSpec, tickets: FactoryTicket[]): DockView {
+  private dock(m: DeskSpec | IntakeSpec | WebhookSpec, tickets: FactoryTicket[]): DockView {
     const { x, y, h } = m, intake = m.kind === 'intake', takers = this.takersOf(m), D = this.leavers(m, takers, tickets);
     /* two at most, far enough apart that their icons do not touch; the rest is a count */
     const inDock = tickets.filter((t) => !D.quay.has(t.ticketId)), x0 = x + (intake ? 1.55 : 1.15);
@@ -578,7 +583,14 @@ export class FloorScene {
       kind: 'dock', m, held, more: Math.max(0, inDock.length - 2), quays: this.quays(takers, D), noArm: !takers.length,
       waiting: tickets.filter((t) => !t.released).length, dropped: intake ? this.st.intakes?.[m.id]?.dropped ?? 0 : 0,
       pullFailed: intake && PULLED_SOURCES[m.source] ? !!this.st.intakes?.[m.id]?.pullError : null,
+      ...(m.kind === 'webhook' ? { hook: this.hook(m) } : {}),
     };
+  }
+
+  private hook(m: WebhookSpec): NonNullable<DockView['hook']> {
+    const s = this.st.webhooks?.[m.id];
+    /* before the server tells (an older one), no badge: a NO KEY that is not true would send someone to make one */
+    return { received: s?.received24h ?? 0, refused: s?.refused24h ?? 0, noKey: !!s && !s.hasKey, paused: m.off === true, local: isLocalOrigin() };
   }
 
   private port(m: TeleporterSpec, held: FactoryTicket | null, noEntry: { x: number; y: number }[]): PortView {
@@ -667,7 +679,7 @@ export class FloorScene {
   // ---------- build mode, and what is carried by hand ----------
   private armWay(x: number, y: number, dir: number, turn: boolean): ArmWay {
     const dx = DX[dir as 0], dy = DY[dir as 0];
-    const nameOf = (m: MachineSpec | null): string => (!m ? 'the floor' : m.kind === 'belt' ? 'a belt' : m.kind === 'bridge' ? 'a bridge' : m.kind === 'arm' ? 'an arm' : m.kind === 'label' ? 'the floor' : m.kind === 'teleporter' ? portName(m) : m.name || (m.kind === 'exit' ? 'Exit' : m.kind === 'zone' ? 'Zone' : m.kind === 'desk' ? 'Desk' : m.kind === 'intake' ? 'Intake' : 'Station'));
+    const nameOf = (m: MachineSpec | null): string => (!m ? 'the floor' : m.kind === 'belt' ? 'a belt' : m.kind === 'bridge' ? 'a bridge' : m.kind === 'arm' ? 'an arm' : m.kind === 'label' ? 'the floor' : m.kind === 'teleporter' ? portName(m) : m.name || (m.kind === 'exit' ? 'Exit' : m.kind === 'zone' ? 'Zone' : m.kind === 'desk' ? 'Desk' : m.kind === 'intake' ? 'Intake' : m.kind === 'webhook' ? 'Webhook' : 'Station'));
     const src = this.at(x - dx, y - dy), dst = this.at(x + dx, y + dy);
     /* a teleporter only goes one way: nothing is taken out of a departure, nothing is put into an arrival */
     const idle = isDeparture(src), shut = isArrival(dst);
@@ -690,7 +702,7 @@ export class FloorScene {
       if (!info || st.drag?.ticketId === t.ticketId || st.dim?.has(t.ticketId)) continue;
       if (!all && !info.favorite && st.selTicket !== t.ticketId && !st.named?.has(t.ticketId)) continue;
       const m = this.machine(t.machineId), p = this.shown.get(t.ticketId) ?? { x: t.x + 0.5, y: t.y + 0.5 };
-      out.push({ t, x: p.x, y: p.y, box: m && (m.kind === 'station' || m.kind === 'zone' || m.kind === 'desk' || m.kind === 'intake') ? m : null });
+      out.push({ t, x: p.x, y: p.y, box: m && (m.kind === 'station' || m.kind === 'zone' || m.kind === 'desk' || m.kind === 'intake' || m.kind === 'webhook') ? m : null });
     }
     return out;
   }

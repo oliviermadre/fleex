@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FloorScene, LINGER_S, type ExitView, type StationView } from './scene';
+import { FloorScene, LINGER_S, type DockView, type ExitView, type StationView } from './scene';
 import type { ViewState } from './renderer';
 import type { FactoryLayout, FactoryTicket, MachineSpec } from './types';
 
@@ -96,5 +96,24 @@ describe('the scene', () => {
     const S = sc.build(state(L, [ticket('t', null, 'loose', { x: 40, y: 30 })], { halted: true }), 1 / 30);
     expect(S.moving).toBe(true);
     expect(S.turn).toBe(0);
+  });
+});
+
+describe('a webhook on the floor', () => {
+  const hook: MachineSpec = { id: 'w', kind: 'webhook', x: 0, y: 0, w: 3, h: 3, name: 'Projet A', identifier: 'projet-a' };
+  const dock = (m: MachineSpec, more: Partial<ViewState>, tickets: FactoryTicket[] = []) => new FloorScene().build(state(layout(m), tickets, more), 1 / 60).boxes.find((b): b is DockView => b.kind === 'dock')!;
+
+  it('is a dock that holds two tickets and counts the rest, as a desk (piled-up)', () => {
+    const v = dock(hook, {}, ['a', 'b', 'c', 'd'].map((id) => ticket(id, 'w', 'zone', { released: true })));
+    expect(v.held).toHaveLength(2);
+    expect(v.more).toBe(2);
+    expect(v.noArm).toBe(true);
+  });
+
+  it('shows its 24-hour counters, and what keeps calls out: no key, paused', () => {
+    expect(dock(hook, { webhooks: { w: { hasKey: false, received24h: 12, refused24h: 7 } } }).hook).toMatchObject({ received: 12, refused: 7, noKey: true, paused: false });
+    expect(dock({ ...hook, off: true } as MachineSpec, { webhooks: { w: { hasKey: true, received24h: 0, refused24h: 0 } } }).hook).toMatchObject({ noKey: false, paused: true });
+    /* a server that says nothing of webhooks: no NO KEY that may not be true */
+    expect(dock(hook, {}).hook?.noKey).toBe(false);
   });
 });

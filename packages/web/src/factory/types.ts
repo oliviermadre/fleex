@@ -81,6 +81,26 @@ export interface TeleporterSpec extends MachineBase { kind: 'teleporter'; role: 
  */
 export interface DeskSpec extends MachineBase { kind: 'desk'; defaults?: DeskDefaults }
 export interface DeskDefaults { boardId?: string; type?: string; priority?: string }
+/**
+ * Where tickets come in from another tool over HTTP: a Desk fed by `POST /hooks/factory/<identifier>`. Each call that
+ * carries its key creates a ticket born here; an arm takes it out. Its key, log and counters are never in the layout.
+ */
+export interface WebhookSpec extends MachineBase {
+  kind: 'webhook';
+  /** The end of its address: `[a-z0-9]` words joined by dashes, 64 at most, unique among the webhooks of the floor. */
+  identifier: string;
+  /** The board is required before a key; type and priority are what a call that sends none gets. */
+  defaults?: DeskDefaults;
+  /** Paused: calls get 503, nothing is created. */
+  off?: boolean;
+  /** It came with an imported floor: its popup says it has no key until one is made. `from`: its identifier in the file, taken here. */
+  imported?: { from?: string };
+}
+/** Where a webhook stands: whether it has a key, and the calls of the last 24 hours. */
+export interface WebhookState { hasKey: boolean; received24h: number; refused24h: number }
+/** One line of a webhook's log (`repeat` refusals of one code and reason within a minute). */
+export interface WebhookCall { id: string; machineId: string; at: string; status: number; reason: string | null; ticketId: string | null; ticketDisplayId: number | null; repeat: number; minute: string }
+export interface WebhookCalls { calls: WebhookCall[]; received24h: number; refused24h: number; key: { prefix: string; createdAt: string; lastUsedAt: string | null } | null }
 /** How floors saved before `ItemRule` wrote a rule: read as a drop rule on "contains". */
 export interface DropRule { field: 'author' | 'title' | 'text'; contains: string }
 /**
@@ -110,7 +130,7 @@ export type AreaLabel = 'tl' | 'tr' | 'bl' | 'br' | 'above' | 'below';
  * click. Seen from three quarters it is a platform that raises what stands wholly on it.
  */
 export interface AreaSpec extends MachineBase { kind: 'area'; name: string; color: string; label?: AreaLabel }
-export type MachineSpec = BeltSpec | ArmSpec | StationSpec | ZoneSpec | ExitSpec | LabelSpec | BridgeSpec | TeleporterSpec | AreaSpec | DeskSpec | IntakeSpec;
+export type MachineSpec = BeltSpec | ArmSpec | StationSpec | ZoneSpec | ExitSpec | LabelSpec | BridgeSpec | TeleporterSpec | AreaSpec | DeskSpec | IntakeSpec | WebhookSpec;
 export type MachineKind = MachineSpec['kind'];
 
 /** `version` says what the document means; the engine sets it, and starts a floor over when it cannot carry an older one across. */
@@ -177,6 +197,8 @@ export interface FactorySnapshot {
   github?: { error: string; at: string } | null;
   /** What each intake dropped over the last 24 hours, by its id. */
   intakes?: Record<string, IntakeState>;
+  /** Each webhook, by its id: whether it has a key, and its 24-hour counters. */
+  webhooks?: Record<string, WebhookState>;
   /** The server's live feed, and the last of its patches this snapshot already holds (see `FactoryPatch`). */
   epoch?: string;
   seq?: number;
@@ -202,6 +224,7 @@ export interface FactoryPatch {
   github?: { error: string; at: string } | null;
   /** What each intake dropped over the last 24 hours, by its id: every intake's, when one count changed. */
   intakes?: Record<string, IntakeState>;
+  webhooks?: Record<string, WebhookState>;
   serverTime: string;
 }
 /** A station visit, or a ticket reaching an exit (`startedAt` is then when it was handed over). */

@@ -105,6 +105,7 @@ const TOOLS: [Tool, string, string, string][] = [
   ['area', '', 'Area', 'Drag a rectangle on the floor: an area, a part of it with a name and a colour. Areas nest or keep apart, never cross'],
   ['intake', 'I', 'Intake', 'Where items of one source come in: they wait while the conversation moves, what its rules recognise is dropped'],
   ['desk', 'K', 'Desk', 'Where tickets are born: New ticket opens the creation form on it'],
+  ['webhook', '', 'Webhook', 'Where tickets come in from another tool: each call to its address, with its key, creates a ticket here'],
   ['erase', 'X', 'Erase', 'Click or drag to remove machines'],
 ];
 
@@ -343,6 +344,7 @@ function Floor() {
       allNames: l.show.names, armTags: l.show.arms, numbers: l.show.numbers, grid: l.show.grid,
       exits: s.stats?.exits ?? null, exitDays: s.stats?.days,
       intakes: s.snapshot.intakes ?? null,
+      webhooks: s.snapshot.webhooks ?? null,
       unset: l.unset,
     };
   }, [boardName, modelOf, pickedSet]);

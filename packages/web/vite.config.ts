@@ -31,6 +31,11 @@ export default defineConfig({
         target: serverUrl,
         changeOrigin: true,
       },
+      // The Factory's webhooks: the address the popup shows is built on the page's origin.
+      '/hooks': {
+        target: serverUrl,
+        changeOrigin: false,
+      },
       '/internal': {
         target: serverUrl,
         changeOrigin: true,
