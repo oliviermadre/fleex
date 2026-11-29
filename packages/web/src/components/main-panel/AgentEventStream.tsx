@@ -7,6 +7,7 @@ import { Spinner } from '../ui/Spinner';
 import { cn } from '../../lib/cn';
 import { useNow } from '../../lib/useNow';
 import { tint, tintText, tintClasses } from '../../lib/tints';
+import { JsonAwareText } from './JsonAwareText';
 import { buildStreamModel, formatSpan, type HookRun, type StepItem, type StreamNode, type ToolCall } from './executionStreamModel';
 
 const EMPTY_EVENTS: AgentEvent[] = [];
@@ -262,8 +263,11 @@ function ToolCard({ call }: { call: ToolCall }) {
         )}
         {result?.text && (
           <div>
-            <Label>Output</Label>
-            <pre className={cn(PRE, failed && tintText('red'))}>{result.text}</pre>
+            <JsonAwareText
+              text={result.text}
+              label={<Label>Output</Label>}
+              renderRaw={(text) => <pre className={cn(PRE, failed && tintText('red'))}>{text}</pre>}
+            />
           </div>
         )}
       </div>
@@ -492,9 +496,13 @@ function EventBlock({ event }: { event: AgentEvent }) {
       const result = data?.['result'] as string ?? '';
       if (!result) return null;
       return (
-        <div className="py-2 px-3 rounded-lg border border-[var(--theme-border)] bg-[var(--theme-bg-secondary)] text-[var(--theme-text-primary)] whitespace-pre-wrap break-words">
-          <Label>Result</Label>
-          {result}
+        <div className="py-2 px-3 rounded-lg border border-[var(--theme-border)] bg-[var(--theme-bg-secondary)] text-[var(--theme-text-primary)]">
+          <JsonAwareText
+            text={result}
+            capHeight={false}
+            label={<Label>Result</Label>}
+            renderRaw={(text) => <div className="whitespace-pre-wrap break-words">{text}</div>}
+          />
         </div>
       );
     }
