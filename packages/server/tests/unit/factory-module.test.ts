@@ -252,3 +252,26 @@ describe('FactoryModule: the links of a ticket, and its pull requests read on Gi
     expect((await readPrs(['o/a#404', 'o/a#5'])).has('o/a#5')).toBe(true);
   });
 });
+
+describe('FactoryModule: a Scheduler just placed', () => {
+  it('serves the floor once a Scheduler with no state yet is placed: its view must not rebuild the snapshot that asks for it', async () => {
+    const empty = async () => [];
+    const schedulerStore = {
+      listSchedulerStates: empty, getSchedulerState: async () => null, saveSchedulerStatus: async () => {}, claimSchedulerSlot: async () => true,
+      saveSchedulerRun: async () => {}, listSchedulerRuns: empty, listSchedulerRunsSince: empty, interruptSchedulerRuns: async () => 0,
+    };
+    const placed = createFactoryModule({
+      store: memoryStore(), eventBus: new EventBus(), config: { get: () => ({ factoryEnabled: true }) } as never,
+      ticketStore: { getTicketById: async () => null } as never,
+      skillStore: {} as never, personaStore: {} as never, agentEventStore: {} as never, executeAgent: {} as never, runPanel: {} as never,
+      applyTicketMutation: { execute: async () => {} } as never, submitDeliverable: {} as never, postComment: {} as never,
+      logger: { warn: () => {}, info: () => {} },
+      schedulerStore: schedulerStore as never, createTicket: { execute: async () => { throw new Error('no ticket here'); } } as never,
+    })!;
+    await placed.ensureReady();
+    const layout = placed.engine.snapshot().floor.layout;
+    await placed.engine.setLayout({ ...layout, machines: [...layout.machines, { id: 's', kind: 'scheduler', x: 20, y: 20, w: 3, h: 3, name: 'Scheduler' } as never] });
+    const snap = placed.engine.snapshot();
+    expect((snap.schedulers as Record<string, { gap: string | null; nextRunAt: string | null }>).s).toMatchObject({ gap: 'no persona', nextRunAt: null });
+  });
+});

@@ -1008,6 +1008,8 @@ export class FactoryEngine {
   outsideRunStarted(): void { this.outsideRuns++; this.runStarts.push(this.now()); }
   outsideRunEnded(): void { this.outsideRuns = Math.max(0, this.outsideRuns - 1); }
   /** The Schedulers of the floor, as the layout has them. */
+  /** The floor's id, read without building a snapshot (the snapshot asks the Scheduler for its views, which need this id). */
+  floorId(): string { return this.floor.id; }
   schedulers(): SchedulerSpec[] { return this.ready ? this.machines.filter((m) => m.spec.kind === 'scheduler').map((m) => m.spec as SchedulerSpec) : []; }
   /** The tickets waiting on a machine's dock (a Scheduler's, a desk's). */
   waitingOn(machineId: string): number { let n = 0; for (const t of this.tickets.values()) if (t.machineId === machineId) n++; return n; }

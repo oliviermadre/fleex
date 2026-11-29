@@ -98,7 +98,7 @@ async function boot(machines: MachineSpec[] = [SCHED, ARM, ZONE], settings?: { m
   await engine.setLayout({ w: 10, h: 5, machines });
   if (settings) await engine.setSettings(settings);
   svc = new SchedulerService({
-    engine, store, floorId: () => 'default', now: () => clock, logger: { warn: () => {}, info: () => {} }, timeoutMs: opts.timeoutMs,
+    engine, store, floorId: () => engine.floorId(), now: () => clock, logger: { warn: () => {}, info: () => {} }, timeoutMs: opts.timeoutMs,
     runAgent: (run, started) => new Promise<AgentRunResult>((resolve) => { agents.push({ brief: run.brief, resolve, started }); }),
     createTicket: async (t) => {
       created.push(t);

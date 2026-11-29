@@ -221,7 +221,7 @@ export class FactoryModule {
         for (const e of await deps.agentEventStore.getExecutionsByIds(ids)) out.set(e.id, e.costUsd ?? null);
         return out;
       },
-      floorId: () => this.engine.snapshot().floor.id,
+      floorId: () => this.engine.floorId(),
       runAgent: (run, started) => runner.runAgent(run, started),
       cancelExecution: (executionId) => deps.executeAgent.cancelExecution(executionId),
       /* on its board, in the status a ticket born at a desk has; the repositories linked, as a desk's form links them */
