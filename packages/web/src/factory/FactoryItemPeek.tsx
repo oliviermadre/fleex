@@ -41,7 +41,7 @@ export function FactoryItemPeek({ itemId, onOpen, onClose, hudHidden = false }: 
 
   return (
     <div role="dialog" aria-label={`Item from ${source}`} style={peekDock(hudHidden)}
-      className="absolute z-[6] flex flex-col rounded-xl border border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)] shadow-2xl">
+      className="absolute z-[9] flex flex-col rounded-xl border border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)] shadow-2xl">
       <div className="flex flex-none items-center gap-2.5 border-b border-[var(--theme-border)] px-2.5 py-2">
         <TicketToken info={t.info} size={26} />
         <div className="min-w-0 flex-1">
