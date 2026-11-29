@@ -39,7 +39,7 @@ import { FloatingPortal, usePopover } from '../hooks/usePopover';
 import { FactoryTicketTip, type TicketTipHandle } from './FactoryTicketTip';
 import { FactoryLampTip, type LampTipHandle } from './FactoryLampTip';
 import { FactoryNeeds } from './FactoryNeeds';
-import { FactoryPeek, type PeekHandle } from './FactoryPeek';
+import { FactoryPeek } from './FactoryPeek';
 import { FloatingExecutionPanel } from '../components/tickets/ExecutionModal';
 import { needsOf, stepNeed } from './needs';
 import { edgeCursorCss, useEdgeScroll } from './edgeScroll';
@@ -207,7 +207,6 @@ function Floor() {
   const tipRef = useRef<TicketTipHandle>(null);
   const lampTipRef = useRef<LampTipHandle>(null);
   /* the thread of the selected ticket, beside its machine: opened by a click on the ticket, closed by Escape */
-  const peekRef = useRef<PeekHandle>(null);
   const [peekOpen, setPeekOpen] = useState(false);
   const peekFor = useRef<string | null>(null);
   const findRef = useRef<HTMLInputElement>(null);
@@ -383,7 +382,6 @@ function Floor() {
       if (st) {
         if (!fitted.current) { v.fit(st.layout, false); fitted.current = true; }
         v.draw(st, dt);
-        if (peekFor.current) { const r = v.anchorOf(peekFor.current, st); if (r) peekRef.current?.place(r); }
         /* a picture kept shows nothing new: the minimap, painted whole each time, is then given a second */
         if (ts - miniAt > (v.painted === 'kept' ? MINIMAP_KEPT_MS : MINIMAP_EVERY_MS) && miniRef.current) { miniAt = ts; v.minimap(miniRef.current, st); }
       }
@@ -1021,8 +1019,8 @@ function Floor() {
           <FactoryTicketTip ref={tipRef} />
           <FactoryLampTip ref={lampTipRef} />
           {!building && needs.length + unset.length > 0 && <FactoryNeeds needs={needs} unset={unset} selected={selTicket?.ticketId ?? selMachine?.id ?? null} onPick={pickNeed} onOpen={setOpenTicket} onPickMachine={(id) => (selMachine?.id === id ? setOpenMachine(id) : showMachine(id))} />}
-          {peekFor.current && selTicket?.item && <FactoryItemPeek ref={peekRef} key={peekFor.current} itemId={peekFor.current} onOpen={() => setOpenItem(peekFor.current)} onClose={() => setPeekOpen(false)} />}
-          {peekFor.current && !selTicket?.item && <FactoryPeek ref={peekRef} key={peekFor.current} ticketId={peekFor.current} onOpen={() => setOpenTicket(peekFor.current)} onClose={() => setPeekOpen(false)} onPopOut={(executionId, title) => setRunLog({ executionId, title })} />}
+          {peekFor.current && selTicket?.item && <FactoryItemPeek key={peekFor.current} hudHidden={hudHidden} itemId={peekFor.current} onOpen={() => setOpenItem(peekFor.current)} onClose={() => setPeekOpen(false)} />}
+          {peekFor.current && !selTicket?.item && <FactoryPeek key={peekFor.current} hudHidden={hudHidden} ticketId={peekFor.current} onOpen={() => setOpenTicket(peekFor.current)} onClose={() => setPeekOpen(false)} onPopOut={(executionId, title) => setRunLog({ executionId, title })} />}
           {runLog && <FloatingExecutionPanel key={runLog.executionId} executionId={runLog.executionId} title={runLog.title} onClose={() => setRunLog(null)} />}
           {halted && (
             <div className={cn('absolute inset-x-3 top-3 z-10 mx-auto flex max-w-2xl items-center gap-3 rounded-lg px-3 py-2 text-xs shadow-lg', tint('red'))} role="alert">

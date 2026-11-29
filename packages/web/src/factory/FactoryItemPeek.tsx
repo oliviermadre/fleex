@@ -1,10 +1,10 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { htmlToText, looksLikeHtml } from '@fleex/shared';
 import { Button } from '../components/ui/Button';
 import { cn } from '../lib/cn';
 import { useFactoryStore } from './factoryStore';
 import { TicketToken } from './FactoryTicketMeta';
-import { placeBeside, type PeekHandle } from './FactoryPeek';
+import { peekDock } from './peekDock';
 import { SOURCE_LABEL } from './items';
 import { SOURCE_FIELDS } from './itemSources';
 import { span } from './format';
@@ -12,18 +12,17 @@ import { SET_ASIDE } from './types';
 import { ItemVisits, useItemDeliverables, useItemVisits, useOpenDeliverable } from './ItemVisits';
 
 /**
- * An item at the first click, beside it on the floor, as a ticket's thread is: where it came from, who it is from, how
+ * An item at the first click, docked on the right of the floor as a ticket's thread is: where it came from, who it is from, how
  * many messages, the few lines it came with, and what is done with it from here. An item has no thread: what the
  * stations it went through answered is listed here instead (its visits, `GET /api/factory/items/:id/runs`), with the
  * deliverable each produced. When a station waits on it (a question, a failed run, a gate), its actions are here too.
  */
-export const FactoryItemPeek = forwardRef<PeekHandle, { itemId: string; onOpen: () => void; onClose: () => void }>(function FactoryItemPeek({ itemId, onOpen, onClose }, ref) {
+export function FactoryItemPeek({ itemId, onOpen, onClose, hudHidden = false }: { itemId: string; onOpen: () => void; onClose: () => void; hudHidden?: boolean }) {
   const store = useFactoryStore();
   const t = store.snapshot?.tickets.find((x) => x.ticketId === itemId) ?? null;
   const machine = t?.machineId ? store.layout?.machines.find((m) => m.id === t.machineId) ?? null : null;
   const runs = useItemVisits(itemId), delivered = useItemDeliverables(runs), openDeliverable = useOpenDeliverable();
-  const el = useRef<HTMLDivElement>(null), at = useRef(''), list = useRef<HTMLDivElement>(null);
-  useImperativeHandle(ref, () => ({ place: (r) => placeBeside(el.current, r, at) }), []);
+  const list = useRef<HTMLDivElement>(null);
 
   /* its first lines as text: an item kept before mails had their text apart came with HTML there */
   const excerpt = t?.item?.excerpt ?? '';
@@ -41,8 +40,8 @@ export const FactoryItemPeek = forwardRef<PeekHandle, { itemId: string; onOpen: 
   const said = (runs ?? []).filter((r) => r.reply || r.deliverableId || r.status !== 'running');
 
   return (
-    <div ref={el} role="dialog" aria-label={`Item from ${source}`} style={{ visibility: 'hidden' }}
-      className="absolute left-0 top-0 z-[6] flex max-h-[min(520px,calc(100%-16px))] w-[380px] max-w-[calc(100%-16px)] flex-col rounded-xl border border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)] shadow-2xl">
+    <div role="dialog" aria-label={`Item from ${source}`} style={peekDock(hudHidden)}
+      className="absolute z-[6] flex flex-col rounded-xl border border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)] shadow-2xl">
       <div className="flex flex-none items-center gap-2.5 border-b border-[var(--theme-border)] px-2.5 py-2">
         <TicketToken info={t.info} size={26} />
         <div className="min-w-0 flex-1">
@@ -84,4 +83,4 @@ export const FactoryItemPeek = forwardRef<PeekHandle, { itemId: string; onOpen: 
       </div>
     </div>
   );
-});
+}

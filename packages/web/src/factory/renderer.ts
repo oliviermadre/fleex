@@ -281,17 +281,6 @@ export class FactoryView {
     for (const [id, p] of this.scene.shown) out.push([id, { x: p.x, y: p.y - this.raised(this.machine(on.get(id) ?? null)) }]);
     return out;
   }
-  /** Where a ticket's machine is on screen (the ticket itself, when it stands on no box), in the canvas's own pixels: what a card about the ticket sits beside. */
-  anchorOf(ticketId: string, st: ViewState): { x: number; y: number; w: number; h: number } | null {
-    const t = st.tickets.find((q) => q.ticketId === ticketId); if (!t) return null;
-    const z = this.cam.z, sx = (wx: number) => (wx - this.cam.x) * z + this.w / 2, sy = (wy: number) => (wy - this.cam.y) * z + this.h / 2;
-    this.use(st.layout);
-    const m = this.machine(t.machineId);
-    if (m && isBox(m)) { const L = this.raised(m); return { x: sx(m.x), y: sy(m.y - L), w: m.w * z, h: (m.h + L) * z }; }
-    const p = this.ticketPos(ticketId);
-    return p ? { x: sx(p.x - 0.7), y: sy(p.y - 0.7), w: 1.4 * z, h: 1.4 * z } : null;
-  }
-
   /** What failed to be painted, told once per message: the floor is painted without it (`paintPieces`). */
   private readonly told = new Set<string>();
   private readonly failed = (err: unknown, p: Piece): void => {
