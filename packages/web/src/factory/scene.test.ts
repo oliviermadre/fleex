@@ -108,6 +108,8 @@ describe('a webhook on the floor', () => {
     expect(v.held).toHaveLength(2);
     expect(v.more).toBe(2);
     expect(v.noArm).toBe(true);
+    /* they stand above RECEIVED and REFUSED (the bottom 0.6 tile of the dock), which piled-up tickets hid */
+    for (const p of v.held) expect(p.y + p.s).toBeLessThan(hook.y + hook.h - 0.6);
   });
 
   it('shows its 24-hour counters, and what keeps calls out: no key, paused', () => {

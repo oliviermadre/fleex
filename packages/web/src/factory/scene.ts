@@ -30,6 +30,9 @@ const FADE_S = 0.75;
 /** Seconds a ticket is drawn jumping from a departure to its arrival. The engine moves it at once; this is for the eye. */
 export const JUMP_S = 0.6;
 
+/** How far above the bottom of its dock a webhook's tickets stand: over RECEIVED and REFUSED, not on them. */
+export const WEBHOOK_HELD_UP = 1.08;
+
 export const isBox = (m: MachineSpec | null | undefined): boolean => !!m && (m.kind === 'station' || m.kind === 'zone' || m.kind === 'exit' || m.kind === 'desk' || m.kind === 'intake' || m.kind === 'webhook');
 
 /** How a ticket is marked where it stands: at work, waiting for someone, failed, on its way out, held. */
@@ -575,10 +578,12 @@ export class FloorScene {
   private dock(m: DeskSpec | IntakeSpec | WebhookSpec, tickets: FactoryTicket[]): DockView {
     const { x, y, h } = m, intake = m.kind === 'intake', takers = this.takersOf(m), D = this.leavers(m, takers, tickets);
     /* two at most, far enough apart that their icons do not touch; the rest is a count */
-    const inDock = tickets.filter((t) => !D.quay.has(t.ticketId)), x0 = x + (intake ? 1.55 : 1.15);
+    const hook = m.kind === 'webhook', inDock = tickets.filter((t) => !D.quay.has(t.ticketId)), x0 = x + (intake || hook ? 1.55 : 1.15);
+    /* a webhook's two counters have the bottom of its dock to themselves: what it holds stands on a row above them */
+    const row = y + h - (hook ? WEBHOOK_HELD_UP : 0.52);
     /* not faded while it waits: what stands in the dock waits by definition (what is let out goes to a quay), HELD says so, and a faded icon loses its outline */
-    const held = inDock.slice(0, 2).map((t, i) => this.place(t, x0 + i * 0.72, y + h - 0.52, intake ? 0.3 : 0.34, ''));
-    for (const t of inDock.slice(2)) this.shown.set(t.ticketId, { x: x0 + 0.72, y: y + h - 0.52 });
+    const held = inDock.slice(0, 2).map((t, i) => this.place(t, x0 + i * 0.72, row, intake || hook ? 0.3 : 0.34, ''));
+    for (const t of inDock.slice(2)) this.shown.set(t.ticketId, { x: x0 + 0.72, y: row });
     return {
       kind: 'dock', m, held, more: Math.max(0, inDock.length - 2), quays: this.quays(takers, D), noArm: !takers.length,
       waiting: tickets.filter((t) => !t.released).length, dropped: intake ? this.st.intakes?.[m.id]?.dropped ?? 0 : 0,

@@ -18,6 +18,7 @@ import { portColor } from '../teleport';
 import { WEBHOOK_COLOR } from '../webhook';
 import { modelTag } from '../stationModel';
 import { tokenSprite, type TokenLook } from '../ticketToken';
+import { WEBHOOK_HELD_UP } from '../scene';
 import type { ArmView, ArmWay, BeltView, BridgeView, DockView, ExitView, LabelView, PortView, Placed, Quay, Scene, StationView, StatusView, ZoneView } from '../scene';
 import { DX, DY, exitStatus, humanCall, type AreaLabel, type AreaSpec, type FactoryLayout, type FactoryTicket, type MachineSpec, type StationSpec } from '../types';
 import type { ViewState } from '../renderer';
@@ -1283,15 +1284,14 @@ export class FleexSkin implements Skin {
     if (z >= 7) this.label('WEBHOOK', bx + b + 0.16, by + 0.12, 0.17, col, { mono: true, weight: 700, min: 7, max: 10, fit: w - b - 0.6 });
     this.label(m.name || 'Webhook', bx + b + 0.16, by + 0.42, 0.28, pal.text, { weight: 650, min: 9, max: 15, fit: w - b - 0.6 });
     if (z >= 10) {
-      this.label(`RECEIVED ${hook.received}`, x + 0.26, y + h - 0.48, 0.16, hook.received ? pal.ok : pal.text3, { mono: true, weight: 700, min: 7, max: 10 });
-      this.label(`REFUSED ${hook.refused}`, x + 0.26, y + h - 0.26, 0.16, hook.refused ? pal.warn : pal.text3, { mono: true, weight: 700, min: 7, max: 10 });
-      /* what keeps calls out, one badge a line, under the name */
-      const badges = [hook.paused && ['PAUSED', pal.text2], hook.noKey && ['NO KEY', pal.danger], hook.local && ['LOCAL', pal.warn]].filter(Boolean) as [string, string][];
-      badges.forEach(([text, c], i) => this.label(text, bx + b + 0.16, by + 0.78 + i * 0.24, 0.15, c, { mono: true, weight: 700, min: 7, max: 10 }));
-      if (z >= 14 && v.noArm) this.label('no arm takes from it', x + w - 0.16, y + h - 0.26, 0.14, pal.danger, { mono: true, align: 'right' });
+      this.label(`RECEIVED ${hook.received}`, x + 0.26, y + h - 0.48, 0.16, hook.received ? pal.ok : pal.text3, { mono: true, weight: 700, min: 7, max: 10, fit: w - 0.4 });
+      this.label(`REFUSED ${hook.refused}`, x + 0.26, y + h - 0.26, 0.16, hook.refused ? pal.warn : pal.text3, { mono: true, weight: 700, min: 7, max: 10, fit: w - 0.4 });
+      /* what keeps calls out, then what keeps tickets in, one a line under the name: the counters have the bottom to themselves */
+      const badges = [hook.paused && ['PAUSED', pal.text2], hook.noKey && ['NO KEY', pal.danger], hook.local && ['LOCAL', pal.warn], z >= 14 && v.noArm && ['no arm takes from it', pal.danger]].filter(Boolean) as [string, string][];
+      badges.forEach(([text, c], i) => this.label(text, bx + b + 0.16, by + 0.78 + i * 0.24, 0.15, c, { mono: true, weight: 700, min: 7, max: 10, fit: w - b - 0.5 }));
     }
     for (const p of v.held) this.ticket(p, st);
-    if (v.more > 0) this.label(`+${v.more}`, x + w - 0.16, y + h - 0.6, 0.2, pal.text2, { align: 'right', mono: true, plate: 'rgba(9,9,11,0.84)' });
+    if (v.more > 0) this.label(`+${v.more}`, x + w - 0.16, y + h - WEBHOOK_HELD_UP - 0.08, 0.2, pal.text2, { align: 'right', mono: true, plate: 'rgba(9,9,11,0.84)' });
     this.quays(v.quays, st, pal, false);
   }
 
