@@ -25,4 +25,9 @@ describe('peekDock', () => {
     expect(peekDock(true).width).toBe(peekDock(false).width);
     expect(peekDock(true).right).toBe(peekDock(false).right);
   });
+
+  it('scrolls as a whole on a low window instead of spilling its reply area over the strip and the console (#848 QA)', () => {
+    expect(peekDock(false).overflowY).toBe('auto');
+    expect(peekDock(true).overflowY).toBe('auto');
+  });
 });
