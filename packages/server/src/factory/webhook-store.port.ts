@@ -13,7 +13,7 @@ export interface WebhookCallRow {
 /** What a webhook received and refused in one hour (`YYYY-MM-DDTHH`, UTC). */
 export interface WebhookStatRow { machineId: string; hour: string; received: number; refused: number }
 
-/** What the webhooks keep outside the layout (`052_factory_webhooks`). */
+/** What the webhooks keep outside the layout (`053_factory_webhooks`). */
 export interface WebhookStorePort {
   getWebhookKey(machineId: string): Promise<WebhookKeyRow | null>;
   listWebhookKeys(floorId: string): Promise<WebhookKeyRow[]>;

@@ -149,6 +149,7 @@ import { BinaryDiagnosisService, BINARY_DIAGNOSIS_TIMEOUT_MS } from '../domain/s
 import { TmuxTerminalRunner } from './adapters/tmux-terminal-runner.js';
 import { remoteStreamShellExec, gatewayStreamsExec, StreamExecUnavailableError } from './host/stream-exec.js';
 import type { ActionRun, ActionRunCapabilities } from '@fleex/shared';
+import { parseRepoRef } from '@fleex/shared';
 import { SuggestActionUseCase } from '../application/use-cases/suggest-action.js';
 import { ClaudeJsonModel, ShellBinaryLookup, createAiAvailability } from './adapters/actions-ai.adapters.js';
 import { IconifyClient } from './adapters/iconify.client.js';
@@ -480,9 +481,15 @@ export async function createContainer() {
   // Experimental Factory (src/factory), behind `factoryEnabled`. Null where the storage driver has no factory tables.
   const factory = createFactoryModule({
     store: factoryStore, config, ticketStore: ticketStore_, skillStore, personaStore: personaStore_, agentEventStore: agentEventStore_,
-    executeAgent, runPanel, applyTicketMutation, submitDeliverable, postComment, eventBus, logger,
+    executeAgent, runPanel, applyTicketMutation, submitDeliverable, postComment, eventBus, logger, createTicket,
+    /* a Scheduler's repositories: cloned as a run's workspace clones them, but a failure is told instead of skipped */
+    readRepository: async (ref) => {
+      const repo = parseRepoRef(ref);
+      if (!repo) throw new Error('not an org/name reference');
+      await bareCloneManager.ensureBareClone(repo.org, repo.name, `git@github.com:${repo.org}/${repo.name}.git`);
+    },
     /* the webhooks: their keys, log and counters beside the floor's tables, and a ticket created as the HTTP route creates one */
-    webhookStore: factoryStore, createTicket,
+    webhookStore: factoryStore,
     /* the Gmail intakes read the mailbox through gogcli, as the agenda reads the calendar */
     mail: new GogMailSource({ logger }),
     /* the conditions of arms and tolls on pull requests read them as the PR chip does */

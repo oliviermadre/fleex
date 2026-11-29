@@ -81,6 +81,32 @@ export interface TeleporterSpec extends MachineBase { kind: 'teleporter'; role: 
  */
 export interface DeskSpec extends MachineBase { kind: 'desk'; defaults?: DeskDefaults }
 export interface DeskDefaults { boardId?: string; type?: string; priority?: string }
+/** When a Scheduler runs: every day at a time, or a cron of five fields; both in its time zone. */
+export type SchedulerSchedule = { mode: 'daily'; time: string } | { mode: 'cron'; cron: string };
+/**
+ * A dock that has a clock and an agent: at each slot of its schedule, or on Run now, its persona runs on its prompt and
+ * answers with one ticket at most, which the Factory creates and makes born on this dock (`source:scheduler` and
+ * `scheduler:<slug>` tags). The slug is set from the first name saved and kept through a rename. Placed off.
+ */
+export interface SchedulerSpec extends MachineBase {
+  kind: 'scheduler'; slug?: string; persona?: string; model?: string; prompt?: string; repos?: string[];
+  schedule?: SchedulerSchedule; timezone?: string; defaults?: DeskDefaults; on?: boolean;
+}
+export type SchedulerTrigger = 'scheduled' | 'run_now' | 'catch_up';
+export type SchedulerOutcome = 'running' | 'ticket' | 'nothing' | 'failed' | 'skipped' | 'missed';
+/** One line of a Scheduler's history (mirrors `SchedulerRunRow` on the server). */
+export interface SchedulerRun {
+  id: string; machineId: string; trigger: SchedulerTrigger; outcome: SchedulerOutcome; dueAt: string | null; startedAt: string; finishedAt: string | null;
+  ticketId: string | null; reason: string | null; executionId?: string | null; deliverableId?: string | null;
+  /** What the run's agent execution cost, in the history (null when unknown; absent in the snapshot). */
+  costUsd?: number | null;
+}
+/** Where a Scheduler stands, as the snapshot gives it (mirrors `SchedulerView` in the server's `factory/scheduler.ts`). */
+export interface SchedulerState {
+  nextRunAt: string | null; gap: string | null; paused: { at: string; reason: string | null } | null; failures: number;
+  running: { runId: string; trigger: SchedulerTrigger; startedAt: string }[];
+  last: Omit<SchedulerRun, 'machineId'> | null; today: number;
+}
 /**
  * Where tickets come in from another tool over HTTP: a Desk fed by `POST /hooks/factory/<identifier>`. Each call that
  * carries its key creates a ticket born here; an arm takes it out. Its key, log and counters are never in the layout.
@@ -130,7 +156,7 @@ export type AreaLabel = 'tl' | 'tr' | 'bl' | 'br' | 'above' | 'below';
  * click. Seen from three quarters it is a platform that raises what stands wholly on it.
  */
 export interface AreaSpec extends MachineBase { kind: 'area'; name: string; color: string; label?: AreaLabel }
-export type MachineSpec = BeltSpec | ArmSpec | StationSpec | ZoneSpec | ExitSpec | LabelSpec | BridgeSpec | TeleporterSpec | AreaSpec | DeskSpec | IntakeSpec | WebhookSpec;
+export type MachineSpec = BeltSpec | ArmSpec | StationSpec | ZoneSpec | ExitSpec | LabelSpec | BridgeSpec | TeleporterSpec | AreaSpec | DeskSpec | IntakeSpec | SchedulerSpec | WebhookSpec;
 export type MachineKind = MachineSpec['kind'];
 
 /** `version` says what the document means; the engine sets it, and starts a floor over when it cannot carry an older one across. */
@@ -197,6 +223,8 @@ export interface FactorySnapshot {
   github?: { error: string; at: string } | null;
   /** What each intake dropped over the last 24 hours, by its id. */
   intakes?: Record<string, IntakeState>;
+  /** Where each Scheduler stands, by its id. */
+  schedulers?: Record<string, SchedulerState>;
   /** Each webhook, by its id: whether it has a key, and its 24-hour counters. */
   webhooks?: Record<string, WebhookState>;
   /** The server's live feed, and the last of its patches this snapshot already holds (see `FactoryPatch`). */
@@ -224,6 +252,7 @@ export interface FactoryPatch {
   github?: { error: string; at: string } | null;
   /** What each intake dropped over the last 24 hours, by its id: every intake's, when one count changed. */
   intakes?: Record<string, IntakeState>;
+  schedulers?: Record<string, SchedulerState>;
   webhooks?: Record<string, WebhookState>;
   serverTime: string;
 }

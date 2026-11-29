@@ -957,7 +957,7 @@ Left for later: the emergency stop and the limits, a station's switch, the line 
 Everything lives here, in `packages/web/src/factory/`, and in eleven tables created by migrations `045_factory`
 (`factory_floors`, `factory_tickets`, `factory_runs`), `047_factory_items` (`factory_items`),
 `048_factory_item_runs` (`factory_item_runs`), `050_factory_intake_pulls` (`factory_intake_pulls`) and
-`051_factory_item_bodies` (`factory_item_bodies`), `052_factory_webhooks` (`factory_webhook_keys`, `factory_webhook_calls`,
+`051_factory_item_bodies` (`factory_item_bodies`), `053_factory_webhooks` (`factory_webhook_keys`, `factory_webhook_calls`,
 `factory_webhook_stats`, `factory_webhook_tickets`);
 `049_factory_item_fields` adds `fields` to `factory_items`. No existing table is altered: a ticket is "handed over" when it
 has a row in `factory_tickets`.
@@ -996,7 +996,7 @@ database. With the flag off nothing is read at all, not even the floor. What doe
 
 | File | What |
 |---|---|
-| `infrastructure/migrations/index.ts` | registers `045_factory` to `052_factory_webhooks` (046, an index on `factory_runs`, among them) |
+| `infrastructure/migrations/index.ts` | registers `045_factory` to `053_factory_webhooks` (046, an index on `factory_runs`, among them) |
 | `infrastructure/http/auth-middleware.ts` | `/hooks/` skips the middleware: a webhook checks its own key, in every auth mode |
 | `infrastructure/container.ts` | gives the module `webhookStore` (the factory store) and `createTicket` |
 | web: `vite.config.ts` | proxies `/hooks` in dev, so the address the popup shows answers |

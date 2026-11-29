@@ -9,7 +9,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { SqliteConnection } from '../../src/infrastructure/adapters/sqlite/connection.js';
 import { SqliteFactoryStore } from '../../src/factory/sqlite-factory-store.js';
 import { runPendingMigrations } from '../../src/infrastructure/migrations/run-migrations.js';
-import webhooksMigration from '../../src/infrastructure/migrations/migrations/052_factory_webhooks.js';
+import webhooksMigration from '../../src/infrastructure/migrations/migrations/053_factory_webhooks.js';
 
 const silent = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
 const NOW = '2026-11-29T10:00:00.000Z';
@@ -23,7 +23,7 @@ beforeEach(async () => {
   store = new SqliteFactoryStore(conn);
 });
 
-describe('052_factory_webhooks', () => {
+describe('053_factory_webhooks', () => {
   it('keeps one key per machine: a new one replaces the old', async () => {
     await store.saveWebhookKey({ machineId: 'w1', floorId: 'default', keyHash: 'aa', keyPrefix: 'fx_wh_aaaa', createdAt: NOW, lastUsedAt: null });
     await store.saveWebhookKey({ machineId: 'w1', floorId: 'default', keyHash: 'bb', keyPrefix: 'fx_wh_bbbb', createdAt: NOW, lastUsedAt: null });

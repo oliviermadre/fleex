@@ -13,7 +13,7 @@ import type { Migration } from '../types.js';
  * Rows of a machine no longer on the floor are left alone, as `factory_intake_pulls` does: its address answers 404.
  */
 const migration: Migration = {
-  name: '052_factory_webhooks',
+  name: '053_factory_webhooks',
 
   async up(ctx) {
     const ts = ctx.adapter === 'sqlite' ? 'TEXT' : 'TIMESTAMPTZ';

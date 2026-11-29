@@ -81,15 +81,19 @@ const LAMP: Record<Lamp, { text: string; tone: string; title: string; shape: str
   unset: { text: 'Unset', tone: 'var(--theme-warning)', title: 'Nothing chosen to run: it takes tickets in and starts nothing on them.', shape: 'rounded-full border-[1.5px] border-[var(--lamp)] !bg-transparent' },
   halted: { text: 'Halted', tone: 'var(--theme-danger)', title: 'The emergency stop is on: nothing runs on the floor.', shape: 'rounded-[1px]' },
 };
+/** A status as a pill: a lamp of its tone (round and lit, or `shape`d otherwise) and a word. */
+export function StatusPill({ text, tone, title, shape = 'rounded-full shadow-[0_0_6px_var(--lamp)]' }: { text: string; tone: string; title?: string; shape?: string }) {
+  return (
+    <span className="fx-display inline-flex flex-none items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider"
+      style={{ '--lamp': tone, color: tone, borderColor: `color-mix(in srgb, ${tone} 45%, transparent)` } as CSSProperties} title={title} role="status">
+      <span aria-hidden className={cn('h-2 w-2 bg-[var(--lamp)]', shape)} />{text}
+    </span>
+  );
+}
 /** A station's lamp, as on the floor. */
 export function LampPill({ lamp }: { lamp: Lamp }) {
   const l = LAMP[lamp];
-  return (
-    <span className="fx-display inline-flex flex-none items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider"
-      style={{ '--lamp': l.tone, color: l.tone, borderColor: `color-mix(in srgb, ${l.tone} 45%, transparent)` } as CSSProperties} title={l.title} role="status">
-      <span aria-hidden className={cn('h-2 w-2 bg-[var(--lamp)]', l.shape)} />{l.text}
-    </span>
-  );
+  return <StatusPill text={l.text} tone={l.tone} title={l.title} shape={l.shape} />;
 }
 
 export interface Counter { value: ReactNode; label: string; title?: string; loading?: boolean }
@@ -97,8 +101,8 @@ export interface Counter { value: ReactNode; label: string; title?: string; load
  * The identity plate: the machine in a medallion of its colour, its name and kind, its lamp, what needs you, its
  * figures, its actions. On a narrow popup, figures and actions go on lines of their own.
  */
-export function Plate({ icon, name, kind, lamp, needs, counters, actions, small }: {
-  icon: string; name: string; kind: ReactNode; lamp?: Lamp | null; needs?: number; counters?: Counter[]; actions: ReactNode; small?: boolean;
+export function Plate({ icon, name, kind, lamp, status, needs, counters, actions, small }: {
+  icon: string; name: string; kind: ReactNode; lamp?: Lamp | null; /** A status pill of its own, for a machine whose states are not a station's lamp. */ status?: ReactNode; needs?: number; counters?: Counter[]; actions: ReactNode; small?: boolean;
 }) {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
@@ -111,6 +115,7 @@ export function Plate({ icon, name, kind, lamp, needs, counters, actions, small 
         <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-[var(--theme-text-secondary)]">
           <span className="min-w-0 truncate">{kind}</span>
           {lamp && <LampPill lamp={lamp} />}
+          {status}
           {!!needs && (
             <span className="fx-display inline-flex flex-none items-center rounded-full bg-[color-mix(in_srgb,var(--theme-warning)_22%,transparent)] px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: legible('var(--theme-warning)') }}>
               {needs} need{needs === 1 ? 's' : ''} you
@@ -133,12 +138,12 @@ export function Plate({ icon, name, kind, lamp, needs, counters, actions, small 
   );
 }
 
-export interface TabSpec { id: TabId; label: string; icon: string; badge?: string }
+export interface TabSpec<T extends string = TabId> { id: T; label: string; icon: string; badge?: string }
 /**
  * The tabs of a popup (WAI-ARIA tablist): arrows go to the previous or next one and open it, Home and End the first and
  * last. `onChange` is called before the panel changes: a field being typed in is left first, so what it holds is saved.
  */
-export function ConsoleTabs({ tabs, active, onChange, idBase }: { tabs: TabSpec[]; active: TabId; onChange: (id: TabId) => void; idBase: string }) {
+export function ConsoleTabs<T extends string = TabId>({ tabs, active, onChange, idBase }: { tabs: TabSpec<T>[]; active: T; onChange: (id: T) => void; idBase: string }) {
   const list = useRef<HTMLDivElement>(null);
   const go = (i: number) => {
     const t = tabs[(i + tabs.length) % tabs.length]!;

@@ -9,7 +9,7 @@ import { QUALIFY_PROMPT } from './qualifyPrompt';
 /** What takes no tile: a label and an area are written or laid on the floor, machines stand on them. */
 export const decor = (m: Pick<MachineSpec, 'kind'>): boolean => m.kind === 'label' || m.kind === 'area';
 
-export type Tool = 'select' | 'belt' | 'fastbelt' | 'bridge' | 'arm' | 'fastarm' | 'agent' | 'skill' | 'panel' | 'script' | 'gate' | 'dispatch' | 'qualify' | 'native' | 'zone' | 'exit' | 'label' | 'area' | 'teleporter' | 'desk' | 'intake' | 'webhook' | 'set' | 'toll' | 'erase' | 'paste';
+export type Tool = 'select' | 'belt' | 'fastbelt' | 'bridge' | 'arm' | 'fastarm' | 'agent' | 'skill' | 'panel' | 'script' | 'gate' | 'dispatch' | 'qualify' | 'native' | 'zone' | 'exit' | 'label' | 'area' | 'teleporter' | 'desk' | 'intake' | 'scheduler' | 'webhook' | 'set' | 'toll' | 'erase' | 'paste';
 
 export const newId = (): string => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
 
@@ -30,7 +30,7 @@ export function armFacing(layout: FactoryLayout, x: number, y: number, dir: Dir)
   const gives = (d: number) => {
     const m = at(d);
     if (!m) return false;
-    if (m.kind === 'station' || m.kind === 'zone' || m.kind === 'desk' || m.kind === 'intake' || m.kind === 'webhook') return true;
+    if (m.kind === 'station' || m.kind === 'zone' || m.kind === 'desk' || m.kind === 'intake' || m.kind === 'scheduler' || m.kind === 'webhook') return true;
     if (m.kind === 'teleporter') return m.role === 'arrival';
     /* a belt that ends on this tile: it points back here */
     return m.kind === 'belt' && m.dir === (d + 2) % 4;
@@ -84,6 +84,8 @@ export function specFor(tool: Tool, x: number, y: number, dir: Dir): MachineSpec
     /* a dock of three by two, its mouth on the right: where a ticket created at it waits for an arm */
     case 'desk': return { id, kind: 'desk', x: x - 1, y: y - 1, w: DESK_W, h: DESK_H, name: 'Desk' };
     /* Slack until its popup says otherwise; a conversation must be quiet two minutes before its item leaves */
+    /* placed off, in the browser's time zone (D5, T8): it runs nothing until it is set up and switched on */
+    case 'scheduler': return { id, kind: 'scheduler', x: x - 1, y: y - 1, w: DESK_W, h: DESK_H, name: 'Scheduler', schedule: { mode: 'daily', time: '04:00' }, timezone: browserZone() };
     case 'intake': return { id, kind: 'intake', x: x - 1, y: y - 1, w: DESK_W, h: DESK_H, name: '', source: 'slack', quietSec: 120, drop: [] };
     /* a dock as a desk is; its identifier is given by the server, from its name, the first one free */
     case 'webhook': return { id, kind: 'webhook', x: x - 1, y: y - 1, w: DESK_W, h: DESK_H, name: 'Webhook', identifier: '' };
@@ -237,4 +239,9 @@ export function pasteAt(layout: FactoryLayout, clip: Clip, x: number, y: number)
 
 export function rotate(layout: FactoryLayout, id: string): FactoryLayout {
   return { ...layout, machines: layout.machines.map((m) => (m.id === id && m.kind === 'belt' ? turned(m, ((m.dir + 1) % 4) as Dir) : m.id === id && m.kind === 'arm' ? { ...m, dir: ((m.dir + 1) % 4) as Dir } : m)) };
+}
+
+/** The browser's time zone: where a Scheduler's "4:00" is read, until it is changed. */
+export function browserZone(): string {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; }
 }

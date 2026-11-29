@@ -8,12 +8,14 @@ import type { AgentEventStorePort } from '../application/ports/agent-event-store
 import type { ExecuteAgentUseCase } from '../application/use-cases/execute-agent.js';
 import type { RunPanelUseCase } from '../application/use-cases/run-panel.js';
 import type { ApplyTicketMutationUseCase } from '../application/use-cases/apply-ticket-mutation.js';
-import type { CreateTicketUseCase } from '../application/use-cases/create-ticket.js';
 import type { TicketPriority, TicketType } from '@fleex/shared';
 import { WebhookService } from './webhooks.js';
 import type { WebhookStorePort } from './webhook-store.port.js';
 import type { SubmitDeliverableUseCase } from '../application/use-cases/submit-deliverable.js';
 import type { PostCommentUseCase } from '../application/use-cases/post-comment.js';
+import type { CreateTicketUseCase } from '../application/use-cases/create-ticket.js';
+import { SchedulerService } from './scheduler.js';
+import type { SchedulerStorePort } from './factory-store.port.js';
 import type { EventBus } from '../application/event-bus.js';
 import { AgentStepExecutor } from '../application/services/step-executors/agent-step-executor.js';
 import { SkillStepExecutor } from '../application/services/step-executors/skill-step-executor.js';
@@ -72,11 +74,16 @@ export interface FactoryModuleDeps {
   logger: { warn(msg: string, meta?: Record<string, unknown>): void; info(msg: string, meta?: Record<string, unknown>): void };
   /** What reads pull requests on GitHub, as the PR chip does: the conditions of arms and tolls on them. Without it they never hold. */
   github?: { fetchPRCiSummaries(prs: ParsedPRRef[]): Promise<Map<string, PrCiSummary>>; fetchPRCiDetail(pr: ParsedPRRef): Promise<PrCiDetail | null> };
+  /** Make sure a repository (`org/name`) can be read, cloning it if it never was; throws when it cannot. A Scheduler's run fails on it instead of running without its repository. */
+  readRepository?(ref: string): Promise<void>;
+  /** What creates the ticket a Scheduler's agent proposes. Without it (or without `schedulerStore`), Schedulers run nothing. */
+  createTicket?: CreateTicketUseCase;
+  /** Where Schedulers keep their state and history; the factory store when it implements it. */
+  schedulerStore?: SchedulerStorePort | null;
   /** What reads the mailbox for the Gmail intakes (gogcli today). Without it they say they cannot be pulled. */
   mail?: MailSourcePort | null;
-  /** What the webhooks keep outside the layout, and how they create a ticket. Without both, the floor has no working webhook. */
+  /** What the webhooks keep outside the layout. Without it (or without `createTicket`), the floor has no working webhook. */
   webhookStore?: WebhookStorePort | null;
-  createTicket?: CreateTicketUseCase;
 }
 
 /**
@@ -92,6 +99,9 @@ export class FactoryModule {
   private retryAt = 0;
   private readonly feed = new FactoryFeed();
   readonly puller: IntakePuller;
+  /** The Schedulers' clock and runs; null when this server cannot create their tickets. */
+  readonly scheduler: SchedulerService | null;
+  private readonly schedulerStore: SchedulerStorePort | null;
   readonly mail: MailSourcePort | null;
   /** The webhooks' keys, log and counters, and the calls to `/hooks/factory/…`; null where the store keeps none. */
   readonly webhooks: WebhookService | null;
@@ -229,6 +239,38 @@ export class FactoryModule {
       transfer: (ticketId, machineId) => this.engine.transfer(ticketId, machineId ? { machineId } : {}),
     }) : null;
     this.puller = new IntakePuller({ engine: this.engine, mail: this.mail, logger: deps.logger });
+    const schedulerStore = deps.schedulerStore ?? (isSchedulerStore(deps.store) ? deps.store : null);
+    this.schedulerStore = schedulerStore;
+    this.scheduler = schedulerStore && createTicket ? new SchedulerService({
+      engine: this.engine, store: schedulerStore, logger: deps.logger,
+      executionCosts: async (ids) => {
+        const out = new Map<string, number | null>();
+        if (!deps.agentEventStore.getExecutionsByIds) return out;
+        for (const e of await deps.agentEventStore.getExecutionsByIds(ids)) out.set(e.id, e.costUsd ?? null);
+        return out;
+      },
+      floorId: () => this.engine.floorId(),
+      runAgent: (run, started) => runner.runAgent(run, started),
+      ...(deps.readRepository ? { readRepository: deps.readRepository } : {}),
+      cancelExecution: (executionId) => deps.executeAgent.cancelExecution(executionId),
+      /* on its board, in the status a ticket born at a desk has; the repositories linked, as a desk's form links them */
+      createTicket: async (t) => {
+        const ticket = await createTicket.execute({
+          boardId: t.boardId, title: t.title, description: t.description, status: 'doing',
+          ...(t.type ? { type: t.type as never } : {}), ...(t.priority ? { priority: t.priority as never } : {}),
+          tags: t.tags, links: t.repos.map((ref) => ({ type: 'repository' as const, ref, label: ref, url: null })),
+          actor: { actorType: 'agent', actorName: t.author },
+        });
+        const dto = ticket.toDTO();
+        return { id: dto.id, displayId: dto.displayId };
+      },
+      /* no created mentions: the floor routes the ticket, a comment must not start agents */
+      writeOrigin: async (ticketId, author, body) => {
+        const { comment } = await deps.postComment.execute({ ticketId, authorType: 'agent', authorName: author, body });
+        deps.eventBus.emit({ type: 'comment.posted', commentId: comment.id, ticketId, authorType: 'agent', authorName: author, createdMentions: [], occurredAt: new Date() });
+      },
+    }) : null;
+    if (this.scheduler) { const s = this.scheduler; this.engine.schedulerViews = () => s.views() as unknown as Record<string, unknown>; }
     this.listen();
   }
 
@@ -301,7 +343,7 @@ export class FactoryModule {
 
   /** Loads the floor on first use, so a workspace that never enables the Factory never queries its tables. */
   ensureReady(): Promise<void> {
-    if (!this.initPromise) this.initPromise = this.engine.init().then(() => this.webhooks?.load()).then(() => { this.loaded = true; }, (err) => { this.initPromise = null; throw err; });
+    if (!this.initPromise) this.initPromise = this.engine.init().then(() => this.scheduler?.init()).then(() => this.webhooks?.load()).then(() => { this.loaded = true; }, (err) => { this.initPromise = null; throw err; });
     return this.initPromise;
   }
 
@@ -346,11 +388,13 @@ export class FactoryModule {
       const batch = await Promise.all(ticketIds.slice(i, i + 8).map((id) => this.deps.agentEventStore.getExecutionsByTicket(id).catch(() => [])));
       for (const list of batch) for (const e of list) executions.push({ id: e.id, ticketId: e.ticketId, startedAt: e.startedAt, costUsd: e.costUsd ?? null });
     }
-    const itemExecutions = [...new Set(itemRuns.map((r) => r.executionId).filter((id): id is string => !!id))];
-    if (itemExecutions.length && this.deps.agentEventStore.getExecutionsByIds) {
-      for (const e of await this.deps.agentEventStore.getExecutionsByIds(itemExecutions).catch(() => [])) executions.push({ id: e.id, ticketId: e.ticketId, startedAt: e.startedAt, costUsd: e.costUsd ?? null });
+    /* a Scheduler's runs have no ticket either: priced by execution, as items are */
+    const schedulerRuns = this.schedulerStore ? await this.schedulerStore.listSchedulerRunsSince(floor.id, since) : [];
+    const byId = [...new Set([...itemRuns, ...schedulerRuns].map((r) => r.executionId).filter((id): id is string => !!id))];
+    if (byId.length && this.deps.agentEventStore.getExecutionsByIds) {
+      for (const e of await this.deps.agentEventStore.getExecutionsByIds(byId).catch(() => [])) executions.push({ id: e.id, ticketId: e.ticketId, startedAt: e.startedAt, costUsd: e.costUsd ?? null });
     }
-    return computeStats({ runs, executions, layout: floor.layout, since, until, days, exitItems });
+    return computeStats({ runs, executions, layout: floor.layout, since, until, days, exitItems, schedulerRuns });
   }
 
 
@@ -397,9 +441,14 @@ export class FactoryModule {
       return true;
     });
     this.puller.start(() => this.enabled() && this.loaded);
+    this.scheduler?.start(() => this.enabled() && this.loaded);
   }
 
-  stop(): Promise<void> { this.puller.stop(); return this.engine.stop(); }
+  stop(): Promise<void> { this.puller.stop(); this.scheduler?.stop(); return this.engine.stop(); }
+}
+
+function isSchedulerStore(store: unknown): store is SchedulerStorePort {
+  return !!store && typeof (store as SchedulerStorePort).claimSchedulerSlot === 'function';
 }
 
 export function createFactoryModule(deps: FactoryModuleDeps): FactoryModule | null {

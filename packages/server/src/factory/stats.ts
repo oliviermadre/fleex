@@ -1,4 +1,4 @@
-import type { FactoryLayout, FactoryRunRow, RunExecutor } from './types.js';
+import type { FactoryLayout, FactoryRunRow, RunExecutor, SchedulerRunRow } from './types.js';
 
 /** What the stats need from an agent execution: enough to price a station run. */
 export interface ExecutionCost { id: string; ticketId: string | null; startedAt: string; costUsd: number | null }
@@ -59,8 +59,11 @@ const ms = (a: string, b: string): number => Math.max(0, new Date(b).getTime() -
  * - A run costs what its execution cost. A panel starts one execution per
  *   persona and only its synthesis is linked to the run, so a panel run also
  *   takes the ticket's other executions started while it ran.
+ * - A Scheduler is a machine like the others: each of its runs counts (a slot
+ *   skipped or missed ran nothing, and is left out) and costs what its
+ *   execution cost. A run that ended with or without a ticket is completed.
  */
-export function computeStats(input: { runs: FactoryRunRow[]; executions: ExecutionCost[]; layout: FactoryLayout; since: string; until: string; days: number; /** Items archived at an exit over the period. */ exitItems?: { machineId: string | null }[] }): FactoryStats {
+export function computeStats(input: { runs: FactoryRunRow[]; executions: ExecutionCost[]; layout: FactoryLayout; since: string; until: string; days: number; /** Items archived at an exit over the period. */ exitItems?: { machineId: string | null }[]; /** The Schedulers' runs over the period. */ schedulerRuns?: SchedulerRunRow[] }): FactoryStats {
   const { runs, executions, layout, since, until, days } = input;
   const onFloor = new Map(layout.machines.map((m) => [m.id, m]));
   const execById = new Map(executions.map((e) => [e.id, e]));
@@ -115,6 +118,22 @@ export function computeStats(input: { runs: FactoryRunRow[]; executions: Executi
       const end = r.finishedAt ?? until;
       for (const e of execByTicket.get(r.ticketId) ?? []) if (e.startedAt >= r.startedAt && e.startedAt <= end) m.costUsd += price(e.id);
     }
+  }
+
+  for (const r of input.schedulerRuns ?? []) {
+    if (r.outcome === 'skipped' || r.outcome === 'missed') continue;
+    let m = machines.get(r.machineId);
+    if (!m) {
+      const spec = onFloor.get(r.machineId);
+      m = { machineId: r.machineId, name: spec?.name || 'Scheduler', executor: 'agent', onFloor: !!spec, runs: 0, completed: 0, failed: 0, questions: 0, avgRunMs: null, avgHumanMs: null, humanWaits: 0, humanMs: 0, costUsd: 0, outcomes: {}, runMs: 0, finished: 0 };
+      machines.set(r.machineId, m);
+    }
+    m.runs++; totals.runs++;
+    if (r.outcome === 'ticket' || r.outcome === 'nothing') m.completed++;
+    if (r.outcome === 'failed') { m.failed++; totals.failed++; }
+    if (r.outcome !== 'running') m.outcomes[r.outcome] = (m.outcomes[r.outcome] ?? 0) + 1;
+    if (r.finishedAt) { m.runMs += ms(r.startedAt, r.finishedAt); m.finished++; }
+    if (r.executionId) m.costUsd += price(r.executionId);
   }
 
   const out: MachineStats[] = [];
