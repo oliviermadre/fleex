@@ -1,7 +1,7 @@
 import type { SupabaseConnection } from '../infrastructure/adapters/supabase/connection.js';
-import type { FactoryStorePort } from './factory-store.port.js';
-import type { FactoryFloorRow, FactoryItemRow, FactoryLayout, FactoryRunRow, FactorySettings, FactoryTicketRow, FactoryTicketState, IntakePullRow, ItemBody } from './types.js';
-import { itemFromRow, itemToRow, pullFromRow, pullToRow, runFromRow, type IntakePullDbRow, type ItemDbRow } from './sqlite-factory-store.js';
+import type { FactoryStorePort, SchedulerStorePort } from './factory-store.port.js';
+import type { FactoryFloorRow, FactoryItemRow, FactoryLayout, FactoryRunRow, FactorySettings, FactoryTicketRow, FactoryTicketState, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow } from './types.js';
+import { itemFromRow, itemToRow, pullFromRow, pullToRow, runFromRow, schedulerRunFromRow, schedulerRunToRow, schedulerStateFromRow, schedulerStateToRow, type IntakePullDbRow, type ItemDbRow, type SchedulerRunDbRow, type SchedulerStateDbRow } from './sqlite-factory-store.js';
 
 interface FloorRow { id: string; name: string; layout: FactoryLayout; settings: FactorySettings; created_at: string; updated_at: string }
 interface TicketRow { ticket_id: string; floor_id: string; machine_id: string | null; state: FactoryTicketState; created_at: string; updated_at: string }
@@ -10,7 +10,7 @@ type RunRow = Parameters<typeof runFromRow>[0];
 /** A machine-run executor that starts an agent: what the hourly limit counts. */
 const COUNTED = ['agent', 'skill', 'panel'];
 
-export class SupabaseFactoryStore implements FactoryStorePort {
+export class SupabaseFactoryStore implements FactoryStorePort, SchedulerStorePort {
   constructor(private readonly conn: SupabaseConnection) {}
 
   private fail(op: string, message: string): never { throw new Error(`SupabaseFactoryStore.${op} failed: ${message}`); }
@@ -186,5 +186,47 @@ export class SupabaseFactoryStore implements FactoryStorePort {
     const items = await this.conn.client.from('factory_item_runs').update({ status: 'interrupted', finished_at: nowIso }).eq('status', 'running').select('*');
     if (items.error) this.fail('interruptRunningRuns', items.error.message);
     return [...(data as RunRow[]), ...(items.data as RunRow[])].map(runFromRow);
+  }
+
+  async listSchedulerStates(floorId: string): Promise<SchedulerStateRow[]> {
+    const { data, error } = await this.conn.client.from('factory_scheduler_states').select('*').eq('floor_id', floorId);
+    if (error) this.fail('listSchedulerStates', error.message);
+    return (data as SchedulerStateDbRow[]).map(schedulerStateFromRow);
+  }
+
+  async saveSchedulerState(r: SchedulerStateRow): Promise<void> {
+    const { error } = await this.conn.client.from('factory_scheduler_states').upsert(schedulerStateToRow(r), { onConflict: 'machine_id' });
+    if (error) this.fail('saveSchedulerState', error.message);
+  }
+
+  async claimSchedulerSlot(r: SchedulerStateRow, expected: string | null): Promise<boolean> {
+    const row = schedulerStateToRow(r);
+    const inserted = await this.conn.client.from('factory_scheduler_states').upsert(row, { onConflict: 'machine_id', ignoreDuplicates: true }).select('machine_id');
+    if (inserted.error) this.fail('claimSchedulerSlot', inserted.error.message);
+    if ((inserted.data as unknown[] | null)?.length) return true;
+    let q = this.conn.client.from('factory_scheduler_states').update({ next_run_at: row.next_run_at, updated_at: row.updated_at }).eq('machine_id', row.machine_id);
+    q = expected === null ? q.is('next_run_at', null) : q.eq('next_run_at', expected);
+    const { data, error } = await q.select('machine_id');
+    if (error) this.fail('claimSchedulerSlot', error.message);
+    return ((data as unknown[] | null)?.length ?? 0) > 0;
+  }
+
+  async saveSchedulerRun(r: SchedulerRunRow): Promise<void> {
+    const { error } = await this.conn.client.from('factory_scheduler_runs').upsert(schedulerRunToRow(r), { onConflict: 'id' });
+    if (error) this.fail('saveSchedulerRun', error.message);
+  }
+
+  async listSchedulerRuns(machineId: string, limit: number, beforeIso?: string): Promise<SchedulerRunRow[]> {
+    let q = this.conn.client.from('factory_scheduler_runs').select('*').eq('machine_id', machineId);
+    if (beforeIso) q = q.lt('started_at', beforeIso);
+    const { data, error } = await q.order('started_at', { ascending: false }).limit(limit);
+    if (error) this.fail('listSchedulerRuns', error.message);
+    return (data as SchedulerRunDbRow[]).map(schedulerRunFromRow);
+  }
+
+  async interruptSchedulerRuns(nowIso: string, reason: string): Promise<number> {
+    const { data, error } = await this.conn.client.from('factory_scheduler_runs').update({ outcome: 'failed', finished_at: nowIso, reason }).eq('outcome', 'running').select('id');
+    if (error) this.fail('interruptSchedulerRuns', error.message);
+    return (data as unknown[]).length;
   }
 }

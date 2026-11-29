@@ -16,6 +16,13 @@ export interface StationRunResult {
   reply?: string | null;
   deliverableId?: string | null;
 }
+/** What an agent run with no ticket (a Scheduler's) gave back. */
+export interface AgentRunResult {
+  status: 'completed' | 'failed';
+  /** The keys of its output schema, as the agent answered them. */
+  fields: Record<string, unknown>;
+  executionId: string | null; error: string | null; reply: string | null; deliverableId: string | null;
+}
 /** An item a station runs on, and what stations said about it before. */
 export interface ItemRunTarget { item: FactoryItemRow; earlier: FactoryRunRow[]; /** The whole of its latest message, when one was kept. */ body?: ItemBody | null; /** Its whole conversation, when its source was asked again. */ conversation?: ConversationEntry[] }
 
@@ -95,6 +102,39 @@ export class StationRunner implements StationRunnerPort {
       return { status: 'completed', outcome: outcomes.includes(declared) ? declared : outcomes[0]!, executionId, error: null, ...kept };
     } catch (err) {
       return { status: 'failed', outcome: '', executionId, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /**
+   * An agent run with no ticket and no item: a Scheduler's (`scheduler.ts`). The persona runs on `brief` with the
+   * answer shaped by `outputSchema`; what it answered comes back as `fields` (the schema's own keys), its comment as
+   * `reply`, its deliverable saved with no ticket.
+   */
+  async runAgent(run: { runId: string; name: string; persona: string; model: string | null; prompt: string; heading: string; brief: string; repos: string[]; boardId?: string; outputSchema: NonNullable<WorkflowStep['outputSchema']> },
+    onExecutionStarted: (executionId: string) => void): Promise<AgentRunResult> {
+    const executor = this.deps.executors.agent;
+    if (!executor) return { status: 'failed', fields: {}, executionId: null, error: 'No agent executor', reply: null, deliverableId: null };
+    const step: WorkflowStep = {
+      id: run.runId, name: run.name, executorType: 'agent', executorRef: run.persona, mode: 'edit', prompt: run.prompt,
+      outputSchema: run.outputSchema, position: { x: 0, y: 0 },
+    };
+    const input: StepExecutionInput = {
+      ticketId: null, routineId: null,
+      subject: { repos: run.repos, brief: run.brief, heading: run.heading, ...(run.boardId ? { boardId: run.boardId } : {}) },
+      workflowRunId: run.runId, stepRunId: run.runId, step, modelOverride: run.model,
+      workflowContext: { workflowName: 'Factory', stepName: run.name, outgoingEdges: [], previousOutputs: {}, attachTo: null },
+      onExecutionStarted,
+    };
+    let executionId: string | null = null;
+    try {
+      const result = await executor.execute(input);
+      executionId = result.executionId ?? null;
+      const output = result.output;
+      if (output.result === 'ko') return { status: 'failed', fields: {}, executionId, error: 'The agent returned no usable output', reply: null, deliverableId: null };
+      const kept = await this.keepForItem(run.name, output, executionId);
+      return { status: 'completed', fields: output.schemaFields, executionId, error: null, ...kept };
+    } catch (err) {
+      return { status: 'failed', fields: {}, executionId, error: err instanceof Error ? err.message : String(err), reply: null, deliverableId: null };
     }
   }
 

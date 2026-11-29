@@ -3,7 +3,7 @@
  * order they stand on the floor (left to right, then top to bottom: the way a line usually runs), then what is on its
  * way between two machines, then what lies on the floor. Items are left out: the phone shows tickets only.
  */
-import { DESK_COLOR, KIND_LOOK, kindOf } from '../machineArt';
+import { DESK_COLOR, KIND_LOOK, kindOf, SCHEDULER_COLOR } from '../machineArt';
 import { needKind } from '../needs';
 import type { FactoryTicket, MachineSpec, TicketPhase } from '../types';
 
@@ -25,7 +25,7 @@ export interface TicketGroup {
 const GATE_HUE = 'var(--theme-warning)';
 
 /** The machines that hold tickets as a place does; belts, arms, bridges and teleporters only carry them. */
-const isPlace = (m: MachineSpec): boolean => m.kind === 'station' || m.kind === 'zone' || m.kind === 'desk' || m.kind === 'intake' || m.kind === 'exit';
+const isPlace = (m: MachineSpec): boolean => m.kind === 'station' || m.kind === 'zone' || m.kind === 'desk' || m.kind === 'intake' || m.kind === 'scheduler' || m.kind === 'exit';
 
 /** A place of the floor as a list names it: its name, the word of its kind, and that kind's colour on the floor (null: the theme's own). */
 export function placeLook(m: MachineSpec): { title: string; word: string; hue: string | null } {
@@ -37,6 +37,7 @@ export function placeLook(m: MachineSpec): { title: string; word: string; hue: s
   if (m.kind === 'zone') return { title: m.name || 'Zone', word: m.inbound ? 'INBOUND' : 'ZONE', hue: null };
   if (m.kind === 'desk') return { title: m.name || 'Desk', word: 'DESK', hue: DESK_COLOR };
   if (m.kind === 'intake') return { title: m.name || 'Intake', word: 'INTAKE', hue: DESK_COLOR };
+  if (m.kind === 'scheduler') return { title: m.name || 'Scheduler', word: 'SCHEDULER', hue: SCHEDULER_COLOR };
   return { title: m.name || 'Exit', word: 'EXIT', hue: null };
 }
 

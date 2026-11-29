@@ -480,7 +480,7 @@ export async function createContainer() {
   // Experimental Factory (src/factory), behind `factoryEnabled`. Null where the storage driver has no factory tables.
   const factory = createFactoryModule({
     store: factoryStore, config, ticketStore: ticketStore_, skillStore, personaStore: personaStore_, agentEventStore: agentEventStore_,
-    executeAgent, runPanel, applyTicketMutation, submitDeliverable, postComment, eventBus, logger,
+    executeAgent, runPanel, applyTicketMutation, submitDeliverable, postComment, eventBus, logger, createTicket,
     /* the Gmail intakes read the mailbox through gogcli, as the agenda reads the calendar */
     mail: new GogMailSource({ logger }),
     /* the conditions of arms and tolls on pull requests read them as the PR chip does */

@@ -15,6 +15,7 @@ import itemsMigration from '../../src/infrastructure/migrations/migrations/047_f
 import itemRunsMigration from '../../src/infrastructure/migrations/migrations/048_factory_item_runs.js';
 import pullsMigration from '../../src/infrastructure/migrations/migrations/050_factory_intake_pulls.js';
 import bodiesMigration from '../../src/infrastructure/migrations/migrations/051_factory_item_bodies.js';
+import schedulersMigration from '../../src/infrastructure/migrations/migrations/052_factory_schedulers.js';
 import { DEFAULT_SETTINGS, type FactoryItemRow, type FactoryRunRow, type FactoryTicketRow } from '../../src/factory/types.js';
 
 const silent = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
@@ -182,16 +183,38 @@ describe('SqliteFactoryStore', () => {
     expect(await store.listIntakePulls('other')).toEqual([{ intakeId: 'in2', floorId: 'other', lastPulledAt: null, error: null, updatedAt: NOW }]);
   });
 
-  it('down() removes the seven tables and nothing else', async () => {
+  it('down() removes the nine tables and nothing else', async () => {
     const tables = () => (conn.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'factory_%' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
-    expect(tables()).toEqual(['factory_floors', 'factory_intake_pulls', 'factory_item_bodies', 'factory_item_runs', 'factory_items', 'factory_runs', 'factory_tickets']);
+    expect(tables()).toEqual(['factory_floors', 'factory_intake_pulls', 'factory_item_bodies', 'factory_item_runs', 'factory_items', 'factory_runs', 'factory_scheduler_runs', 'factory_scheduler_states', 'factory_tickets']);
     const before = (conn.db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table'").get() as { n: number }).n;
+    await schedulersMigration.down({ adapter: 'sqlite', exec: async (sql: string) => { conn.db.exec(sql); }, query: async () => [], dialect: (d: { sqlite: unknown }) => d.sqlite } as never);
     await bodiesMigration.down({ adapter: 'sqlite', exec: async (sql: string) => { conn.db.exec(sql); }, query: async () => [], dialect: (d: { sqlite: unknown }) => d.sqlite } as never);
     await pullsMigration.down({ adapter: 'sqlite', exec: async (sql: string) => { conn.db.exec(sql); }, query: async () => [], dialect: (d: { sqlite: unknown }) => d.sqlite } as never);
     await itemRunsMigration.down({ adapter: 'sqlite', exec: async (sql: string) => { conn.db.exec(sql); }, query: async () => [], dialect: (d: { sqlite: unknown }) => d.sqlite } as never);
     await itemsMigration.down({ adapter: 'sqlite', exec: async (sql: string) => { conn.db.exec(sql); }, query: async () => [], dialect: (d: { sqlite: unknown }) => d.sqlite } as never);
     await factoryMigration.down({ adapter: 'sqlite', exec: async (sql: string) => { conn.db.exec(sql); }, query: async () => [], dialect: (d: { sqlite: unknown }) => d.sqlite } as never);
     expect(tables()).toEqual([]);
-    expect((conn.db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table'").get() as { n: number }).n).toBe(before - 7);
+    expect((conn.db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table'").get() as { n: number }).n).toBe(before - 9);
+  });
+});
+
+describe('Scheduler state and history (migration 052)', () => {
+  const state = (nextRunAt: string | null) => ({ machineId: 'pm', floorId: 'default', nextRunAt, consecutiveFailures: 0, pausedAt: null, pausedReason: null, updatedAt: NOW });
+
+  it('lets one claim move a slot on, and refuses a second claim on the slot already taken (multi-instance lock)', async () => {
+    expect(await store.claimSchedulerSlot(state('2026-11-30T03:00:00.000Z'), null)).toBe(true);
+    expect(await store.claimSchedulerSlot(state('2026-12-01T03:00:00.000Z'), '2026-11-30T03:00:00.000Z')).toBe(true);
+    expect(await store.claimSchedulerSlot(state('2026-12-01T03:00:00.000Z'), '2026-11-30T03:00:00.000Z')).toBe(false);
+    expect((await store.listSchedulerStates('default'))[0]!.nextRunAt).toBe('2026-12-01T03:00:00.000Z');
+  });
+
+  it('keeps the history the latest first, and fails the runs left running', async () => {
+    const run = (id: string, startedAt: string, outcome: 'running' | 'ticket') => ({ id, floorId: 'default', machineId: 'pm', trigger: 'run_now' as const, outcome, dueAt: null, startedAt, finishedAt: null, ticketId: null, reason: null, executionId: null, deliverableId: null });
+    await store.saveSchedulerRun(run('a', '2026-11-29T10:00:00.000Z', 'ticket'));
+    await store.saveSchedulerRun(run('b', '2026-11-29T11:00:00.000Z', 'running'));
+    expect((await store.listSchedulerRuns('pm', 10)).map((r) => r.id)).toEqual(['b', 'a']);
+    expect(await store.interruptSchedulerRuns(NOW, 'restart')).toBe(1);
+    expect((await store.listSchedulerRuns('pm', 1))[0]).toMatchObject({ id: 'b', outcome: 'failed', reason: 'restart' });
+    expect((await store.listSchedulerRuns('pm', 10, '2026-11-29T11:00:00.000Z')).map((r) => r.id)).toEqual(['a']);
   });
 });

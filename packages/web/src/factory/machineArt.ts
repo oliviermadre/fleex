@@ -45,6 +45,8 @@ export const kindOf = (m: StationSpec): RunKind | null => (RUNS.includes(m.exec)
  */
 /** A desk's green, as on the mock-up it was picked on (`docs/factory/intake.html`): where tickets are born. Paint, on any theme. */
 export const DESK_COLOR = '#4ade80';
+/** A Scheduler's violet: a dock with a clock, where tickets are born from an agent's answer. Paint, on any theme. */
+export const SCHEDULER_COLOR = '#a78bfa';
 export const KIND_LOOK: Record<RunKind, { hue: string; word: string }> = {
   agent: { hue: '#a78bfa', word: 'AGENT' },
   skill: { hue: '#38bdf8', word: 'SKILL' },

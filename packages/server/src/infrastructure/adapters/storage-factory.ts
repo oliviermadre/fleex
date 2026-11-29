@@ -3,7 +3,7 @@ import type { TicketStorePort } from '../../application/ports/ticket-store.port.
 import type { AgentTokenStorePort } from '../../application/ports/agent-token-store.port.js';
 import type { CommentStorePort } from '../../application/ports/comment-store.port.js';
 import type { AnnotationStorePort } from '../../application/ports/annotation-store.port.js';
-import type { FactoryStorePort } from '../../factory/factory-store.port.js';
+import type { FactoryStorePort, SchedulerStorePort } from '../../factory/factory-store.port.js';
 import type { TodoStorePort } from '../../application/ports/todo-store.port.js';
 import type { MentionStorePort } from '../../application/ports/mention-store.port.js';
 import type { DeliverableStorePort } from '../../application/ports/deliverable-store.port.js';
@@ -36,7 +36,7 @@ export interface StorageStores {
   commentStore: CommentStorePort;
   annotationStore: AnnotationStorePort;
   /** Experimental Factory (see `src/factory`). Null on drivers it does not support. */
-  factoryStore: FactoryStorePort | null;
+  factoryStore: (FactoryStorePort & SchedulerStorePort) | null;
   todoStore: TodoStorePort;
   mentionStore: MentionStorePort;
   deliverableStore: DeliverableStorePort;

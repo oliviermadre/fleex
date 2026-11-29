@@ -131,6 +131,28 @@ export interface DeskSpec extends MachineBase {
   kind: 'desk';
   defaults?: { boardId?: string; type?: string; priority?: string };
 }
+/** When a Scheduler runs: every day at a time, or a cron of five fields; both read in the Scheduler's time zone. */
+export type SchedulerSchedule = { mode: 'daily'; time: string } | { mode: 'cron'; cron: string };
+/**
+ * A dock that has a clock and an agent (`scheduler.ts`): at each slot of its schedule, or on Run now, it runs its persona
+ * with its prompt and no ticket. The agent answers with one ticket at most; the Factory creates it on `defaults.boardId`,
+ * tags it `source:scheduler` and `scheduler:<slug>`, and it is born on this dock, released at once, as at a desk. Nothing
+ * on the floor can put a ticket into it. Its run state (next slot, failures, pause, history) is kept apart from the layout.
+ */
+export interface SchedulerSpec extends MachineBase {
+  kind: 'scheduler';
+  /** Set once, from the first name saved, and never computed again: the tag the arms route on survives a rename. */
+  slug?: string;
+  persona?: string;
+  model?: string;
+  prompt?: string;
+  repos?: string[];
+  schedule?: SchedulerSchedule;
+  timezone?: string;
+  defaults?: { boardId?: string; type?: string; priority?: string };
+  /** The switch: off, no slot runs (Run now still does). Off when placed. */
+  on?: boolean;
+}
 /** Where items come from. `manual` is an item made by hand (a test, or a source not connected yet). */
 export type ItemSource = 'slack' | 'gmail' | 'github' | 'manual';
 export const ITEM_SOURCES: readonly ItemSource[] = ['slack', 'gmail', 'github', 'manual'];
@@ -176,7 +198,7 @@ export const AREA_LABELS: readonly AreaLabel[] = ['tl', 'tr', 'bl', 'br', 'above
  * wholly inside the other, or they do not meet.
  */
 export interface AreaSpec extends MachineBase { kind: 'area'; name: string; color: string; label?: AreaLabel }
-export type MachineSpec = BeltSpec | ArmSpec | StationSpec | ZoneSpec | ExitSpec | LabelSpec | BridgeSpec | TeleporterSpec | AreaSpec | DeskSpec | IntakeSpec;
+export type MachineSpec = BeltSpec | ArmSpec | StationSpec | ZoneSpec | ExitSpec | LabelSpec | BridgeSpec | TeleporterSpec | AreaSpec | DeskSpec | IntakeSpec | SchedulerSpec;
 
 /**
  * `w` and `h` are the extent of what is built, kept for reference: the floor itself has no edge. `version` says what
@@ -298,6 +320,31 @@ export interface ConversationEntry { from: string; at: string; text: string }
 export interface ItemReading { body: ItemBody; conversation: ConversationEntry[] }
 /** Where a pulled intake stands: its last pull, and what went wrong with it if anything did. */
 export interface IntakePullRow { intakeId: string; floorId: string; lastPulledAt: string | null; error: string | null; updatedAt: string }
+
+/** What started a Scheduler's run: a slot of its schedule, a click on Run now, or the catch-up of a slot missed while the server was off. */
+export type SchedulerTrigger = 'scheduled' | 'run_now' | 'catch_up';
+/** How a Scheduler's run ended; `running` while it is in flight. `skipped` and `missed` are slots that did not run. */
+export type SchedulerOutcome = 'running' | 'ticket' | 'nothing' | 'failed' | 'skipped' | 'missed';
+/** One line of a Scheduler's history: a run, or a slot that was skipped or missed. */
+export interface SchedulerRunRow {
+  id: string; floorId: string; machineId: string; trigger: SchedulerTrigger; outcome: SchedulerOutcome;
+  /** The slot it was for (a catch-up keeps the one it was due at); null for Run now. */
+  dueAt: string | null;
+  startedAt: string; finishedAt: string | null;
+  /** The ticket the Factory created from the answer. */
+  ticketId: string | null;
+  /** Why it was skipped, missed or failed, why the agent proposed nothing, or what was set to a default. */
+  reason: string | null;
+  executionId: string | null; deliverableId: string | null;
+}
+/** Where a Scheduler stands, apart from the layout: its next slot, its failures in a row, its automatic pause. */
+export interface SchedulerStateRow {
+  machineId: string; floorId: string;
+  nextRunAt: string | null;
+  consecutiveFailures: number;
+  pausedAt: string | null; pausedReason: string | null;
+  updatedAt: string;
+}
 
 /** What the engine needs to know about a ticket to route it and to show it. */
 export interface FactoryTicketInfo {

@@ -1,0 +1,327 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { FactoryEngine, normaliseLayout } from '../../src/factory/engine.js';
+import type { FactoryStorePort, SchedulerStorePort } from '../../src/factory/factory-store.port.js';
+import { SchedulerService, previewRuns, readAnswer, schedulerBrief, schedulerGap, CATCH_UP_MS, type SchedulerView } from '../../src/factory/scheduler.js';
+import type { AgentRunResult, StationRunResult } from '../../src/factory/station-runner.js';
+import type { FactoryFloorRow, FactoryRunRow, FactoryTicketInfo, FactoryTicketRow, MachineSpec, SchedulerRunRow, SchedulerSpec, SchedulerStateRow } from '../../src/factory/types.js';
+
+/** The factory tables and the Schedulers' in memory; reads hand out copies, as a database does. */
+class MemoryStore implements FactoryStorePort, SchedulerStorePort {
+  floors = new Map<string, FactoryFloorRow>();
+  tickets = new Map<string, FactoryTicketRow>();
+  states = new Map<string, SchedulerStateRow>();
+  runs = new Map<string, SchedulerRunRow>();
+  async getFloor(id: string) { return structuredClone(this.floors.get(id) ?? null); }
+  async saveFloor(f: FactoryFloorRow) { this.floors.set(f.id, structuredClone(f)); }
+  async listTickets() { return [...this.tickets.values()].map((t) => structuredClone(t)); }
+  async saveTicket(t: FactoryTicketRow) { this.tickets.set(t.ticketId, structuredClone(t)); }
+  async removeTicket(id: string) { this.tickets.delete(id); }
+  async listManagedTicketIds() { return [...this.tickets.keys()]; }
+  async listItems() { return []; }
+  async getItemByKey() { return null; }
+  async saveItem() {}
+  async getItem() { return null; }
+  async listArchivedItems() { return []; }
+  async saveItemBody() {}
+  async getItemBody() { return null; }
+  async listExitItems() { return []; }
+  async countDropped() { return {}; }
+  async listIntakePulls() { return []; }
+  async saveIntakePull() {}
+  async saveRun(_r: FactoryRunRow) {}
+  async saveItemRun() {}
+  async listItemRuns() { return []; }
+  async listRecentItemRuns() { return []; }
+  async listItemRunsSince() { return []; }
+  async listRunsByTicket() { return []; }
+  async listRecentRuns() { return []; }
+  async listRunsSince() { return []; }
+  async countRunsSince() { return 0; }
+  async interruptRunningRuns() { return []; }
+  async listSchedulerStates() { return [...this.states.values()].map((s) => structuredClone(s)); }
+  async saveSchedulerState(r: SchedulerStateRow) { this.states.set(r.machineId, structuredClone(r)); }
+  async claimSchedulerSlot(r: SchedulerStateRow, expected: string | null) {
+    const was = this.states.get(r.machineId);
+    if (!was) { this.states.set(r.machineId, structuredClone(r)); return true; }
+    if (was.nextRunAt !== expected) return false;
+    this.states.set(r.machineId, { ...was, nextRunAt: r.nextRunAt, updatedAt: r.updatedAt });
+    return true;
+  }
+  async saveSchedulerRun(r: SchedulerRunRow) { this.runs.set(r.id, structuredClone(r)); }
+  async listSchedulerRuns(machineId: string, limit: number) {
+    return [...this.runs.values()].filter((r) => r.machineId === machineId).sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, limit).map((r) => structuredClone(r));
+  }
+  async interruptSchedulerRuns(nowIso: string, reason: string) {
+    let n = 0;
+    for (const r of this.runs.values()) if (r.outcome === 'running') { r.outcome = 'failed'; r.finishedAt = nowIso; r.reason = reason; n++; }
+    return n;
+  }
+}
+
+const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
+
+const SCHED: SchedulerSpec = {
+  id: 'pm', kind: 'scheduler', x: 0, y: 0, w: 3, h: 3, name: 'Fleex continuous improvement', persona: 'product-manager', prompt: 'Find one improvement.',
+  repos: ['oliviermadre/fleex'], schedule: { mode: 'daily', time: '04:00' }, timezone: 'Europe/Paris', defaults: { boardId: 'fleex', type: 'build', priority: 'none' }, on: true,
+};
+/* the dock is 0..2 × 0..2; an arm on its east side takes to a zone */
+const ARM: MachineSpec = { id: 'arm', kind: 'arm', x: 3, y: 1, w: 1, h: 1, dir: 0 };
+const ZONE: MachineSpec = { id: 'qualify', kind: 'zone', x: 4, y: 0, w: 3, h: 3, name: 'Qualify', release: 'manual' };
+
+let store: MemoryStore;
+let clock: number;
+let engine: FactoryEngine;
+let svc: SchedulerService;
+let infos: Map<string, FactoryTicketInfo>;
+let created: { boardId: string; title: string; type: string; priority: string; tags: string[]; repos: string[] }[];
+let origins: [string, string][];
+let cancelled: string[];
+/** The agent runs waiting for an answer, in the order they started. */
+let agents: { brief: string; resolve: (r: AgentRunResult) => void; started: (id: string) => void }[];
+
+const answer = (fields: Record<string, unknown>): AgentRunResult => ({ status: 'completed', fields, executionId: 'exec', error: null, reply: null, deliverableId: null });
+const view = (id = 'pm'): SchedulerView => (engine.snapshot().schedulers as Record<string, SchedulerView>)[id]!;
+
+async function boot(machines: MachineSpec[] = [SCHED, ARM, ZONE], settings?: { maxRunsPerHour?: number; maxConcurrentRuns?: number }, opts: { timeoutMs?: number } = {}): Promise<void> {
+  engine = new FactoryEngine({
+    store, now: () => clock, logger: { warn: () => {}, info: () => {} }, timing: { armSwing: 0.2, stationRestMs: 0, teleportRestMs: 0 },
+    loadTicket: async (id) => infos.get(id) ?? null, setStatus: async () => {},
+    runner: { run: () => new Promise<StationRunResult>(() => {}) },
+  });
+  await engine.init();
+  await engine.setLayout({ w: 10, h: 5, machines });
+  if (settings) await engine.setSettings(settings);
+  svc = new SchedulerService({
+    engine, store, floorId: () => 'default', now: () => clock, logger: { warn: () => {}, info: () => {} }, timeoutMs: opts.timeoutMs,
+    runAgent: (run, started) => new Promise<AgentRunResult>((resolve) => { agents.push({ brief: run.brief, resolve, started }); }),
+    createTicket: async (t) => {
+      created.push(t);
+      const id = `t${created.length}`;
+      infos.set(id, { id, displayId: 850 + created.length, title: t.title, type: t.type, priority: t.priority, status: 'doing', tags: t.tags, boardId: t.boardId, complexity: null, favorite: false, blocked: false });
+      return { id, displayId: 850 + created.length };
+    },
+    writeOrigin: async (ticketId, _author, body) => { origins.push([ticketId, body]); },
+    cancelExecution: async (id) => { cancelled.push(id); },
+  });
+  engine.schedulerViews = () => svc.views() as unknown as Record<string, unknown>;
+  await svc.init();
+}
+
+beforeEach(() => {
+  store = new MemoryStore(); infos = new Map(); created = []; origins = []; cancelled = []; agents = [];
+  clock = Date.parse('2026-11-29T21:14:00.000Z'); // 22:14 in Paris
+});
+
+describe('Scheduler layout', () => {
+  it('is a 3 by 3 dock whose slug is fixed by the first name and survives a rename (T3)', () => {
+    const placed = normaliseLayout({ w: 3, h: 3, machines: [{ ...SCHED, name: 'Scheduler', slug: undefined, w: 9, h: 1 } as MachineSpec] }).machines[0] as SchedulerSpec;
+    expect([placed.w, placed.h, placed.slug]).toEqual([3, 3, undefined]);
+    const named = normaliseLayout({ w: 3, h: 3, machines: [{ ...placed, name: 'Fleex continuous improvement' }] }).machines[0] as SchedulerSpec;
+    expect(named.slug).toBe('fleex-continuous-improvement');
+    const renamed = normaliseLayout({ w: 3, h: 3, machines: [{ ...named, name: 'Fleex PM' }] }).machines[0] as SchedulerSpec;
+    expect(renamed.slug).toBe('fleex-continuous-improvement');
+  });
+
+  it('gives two Schedulers of the same name two slugs, so their tags never mix', () => {
+    const out = normaliseLayout({ w: 9, h: 3, machines: [{ ...SCHED, slug: undefined }, { ...SCHED, id: 'b', x: 4, slug: undefined }] }).machines as SchedulerSpec[];
+    expect(out.map((m) => m.slug)).toEqual(['fleex-continuous-improvement', 'fleex-continuous-improvement-2']);
+  });
+
+  it('is placed off, and is not set up until persona, prompt, board and a valid schedule are there (T8, CA-01)', () => {
+    const placed = normaliseLayout({ w: 3, h: 3, machines: [{ id: 's', kind: 'scheduler', x: 0, y: 0, w: 3, h: 3, name: 'Scheduler' } as MachineSpec] }).machines[0] as SchedulerSpec;
+    expect(placed.on).toBeUndefined();
+    expect(schedulerGap(placed)).toBe('no persona');
+    expect(schedulerGap({ ...SCHED, schedule: { mode: 'cron', cron: '0 25 * * *' } })).toMatch(/not a valid expression/);
+    expect(schedulerGap(SCHED)).toBeNull();
+  });
+
+  it('previews the next weekday runs in the chosen zone, and changes with the zone (CA-03)', () => {
+    const from = new Date('2026-11-29T12:00:00Z'); // a Sunday
+    expect(previewRuns({ mode: 'cron', cron: '30 4 * * 1-5' }, 'Europe/Paris', from)).toEqual(['2026-11-30T03:30:00.000Z', '2026-12-01T03:30:00.000Z', '2026-12-02T03:30:00.000Z']);
+    expect(previewRuns({ mode: 'cron', cron: '30 4 * * 1-5' }, 'America/New_York', from)[0]).toBe('2026-11-30T09:30:00.000Z');
+    expect(previewRuns({ mode: 'cron', cron: '0 25 * * *' }, 'Europe/Paris', from)).toEqual([]);
+  });
+});
+
+describe('the agent answer', () => {
+  it('holds one ticket at most, or nothing with a reason; anything else cannot be used', () => {
+    expect(readAnswer({ ticket: { title: '  Show  gate waits ', description: 'x' } })).toEqual({ kind: 'ticket', ticket: { title: 'Show gate waits', description: 'x', type: null, priority: null } });
+    expect(readAnswer({ reason: 'Already ticketed' })).toEqual({ kind: 'nothing', reason: 'Already ticketed' });
+    expect(readAnswer({ ticket: { title: '', description: 'x' } })).toEqual({ kind: 'invalid', reason: 'the ticket has no title' });
+    expect(readAnswer({})).toEqual({ kind: 'invalid', reason: 'neither a ticket nor a reason' });
+  });
+
+  it('is asked for with a brief that says nothing of earlier tickets and forbids the CLI (CA-21, S3)', () => {
+    const brief = schedulerBrief(SCHED, new Date('2026-11-30T03:00:00Z'));
+    expect(brief).toContain('Do not create a ticket yourself with the CLI');
+    expect(brief).toContain('04:00');
+    expect(brief).not.toMatch(/#\d+/);
+  });
+});
+
+describe('Scheduler runs', () => {
+  it('runs at its slot and the ticket it proposes is born on the dock, tagged, then taken by an arm (CA-05)', async () => {
+    await boot();
+    await svc.tick();
+    expect(view().nextRunAt).toBe('2026-11-30T03:00:00.000Z');
+    clock = Date.parse('2026-11-30T03:00:05Z');
+    await svc.tick();
+    expect(agents).toHaveLength(1);
+    expect(view().running).toHaveLength(1);
+    expect(engine.snapshot().running).toBe(1);
+    agents[0]!.resolve(answer({ ticket: { title: 'Show how long a ticket waited at each gate', description: 'At each gate…', type: 'nonsense' } }));
+    await settle();
+    expect(created).toEqual([{ boardId: 'fleex', title: 'Show how long a ticket waited at each gate', description: 'At each gate…', type: 'build', priority: 'none', tags: ['source:scheduler', 'scheduler:fleex-continuous-improvement'], repos: ['oliviermadre/fleex'], author: 'Factory → Fleex continuous improvement' }]);
+    expect(origins[0]![1]).toContain('Proposed by Fleex continuous improvement, run of Mon 30 Nov, 04:00 (Scheduled)');
+    const t = engine.snapshot().tickets.find((x) => x.ticketId === 't1')!;
+    expect([t.machineId, t.phase, t.released]).toEqual(['pm', 'zone', true]);
+    const v = view();
+    expect([v.last?.outcome, v.last?.reason, v.today, v.running.length, engine.snapshot().running]).toEqual(['ticket', 'type set to default: build', 1, 0, 0]);
+    for (let i = 0; i < 20; i++) { clock += 100; engine.tick(0.1); await settle(); }
+    expect(engine.snapshot().tickets.find((x) => x.ticketId === 't1')!.machineId).toBe('qualify');
+  });
+
+  it('lets nothing in from the floor: a ticket cannot be dropped on it', async () => {
+    await boot();
+    infos.set('x', { id: 'x', displayId: 1, title: 'x', type: 'build', priority: 'none', status: 'todo', tags: [], boardId: 'fleex', complexity: null, favorite: false, blocked: false });
+    await engine.transfer('x', { machineId: 'qualify' });
+    await expect(engine.move('x', { machineId: 'pm' })).rejects.toThrow(/only holds the tickets its runs created/);
+  });
+
+  it('starts a run on each Run now, beside those running, even switched off; the floor limit refuses one and queues nothing (CA-06, CA-07, CA-15)', async () => {
+    await boot([{ ...SCHED, on: false }, ARM, ZONE], { maxConcurrentRuns: 3 });
+    await svc.runNow('pm'); await svc.runNow('pm'); await svc.runNow('pm');
+    expect(view().running).toHaveLength(3);
+    await expect(svc.runNow('pm')).rejects.toThrow('Run now refused. Floor limit: 3 runs at once (3 from this Scheduler, 0 from other stations). Nothing was queued.');
+    expect(agents).toHaveLength(3);
+    expect([...store.runs.values()]).toHaveLength(3);
+    for (const a of agents) a.resolve(answer({ ticket: { title: 'One', description: 'd' } }));
+    await settle();
+    expect(created).toHaveLength(3);
+    expect(view().today).toBe(3);
+  });
+
+  it('skips a slot while one of its runs (a Run now) is still running, and says so (D7, CA-08)', async () => {
+    await boot();
+    await svc.tick();
+    clock = Date.parse('2026-11-30T02:52:00Z');
+    await svc.runNow('pm');
+    clock = Date.parse('2026-11-30T03:00:10Z');
+    await svc.tick();
+    expect(agents).toHaveLength(1);
+    expect(view().last).toMatchObject({ outcome: 'skipped', reason: 'still running', trigger: 'scheduled' });
+    expect(view().nextRunAt).toBe('2026-12-01T03:00:00.000Z');
+  });
+
+  it('skips a slot when the floor has used its runs of the hour, without counting a failure (CA-09)', async () => {
+    await boot(undefined, { maxRunsPerHour: 0 });
+    await svc.tick();
+    clock = Date.parse('2026-11-30T03:00:10Z');
+    await svc.tick();
+    expect(agents).toHaveLength(0);
+    expect(view().last).toMatchObject({ outcome: 'skipped', reason: 'floor limit' });
+    expect(view().failures).toBe(0);
+  });
+
+  it('counts nothing proposed as a success, and an unusable answer as a failure (CA-10, CA-11)', async () => {
+    await boot();
+    await svc.runNow('pm');
+    agents[0]!.resolve(answer({ ticket: { title: '', description: 'x' } }));
+    await settle();
+    expect(view()).toMatchObject({ failures: 1, last: { outcome: 'failed', reason: "The agent's answer could not be used: the ticket has no title" } });
+    await svc.runNow('pm');
+    agents[1]!.resolve(answer({ reason: 'The two areas I looked at already have open tickets (#845, #846).' }));
+    await settle();
+    expect(view()).toMatchObject({ failures: 0, last: { outcome: 'nothing' } });
+    expect(created).toHaveLength(0);
+  });
+
+  it('stops a run past the time allowed and counts it as a failure (CA-12)', async () => {
+    await boot(undefined, undefined, { timeoutMs: 20 });
+    await svc.runNow('pm');
+    agents[0]!.started('exec-1');
+    await new Promise((r) => setTimeout(r, 40));
+    await settle();
+    expect(cancelled).toEqual(['exec-1']);
+    expect(view().last).toMatchObject({ outcome: 'failed', reason: 'hit the time allowed (0 min)' });
+    agents[0]!.resolve(answer({ ticket: { title: 'late', description: 'd' } }));
+    await settle();
+    expect(created).toHaveLength(0);
+  });
+
+  it('pauses after 3 failures in a row, Run now on Off included; Resume runs nothing and keeps the switch (CA-13, CA-14, T10)', async () => {
+    await boot([{ ...SCHED, on: false }, ARM, ZONE]);
+    for (let i = 0; i < 3; i++) {
+      await svc.runNow('pm');
+      agents[i]!.resolve({ status: 'failed', fields: {}, executionId: null, error: 'repository oliviermadre/fleex cannot be read', reply: null, deliverableId: null });
+      await settle();
+    }
+    expect(view().paused).toMatchObject({ reason: 'repository oliviermadre/fleex cannot be read' });
+    await expect(svc.runNow('pm')).rejects.toThrow(/paused after 3 failures/);
+    await svc.resume('pm');
+    expect(view()).toMatchObject({ paused: null, failures: 0, running: [] });
+    expect(agents).toHaveLength(3);
+    expect((engine.snapshot().floor.layout.machines.find((m) => m.id === 'pm') as SchedulerSpec).on).toBeUndefined();
+    await svc.runNow('pm');
+    expect(agents).toHaveLength(4);
+  });
+
+  it('skips slots while paused, and nothing runs while switched off (RG-02, RG-16)', async () => {
+    await boot([{ ...SCHED, on: false }, ARM, ZONE]);
+    await svc.tick();
+    expect(view().nextRunAt).toBeNull();
+    clock = Date.parse('2026-11-30T03:00:10Z');
+    await svc.tick();
+    expect([...store.runs.values()]).toHaveLength(0);
+  });
+
+  it('refuses Run now and skips slots under the emergency stop (CA-23)', async () => {
+    await boot();
+    await svc.tick();
+    await engine.setHalted(true);
+    await expect(svc.runNow('pm')).rejects.toThrow('Run now refused: Factory halted');
+    clock = Date.parse('2026-11-30T03:00:10Z');
+    await svc.tick();
+    expect(view().last).toMatchObject({ outcome: 'skipped', reason: 'Factory halted' });
+  });
+
+  it('stops the runs of a Scheduler removed: they create no ticket (CA-24)', async () => {
+    await boot();
+    await svc.runNow('pm');
+    agents[0]!.started('exec-9');
+    await engine.setLayout({ w: 10, h: 5, machines: [ARM, ZONE] });
+    await svc.tick();
+    expect(cancelled).toEqual(['exec-9']);
+    agents[0]!.resolve(answer({ ticket: { title: 'x', description: 'd' } }));
+    await settle();
+    expect(created).toHaveLength(0);
+  });
+});
+
+describe('after the server was off', () => {
+  it('runs the last missed slot once when it is under 12 hours old, with one run for two instances (CA-16)', async () => {
+    store.states.set('pm', { machineId: 'pm', floorId: 'default', nextRunAt: '2026-11-30T03:00:00.000Z', consecutiveFailures: 0, pausedAt: null, pausedReason: null, updatedAt: '' });
+    clock = Date.parse('2026-11-30T06:12:00Z');
+    await boot();
+    const first = svc;
+    await boot();
+    expect(first).not.toBe(svc);
+    expect(agents).toHaveLength(1);
+    expect([...store.runs.values()][0]).toMatchObject({ trigger: 'catch_up', dueAt: '2026-11-30T03:00:00.000Z' });
+    expect(store.states.get('pm')!.nextRunAt).toBe('2026-12-01T03:00:00.000Z');
+  });
+
+  it('writes one missed line, and runs nothing, for a slot 12 hours old or more', async () => {
+    store.states.set('pm', { machineId: 'pm', floorId: 'default', nextRunAt: '2026-11-30T03:00:00.000Z', consecutiveFailures: 0, pausedAt: null, pausedReason: null, updatedAt: '' });
+    clock = Date.parse('2026-11-30T03:00:00Z') + CATCH_UP_MS + 3_600_000;
+    await boot();
+    expect(agents).toHaveLength(0);
+    expect([...store.runs.values()]).toEqual([expect.objectContaining({ outcome: 'missed', dueAt: '2026-11-30T03:00:00.000Z' })]);
+  });
+
+  it('fails the runs a previous process left running', async () => {
+    store.runs.set('r', { id: 'r', floorId: 'default', machineId: 'pm', trigger: 'run_now', outcome: 'running', dueAt: null, startedAt: '2026-11-29T20:00:00.000Z', finishedAt: null, ticketId: null, reason: null, executionId: null, deliverableId: null });
+    await boot();
+    expect(store.runs.get('r')).toMatchObject({ outcome: 'failed', reason: 'Run interrupted by a server restart' });
+  });
+});

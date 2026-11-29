@@ -2,7 +2,7 @@ import { cn } from '../lib/cn';
 import { FIcon } from './icons';
 import { machineIcon, machineKind } from './FactoryMachinePopup';
 import { TicketToken, typeLabel } from './FactoryTicketMeta';
-import { DESK_COLOR, KIND_LOOK, kindOf, MACHINE_ICONS } from './machineArt';
+import { DESK_COLOR, KIND_LOOK, kindOf, MACHINE_ICONS, SCHEDULER_COLOR } from './machineArt';
 import { refOf, SOURCE_COLORS } from './items';
 import { armColor } from './armRules';
 import { PORT_COLOR } from './teleport';
@@ -95,6 +95,7 @@ function hueOf(m: MachineSpec): string {
   if (m.kind === 'belt') return m.set !== undefined ? '#f472b6' : '#a1a1aa';
   if (m.kind === 'desk') return DESK_COLOR;
   if (m.kind === 'intake') return SOURCE_COLORS[m.source];
+  if (m.kind === 'scheduler') return SCHEDULER_COLOR;
   return m.kind === 'zone' ? (m.inbound ? 'var(--theme-accent)' : '#60a5fa') : m.kind === 'exit' ? (exitStatus(m) === 'cancelled' ? '#a1a1aa' : 'var(--theme-success)') : '#a1a1aa';
 }
 

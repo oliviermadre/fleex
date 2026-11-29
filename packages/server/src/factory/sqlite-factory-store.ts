@@ -1,6 +1,6 @@
 import type { SqliteConnection } from '../infrastructure/adapters/sqlite/connection.js';
-import type { FactoryStorePort } from './factory-store.port.js';
-import type { FactoryFloorRow, FactoryItemRow, FactoryRunRow, FactoryTicketRow, ItemSource, RunExecutor, FactoryRunStatus, IntakePullRow, ItemBody } from './types.js';
+import type { FactoryStorePort, SchedulerStorePort } from './factory-store.port.js';
+import type { FactoryFloorRow, FactoryItemRow, FactoryRunRow, FactoryTicketRow, ItemSource, RunExecutor, FactoryRunStatus, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow, SchedulerOutcome, SchedulerTrigger } from './types.js';
 
 interface FloorRow { id: string; name: string; layout: string; settings: string; created_at: string; updated_at: string }
 interface TicketRow { ticket_id: string; floor_id: string; machine_id: string | null; state: string; created_at: string; updated_at: string }
@@ -47,7 +47,28 @@ export function runFromRow(r: RunRow & { item_id?: string; reply?: string | null
   };
 }
 
-export class SqliteFactoryStore implements FactoryStorePort {
+export interface SchedulerStateDbRow { machine_id: string; floor_id: string; next_run_at: string | null; consecutive_failures: number; paused_at: string | null; paused_reason: string | null; updated_at: string }
+export const schedulerStateFromRow = (r: SchedulerStateDbRow): SchedulerStateRow => ({
+  machineId: r.machine_id, floorId: r.floor_id, nextRunAt: iso(r.next_run_at), consecutiveFailures: Number(r.consecutive_failures) || 0,
+  pausedAt: iso(r.paused_at), pausedReason: r.paused_reason, updatedAt: iso(r.updated_at)!,
+});
+export const schedulerStateToRow = (r: SchedulerStateRow): SchedulerStateDbRow => ({
+  machine_id: r.machineId, floor_id: r.floorId, next_run_at: r.nextRunAt, consecutive_failures: r.consecutiveFailures, paused_at: r.pausedAt, paused_reason: r.pausedReason, updated_at: r.updatedAt,
+});
+export interface SchedulerRunDbRow {
+  id: string; floor_id: string; machine_id: string; trigger: string; outcome: string; due_at: string | null; started_at: string; finished_at: string | null;
+  ticket_id: string | null; reason: string | null; execution_id: string | null; deliverable_id: string | null;
+}
+export const schedulerRunFromRow = (r: SchedulerRunDbRow): SchedulerRunRow => ({
+  id: r.id, floorId: r.floor_id, machineId: r.machine_id, trigger: r.trigger as SchedulerTrigger, outcome: r.outcome as SchedulerOutcome, dueAt: iso(r.due_at),
+  startedAt: iso(r.started_at)!, finishedAt: iso(r.finished_at), ticketId: r.ticket_id, reason: r.reason, executionId: r.execution_id, deliverableId: r.deliverable_id,
+});
+export const schedulerRunToRow = (r: SchedulerRunRow): SchedulerRunDbRow => ({
+  id: r.id, floor_id: r.floorId, machine_id: r.machineId, trigger: r.trigger, outcome: r.outcome, due_at: r.dueAt, started_at: r.startedAt, finished_at: r.finishedAt,
+  ticket_id: r.ticketId, reason: r.reason, execution_id: r.executionId, deliverable_id: r.deliverableId,
+});
+
+export class SqliteFactoryStore implements FactoryStorePort, SchedulerStorePort {
   constructor(private readonly conn: SqliteConnection) {}
 
   async getFloor(id: string): Promise<FactoryFloorRow | null> {
@@ -216,5 +237,51 @@ export class SqliteFactoryStore implements FactoryStorePort {
       this.conn.db.prepare("UPDATE factory_item_runs SET status = 'interrupted', finished_at = ? WHERE status = 'running'").run(nowIso);
     }
     return rows.map(runFromRow).map((r) => ({ ...r, status: 'interrupted' as const, finishedAt: nowIso }));
+  }
+
+  async listSchedulerStates(floorId: string): Promise<SchedulerStateRow[]> {
+    return (this.conn.db.prepare('SELECT * FROM factory_scheduler_states WHERE floor_id = ?').all(floorId) as SchedulerStateDbRow[]).map(schedulerStateFromRow);
+  }
+
+  async saveSchedulerState(r: SchedulerStateRow): Promise<void> {
+    this.conn.db.prepare(`
+      INSERT INTO factory_scheduler_states (machine_id, floor_id, next_run_at, consecutive_failures, paused_at, paused_reason, updated_at)
+      VALUES (@machine_id, @floor_id, @next_run_at, @consecutive_failures, @paused_at, @paused_reason, @updated_at)
+      ON CONFLICT(machine_id) DO UPDATE SET floor_id = excluded.floor_id, next_run_at = excluded.next_run_at, consecutive_failures = excluded.consecutive_failures,
+        paused_at = excluded.paused_at, paused_reason = excluded.paused_reason, updated_at = excluded.updated_at
+    `).run(schedulerStateToRow(r) as unknown as Record<string, unknown>);
+  }
+
+  async claimSchedulerSlot(r: SchedulerStateRow, expected: string | null): Promise<boolean> {
+    /* the signal is the row returned, in SQL, as `claimDue` does for routines: not what the bound sqlite build returns from run() */
+    const row = schedulerStateToRow(r) as unknown as Record<string, unknown>;
+    const inserted = this.conn.db.prepare(`
+      INSERT INTO factory_scheduler_states (machine_id, floor_id, next_run_at, consecutive_failures, paused_at, paused_reason, updated_at)
+      VALUES (@machine_id, @floor_id, @next_run_at, @consecutive_failures, @paused_at, @paused_reason, @updated_at) ON CONFLICT(machine_id) DO NOTHING RETURNING machine_id
+    `).get(row);
+    if (inserted) return true;
+    const moved = this.conn.db.prepare('UPDATE factory_scheduler_states SET next_run_at = @next_run_at, updated_at = @updated_at WHERE machine_id = @machine_id AND next_run_at IS @expected RETURNING machine_id')
+      .get({ next_run_at: row['next_run_at'], updated_at: row['updated_at'], machine_id: row['machine_id'], expected });
+    return moved !== undefined && moved !== null;
+  }
+
+  async saveSchedulerRun(r: SchedulerRunRow): Promise<void> {
+    this.conn.db.prepare(`
+      INSERT INTO factory_scheduler_runs (id, floor_id, machine_id, trigger, outcome, due_at, started_at, finished_at, ticket_id, reason, execution_id, deliverable_id)
+      VALUES (@id, @floor_id, @machine_id, @trigger, @outcome, @due_at, @started_at, @finished_at, @ticket_id, @reason, @execution_id, @deliverable_id)
+      ON CONFLICT(id) DO UPDATE SET outcome = excluded.outcome, finished_at = excluded.finished_at, ticket_id = excluded.ticket_id, reason = excluded.reason,
+        execution_id = excluded.execution_id, deliverable_id = excluded.deliverable_id
+    `).run(schedulerRunToRow(r) as unknown as Record<string, unknown>);
+  }
+
+  async listSchedulerRuns(machineId: string, limit: number, beforeIso?: string): Promise<SchedulerRunRow[]> {
+    const rows = beforeIso
+      ? this.conn.db.prepare('SELECT * FROM factory_scheduler_runs WHERE machine_id = ? AND started_at < ? ORDER BY started_at DESC LIMIT ?').all(machineId, beforeIso, limit)
+      : this.conn.db.prepare('SELECT * FROM factory_scheduler_runs WHERE machine_id = ? ORDER BY started_at DESC LIMIT ?').all(machineId, limit);
+    return (rows as SchedulerRunDbRow[]).map(schedulerRunFromRow);
+  }
+
+  async interruptSchedulerRuns(nowIso: string, reason: string): Promise<number> {
+    return (this.conn.db.prepare("UPDATE factory_scheduler_runs SET outcome = 'failed', finished_at = ?, reason = ? WHERE outcome = 'running' RETURNING id").all(nowIso, reason) as unknown[]).length;
   }
 }
