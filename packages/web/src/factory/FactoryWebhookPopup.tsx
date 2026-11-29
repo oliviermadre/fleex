@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { TICKET_PRIORITIES, TICKET_TYPE_LABELS, TICKET_TYPES } from '@fleex/shared';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
@@ -10,18 +10,32 @@ import { cn } from '../lib/cn';
 import { armTag } from './armRules';
 import { factoryApi } from './factoryApi';
 import { useFactoryStore } from './factoryStore';
-import { FactoryPopup } from './FactoryPopup';
+import { CloseButton, ConsoleTabs, EmptyState, FactoryConsolePopup, legible, Plate, SectionHead, Skeleton, type TabSpec } from './FactoryConsolePopup';
 import { FIcon } from './icons';
 import type { FactoryView } from './renderer';
 import type { ArmSpec, MachineSpec, WebhookCall, WebhookCalls, WebhookSpec } from './types';
-import { callText, curlExample, freeIdentifier, identifiersOf, isIdentifier, isLocalOrigin, PAYLOAD_FIELDS, slugify, webhookUrl } from './webhook';
+import type { TabId } from './stationConsole';
+import { callText, curlExample, freeIdentifier, identifiersOf, isIdentifier, isLocalOrigin, PAYLOAD_FIELDS, slugify, WEBHOOK_COLOR, webhookUrl } from './webhook';
 
-const Head = ({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) => (
-  <div className="flex items-center justify-between gap-2"><h3 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--theme-text-muted)]">{children}</h3>{right}</div>
+const TAB_IDS: TabId[] = ['setup', 'activity'];
+const Hint = ({ children, tone }: { children: ReactNode; tone?: 'warning' | 'danger' }) => (
+  <p className={cn('text-xs', tone === 'danger' ? 'text-[var(--theme-danger)]' : tone === 'warning' ? 'text-[var(--theme-warning)]' : 'text-[var(--theme-text-muted)]')}>{children}</p>
 );
-const Hint = ({ children }: { children: React.ReactNode }) => <p className="text-xs text-[var(--theme-text-muted)]">{children}</p>;
-const Banner = ({ tone, children }: { tone: 'warn' | 'info'; children: React.ReactNode }) => (
-  <div role="status" className={cn('rounded-md border px-2.5 py-2 text-xs', tone === 'warn' ? 'border-[var(--theme-warning)] text-[var(--theme-warning)]' : 'border-[var(--theme-border)] text-[var(--theme-text-secondary)]')}>{children}</div>
+const FieldLabel = ({ children }: { children: ReactNode }) => <span className="fx-display text-xs font-medium text-[var(--theme-text-secondary)]">{children}</span>;
+/** A panel of the console, as a station's: a frame that groups what goes together. */
+const Card = ({ children }: { children: ReactNode }) => (
+  <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-[var(--theme-border)] bg-[var(--theme-bg-base)]/40 p-3.5">{children}</div>
+);
+const Columns = ({ children, wide }: { children: ReactNode; wide?: 'left' }) => (
+  <div className={cn('grid grid-cols-1 items-start gap-3', wide === 'left' ? '@min-[700px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]' : '@min-[700px]:grid-cols-2')}>{children}</div>
+);
+/** What the dock says of itself on the floor (NO KEY, PAUSED, LOCAL), beside the kind on the plate. */
+const Pill = ({ tone, title, children }: { tone: string; title: string; children: ReactNode }) => (
+  <span role="status" title={title} className="fx-display inline-flex flex-none items-center rounded-full border px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider"
+    style={{ color: legible(tone), borderColor: `color-mix(in srgb, ${tone} 45%, transparent)` } as CSSProperties}>{children}</span>
+);
+const Banner = ({ tone, children }: { tone: 'warn' | 'info'; children: ReactNode }) => (
+  <div role="status" className={cn('rounded-lg border px-3 py-2 text-xs', tone === 'warn' ? 'border-[var(--theme-warning)] text-[var(--theme-warning)]' : 'border-[var(--theme-border)] text-[var(--theme-text-secondary)]')}>{children}</div>
 );
 const Code = ({ children, label }: { children: string; label: string }) => (
   <pre aria-label={label} className="overflow-x-auto whitespace-pre rounded-md border border-[var(--theme-border)] bg-[var(--theme-bg-base)] p-2 font-mono text-[11px] text-[var(--theme-text-primary)]">{children}</pre>
@@ -45,18 +59,20 @@ const ago = (iso: string | null, now = Date.now()): string => {
 };
 
 /**
- * A webhook, opened from the floor (picked on the mock-up of #843): its address and key on the left, with what a
- * ticket it creates starts with; what it received and refused on the right. The key is shown whole once, in this
- * popup's state only: closing it, or "I have copied it", leaves its first characters.
+ * A webhook, opened from the floor: the console of a station, for a machine another tool feeds. Its plate (name,
+ * identifier, what the dock says of itself, received and refused over 24 h, pause), then two tabs: Setup (where it
+ * listens, its key, what a ticket starts with, the arms it leaves through) and Calls (the log, and what to send).
+ * The key is shown whole once, in this popup's state only: closing it, or "I have copied it", leaves its first characters.
  */
 export function FactoryWebhookPopup({ m, view, onClose, onPatch, onRemove, onOpenTicket, onOpenMachine }: {
   m: WebhookSpec; view: FactoryView; onClose: () => void; onPatch: (patch: Partial<MachineSpec>) => void; onRemove: () => void;
   onOpenTicket: (ticketId: string) => void; onOpenMachine: (machineId: string) => void;
 }) {
-  const layout = useFactoryStore((s) => s.layout), state = useFactoryStore((s) => s.snapshot?.webhooks?.[m.id]), power = useFactoryStore((s) => s.power);
+  const state = useFactoryStore((s) => s.snapshot?.webhooks?.[m.id]), power = useFactoryStore((s) => s.power);
   const boards = useTicketStore((s) => s.boards);
   const [log, setLog] = useState<WebhookCalls | null>(null), [revealed, setRevealed] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<'regenerate' | 'revoke' | null>(null), [deleting, setDeleting] = useState(false), [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<TabId>('setup');
   const takers = view.takersOf(m) as ArmSpec[], url = webhookUrl(m.identifier), local = isLocalOrigin(), d = m.defaults ?? {};
   const hasKey = log ? !!log.key : !!state?.hasKey;
 
@@ -79,130 +95,177 @@ export function FactoryWebhookPopup({ m, view, onClose, onPatch, onRemove, onOpe
     try { await factoryApi.revokeWebhookKey(m.id); setRevealed(null); reload(); void useFactoryStore.getState().refresh(); } catch { /* toast already */ } finally { setBusy(false); }
   };
 
-  const bar = (
-    <>
-      <span className="flex-none text-[var(--theme-text-secondary)]"><FIcon name="webhook" size={20} /></span>
-      <span className="min-w-0 flex-1 truncate text-sm">
-        <b className="text-[var(--theme-text-primary)]">Webhook · {m.name || 'Webhook'}</b>
-      </span>
-      <Button size="sm" variant="secondary" onClick={() => void power(m.id, !!m.off)} title={m.off ? 'Accept calls again' : 'Refuse every call with 503 until resumed'}>{m.off ? 'Resume' : 'Pause'}</Button>
-      <Button size="sm" variant="ghost" onClick={() => setDeleting(true)} title="Remove this machine from the floor">Delete machine…</Button>
-    </>
+  const received = log?.received24h ?? state?.received24h ?? 0, refused = log?.refused24h ?? state?.refused24h ?? 0;
+  const change = useCallback((t: TabId) => {
+    /* what is being typed is saved first, as when the field is left */
+    const el = document.activeElement as HTMLElement | null;
+    if (el && el.closest('.fx-console') && el.tagName === 'INPUT') el.blur();
+    setTab(t);
+  }, []);
+  const onKey = useCallback((e: KeyboardEvent) => { const t = TAB_IDS[Number(e.key) - 1]; if (t) { e.preventDefault(); change(t); } }, [change]);
+  const tabs: TabSpec[] = [{ id: 'setup', label: 'Setup', icon: 'build' }, { id: 'activity', label: 'Calls', icon: 'gauge', badge: refused > 0 ? '!' : undefined }];
+  const idBase = `fx-${m.id}`;
+
+  const plate = (
+    <Plate icon="webhook" name={m.name || 'Webhook'}
+      kind={<span className="flex min-w-0 flex-wrap items-center gap-2">
+        <span className="min-w-0 truncate">Webhook<span className="font-mono"> · {m.identifier}</span></span>
+        {!hasKey && <Pill tone="var(--theme-danger)" title="No key: every call is refused (401).">No key</Pill>}
+        {m.off && <Pill tone="var(--theme-warning)" title="Calls get 503 and nothing is created.">Paused</Pill>}
+        {local && <Pill tone="var(--theme-warning)" title="Its address is only reachable from this machine.">Local</Pill>}
+      </span>}
+      counters={[
+        { value: received, label: 'received', title: 'Calls that created a ticket, or found the one they had created, over 24 h' },
+        { value: <span style={refused > 0 ? { color: legible('var(--theme-warning)') } : undefined}>{refused}</span>, label: 'refused', title: 'Calls refused over 24 h' },
+      ]}
+      actions={<>
+        <Button size="sm" variant={m.off ? 'primary' : 'secondary'} onClick={() => void power(m.id, !!m.off)} title={m.off ? 'Accept calls again' : 'Refuse every call with 503 until resumed'}>
+          <FIcon name={m.off ? 'play' : 'stop'} size={13} />{m.off ? 'Resume' : 'Pause'}
+        </Button>
+        <Button size="sm" variant="ghost" aria-label="Delete machine…" onClick={() => setDeleting(true)} title="Remove this machine from the floor">
+          <FIcon name="trash" size={13} /><span className="@max-[700px]:hidden">Remove</span>
+        </Button>
+        <CloseButton onClose={onClose} />
+      </>} />
   );
 
   return (
-    <FactoryPopup label="Machine" onClose={onClose} bar={bar} size="large" maxWidth="max-w-5xl">
-      <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-[var(--theme-border)] overflow-y-auto lg:grid-cols-[minmax(340px,460px)_minmax(0,1fr)] lg:divide-x lg:divide-y-0 lg:overflow-hidden">
-        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto p-4 max-lg:overflow-visible">
-          <Hint>Where tickets come in from another tool. Each call to the address below, with the key, creates a ticket here, and an arm takes it out.</Hint>
-          {m.off && <Banner tone="warn">Paused. Calls get 503 and nothing is created. Resume to accept them again.</Banner>}
-          {local && <Banner tone="warn">LOCAL · This URL is only reachable from this machine (localhost). A tool elsewhere can't call it: Fleex has to be exposed by its hosting first.</Banner>}
-          {m.imported && (
-            <Banner tone="info">
-              This floor was imported. Keys never travel with a floor: generate one and give it to the caller.
-              {m.imported.from && <> "{m.imported.from}" was already taken on this floor: the identifier became "{m.identifier}".</>}
-            </Banner>
-          )}
-
-          <NameField m={m} hasKey={hasKey} onPatch={onPatch} />
-          <IdentifierField m={m} onPatch={onPatch} />
-
-          <div className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-[var(--theme-text-secondary)]">Address</span>
-            <div className="flex items-center gap-2">
-              <span className="flex-none rounded bg-[var(--theme-bg-overlay)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--theme-text-secondary)]">POST</span>
-              <code className="min-w-0 flex-1 truncate font-mono text-xs text-[var(--theme-text-primary)]" title={url}>{url}</code>
-              <Button size="sm" onClick={() => void copy(url, 'Address copied')}>Copy</Button>
-            </div>
-          </div>
-
-          <Head>Key</Head>
-          {revealed ? (
-            <div className="flex flex-col gap-2" aria-label="New key">
-              <div className="flex items-center gap-2">
-                <code className="min-w-0 flex-1 break-all rounded-md border border-[var(--theme-accent)] px-2 py-1 font-mono text-xs text-[var(--theme-text-primary)]">{revealed}</code>
-                <Button size="sm" variant="primary" onClick={() => void copy(revealed, 'Key copied')}>Copy</Button>
-              </div>
-              <p className="text-xs text-[var(--theme-warning)]">You won't see this key again. Copy it now and give it to the tool that calls.</p>
-              <span className="text-xs font-medium text-[var(--theme-text-secondary)]">Example call</span>
-              <Code label="Example call with the key">{curlExample(url, revealed)}</Code>
-              <div><Button size="sm" onClick={() => setRevealed(null)}>I have copied it</Button></div>
-            </div>
-          ) : log?.key ? (
-            <div className="flex flex-col gap-1.5">
-              <div className="flex items-center gap-2">
-                <code className="flex-1 font-mono text-xs text-[var(--theme-text-primary)]">{log.key.prefix}…</code>
-                <Button size="sm" disabled={busy} onClick={() => setConfirm('regenerate')}>Regenerate</Button>
-                <Button size="sm" variant="danger" disabled={busy} onClick={() => setConfirm('revoke')}>Revoke</Button>
-              </div>
-              <Hint>Created {ago(log.key.createdAt)} · last used {ago(log.key.lastUsedAt)}</Hint>
-              {confirm && (
-                <div role="alert" className="flex flex-col gap-2 rounded-md border border-[var(--theme-warning)] p-2.5">
-                  <p className="text-xs text-[var(--theme-text-primary)]">{confirm === 'regenerate' ? 'The current key stops working now. Callers using it will get 401.' : 'The webhook will refuse every call until a new key is generated.'}</p>
-                  <div className="flex gap-2">
-                    <Button size="sm" onClick={() => setConfirm(null)}>Cancel</Button>
-                    {confirm === 'regenerate'
-                      ? <Button size="sm" variant="primary" onClick={() => void generate()}>Regenerate</Button>
-                      : <Button size="sm" variant="danger" onClick={() => void revoke()}>Revoke</Button>}
+    <FactoryConsolePopup label="Machine" colour={WEBHOOK_COLOR} plate={plate} onClose={onClose} onKey={onKey} size="large" maxWidth="max-w-[1080px]"
+      tabs={<ConsoleTabs tabs={tabs} active={tab} onChange={change} idBase={idBase} />}>
+      <div id={`${idBase}-panel`} role="tabpanel" aria-labelledby={`${idBase}-tab-${tab}`} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden p-4">
+        {tab === 'setup' && (
+          <>
+            {m.off && <Banner tone="warn">Paused. Calls get 503 and nothing is created. Resume to accept them again.</Banner>}
+            {local && <Banner tone="warn">LOCAL · This URL is only reachable from this machine (localhost). A tool elsewhere can't call it: Fleex has to be exposed by its hosting first.</Banner>}
+            {m.imported && (
+              <Banner tone="info">
+                This floor was imported. Keys never travel with a floor: generate one and give it to the caller.
+                {m.imported.from && <> "{m.imported.from}" was already taken on this floor: the identifier became "{m.identifier}".</>}
+              </Banner>
+            )}
+            <Columns>
+              <Card>
+                <SectionHead icon="webhook">Where it listens</SectionHead>
+                <Hint>Where tickets come in from another tool. Each call to the address below, with the key, creates a ticket here, and an arm takes it out.</Hint>
+                <NameField m={m} hasKey={hasKey} onPatch={onPatch} />
+                <IdentifierField m={m} onPatch={onPatch} />
+                <div className="flex flex-col gap-1">
+                  <FieldLabel>Address</FieldLabel>
+                  <div className="flex items-center gap-2 rounded-md border border-[var(--theme-border)] bg-[var(--theme-bg-base)] py-1 pl-2 pr-1">
+                    <span className="fx-display flex-none rounded bg-[color-mix(in_srgb,var(--mc)_22%,transparent)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--theme-text-primary)]">POST</span>
+                    <code className="min-w-0 flex-1 truncate font-mono text-xs text-[var(--theme-text-primary)]" title={url}>{url}</code>
+                    <Button size="sm" onClick={() => void copy(url, 'Address copied')}><FIcon name="copy" size={13} />Copy</Button>
                   </div>
                 </div>
+              </Card>
+
+              <div className="flex min-w-0 flex-col gap-3">
+                <Card>
+                  <SectionHead icon="key">Key</SectionHead>
+                  {revealed ? (
+                    <div className="flex flex-col gap-2" aria-label="New key">
+                      <div className="flex items-center gap-2">
+                        <code className="min-w-0 flex-1 break-all rounded-md border border-[var(--mc)] bg-[var(--theme-bg-base)] px-2 py-1 font-mono text-xs text-[var(--theme-text-primary)]">{revealed}</code>
+                        <Button size="sm" variant="primary" onClick={() => void copy(revealed, 'Key copied')}><FIcon name="copy" size={13} />Copy</Button>
+                      </div>
+                      <Hint tone="warning">You won't see this key again. Copy it now and give it to the tool that calls.</Hint>
+                      <FieldLabel>Example call</FieldLabel>
+                      <Code label="Example call with the key">{curlExample(url, revealed)}</Code>
+                      <div><Button size="sm" onClick={() => setRevealed(null)}>I have copied it</Button></div>
+                    </div>
+                  ) : log?.key ? (
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex items-center gap-2">
+                        <code className="flex-1 font-mono text-sm text-[var(--theme-text-primary)]">{log.key.prefix}…</code>
+                        <Button size="sm" disabled={busy} onClick={() => setConfirm('regenerate')}>Regenerate</Button>
+                        <Button size="sm" variant="danger" disabled={busy} onClick={() => setConfirm('revoke')}>Revoke</Button>
+                      </div>
+                      <Hint>Created {ago(log.key.createdAt)} · last used {ago(log.key.lastUsedAt)}</Hint>
+                      {confirm && (
+                        <div role="alert" className="flex flex-col gap-2 rounded-lg border border-[var(--theme-warning)] p-2.5">
+                          <p className="text-xs text-[var(--theme-text-primary)]">{confirm === 'regenerate' ? 'The current key stops working now. Callers using it will get 401.' : 'The webhook will refuse every call until a new key is generated.'}</p>
+                          <div className="flex gap-2">
+                            <Button size="sm" onClick={() => setConfirm(null)}>Cancel</Button>
+                            {confirm === 'regenerate'
+                              ? <Button size="sm" variant="primary" onClick={() => void generate()}>Regenerate</Button>
+                              : <Button size="sm" variant="danger" onClick={() => void revoke()}>Revoke</Button>}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-1.5">
+                      <Hint tone="danger">No key: every call is refused (401).</Hint>
+                      <div><Button size="sm" variant="primary" disabled={busy || !d.boardId} onClick={() => void generate()}>Generate key</Button></div>
+                      {!d.boardId && <Hint>Choose a board before generating a key: a call has nowhere to write without one.</Hint>}
+                    </div>
+                  )}
+                </Card>
+
+                <Card>
+                  <SectionHead icon="newticket">Tickets start with</SectionHead>
+                  <Select id="f-hook-board" label="Board" value={d.boardId ?? ''} onChange={(e) => onPatch({ defaults: clean({ ...d, boardId: e.target.value }) } as Partial<MachineSpec>)}
+                    options={[{ value: '', label: 'choose a board' }, ...boards.map((b) => ({ value: b.id, label: b.name }))]} />
+                  <div className="grid grid-cols-2 gap-2">
+                    <Select id="f-hook-type" label="Type" value={d.type ?? ''} onChange={(e) => onPatch({ defaults: clean({ ...d, type: e.target.value }) } as Partial<MachineSpec>)}
+                      options={[{ value: '', label: 'none' }, ...TICKET_TYPES.map((t) => ({ value: t, label: TICKET_TYPE_LABELS[t] ?? t }))]} />
+                    <Select id="f-hook-priority" label="Priority" value={d.priority ?? ''} onChange={(e) => onPatch({ defaults: clean({ ...d, priority: e.target.value }) } as Partial<MachineSpec>)}
+                      options={[{ value: '', label: 'none' }, ...TICKET_PRIORITIES.filter((p) => p !== 'none').map((p) => ({ value: p, label: p }))]} />
+                  </div>
+                  <Hint>The caller can set type and priority with a valid value. The board is always this one.</Hint>
+                </Card>
+
+                <Card>
+                  <SectionHead icon="arm">Leaves through {takers.length} arm{takers.length === 1 ? '' : 's'}</SectionHead>
+                  {takers.length === 0 && <Hint tone="danger">No arm takes from here: tickets pile up on the dock. Put an arm against one of its sides.</Hint>}
+                  {takers.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {takers.map((a) => (
+                        <button key={a.id} type="button" title="Open this arm" onClick={() => onOpenMachine(a.id)}
+                          className="flex items-center gap-1 rounded-full border border-[var(--theme-border)] px-2 py-0.5 text-xs text-[var(--theme-text-secondary)] hover:border-[var(--mc)] hover:text-[var(--theme-text-primary)]">
+                          <FIcon name="arm" size={12} />arm · {armTag(a, takers) || 'anything'}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </Card>
+              </div>
+            </Columns>
+          </>
+        )}
+
+        {tab === 'activity' && (
+          <Columns wide="left">
+            <Card>
+              <SectionHead icon="gauge">Last calls</SectionHead>
+              {log && log.calls.length > 0 ? (
+                <>
+                  <ul className="flex flex-col gap-0.5" aria-label="Last calls">
+                    {log.calls.map((c) => <CallLine key={c.id} c={c} onOpenTicket={onOpenTicket} />)}
+                  </ul>
+                  <Hint>The last 50 calls of the past 7 days. Bodies are not kept.</Hint>
+                </>
+              ) : !log ? <Skeleton className="h-24" /> : (
+                <EmptyState icon="webhook" title="No call yet" sub="Send the example call from the tool, with the key in the header." />
               )}
-            </div>
-          ) : (
-            <div className="flex flex-col gap-1.5">
-              <p className="text-xs text-[var(--theme-danger)]">No key: every call is refused (401).</p>
-              <div><Button size="sm" variant="primary" disabled={busy || !d.boardId} onClick={() => void generate()}>Generate key</Button></div>
-              {!d.boardId && <Hint>Choose a board before generating a key: a call has nowhere to write without one.</Hint>}
-            </div>
-          )}
-
-          <Head>Tickets start with</Head>
-          <Select id="f-hook-board" label="Board" value={d.boardId ?? ''} onChange={(e) => onPatch({ defaults: clean({ ...d, boardId: e.target.value }) } as Partial<MachineSpec>)}
-            options={[{ value: '', label: 'choose a board' }, ...boards.map((b) => ({ value: b.id, label: b.name }))]} />
-          <div className="grid grid-cols-2 gap-2">
-            <Select id="f-hook-type" label="Type" value={d.type ?? ''} onChange={(e) => onPatch({ defaults: clean({ ...d, type: e.target.value }) } as Partial<MachineSpec>)}
-              options={[{ value: '', label: 'none' }, ...TICKET_TYPES.map((t) => ({ value: t, label: TICKET_TYPE_LABELS[t] ?? t }))]} />
-            <Select id="f-hook-priority" label="Priority" value={d.priority ?? ''} onChange={(e) => onPatch({ defaults: clean({ ...d, priority: e.target.value }) } as Partial<MachineSpec>)}
-              options={[{ value: '', label: 'none' }, ...TICKET_PRIORITIES.filter((p) => p !== 'none').map((p) => ({ value: p, label: p }))]} />
-          </div>
-          <Hint>The caller can set type and priority with a valid value. The board is always this one.</Hint>
-
-          <Head>Leaves through {takers.length} arm{takers.length === 1 ? '' : 's'}</Head>
-          {takers.length === 0 && <div className="text-xs text-[var(--theme-danger)]">No arm takes from here: tickets pile up on the dock. Put an arm against one of its sides.</div>}
-          {takers.map((a) => <button key={a.id} type="button" className="text-left text-xs text-[var(--theme-text-secondary)] hover:underline" title="Open this arm" onClick={() => onOpenMachine(a.id)}>arm · {armTag(a, takers) || 'anything'}</button>)}
-        </div>
-
-        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto p-4 max-lg:overflow-visible">
-          <Head>Calls</Head>
-          <div className="flex gap-3 font-mono text-[11px] font-semibold" aria-label="Counters">
-            <span className="text-[var(--theme-text-secondary)]">RECEIVED {log?.received24h ?? state?.received24h ?? 0}</span>
-            <span className={(log?.refused24h ?? state?.refused24h ?? 0) > 0 ? 'text-[var(--theme-warning)]' : 'text-[var(--theme-text-secondary)]'}>REFUSED {log?.refused24h ?? state?.refused24h ?? 0}</span>
-            <span className="text-[var(--theme-text-muted)]">24 h</span>
-          </div>
-          {log && log.calls.length > 0 ? (
-            <>
-              <ul className="flex flex-col gap-0.5" aria-label="Last calls">
-                {log.calls.map((c) => <CallLine key={c.id} c={c} onOpenTicket={onOpenTicket} />)}
-              </ul>
-              <Hint>The last 50 calls of the past 7 days. Bodies are not kept.</Hint>
-            </>
-          ) : (
-            <div className="flex flex-col gap-2">
-              <Hint>No call yet. Send this from the tool, with the key in the header:</Hint>
+            </Card>
+            <Card>
+              <SectionHead icon="script">What to send</SectionHead>
+              <FieldLabel>Example call</FieldLabel>
               <Code label="Example call">{curlExample(url)}</Code>
-              <span className="text-xs font-medium text-[var(--theme-text-secondary)]">Payload</span>
+              <FieldLabel>Payload</FieldLabel>
               <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
                 {PAYLOAD_FIELDS.map(([k, v]) => <div key={k} className="contents"><dt className="font-mono text-[var(--theme-text-primary)]">{k}</dt><dd className="text-[var(--theme-text-secondary)]">{v}</dd></div>)}
               </dl>
               <Hint>Unknown fields are ignored. Body up to 64 KB, 60 calls a minute.</Hint>
-            </div>
-          )}
-        </div>
+            </Card>
+          </Columns>
+        )}
       </div>
       <ConfirmModal open={deleting} title="Delete machine" danger confirmLabel="Delete"
         message={`Delete "${m.name || 'Webhook'}"? Its URL and key stop working. Tickets already created stay where they are.`}
         onCancel={() => setDeleting(false)} onConfirm={() => { setDeleting(false); onRemove(); onClose(); }} />
-    </FactoryPopup>
+    </FactoryConsolePopup>
   );
 }
 

@@ -142,11 +142,16 @@ describe('the calls', () => {
     });
     seed(hook(), true);
     const on = open();
+    /* the dock's own words are on the plate, whatever the tab */
+    fireEvent.click(screen.getByRole('tab', { name: /Calls/ }));
     const list = await screen.findByRole('list', { name: 'Last calls' });
     expect([...list.querySelectorAll('li')].map((li) => li.textContent?.replace(/^\d\d:\d\d/, ''))).toEqual([
       '401invalid key ×2', '200already created → #851 (external_id sentry-4471)', '201#851 Checkout 500 on /api/cart', '422unknown type "bugg"',
     ]);
-    expect(screen.getByLabelText('Counters').textContent).toBe('RECEIVED 2REFUSED 324 h');
+    expect(screen.getByText('received').parentElement!.textContent).toBe('2received');
+    expect(screen.getByText('refused').parentElement!.textContent).toBe('3refused');
+    /* a refusal is flagged on the tab that explains it */
+    expect(screen.getByLabelText('needs a look')).toBeTruthy();
     fireEvent.click(screen.getAllByRole('button', { name: '#851' })[0]!);
     expect(on.onOpenTicket).toHaveBeenCalledWith('t1');
   });
@@ -154,7 +159,9 @@ describe('the calls', () => {
   it('recall the contract while there is none yet', async () => {
     seed(hook());
     open();
-    expect(await screen.findByText('No call yet. Send this from the tool, with the key in the header:')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: /Calls/ }));
+    expect(await screen.findByText('No call yet')).toBeTruthy();
+    expect(screen.getByText('Send the example call from the tool, with the key in the header.')).toBeTruthy();
     expect(screen.getByLabelText('Example call').textContent).toContain('Bearer <your key>');
     expect(screen.getByText('Unknown fields are ignored. Body up to 64 KB, 60 calls a minute.')).toBeTruthy();
   });
@@ -176,5 +183,21 @@ describe('pause and delete', () => {
     open();
     expect(screen.getByText('Paused. Calls get 503 and nothing is created. Resume to accept them again.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy();
+  });
+});
+
+describe('the plate', () => {
+  it('says what the dock says on the floor: no key, paused, local', async () => {
+    seed(hook({ off: true }));
+    open();
+    expect(screen.getAllByRole('status').map((e) => e.textContent)).toEqual(expect.arrayContaining(['No key', 'Paused', 'Local']));
+    cleanup();
+    api.webhookCalls.mockResolvedValue({ calls: [], received24h: 0, refused24h: 0, key: { prefix: 'fx_wh_3f9a', createdAt: new Date().toISOString(), lastUsedAt: null } });
+    seed(hook(), true);
+    open();
+    await screen.findByText('fx_wh_3f9a…');
+    const said = screen.getAllByRole('status').map((e) => e.textContent);
+    expect(said).not.toContain('No key');
+    expect(said).not.toContain('Paused');
   });
 });

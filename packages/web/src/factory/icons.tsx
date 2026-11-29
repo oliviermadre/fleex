@@ -62,6 +62,7 @@ const PATHS: Record<string, ReactNode> = {
   stop: <rect x="6.5" y="6.5" width="11" height="11" rx="2" />,
   edit: <><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13 7l4 4" /></>,
   /* a hook: what another tool calls */
+  key: <><circle cx="8" cy="15" r="3.5" /><path d="M10.5 12.5L19 4M16 7l2.5 2.5M13.5 9.5l2 2" /></>,
   webhook: <><path d="M15 4v8a4 4 0 0 1-8 0v-1" /><path d="M5 13l2-2 2 2" /><circle cx="15" cy="4" r="1.2" /></>,
   desk: <><path d="M3 11h18v3H3z" /><path d="M5 14v6M19 14v6M8 11V6h8v5" /><path d="M10.5 8.5h3" /></>,
   newticket: <><rect x="4" y="4" width="13" height="13" rx="3" /><path d="M19 15v6M16 18h6" /></>,
