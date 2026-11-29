@@ -9,6 +9,7 @@ import { useAgentPersonaStore } from '../stores/agentPersonaStore';
 import { useTicketStore } from '../stores/ticketStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { useUIStore } from '../stores/uiStore';
+import { FloatingExecutionPanel } from '../components/tickets/ExecutionModal';
 import * as api from '../services/api';
 import { cn } from '../lib/cn';
 import { toast } from '../lib/toast';
@@ -93,6 +94,9 @@ export function FactorySchedulerPopup({ m, view, onClose, onPatch, onRemove, onO
   const gap = state?.gap ?? null, paused = !!state?.paused, running = state?.running.length ?? 0;
   const [tab, setTab] = useState<SchedTab>(() => (!m.persona || !m.prompt ? 'setup' : !m.schedule ? 'schedule' : !m.defaults?.boardId ? 'ticket' : 'setup'));
   const [refusal, setRefusal] = useState<string | null>(null);
+  /* the live log of a run (its agent execution), in a panel you can move beside the popup */
+  const [log, setLog] = useState<{ executionId: string; title: string } | null>(null);
+  const openLog = useCallback((executionId: string, startedAt: string) => setLog({ executionId, title: `${m.name || 'Scheduler'} — run of ${new Date(startedAt).toLocaleTimeString()}` }), [m.name]);
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   /* read again when a run ends: its count and cost stand beside the history, which is fresh */
@@ -151,22 +155,30 @@ export function FactorySchedulerPopup({ m, view, onClose, onPatch, onRemove, onO
     <FactoryConsolePopup label="Scheduler" colour={machineColour(m)} plate={plate} onClose={onClose} onKey={onKey} size="large" maxWidth="max-w-[1080px]"
       tabs={<ConsoleTabs tabs={tabs} active={tab} onChange={change} idBase={`fx-${m.id}`} />}>
       <div id={`fx-${m.id}-panel`} role="tabpanel" aria-labelledby={`fx-${m.id}-tab-${tab}`} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overflow-x-hidden p-4">
-        <Banner m={m} state={state} refusal={refusal} onOpenTicket={onOpenTicket} />
+        <Banner m={m} state={state} refusal={refusal} onOpenTicket={onOpenTicket} onLog={openLog} />
         {tab === 'setup' && <SetupTab m={m} onPatch={onPatch} />}
-        {tab === 'schedule' && <ScheduleTab m={m} state={state} dock={d} onPatch={onPatch} />}
+        {tab === 'schedule' && <ScheduleTab m={m} state={state} dock={d} onPatch={onPatch} onLog={openLog} />}
         {tab === 'ticket' && <TicketTab m={m} takers={takers} onPatch={onPatch} onOpenMachine={onOpenMachine} onOpenTicket={onOpenTicket} />}
-        {tab === 'history' && <HistoryTab m={m} state={state} onOpenTicket={onOpenTicket} onRunNow={runNow} canRun={!paused && !gap} />}
+        {tab === 'history' && <HistoryTab m={m} state={state} onOpenTicket={onOpenTicket} onRunNow={runNow} canRun={!paused && !gap} onLog={openLog} />}
       </div>
+      {log && <FloatingExecutionPanel key={log.executionId} executionId={log.executionId} title={log.title} onClose={() => setLog(null)} />}
     </FactoryConsolePopup>
   );
 }
 
 /** What the Scheduler is doing, in a sentence or two, over the tab (spec, section 12). */
-function Banner({ m, state, refusal, onOpenTicket }: { m: SchedulerSpec; state: SchedulerState | null; refusal: string | null; onOpenTicket: (id: string) => void }) {
+function Banner({ m, state, refusal, onOpenTicket, onLog }: { m: SchedulerSpec; state: SchedulerState | null; refusal: string | null; onOpenTicket: (id: string) => void; onLog: (executionId: string, startedAt: string) => void }) {
   const tz = m.timezone, lines: { text: ReactNode; tone?: Tone; icon: string }[] = [];
   if (refusal) lines.push({ text: refusal, tone: 'danger', icon: 'stop' });
   if (state?.paused) lines.push({ text: `Paused after 3 failures in a row (${dateTime(state.paused.at, tz)}). Last reason: ${state.paused.reason ?? 'unknown'}. Nothing runs, slots are skipped, until you Resume.`, tone: 'danger', icon: 'stop' });
-  else if (state?.running.length) lines.push({ text: `${state.running.length === 1 ? 'A run is' : `${state.running.length} runs are`} in flight. Each can create 1 ticket. Run now stays available.`, icon: 'play' });
+  else if (state?.running.length) {
+    /* the latest run whose agent has started: its live log is one click away, from any tab */
+    const live = [...state.running].reverse().find((r) => r.executionId);
+    const many = state.running.length > 1;
+    lines.push({ icon: 'play', text: <>{many ? `${state.running.length} runs are` : 'A run is'} in flight. Each can create 1 ticket. Run now stays available.{live
+      ? <> <button type="button" className="font-medium underline" onClick={() => onLog(live.executionId!, live.startedAt)}>{many ? 'Open the latest log' : 'Open its log'}</button></>
+      : ' Its log opens once the agent has started.'}</> });
+  }
   const last = state?.last;
   if (last && !state?.running.length && !state?.paused) {
     if (last.outcome === 'ticket' && last.ticketId) lines.push({ icon: 'newticket', text: <>The last run ({TRIGGER_LABEL[last.trigger]}, {dateTime(last.startedAt, tz)}) created a ticket from the agent's answer. <button type="button" className="font-medium underline" onClick={() => onOpenTicket(last.ticketId!)}>Open the ticket</button></> });
@@ -241,7 +253,7 @@ function SlotTile({ iso, tz, first }: { iso: string; tz: string; first: boolean 
 }
 
 /** When it runs (every day at a time, or a cron; its time zone), its next three runs, and how its dock reads on the floor. */
-function ScheduleTab({ m, state, dock, onPatch }: { m: SchedulerSpec; state: SchedulerState | null; dock: ReturnType<typeof schedulerDock>; onPatch: Patch }) {
+function ScheduleTab({ m, state, dock, onPatch, onLog }: { m: SchedulerSpec; state: SchedulerState | null; dock: ReturnType<typeof schedulerDock>; onPatch: Patch; onLog: (executionId: string, startedAt: string) => void }) {
   const settings = useFactoryStore((s) => s.snapshot?.floor.settings), floorRunning = useFactoryStore((s) => s.snapshot?.running ?? 0);
   /* the schedule as typed: saved only once it is valid */
   const [draft, setDraft] = useState<SchedulerSchedule>(m.schedule ?? { mode: 'daily', time: '04:00' });
@@ -306,6 +318,9 @@ function ScheduleTab({ m, state, dock, onPatch }: { m: SchedulerSpec; state: Sch
                   <span aria-hidden className="h-2 w-2 flex-none rounded-full bg-[var(--theme-success)] shadow-[0_0_6px_var(--theme-success)]" />
                   <span className="font-mono">Started {new Date(r.startedAt).toLocaleTimeString()}</span>
                   <span className="ml-auto text-[var(--theme-text-secondary)]">{TRIGGER_LABEL[r.trigger]}</span>
+                  {r.executionId
+                    ? <Button size="sm" variant="ghost" onClick={() => onLog(r.executionId!, r.startedAt)} title="Open the live log of this run in a panel you can move and resize"><FIcon name="list" size={12} />Log</Button>
+                    : <span className="text-[var(--theme-text-muted)]" title="The log opens once the agent has started">starting…</span>}
                 </li>
               ))}
             </ul>
@@ -394,7 +409,7 @@ const RUN_TONE: Record<SchedulerRun['outcome'], string> = {
 };
 
 /** What it did over the period, and its history: one line per run or skipped slot, the latest first, 50 at a time; a click unfolds what happened. */
-function HistoryTab({ m, state, onOpenTicket, onRunNow, canRun }: { m: SchedulerSpec; state: SchedulerState | null; onOpenTicket: (id: string) => void; onRunNow: () => void; canRun: boolean }) {
+function HistoryTab({ m, state, onOpenTicket, onRunNow, canRun, onLog }: { m: SchedulerSpec; state: SchedulerState | null; onOpenTicket: (id: string) => void; onRunNow: () => void; canRun: boolean; onLog: (executionId: string, startedAt: string) => void }) {
   const [rows, setRows] = useState<SchedulerRun[] | null>(null);
   const [more, setMore] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
@@ -491,6 +506,8 @@ function HistoryTab({ m, state, onOpenTicket, onRunNow, canRun }: { m: Scheduler
                         {r.outcome === 'running' && <>Still running.</>}
                         {(r.outcome === 'failed' || slot) && <span className={r.outcome === 'failed' ? 'font-mono text-[var(--theme-danger)]' : undefined}>{r.reason}</span>}
                         {r.deliverableId && <> · <button type="button" className="underline" onClick={() => void showDeliverable(r.deliverableId!)}>Open deliverable</button></>}
+                        {/* a running line may have been read before its agent started: the snapshot knows its execution sooner */}
+                        {(() => { const ex = r.executionId ?? state?.running.find((x) => x.runId === r.id)?.executionId; return ex ? <> · <button type="button" className="underline" onClick={() => onLog(ex, r.startedAt)}>{r.outcome === 'running' ? 'Open its live log' : 'Open its log'}</button></> : null; })()}
                       </div>
                     )}
                   </li>

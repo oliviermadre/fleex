@@ -96,6 +96,16 @@ describe('the command card', () => {
     expect(at(desk, 5)).toBe('Edit');
   });
 
+  it('a Scheduler selected runs now from the floor, without opening its popup; a paused one says why it cannot', () => {
+    const c = ctx({ machine: { kind: 'scheduler', waiting: false, popup: true, runNow: null } }), m = factoryMenu(c);
+    expect(at(m, 0)).toBe('Run now');
+    expect(at(m, 5)).toBe('Edit');
+    m.slots[0]!.run!(); expect(c.act.runNow).toHaveBeenCalled();
+    const paused = factoryMenu(ctx({ machine: { kind: 'scheduler', waiting: false, popup: true, runNow: 'paused after 3 failures, Resume it first (Edit)' } }));
+    expect(paused.slots[0]).toMatchObject({ label: 'Run now', disabled: true });
+    expect(paused.slots[0]!.title).toContain('paused after 3 failures');
+  });
+
   it('an item selected: release it, open its source, archive it; nothing a ticket only has', () => {
     const c = ctx({ ticket: { phase: 'zone', released: false, favorite: null, outcomes: [], item: { url: 'https://x.slack.com/a' } } }), m = factoryMenu(c);
     expect(m.title).toBe('Item');

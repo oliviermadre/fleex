@@ -104,7 +104,8 @@ export interface SchedulerRun {
 /** Where a Scheduler stands, as the snapshot gives it (mirrors `SchedulerView` in the server's `factory/scheduler.ts`). */
 export interface SchedulerState {
   nextRunAt: string | null; gap: string | null; paused: { at: string; reason: string | null } | null; failures: number;
-  running: { runId: string; trigger: SchedulerTrigger; startedAt: string }[];
+  /** Runs in flight; `executionId` once the agent has started (its live log), null before. */
+  running: { runId: string; trigger: SchedulerTrigger; startedAt: string; executionId?: string | null }[];
   last: Omit<SchedulerRun, 'machineId'> | null; today: number;
 }
 /**

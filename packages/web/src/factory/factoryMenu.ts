@@ -29,7 +29,7 @@ export interface MenuContext {
    * The machine selected. `waiting` is true for a zone that holds a ticket not yet released; `power` says whether a
    * station that runs something is switched on (null for what has no switch); `popup` whether it opens in a popup.
    */
-  machine: { kind: MachineSpec['kind']; waiting: boolean; power?: 'on' | 'off' | null; popup?: boolean } | null;
+  machine: { kind: MachineSpec['kind']; waiting: boolean; power?: 'on' | 'off' | null; popup?: boolean; /** A Scheduler: why Run now cannot start a run (paused, not set up, halted), or null when it can. */ runNow?: string | null } | null;
   /** In build mode, what the selection's belts and arms can be made: `up` when one of them is plain, `down` when all are fast, null with none selected. */
   speed?: 'up' | 'down' | null;
   /** How many machines are selected together (0 or 1 when it is not a group). */
@@ -66,6 +66,8 @@ export interface MenuContext {
     openMachine(): void; releaseNext(): void;
     /** Stop the station selected, or start it again. */
     power(): void;
+    /** Start a run of the Scheduler selected now, beside those running. */
+    runNow(): void;
     /** Open the popup of the floor itself: its figures and its limits. */
     floor(): void;
     /** The floor's run limits, in a popup of their own. */
@@ -164,6 +166,7 @@ export function factoryMenu(c: MenuContext): Menu {
         0: c.machine.kind === 'intake' ? { id: 'new-item', label: 'New item', icon: 'newticket', tone: 'go', title: 'Make an item of this source by hand, as its connector would send it', run: a.newItem }
           : c.machine.kind === 'desk' ? { id: 'new-ticket', label: 'New ticket', icon: 'newticket', tone: 'go', title: 'Create a ticket at this desk: it is born here, with the desk\'s board, type and priority', run: a.newTicket }
           : c.machine.kind === 'zone' ? { id: 'release-next', label: 'Release 1', icon: 'play', tone: 'go', disabled: !c.machine.waiting, title: 'Release the ticket that has waited longest', run: a.releaseNext }
+          : c.machine.kind === 'scheduler' ? { id: 'run-now', label: 'Run now', icon: 'play', tone: 'go', disabled: !!c.machine.runNow, title: c.machine.runNow ? `Run now: ${c.machine.runNow}` : 'Start a run now, beside those running: its agent proposes one ticket, born on this dock', run: a.runNow }
           : c.machine.kind === 'exit' ? { id: 'view-exit', label: 'View', icon: 'list', tone: 'ticket', title: 'What left by this exit over the period: the tickets it shipped, the items archived there, the throughput (also Enter, or a double-click)', run: a.viewExit }
           : c.machine.power ? { id: 'power', label: off ? 'Start' : 'Stop', icon: off ? 'play' : 'stop', tone: off ? 'go' : 'danger', title: off ? 'Start the station again: it runs on the tickets it holds' : 'Stop the station: it keeps taking tickets in and starts nothing on them; what runs finishes', run: a.power }
           : null,
