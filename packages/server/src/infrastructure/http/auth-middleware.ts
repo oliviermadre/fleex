@@ -36,12 +36,15 @@ export function createAuthMiddleware(container: Container) {
   );
 
   return async function authMiddleware(request: FastifyRequest, reply: FastifyReply) {
-    // Skip auth for auth routes, health, and internal gateway routes
+    // Skip auth for auth routes, health, internal gateway routes, and the
+    // Factory's webhooks: they check their own key, in every mode (a webhook
+    // key read here as a PAT would be refused with "Invalid token").
     const url = request.url;
     if (
       url.startsWith('/auth/') ||
       url.startsWith('/health') ||
-      url.startsWith('/internal/')
+      url.startsWith('/internal/') ||
+      url.startsWith('/hooks/')
     ) {
       return;
     }

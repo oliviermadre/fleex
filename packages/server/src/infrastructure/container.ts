@@ -481,6 +481,8 @@ export async function createContainer() {
   const factory = createFactoryModule({
     store: factoryStore, config, ticketStore: ticketStore_, skillStore, personaStore: personaStore_, agentEventStore: agentEventStore_,
     executeAgent, runPanel, applyTicketMutation, submitDeliverable, postComment, eventBus, logger,
+    /* the webhooks: their keys, log and counters beside the floor's tables, and a ticket created as the HTTP route creates one */
+    webhookStore: factoryStore, createTicket,
     /* the Gmail intakes read the mailbox through gogcli, as the agenda reads the calendar */
     mail: new GogMailSource({ logger }),
     /* the conditions of arms and tolls on pull requests read them as the PR chip does */

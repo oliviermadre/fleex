@@ -8,6 +8,10 @@ import type { AgentEventStorePort } from '../application/ports/agent-event-store
 import type { ExecuteAgentUseCase } from '../application/use-cases/execute-agent.js';
 import type { RunPanelUseCase } from '../application/use-cases/run-panel.js';
 import type { ApplyTicketMutationUseCase } from '../application/use-cases/apply-ticket-mutation.js';
+import type { CreateTicketUseCase } from '../application/use-cases/create-ticket.js';
+import type { TicketPriority, TicketType } from '@fleex/shared';
+import { WebhookService } from './webhooks.js';
+import type { WebhookStorePort } from './webhook-store.port.js';
 import type { SubmitDeliverableUseCase } from '../application/use-cases/submit-deliverable.js';
 import type { PostCommentUseCase } from '../application/use-cases/post-comment.js';
 import type { EventBus } from '../application/event-bus.js';
@@ -70,6 +74,9 @@ export interface FactoryModuleDeps {
   github?: { fetchPRCiSummaries(prs: ParsedPRRef[]): Promise<Map<string, PrCiSummary>>; fetchPRCiDetail(pr: ParsedPRRef): Promise<PrCiDetail | null> };
   /** What reads the mailbox for the Gmail intakes (gogcli today). Without it they say they cannot be pulled. */
   mail?: MailSourcePort | null;
+  /** What the webhooks keep outside the layout, and how they create a ticket. Without both, the floor has no working webhook. */
+  webhookStore?: WebhookStorePort | null;
+  createTicket?: CreateTicketUseCase;
 }
 
 /**
@@ -86,6 +93,8 @@ export class FactoryModule {
   private readonly feed = new FactoryFeed();
   readonly puller: IntakePuller;
   readonly mail: MailSourcePort | null;
+  /** The webhooks' keys, log and counters, and the calls to `/hooks/factory/…`; null where the store keeps none. */
+  readonly webhooks: WebhookService | null;
 
   /**
    * A script station on a ticket: where the ticket's workspace and worktrees are, what each of its repositories
@@ -190,6 +199,7 @@ export class FactoryModule {
         const { comment } = await deps.postComment.execute({ ticketId, authorType: 'user', authorName, body, visibility: 'public' });
         deps.eventBus.emit({ type: 'comment.posted', commentId: comment.id, ticketId, authorType: 'user', authorName, createdMentions: [], occurredAt: new Date() });
       },
+      webhookState: (machineId) => this.webhooks?.state(machineId) ?? { hasKey: false, received24h: 0, refused24h: 0 },
       recordDispatch: async (ticketId, station, lane, why) => {
         const authorName = `Factory → ${station}`;
         const body = `**${station} → ${lane}**${why ? ` · ${why}` : ''}`;
@@ -199,6 +209,25 @@ export class FactoryModule {
       },
     });
     this.mail = deps.mail ?? null;
+    const createTicket = deps.createTicket;
+    this.webhooks = deps.webhookStore && createTicket ? new WebhookService({
+      store: deps.webhookStore, logger: deps.logger,
+      enabled: () => this.enabled(), loaded: () => this.loaded, ready: () => this.ensureReady(),
+      floor: () => { const f = this.engine.snapshot().floor; return { id: f.id, layout: f.layout }; },
+      boardExists: async (boardId) => !!(await deps.ticketStore.getBoardById(boardId)),
+      ticketNumber: async (ticketId) => (await deps.ticketStore.getTicketById(ticketId))?.toDTO().displayId ?? null,
+      /* no one is its author: its creation is told as the webhook's (T1) */
+      createTicket: async (input) => {
+        const t = await createTicket.execute({
+          boardId: input.boardId, title: input.title, description: input.description, status: 'backlog',
+          type: (input.type as TicketType | undefined) ?? null, priority: (input.priority as TicketPriority | undefined) ?? 'none', tags: input.tags,
+          actor: { actorType: 'agent', actorName: input.actorName, source: 'api' },
+        });
+        const dto = t.toDTO();
+        return { id: dto.id, displayId: dto.displayId };
+      },
+      transfer: (ticketId, machineId) => this.engine.transfer(ticketId, machineId ? { machineId } : {}),
+    }) : null;
     this.puller = new IntakePuller({ engine: this.engine, mail: this.mail, logger: deps.logger });
     this.listen();
   }
@@ -272,7 +301,7 @@ export class FactoryModule {
 
   /** Loads the floor on first use, so a workspace that never enables the Factory never queries its tables. */
   ensureReady(): Promise<void> {
-    if (!this.initPromise) this.initPromise = this.engine.init().then(() => { this.loaded = true; }, (err) => { this.initPromise = null; throw err; });
+    if (!this.initPromise) this.initPromise = this.engine.init().then(() => this.webhooks?.load()).then(() => { this.loaded = true; }, (err) => { this.initPromise = null; throw err; });
     return this.initPromise;
   }
 

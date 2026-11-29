@@ -1,7 +1,8 @@
 import type { SupabaseConnection } from '../infrastructure/adapters/supabase/connection.js';
 import type { FactoryStorePort } from './factory-store.port.js';
 import type { FactoryFloorRow, FactoryItemRow, FactoryLayout, FactoryRunRow, FactorySettings, FactoryTicketRow, FactoryTicketState, IntakePullRow, ItemBody } from './types.js';
-import { itemFromRow, itemToRow, pullFromRow, pullToRow, runFromRow, type IntakePullDbRow, type ItemDbRow } from './sqlite-factory-store.js';
+import { callFromRow, callToRow, itemFromRow, itemToRow, keyFromRow, keyToRow, pullFromRow, pullToRow, runFromRow, statFromRow, type IntakePullDbRow, type ItemDbRow, type WebhookCallDbRow, type WebhookKeyDbRow, type WebhookStatDbRow } from './sqlite-factory-store.js';
+import type { WebhookCallRow, WebhookKeyRow, WebhookStatRow, WebhookStorePort } from './webhook-store.port.js';
 
 interface FloorRow { id: string; name: string; layout: FactoryLayout; settings: FactorySettings; created_at: string; updated_at: string }
 interface TicketRow { ticket_id: string; floor_id: string; machine_id: string | null; state: FactoryTicketState; created_at: string; updated_at: string }
@@ -10,7 +11,7 @@ type RunRow = Parameters<typeof runFromRow>[0];
 /** A machine-run executor that starts an agent: what the hourly limit counts. */
 const COUNTED = ['agent', 'skill', 'panel'];
 
-export class SupabaseFactoryStore implements FactoryStorePort {
+export class SupabaseFactoryStore implements FactoryStorePort, WebhookStorePort {
   constructor(private readonly conn: SupabaseConnection) {}
 
   private fail(op: string, message: string): never { throw new Error(`SupabaseFactoryStore.${op} failed: ${message}`); }
@@ -186,5 +187,86 @@ export class SupabaseFactoryStore implements FactoryStorePort {
     const items = await this.conn.client.from('factory_item_runs').update({ status: 'interrupted', finished_at: nowIso }).eq('status', 'running').select('*');
     if (items.error) this.fail('interruptRunningRuns', items.error.message);
     return [...(data as RunRow[]), ...(items.data as RunRow[])].map(runFromRow);
+  }
+  // ---------- webhooks ----------
+
+  async getWebhookKey(machineId: string): Promise<WebhookKeyRow | null> {
+    const { data, error } = await this.conn.client.from('factory_webhook_keys').select('*').eq('machine_id', machineId).maybeSingle();
+    if (error) this.fail('getWebhookKey', error.message);
+    return data ? keyFromRow(data as WebhookKeyDbRow) : null;
+  }
+
+  async listWebhookKeys(floorId: string): Promise<WebhookKeyRow[]> {
+    const { data, error } = await this.conn.client.from('factory_webhook_keys').select('*').eq('floor_id', floorId);
+    if (error) this.fail('listWebhookKeys', error.message);
+    return (data as WebhookKeyDbRow[]).map(keyFromRow);
+  }
+
+  async saveWebhookKey(r: WebhookKeyRow): Promise<void> {
+    const { error } = await this.conn.client.from('factory_webhook_keys').upsert(keyToRow(r), { onConflict: 'machine_id' });
+    if (error) this.fail('saveWebhookKey', error.message);
+  }
+
+  async deleteWebhookKey(machineId: string): Promise<void> {
+    const { error } = await this.conn.client.from('factory_webhook_keys').delete().eq('machine_id', machineId);
+    if (error) this.fail('deleteWebhookKey', error.message);
+  }
+
+  async touchWebhookKey(machineId: string, atIso: string): Promise<void> {
+    const { error } = await this.conn.client.from('factory_webhook_keys').update({ last_used_at: atIso }).eq('machine_id', machineId);
+    if (error) this.fail('touchWebhookKey', error.message);
+  }
+
+  async listWebhookCalls(machineId: string, limit: number): Promise<WebhookCallRow[]> {
+    const { data, error } = await this.conn.client.from('factory_webhook_calls').select('*').eq('machine_id', machineId).order('at', { ascending: false }).limit(limit);
+    if (error) this.fail('listWebhookCalls', error.message);
+    return (data as WebhookCallDbRow[]).map(callFromRow);
+  }
+
+  async saveWebhookCall(r: WebhookCallRow): Promise<void> {
+    const { error } = await this.conn.client.from('factory_webhook_calls').upsert(callToRow(r), { onConflict: 'id' });
+    if (error) this.fail('saveWebhookCall', error.message);
+  }
+
+  async deleteWebhookCalls(ids: string[]): Promise<void> {
+    if (!ids.length) return;
+    const { error } = await this.conn.client.from('factory_webhook_calls').delete().in('id', ids);
+    if (error) this.fail('deleteWebhookCalls', error.message);
+  }
+
+  async listWebhookStats(sinceHour: string): Promise<WebhookStatRow[]> {
+    const { data, error } = await this.conn.client.from('factory_webhook_stats').select('*').gte('hour', sinceHour).limit(10000);
+    if (error) this.fail('listWebhookStats', error.message);
+    return (data as WebhookStatDbRow[]).map(statFromRow);
+  }
+
+  async saveWebhookStat(r: WebhookStatRow): Promise<void> {
+    const { error } = await this.conn.client.from('factory_webhook_stats').upsert({ machine_id: r.machineId, hour: r.hour, received: r.received, refused: r.refused }, { onConflict: 'machine_id,hour' });
+    if (error) this.fail('saveWebhookStat', error.message);
+  }
+
+  async getWebhookTicket(machineId: string, externalId: string): Promise<string | null> {
+    const { data, error } = await this.conn.client.from('factory_webhook_tickets').select('ticket_id').eq('machine_id', machineId).eq('external_id', externalId).maybeSingle();
+    if (error) this.fail('getWebhookTicket', error.message);
+    return data ? (data as { ticket_id: string }).ticket_id : null;
+  }
+
+  async claimWebhookTicket(machineId: string, externalId: string, atIso: string): Promise<boolean> {
+    const { error } = await this.conn.client.from('factory_webhook_tickets').insert({ machine_id: machineId, external_id: externalId, ticket_id: '', created_at: atIso });
+    /* the unique key decides between two calls with the same external_id */
+    if (error && (error as { code?: string }).code === '23505') return false;
+    if (error) this.fail('claimWebhookTicket', error.message);
+    return true;
+  }
+
+  async swapWebhookTicket(machineId: string, externalId: string, from: string, to: string): Promise<boolean> {
+    const { data, error } = await this.conn.client.from('factory_webhook_tickets').update({ ticket_id: to }).eq('machine_id', machineId).eq('external_id', externalId).eq('ticket_id', from).select('machine_id');
+    if (error) this.fail('swapWebhookTicket', error.message);
+    return (data as unknown[]).length === 1;
+  }
+
+  async releaseWebhookTicket(machineId: string, externalId: string): Promise<void> {
+    const { error } = await this.conn.client.from('factory_webhook_tickets').delete().eq('machine_id', machineId).eq('external_id', externalId);
+    if (error) this.fail('releaseWebhookTicket', error.message);
   }
 }

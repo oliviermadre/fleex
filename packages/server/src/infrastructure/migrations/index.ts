@@ -51,6 +51,7 @@ import migration049 from './migrations/048_factory_item_runs.js';
 import migration050 from './migrations/049_factory_item_fields.js';
 import migration051 from './migrations/050_factory_intake_pulls.js';
 import migration052 from './migrations/051_factory_item_bodies.js';
+import migration053 from './migrations/052_factory_webhooks.js';
 
 /**
  * Ordered array of all migrations.
@@ -109,4 +110,5 @@ export const allMigrations: Migration[] = [
   migration050,
   migration051,
   migration052,
+  migration053,
 ];
