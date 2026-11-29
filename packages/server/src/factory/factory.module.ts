@@ -71,6 +71,8 @@ export interface FactoryModuleDeps {
   logger: { warn(msg: string, meta?: Record<string, unknown>): void; info(msg: string, meta?: Record<string, unknown>): void };
   /** What reads pull requests on GitHub, as the PR chip does: the conditions of arms and tolls on them. Without it they never hold. */
   github?: { fetchPRCiSummaries(prs: ParsedPRRef[]): Promise<Map<string, PrCiSummary>>; fetchPRCiDetail(pr: ParsedPRRef): Promise<PrCiDetail | null> };
+  /** Make sure a repository (`org/name`) can be read, cloning it if it never was; throws when it cannot. A Scheduler's run fails on it instead of running without its repository. */
+  readRepository?(ref: string): Promise<void>;
   /** What creates the ticket a Scheduler's agent proposes. Without it (or without `schedulerStore`), Schedulers run nothing. */
   createTicket?: CreateTicketUseCase;
   /** Where Schedulers keep their state and history; the factory store when it implements it. */
@@ -223,6 +225,7 @@ export class FactoryModule {
       },
       floorId: () => this.engine.floorId(),
       runAgent: (run, started) => runner.runAgent(run, started),
+      ...(deps.readRepository ? { readRepository: deps.readRepository } : {}),
       cancelExecution: (executionId) => deps.executeAgent.cancelExecution(executionId),
       /* on its board, in the status a ticket born at a desk has; the repositories linked, as a desk's form links them */
       createTicket: async (t) => {

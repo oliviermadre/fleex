@@ -95,7 +95,9 @@ export function FactorySchedulerPopup({ m, view, onClose, onPatch, onRemove, onO
   const [refusal, setRefusal] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
-  useEffect(() => { if (!useFactoryStore.getState().stats) void useFactoryStore.getState().loadStats(); }, []);
+  /* read again when a run ends: its count and cost stand beside the history, which is fresh */
+  const lastRun = state?.last?.id ?? '';
+  useEffect(() => { void useFactoryStore.getState().loadStats(); }, [lastRun]);
   const d = schedulerDock(m, state, now);
 
   const runNow = async () => {

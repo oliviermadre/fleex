@@ -155,6 +155,8 @@ export interface SchedulerServiceDeps {
   createTicket(input: { boardId: string; title: string; description: string; type: string; priority: string; tags: string[]; repos: string[]; author: string }): Promise<{ id: string; displayId: number }>;
   /** Write where the ticket comes from at the top of its thread (no mention is created from it). */
   writeOrigin(ticketId: string, author: string, body: string): Promise<void>;
+  /** Make sure a repository of the Scheduler can be read (cloned if it never was); throws when it cannot. Without it, repositories are not checked. */
+  readRepository?(ref: string): Promise<void>;
   cancelExecution?(executionId: string): Promise<unknown>;
   logger: { warn(msg: string, meta?: Record<string, unknown>): void; info(msg: string, meta?: Record<string, unknown>): void };
   now?: () => number;
@@ -370,11 +372,11 @@ export class SchedulerService {
         r.timer.unref?.();
       });
       res = await Promise.race([
-        this.deps.runAgent({
+        this.unreadable(spec).then((why) => why ? { status: 'failed' as const, fields: {}, executionId: null, error: why, reply: null, deliverableId: null } : this.deps.runAgent({
           runId: r.row.id, name, persona: spec.persona!, model: spec.model ?? null, prompt: spec.prompt ?? '',
           heading: `Factory scheduler: ${name}`, brief: schedulerBrief(spec, new Date(Date.parse(r.row.startedAt))),
           repos: spec.repos ?? [], boardId: spec.defaults?.boardId, outputSchema: SCHEDULER_OUTPUT_SCHEMA,
-        }, (executionId) => { r.executionId = executionId; r.row.executionId = executionId; void this.deps.store.saveSchedulerRun(r.row).catch(() => undefined); }),
+        }, (executionId) => { r.executionId = executionId; r.row.executionId = executionId; void this.deps.store.saveSchedulerRun(r.row).catch(() => undefined); })),
         timeout,
       ]);
     } catch (err) {
@@ -402,6 +404,21 @@ export class SchedulerService {
     this.remember(row);
     if (r.cancelled !== REMOVED) await this.countOutcome(spec, row);
     this.deps.changed?.();
+  }
+
+  /** Why a run cannot read one of its repositories (RG-13), or null: checked before the agent starts, which would run without it. */
+  private async unreadable(spec: SchedulerSpec): Promise<string | null> {
+    if (!this.deps.readRepository) return null;
+    for (const ref of spec.repos ?? []) {
+      try { await this.deps.readRepository(ref); }
+      catch (err) {
+        /* git says it on several lines: the one that names the error is kept */
+        const lines = (err instanceof Error ? err.message : String(err)).split('\n').map((l) => l.trim()).filter(Boolean);
+        const why = lines.find((l) => /^(error|fatal):/i.test(l)) ?? lines[lines.length - 1] ?? 'unknown error';
+        return `The repository ${ref} could not be read: ${why.slice(0, 300).replace(/\.$/, '')}`;
+      }
+    }
+    return null;
   }
 
   /** Created by the Factory from the answer: once per run (RG-10), born on the dock, the origin at the top of its thread. */

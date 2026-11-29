@@ -88,7 +88,7 @@ let agents: { brief: string; resolve: (r: AgentRunResult) => void; started: (id:
 const answer = (fields: Record<string, unknown>): AgentRunResult => ({ status: 'completed', fields, executionId: 'exec', error: null, reply: null, deliverableId: null });
 const view = (id = 'pm'): SchedulerView => (engine.snapshot().schedulers as Record<string, SchedulerView>)[id]!;
 
-async function boot(machines: MachineSpec[] = [SCHED, ARM, ZONE], settings?: { maxRunsPerHour?: number; maxConcurrentRuns?: number }, opts: { timeoutMs?: number; costs?: Record<string, number | null> } = {}): Promise<void> {
+async function boot(machines: MachineSpec[] = [SCHED, ARM, ZONE], settings?: { maxRunsPerHour?: number; maxConcurrentRuns?: number }, opts: { timeoutMs?: number; costs?: Record<string, number | null>; unreadable?: string[] } = {}): Promise<void> {
   engine = new FactoryEngine({
     store, now: () => clock, logger: { warn: () => {}, info: () => {} }, timing: { armSwing: 0.2, stationRestMs: 0, teleportRestMs: 0 },
     loadTicket: async (id) => infos.get(id) ?? null, setStatus: async () => {},
@@ -108,6 +108,7 @@ async function boot(machines: MachineSpec[] = [SCHED, ARM, ZONE], settings?: { m
     },
     writeOrigin: async (ticketId, _author, body) => { origins.push([ticketId, body]); },
     cancelExecution: async (id) => { cancelled.push(id); },
+    ...(opts.unreadable ? { readRepository: async (ref: string) => { if (opts.unreadable!.includes(ref)) throw new Error("Cloning into bare repository '/x/gone.git'...\nERROR: Repository not found.\nfatal: Could not read from remote repository.\n"); } } : {}),
     ...(opts.costs ? { executionCosts: async (ids: string[]) => new Map(ids.filter((id) => id in opts.costs!).map((id) => [id, opts.costs![id]!])) } : {}),
   });
   engine.schedulerViews = () => svc.views() as unknown as Record<string, unknown>;
@@ -241,6 +242,14 @@ describe('Scheduler runs', () => {
     await settle();
     expect(view()).toMatchObject({ failures: 0, last: { outcome: 'nothing' } });
     expect(created).toHaveLength(0);
+  });
+
+  it('fails a run whose repository cannot be read, before any agent is paid for (RG-13)', async () => {
+    await boot([{ ...SCHED, repos: ['oliviermadre/gone'] }, ARM, ZONE], undefined, { unreadable: ['oliviermadre/gone'] });
+    await svc.runNow('pm');
+    await settle();
+    expect(agents).toHaveLength(0);
+    expect(view()).toMatchObject({ failures: 1, running: [], last: { outcome: 'failed', reason: 'The repository oliviermadre/gone could not be read: ERROR: Repository not found' } });
   });
 
   it('stops a run past the time allowed and counts it as a failure (CA-12)', async () => {
