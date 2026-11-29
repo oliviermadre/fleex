@@ -11,7 +11,7 @@ import { inRect, machineParts } from './machineArt';
 import { FloorScene, isBox, type Scene } from './scene';
 import { CHEVRON_PACE, FleexSkin } from './skins/fleex';
 import { LAYERS, order, paintPieces, type Piece, type Skin, type Surface } from './skins/skin';
-import type { ArmSpec, FactoryLayout, FactoryTicket, IntakeState, SchedulerState, MachineSpec, StationSpec } from './types';
+import type { ArmSpec, FactoryLayout, FactoryTicket, IntakeState, SchedulerState, MachineSpec, StationSpec, WebhookState } from './types';
 
 /** A ticket's colour on the floor: the hue Fleex gives its type everywhere else. */
 export { TYPE_COLORS } from './skins/fleex';
@@ -76,6 +76,8 @@ export interface ViewState {
   intakes?: Readonly<Record<string, IntakeState>> | null;
   /** Where each Scheduler stands, by its id (next slot, runs in flight, pause). */
   schedulers?: Readonly<Record<string, SchedulerState>> | null;
+  /** Each webhook, by its id: whether it has a key, and its 24-hour counters (the snapshot's `webhooks`). */
+  webhooks?: Readonly<Record<string, WebhookState>> | null;
   exitDays?: number;
   /** Stations that are not set up (no persona, skill or panel, a script with nothing to run): outlined, with a "!". */
   unset?: ReadonlySet<string> | null;

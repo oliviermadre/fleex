@@ -11,7 +11,7 @@ import { acceptsOutcome, conditionsOf, evaluateAll, evaluateAny, isConditional, 
 import {
   AREA_LABELS, DEFAULT_FLOOR_ID, DEFAULT_SETTINGS, DX, DY, GROUP_SLOTS, ITEM_SOURCES, RUNS, SET_ASIDE,
   type AreaLabel, type ArmSpec, type BeltSpec, type ItemFields, type ItemRule, type FactoryFloorRow, type FactoryGroup, type FactoryItemInfo, type FactoryItemRow, type FactoryLayout, type FactoryRunRow, type FactorySettings,
-  type FactoryTicketInfo, type FactoryTicketState, type GithubSnapshot, type PrSnapshot, type ArmCondition, type IntakeSpec, type IntakePullRow, type ItemBody, type ItemInput, type ItemReading, type MachineSpec, type SchedulerSpec, type StationSpec, type ZoneSpec,
+  type FactoryTicketInfo, type FactoryTicketState, type GithubSnapshot, type PrSnapshot, type ArmCondition, type IntakeSpec, type IntakePullRow, type ItemBody, type ItemInput, type ItemReading, type MachineSpec, type SchedulerSpec, type WebhookSpec, type WebhookState, type StationSpec, type ZoneSpec,
 } from './types.js';
 
 /** Tiles per second on a belt. */
@@ -131,6 +131,8 @@ export interface FactorySnapshot {
   floor: { id: string; name: string; layout: FactoryLayout; settings: FactorySettings };
   tickets: (FactoryTicketState & { ticketId: string; machineId: string | null; info: FactoryTicketInfo | null; /** When it was handed over to the Factory (ISO). */ handedAt: string; /** Set on an item, which is not a ticket. */ item?: FactoryItemInfo })[];
   /** What each intake dropped over the last 24 hours, by its id. */
+  /** Each webhook, by its id: whether it has a key, and the calls it received and refused over the last 24 hours. */
+  webhooks?: Record<string, WebhookState>;
   intakes?: Record<string, { dropped: number; /** A pulled intake (Gmail): its last pull, and what went wrong with it. */ pulledAt?: string | null; pullError?: string | null }>;
   /** `p` is how far each arm has swung (0 at its source, 1 at its destination) and `state` which way it is going, so the page can carry the motion on between two snapshots. */
   arms: { id: string; p: number; state: 'rest' | 'carry' | 'back'; carrying: string | null }[];
@@ -179,6 +181,8 @@ export interface FactoryEngineDeps {
    * Without it, a ticket with pull requests never gets an answer: its conditions on them are taken for errors.
    */
   readPrs?(refs: string[], detail: string[]): Promise<Map<string, PrRead>>;
+  /** Where a webhook stands, as the snapshot tells the page (`WebhookService.state`). Without it the snapshot has no `webhooks`. */
+  webhookState?(machineId: string): WebhookState;
 }
 
 /**
@@ -224,7 +228,9 @@ export function cleanGroups(input: unknown): FactoryGroup[] {
     return null;
   });
 }
-function isBox(m: Machine | null): boolean { return !!m && (m.spec.kind === 'station' || m.spec.kind === 'zone' || m.spec.kind === 'exit' || m.spec.kind === 'desk' || m.spec.kind === 'intake' || m.spec.kind === 'scheduler'); }
+function isBox(m: Machine | null): boolean { return !!m && (m.spec.kind === 'station' || m.spec.kind === 'zone' || m.spec.kind === 'exit' || m.spec.kind === 'desk' || m.spec.kind === 'intake' || m.spec.kind === 'scheduler' || m.spec.kind === 'webhook'); }
+/** A dock where tickets are born, already free to go: a desk, a Scheduler, or a webhook. */
+const bornAt = (kind: string): boolean => kind === 'desk' || kind === 'scheduler' || kind === 'webhook';
 /** A desk's defaults as the page sent them: short strings, and nothing else. */
 function cleanDefaults(input: unknown): { boardId?: string; type?: string; priority?: string } | undefined {
   const d = input && typeof input === 'object' ? input as Record<string, unknown> : {}, out: Record<string, string> = {};
@@ -272,6 +278,19 @@ function crosses(a: { x: number; y: number; w: number; h: number }, b: { x: numb
   const meet = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   const holds = (o: typeof a, i: typeof a) => i.x >= o.x && i.y >= o.y && i.x + i.w <= o.x + o.w && i.y + i.h <= o.y + o.h;
   return meet && !holds(a, b) && !holds(b, a);
+}
+
+/** What a webhook's address can end with: `[a-z0-9]` words joined by dashes, 64 characters at most. */
+export const isWebhookIdentifier = (v: string): boolean => v.length >= 1 && v.length <= 64 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(v);
+/** A name as an identifier: lower case, accents dropped, anything else a dash. */
+export function slugify(name: string): string {
+  const s = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 56).replace(/-+$/, '');
+  return s || 'webhook';
+}
+/** `base`, or `base-2`, `base-3`… the first that is not taken. */
+export function freeIdentifier(base: string, taken: ReadonlySet<string>): string {
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n++) if (!taken.has(`${base}-${n}`)) return `${base}-${n}`;
 }
 
 /** Reject a layout that cannot be built: out of bounds, overlapping, or with malformed machines. Returns it normalised. */
@@ -346,6 +365,18 @@ export function normaliseLayout(input: FactoryLayout): FactoryLayout {
       m.name = typeof m.name === 'string' ? m.name.trim().slice(0, 40) : '';
       const defaults = cleanDefaults(m.defaults); if (defaults) m.defaults = defaults; else delete m.defaults;
     }
+    else if (m.kind === 'webhook') {
+      /* a dock, as a desk: three by three */
+      m.w = 3; m.h = 3;
+      m.name = typeof m.name === 'string' ? m.name.trim().slice(0, 40) : '';
+      const defaults = cleanDefaults(m.defaults); if (defaults) m.defaults = defaults; else delete m.defaults;
+      if (m.off === true) m.off = true; else delete m.off;
+      if (m.imported && typeof m.imported === 'object') m.imported = typeof m.imported.from === 'string' && isWebhookIdentifier(m.imported.from) ? { from: m.imported.from } : {}; else delete m.imported;
+      /* none given (the CLI, the MCP): one from its name, made unique once every machine is known */
+      const given = typeof m.identifier === 'string' ? m.identifier.trim() : '';
+      if (given && !isWebhookIdentifier(given)) throw new FactoryError(`"${given}" is not a webhook identifier: use letters, digits and dashes only (1 to 64)`);
+      m.identifier = given;
+    }
     else if (m.kind === 'intake') {
       /* a dock of three by three (two high for one built before), as a desk */
       m.w = 3; m.h = m.h === 2 ? 2 : 3;
@@ -395,6 +426,13 @@ export function normaliseLayout(input: FactoryLayout): FactoryLayout {
     const rank = (m: IntakeSpec) => (Number.isFinite(Number(m.priority)) && Number(m.priority) > 0 ? Number(m.priority) : 1e9);
     list.map((m, i) => ({ m, i })).sort((a, b) => rank(a.m) - rank(b.m) || a.i - b.i).forEach(({ m }, i) => { m.priority = i + 1; });
   }
+  /* a webhook's identifier is its address: two of them cannot share one; one without gets its name's, suffixed until free */
+  const hooks = machines.filter((m): m is WebhookSpec => m.kind === 'webhook'), used = new Set<string>();
+  for (const m of hooks) if (m.identifier) {
+    if (used.has(m.identifier)) throw new FactoryError(`Another webhook on this floor already uses "${m.identifier}".`);
+    used.add(m.identifier);
+  }
+  for (const m of hooks) if (!m.identifier) { m.identifier = freeIdentifier(slugify(m.name || 'webhook'), used); used.add(m.identifier); }
   /* a departure leads to an arrival of this floor, or nowhere: it then keeps what it is given, and the page says so */
   const arrivals = new Set(machines.filter((m) => m.kind === 'teleporter' && m.role === 'arrival').map((m) => m.id));
   for (const m of machines) if (m.kind === 'teleporter' && m.to && !arrivals.has(m.to)) delete m.to;
@@ -562,7 +600,7 @@ export class FactoryEngine {
       const m = t.machineId ? this.byId.get(t.machineId) : null;
       if (!m && t.machineId && schedulersBefore.has(t.machineId)) { toInbound.push(t); continue; }
       if (m && t.s.phase === 'running' && m.spec.kind !== 'station') { t.s.phase = 'loose'; t.machineId = null; this.dirty.add(t.ticketId); continue; }
-      if (m && (m.spec.kind === 'station' || m.spec.kind === 'zone' || m.spec.kind === 'desk' || m.spec.kind === 'intake' || m.spec.kind === 'scheduler')) { t.s.x = m.spec.x; t.s.y = m.spec.y; continue; }
+      if (m && (m.spec.kind === 'station' || m.spec.kind === 'zone' || m.spec.kind === 'desk' || m.spec.kind === 'intake' || m.spec.kind === 'scheduler' || m.spec.kind === 'webhook')) { t.s.x = m.spec.x; t.s.y = m.spec.y; continue; }
       if (!m && t.machineId) this.dirty.add(t.ticketId);
       this.attach(t);
     }
@@ -600,7 +638,7 @@ export class FactoryEngine {
     /* a departure takes one ticket; nothing on the floor goes into an arrival, which only receives from its departures */
     if (m.spec.kind === 'teleporter') return m.spec.role === 'departure' && !m.item;
     /* a ticket is born at a desk (see `transfer`): nothing on the floor goes into one */
-    if (m.spec.kind === 'desk') return false;
+    if (m.spec.kind === 'desk' || m.spec.kind === 'webhook') return false;
     /* nor into an intake: it only receives from its source */
     if (m.spec.kind === 'intake') return false;
     /* nor into a Scheduler: a ticket is born there from its agent's answer */
@@ -644,7 +682,7 @@ export class FactoryEngine {
       } else t.s.phase = 'wait';
     } else if (spec.kind === 'zone') { t.s.phase = 'zone'; if (spec.status) this.applyStatus(t, spec.status); }
     /* a desk holds what was just created there, already free to go: the first arm that wants it takes it */
-    else if (spec.kind === 'desk' || spec.kind === 'scheduler') { t.s.phase = 'zone'; t.s.released = true; }
+    else if (bornAt(spec.kind)) { t.s.phase = 'zone'; t.s.released = true; }
     /* an intake holds an item until its conversation has been quiet long enough (`updateIntake`) */
     else if (spec.kind === 'intake') { t.s.phase = 'zone'; }
     else if (spec.kind === 'exit' && t.item) {
@@ -839,7 +877,7 @@ export class FactoryEngine {
     }
     if (s.spec.kind === 'belt') return s.item && this.wants(arm, s.item) ? s.item : null;
     if (s.spec.kind === 'station') return this.inside(s).find((t) => ((t.s.phase === 'out' && this.rested(t)) || (t.s.phase === 'question' && takesQuestions(spec))) && this.wants(arm, t)) ?? null;
-    if (s.spec.kind === 'zone' || s.spec.kind === 'desk' || s.spec.kind === 'intake' || s.spec.kind === 'scheduler') return this.inside(s).find((t) => t.s.released && this.wants(arm, t)) ?? null;
+    if (s.spec.kind === 'zone' || s.spec.kind === 'desk' || s.spec.kind === 'intake' || s.spec.kind === 'scheduler' || s.spec.kind === 'webhook') return this.inside(s).find((t) => t.s.released && this.wants(arm, t)) ?? null;
     /* out of an arrival only: what is in a departure is on its way somewhere else */
     if (s.spec.kind === 'teleporter') return s.spec.role === 'arrival' && s.item && this.ported(s.item) && this.wants(arm, s.item) ? s.item : null;
     return null;
@@ -1255,7 +1293,7 @@ export class FactoryEngine {
       s: { x: 0, y: 0, phase: 'loose', p: 0, fx: 1, fy: 0, outcome: '', released: false, since: nowIso, runId: null, note: '' },
     };
     const desk = target.machineId ? this.byId.get(target.machineId) : undefined;
-    if (desk?.spec.kind === 'desk' || desk?.spec.kind === 'scheduler') { this.tickets.set(ticketId, t); this.accept(desk, t); await this.flush(); return; }
+    if (desk && bornAt(desk.spec.kind)) { this.tickets.set(ticketId, t); this.accept(desk, t); await this.flush(); return; }
     this.tickets.set(ticketId, t);
     this.place(t, target);
     await this.flush();
@@ -1264,7 +1302,7 @@ export class FactoryEngine {
   private place(t: Ticket, target: { machineId?: string; x?: number; y?: number }): void {
     const m = target.machineId ? this.byId.get(target.machineId) ?? null : target.x != null && target.y != null ? this.at(Math.floor(target.x), Math.floor(target.y)) : null;
     if (target.machineId && !m) throw new FactoryError('Unknown machine');
-    if (m && !this.canTake(m)) throw new FactoryError(m.spec.kind === 'belt' ? 'This belt tile is taken' : m.spec.kind === 'station' ? `${m.spec.name || 'This station'} is full` : m.spec.kind === 'bridge' ? 'A ticket cannot be dropped on a bridge: put it on the belt before it' : m.spec.kind === 'teleporter' ? (m.spec.role === 'arrival' ? 'Nothing can be dropped on an arrival: tickets come to it from its departures' : 'This teleporter already holds a ticket') : m.spec.kind === 'desk' ? 'A desk only holds the tickets created at it' : m.spec.kind === 'scheduler' ? 'A Scheduler only holds the tickets its runs created' : 'A ticket cannot be dropped on this machine');
+    if (m && !this.canTake(m)) throw new FactoryError(m.spec.kind === 'belt' ? 'This belt tile is taken' : m.spec.kind === 'station' ? `${m.spec.name || 'This station'} is full` : m.spec.kind === 'bridge' ? 'A ticket cannot be dropped on a bridge: put it on the belt before it' : m.spec.kind === 'teleporter' ? (m.spec.role === 'arrival' ? 'Nothing can be dropped on an arrival: tickets come to it from its departures' : 'This teleporter already holds a ticket') : m.spec.kind === 'desk' ? 'A desk only holds the tickets created at it' : m.spec.kind === 'scheduler' ? 'A Scheduler only holds the tickets its runs created' : m.spec.kind === 'webhook' ? 'A webhook only holds the tickets created by its calls' : 'A ticket cannot be dropped on this machine');
     this.detach(t);
     if (m) { this.accept(m, t); return; }
     t.s.phase = 'loose'; t.s.x = Math.floor(target.x ?? 0); t.s.y = Math.floor(target.y ?? 0);
@@ -1578,8 +1616,10 @@ export class FactoryEngine {
   /** Switch a station on or off. Off, it takes tickets in but starts nothing on them; what already runs finishes. */
   async setPower(machineId: string, on: boolean): Promise<void> {
     const m = this.byId.get(machineId);
-    if (!m || m.spec.kind !== 'station' || !RUNS.includes(m.spec.exec)) throw new FactoryError('Only a station that runs something has a switch');
-    if (on) delete m.spec.off; else m.spec.off = true;
+    const switched = !!m && ((m.spec.kind === 'station' && RUNS.includes(m.spec.exec)) || m.spec.kind === 'webhook');
+    if (!m || !switched) throw new FactoryError('Only a station that runs something, or a webhook, has a switch');
+    const spec = m.spec as StationSpec | WebhookSpec;
+    if (on) delete spec.off; else spec.off = true;
     for (const t of this.inside(m)) if (t.s.phase === 'wait' && t.s.note) { t.s.note = ''; this.dirty.add(t.ticketId); }
     this.floor = { ...this.floor, layout: { ...this.floor.layout }, updatedAt: new Date(this.now()).toISOString() };
     await this.deps.store.saveFloor(this.floor);
@@ -1635,6 +1675,8 @@ export class FactoryEngine {
         const pull = PULLED_SOURCES[(m.spec as IntakeSpec).source] ? this.pulls.get(m.spec.id) : undefined;
         return [m.spec.id, { dropped: this.dropped.get(m.spec.id) ?? 0, ...(PULLED_SOURCES[(m.spec as IntakeSpec).source] ? { pulledAt: pull?.lastPulledAt ?? null, pullError: pull?.error ?? null } : {}) }];
       })),
+      /* each webhook: whether it has a key, and what it received and refused over 24 hours (`webhooks.ts`) */
+      ...(this.deps.webhookState ? { webhooks: Object.fromEntries(this.machines.filter((m) => m.spec.kind === 'webhook').map((m) => [m.spec.id, this.deps.webhookState!(m.spec.id)])) } : {}),
       /* arms, and the arms of tolls, which go by their belt's id */
       arms: this.machines.filter((m) => m.spec.kind === 'arm' || (m.spec.kind === 'belt' && !!m.spec.toll)).map((m) => ({ id: m.spec.id, p: m.armP, state: m.armState, carrying: (m.spec.kind === 'arm' ? m.item : m.item2)?.ticketId ?? null })),
       armSwing: this.armSwing, beltSpeed: BELT_SPEED, fastBelt: FAST_BELT,

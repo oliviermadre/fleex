@@ -32,6 +32,8 @@ export interface FactoryPatch {
   intakes?: FactorySnapshot['intakes'];
   /** Where each Scheduler stands, by its id: every Scheduler's. */
   schedulers?: FactorySnapshot['schedulers'];
+  /** Each webhook: whether it has a key, and its 24-hour counters. Every webhook's, as intakes are. */
+  webhooks?: FactorySnapshot['webhooks'];
   serverTime: string;
 }
 
@@ -55,7 +57,7 @@ export class FactoryFeed {
     }
     const removed = [...this.sent.keys()].filter((id) => !live.has(id));
     const floorKey = JSON.stringify(snap.floor);
-    const rest = { arms: snap.arms, armSwing: snap.armSwing, beltSpeed: snap.beltSpeed, fastBelt: snap.fastBelt, runsLastHour: snap.runsLastHour, running: snap.running, notice: snap.notice ?? null, github: snap.github ?? null, intakes: snap.intakes ?? {}, schedulers: snap.schedulers ?? {} };
+    const rest = { arms: snap.arms, armSwing: snap.armSwing, beltSpeed: snap.beltSpeed, fastBelt: snap.fastBelt, runsLastHour: snap.runsLastHour, running: snap.running, notice: snap.notice ?? null, github: snap.github ?? null, intakes: snap.intakes ?? {}, schedulers: snap.schedulers ?? {}, webhooks: snap.webhooks ?? {} };
     const restKey = JSON.stringify(rest);
     if (!tickets.length && !removed.length && floorKey === this.floorKey && restKey === this.restKey) return null;
 

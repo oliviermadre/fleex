@@ -1,6 +1,7 @@
 /** Pure edits of a Factory layout: every function returns a new layout, or null when the edit cannot be done. */
 import { DX, DY, type Dir, type FactoryLayout, type MachineSpec, type StationExec, type ArmCondition } from './types';
 import { relink } from './teleport';
+import { freeIdentifier, identifiersOf, slugify } from './webhook';
 import { areasOf, fits } from './areas';
 import { DEFAULT_FALLBACK, dispatchOutcomes, STARTER_RULES } from './dispatch';
 import { QUALIFY_PROMPT } from './qualifyPrompt';
@@ -8,7 +9,7 @@ import { QUALIFY_PROMPT } from './qualifyPrompt';
 /** What takes no tile: a label and an area are written or laid on the floor, machines stand on them. */
 export const decor = (m: Pick<MachineSpec, 'kind'>): boolean => m.kind === 'label' || m.kind === 'area';
 
-export type Tool = 'select' | 'belt' | 'fastbelt' | 'bridge' | 'arm' | 'fastarm' | 'agent' | 'skill' | 'panel' | 'script' | 'gate' | 'dispatch' | 'qualify' | 'native' | 'zone' | 'exit' | 'label' | 'area' | 'teleporter' | 'desk' | 'intake' | 'scheduler' | 'set' | 'toll' | 'erase' | 'paste';
+export type Tool = 'select' | 'belt' | 'fastbelt' | 'bridge' | 'arm' | 'fastarm' | 'agent' | 'skill' | 'panel' | 'script' | 'gate' | 'dispatch' | 'qualify' | 'native' | 'zone' | 'exit' | 'label' | 'area' | 'teleporter' | 'desk' | 'intake' | 'scheduler' | 'webhook' | 'set' | 'toll' | 'erase' | 'paste';
 
 export const newId = (): string => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
 
@@ -29,7 +30,7 @@ export function armFacing(layout: FactoryLayout, x: number, y: number, dir: Dir)
   const gives = (d: number) => {
     const m = at(d);
     if (!m) return false;
-    if (m.kind === 'station' || m.kind === 'zone' || m.kind === 'desk' || m.kind === 'intake' || m.kind === 'scheduler') return true;
+    if (m.kind === 'station' || m.kind === 'zone' || m.kind === 'desk' || m.kind === 'intake' || m.kind === 'scheduler' || m.kind === 'webhook') return true;
     if (m.kind === 'teleporter') return m.role === 'arrival';
     /* a belt that ends on this tile: it points back here */
     return m.kind === 'belt' && m.dir === (d + 2) % 4;
@@ -86,6 +87,8 @@ export function specFor(tool: Tool, x: number, y: number, dir: Dir): MachineSpec
     /* placed off, in the browser's time zone (D5, T8): it runs nothing until it is set up and switched on */
     case 'scheduler': return { id, kind: 'scheduler', x: x - 1, y: y - 1, w: DESK_W, h: DESK_H, name: 'Scheduler', schedule: { mode: 'daily', time: '04:00' }, timezone: browserZone() };
     case 'intake': return { id, kind: 'intake', x: x - 1, y: y - 1, w: DESK_W, h: DESK_H, name: '', source: 'slack', quietSec: 120, drop: [] };
+    /* a dock as a desk is; its identifier is given by the server, from its name, the first one free */
+    case 'webhook': return { id, kind: 'webhook', x: x - 1, y: y - 1, w: DESK_W, h: DESK_H, name: 'Webhook', identifier: '' };
     default: return null;
   }
 }
@@ -222,6 +225,13 @@ export function pasteAt(layout: FactoryLayout, clip: Clip, x: number, y: number)
   if (!canPaste(layout, clip, x, y)) return null;
   const ids = new Map<string, string>();
   const copies = relink(clipAt(clip, x, y).map((m) => { const id = newId(); ids.set(m.id, id); return { ...structuredClone(m), id, ...(m.kind === 'zone' ? { inbound: false } : {}) } as MachineSpec; }), ids);
+  /* a webhook's identifier is its address: a copy gets the next free one (and an imported one says which it had) */
+  const taken = identifiersOf(layout.machines);
+  for (const m of copies) if (m.kind === 'webhook') {
+    const was = m.identifier, now = freeIdentifier(was || slugify(m.name || 'webhook'), taken);
+    taken.add(now); m.identifier = now;
+    if (m.imported && now !== was && was) m.imported = { from: was };
+  }
   const solid = copies.filter((m) => !decor(m));
   const rest = layout.machines.filter((m) => !(m.kind === 'belt' && solid.some((q) => overlaps(m, q))));
   return { layout: { ...layout, machines: [...rest, ...copies] }, ids: copies.map((m) => m.id) };

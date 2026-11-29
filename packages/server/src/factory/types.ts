@@ -153,6 +153,28 @@ export interface SchedulerSpec extends MachineBase {
   /** The switch: off, no slot runs (Run now still does). Off when placed. */
   on?: boolean;
 }
+/**
+ * Where tickets come in from another tool over HTTP (`webhooks.ts`): a Desk fed by `POST /hooks/factory/<identifier>`.
+ * Each call that carries the machine's key creates a real ticket, born here, and the first arm that wants it takes it
+ * out. Nothing on the floor can put a ticket into it. Its key, its log of calls and its counters are kept outside the
+ * layout (`factory_webhook_*`): they never travel with a floor.
+ */
+export interface WebhookSpec extends MachineBase {
+  kind: 'webhook';
+  /** The slug of its address: `[a-z0-9]` words joined by dashes, 64 characters at most, unique among the webhooks of the floor. */
+  identifier: string;
+  /** The board is required before a key can be generated; type and priority are what a caller that sends none gets. */
+  defaults?: { boardId?: string; type?: string; priority?: string };
+  /** Paused: every call gets 503 and nothing is created. The same switch as a station's (`/power`). */
+  off?: boolean;
+  /**
+   * It came with an imported floor: it has no key, and its popup says so until one is made. `from` is the identifier it
+   * had in the file, when that one was taken here and it got another.
+   */
+  imported?: { from?: string };
+}
+/** Where a webhook stands, as the page draws it: whether it has a key, and the calls of the last 24 hours. */
+export interface WebhookState { hasKey: boolean; received24h: number; refused24h: number }
 /** Where items come from. `manual` is an item made by hand (a test, or a source not connected yet). */
 export type ItemSource = 'slack' | 'gmail' | 'github' | 'manual';
 export const ITEM_SOURCES: readonly ItemSource[] = ['slack', 'gmail', 'github', 'manual'];
@@ -198,7 +220,7 @@ export const AREA_LABELS: readonly AreaLabel[] = ['tl', 'tr', 'bl', 'br', 'above
  * wholly inside the other, or they do not meet.
  */
 export interface AreaSpec extends MachineBase { kind: 'area'; name: string; color: string; label?: AreaLabel }
-export type MachineSpec = BeltSpec | ArmSpec | StationSpec | ZoneSpec | ExitSpec | LabelSpec | BridgeSpec | TeleporterSpec | AreaSpec | DeskSpec | IntakeSpec | SchedulerSpec;
+export type MachineSpec = BeltSpec | ArmSpec | StationSpec | ZoneSpec | ExitSpec | LabelSpec | BridgeSpec | TeleporterSpec | AreaSpec | DeskSpec | IntakeSpec | SchedulerSpec | WebhookSpec;
 
 /**
  * `w` and `h` are the extent of what is built, kept for reference: the floor itself has no edge. `version` says what

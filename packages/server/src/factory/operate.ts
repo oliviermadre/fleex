@@ -170,6 +170,8 @@ function machineOf(s: FactorySnapshot, m: MachineSpec, held: FloorToken[]): Floo
     ...(m.kind === 'station' ? { exec: m.exec, ...(m.ref ? { ref: m.ref } : {}), off: m.off === true, gap: setupGap(m) } : {}),
     ...(m.kind === 'belt' || m.kind === 'arm' ? { dir: DIRS[m.dir] } : {}),
     ...(m.kind === 'intake' ? { source: m.source, ...(s.intakes?.[m.id] ?? {}) } : {}),
+    /* its address and whether it has a key; never the key */
+    ...(m.kind === 'webhook' ? { identifier: m.identifier, path: `/hooks/factory/${m.identifier}`, off: m.off === true, ...(s.webhooks?.[m.id] ?? {}) } : {}),
     holds: held.length, needs: held.filter((t) => t.need).length,
   };
 }

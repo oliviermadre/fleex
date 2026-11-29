@@ -1,5 +1,6 @@
 import type { SqliteConnection } from '../infrastructure/adapters/sqlite/connection.js';
 import type { FactoryStorePort, SchedulerStorePort } from './factory-store.port.js';
+import type { WebhookCallRow, WebhookKeyRow, WebhookStatRow, WebhookStorePort } from './webhook-store.port.js';
 import type { FactoryFloorRow, FactoryItemRow, FactoryRunRow, FactoryTicketRow, ItemSource, RunExecutor, FactoryRunStatus, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow, SchedulerOutcome, SchedulerTrigger } from './types.js';
 
 interface FloorRow { id: string; name: string; layout: string; settings: string; created_at: string; updated_at: string }
@@ -38,6 +39,19 @@ export interface IntakePullDbRow { intake_id: string; floor_id: string; last_pul
 export const pullFromRow = (r: IntakePullDbRow): IntakePullRow => ({ intakeId: r.intake_id, floorId: r.floor_id, lastPulledAt: iso(r.last_pulled_at), error: r.error, updatedAt: iso(r.updated_at)! });
 export const pullToRow = (r: IntakePullRow): IntakePullDbRow => ({ intake_id: r.intakeId, floor_id: r.floorId, last_pulled_at: r.lastPulledAt, error: r.error, updated_at: r.updatedAt });
 
+/* the webhooks' tables, as either driver returns them */
+export interface WebhookKeyDbRow { machine_id: string; floor_id: string; key_hash: string; key_prefix: string; created_at: string; last_used_at: string | null }
+export const keyFromRow = (r: WebhookKeyDbRow): WebhookKeyRow => ({ machineId: r.machine_id, floorId: r.floor_id, keyHash: r.key_hash, keyPrefix: r.key_prefix, createdAt: iso(r.created_at)!, lastUsedAt: iso(r.last_used_at) });
+export const keyToRow = (r: WebhookKeyRow): WebhookKeyDbRow => ({ machine_id: r.machineId, floor_id: r.floorId, key_hash: r.keyHash, key_prefix: r.keyPrefix, created_at: r.createdAt, last_used_at: r.lastUsedAt });
+export interface WebhookCallDbRow { id: string; machine_id: string; at: string; status: number; reason: string | null; ticket_id: string | null; ticket_display_id: number | null; repeat: number; minute: string }
+export const callFromRow = (r: WebhookCallDbRow): WebhookCallRow => ({
+  id: r.id, machineId: r.machine_id, at: iso(r.at)!, status: Number(r.status), reason: r.reason, ticketId: r.ticket_id,
+  ticketDisplayId: r.ticket_display_id == null ? null : Number(r.ticket_display_id), repeat: Number(r.repeat) || 1, minute: r.minute,
+});
+export const callToRow = (r: WebhookCallRow): WebhookCallDbRow => ({ id: r.id, machine_id: r.machineId, at: r.at, status: r.status, reason: r.reason, ticket_id: r.ticketId, ticket_display_id: r.ticketDisplayId, repeat: r.repeat, minute: r.minute });
+export interface WebhookStatDbRow { machine_id: string; hour: string; received: number; refused: number }
+export const statFromRow = (r: WebhookStatDbRow): WebhookStatRow => ({ machineId: r.machine_id, hour: r.hour, received: Number(r.received) || 0, refused: Number(r.refused) || 0 });
+
 export function runFromRow(r: RunRow & { item_id?: string; reply?: string | null; deliverable_id?: string | null }): FactoryRunRow {
   return {
     ...(r.item_id ? { reply: r.reply ?? null, deliverableId: r.deliverable_id ?? null } : {}),
@@ -68,7 +82,7 @@ export const schedulerRunToRow = (r: SchedulerRunRow): SchedulerRunDbRow => ({
   ticket_id: r.ticketId, reason: r.reason, execution_id: r.executionId, deliverable_id: r.deliverableId,
 });
 
-export class SqliteFactoryStore implements FactoryStorePort, SchedulerStorePort {
+export class SqliteFactoryStore implements FactoryStorePort, SchedulerStorePort, WebhookStorePort {
   constructor(private readonly conn: SqliteConnection) {}
 
   async getFloor(id: string): Promise<FactoryFloorRow | null> {
@@ -293,5 +307,79 @@ export class SqliteFactoryStore implements FactoryStorePort, SchedulerStorePort 
 
   async interruptSchedulerRuns(floorId: string, nowIso: string, reason: string): Promise<number> {
     return (this.conn.db.prepare("UPDATE factory_scheduler_runs SET outcome = 'failed', finished_at = ?, reason = ? WHERE floor_id = ? AND outcome = 'running' RETURNING id").all(nowIso, reason, floorId) as unknown[]).length;
+  }
+
+  // ---------- webhooks ----------
+
+  async getWebhookKey(machineId: string): Promise<WebhookKeyRow | null> {
+    const r = this.conn.db.prepare('SELECT * FROM factory_webhook_keys WHERE machine_id = ?').get(machineId) as WebhookKeyDbRow | undefined;
+    return r ? keyFromRow(r) : null;
+  }
+
+  async listWebhookKeys(floorId: string): Promise<WebhookKeyRow[]> {
+    return (this.conn.db.prepare('SELECT * FROM factory_webhook_keys WHERE floor_id = ?').all(floorId) as WebhookKeyDbRow[]).map(keyFromRow);
+  }
+
+  async saveWebhookKey(r: WebhookKeyRow): Promise<void> {
+    this.conn.db.prepare(`
+      INSERT INTO factory_webhook_keys (machine_id, floor_id, key_hash, key_prefix, created_at, last_used_at) VALUES (@machine_id, @floor_id, @key_hash, @key_prefix, @created_at, @last_used_at)
+      ON CONFLICT(machine_id) DO UPDATE SET floor_id = excluded.floor_id, key_hash = excluded.key_hash, key_prefix = excluded.key_prefix, created_at = excluded.created_at, last_used_at = excluded.last_used_at
+    `).run(keyToRow(r) as unknown as Record<string, unknown>);
+  }
+
+  async deleteWebhookKey(machineId: string): Promise<void> {
+    this.conn.db.prepare('DELETE FROM factory_webhook_keys WHERE machine_id = ?').run(machineId);
+  }
+
+  async touchWebhookKey(machineId: string, atIso: string): Promise<void> {
+    this.conn.db.prepare('UPDATE factory_webhook_keys SET last_used_at = ? WHERE machine_id = ?').run(atIso, machineId);
+  }
+
+  async listWebhookCalls(machineId: string, limit: number): Promise<WebhookCallRow[]> {
+    return (this.conn.db.prepare('SELECT * FROM factory_webhook_calls WHERE machine_id = ? ORDER BY at DESC LIMIT ?').all(machineId, limit) as WebhookCallDbRow[]).map(callFromRow);
+  }
+
+  async saveWebhookCall(r: WebhookCallRow): Promise<void> {
+    this.conn.db.prepare(`
+      INSERT INTO factory_webhook_calls (id, machine_id, at, status, reason, ticket_id, ticket_display_id, repeat, minute) VALUES (@id, @machine_id, @at, @status, @reason, @ticket_id, @ticket_display_id, @repeat, @minute)
+      ON CONFLICT(id) DO UPDATE SET at = excluded.at, status = excluded.status, reason = excluded.reason, ticket_id = excluded.ticket_id, ticket_display_id = excluded.ticket_display_id, repeat = excluded.repeat, minute = excluded.minute
+    `).run(callToRow(r) as unknown as Record<string, unknown>);
+  }
+
+  async deleteWebhookCalls(ids: string[]): Promise<void> {
+    const del = this.conn.db.prepare('DELETE FROM factory_webhook_calls WHERE id = ?');
+    for (const id of ids) del.run(id);
+  }
+
+  async listWebhookStats(sinceHour: string): Promise<WebhookStatRow[]> {
+    return (this.conn.db.prepare('SELECT * FROM factory_webhook_stats WHERE hour >= ?').all(sinceHour) as WebhookStatDbRow[]).map(statFromRow);
+  }
+
+  async saveWebhookStat(r: WebhookStatRow): Promise<void> {
+    this.conn.db.prepare(`
+      INSERT INTO factory_webhook_stats (machine_id, hour, received, refused) VALUES (?, ?, ?, ?)
+      ON CONFLICT(machine_id, hour) DO UPDATE SET received = excluded.received, refused = excluded.refused
+    `).run(r.machineId, r.hour, r.received, r.refused);
+  }
+
+  async getWebhookTicket(machineId: string, externalId: string): Promise<string | null> {
+    const r = this.conn.db.prepare('SELECT ticket_id FROM factory_webhook_tickets WHERE machine_id = ? AND external_id = ?').get(machineId, externalId) as { ticket_id: string } | undefined;
+    return r ? r.ticket_id : null;
+  }
+
+  async claimWebhookTicket(machineId: string, externalId: string, atIso: string): Promise<boolean> {
+    return !!this.conn.db.prepare("INSERT OR IGNORE INTO factory_webhook_tickets (machine_id, external_id, ticket_id, created_at) VALUES (?, ?, '', ?) RETURNING machine_id").get(machineId, externalId, atIso);
+  }
+
+  async swapWebhookTicket(machineId: string, externalId: string, from: string, to: string, atIso?: string): Promise<boolean> {
+    return !!this.conn.db.prepare('UPDATE factory_webhook_tickets SET ticket_id = ?, created_at = COALESCE(?, created_at) WHERE machine_id = ? AND external_id = ? AND ticket_id = ? RETURNING machine_id').get(to, atIso ?? null, machineId, externalId, from);
+  }
+
+  async releaseStaleWebhookClaim(machineId: string, externalId: string, beforeIso: string): Promise<boolean> {
+    return !!this.conn.db.prepare("DELETE FROM factory_webhook_tickets WHERE machine_id = ? AND external_id = ? AND ticket_id = '' AND created_at < ? RETURNING machine_id").get(machineId, externalId, beforeIso);
+  }
+
+  async releaseWebhookTicket(machineId: string, externalId: string): Promise<void> {
+    this.conn.db.prepare('DELETE FROM factory_webhook_tickets WHERE machine_id = ? AND external_id = ?').run(machineId, externalId);
   }
 }

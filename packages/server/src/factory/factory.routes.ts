@@ -1,4 +1,6 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { Readable } from 'node:stream';
+import { WebhookError } from './webhooks.js';
 import { ForbiddenError } from '../domain/errors.js';
 import type { FactoryModule } from './factory.module.js';
 import { FactoryError } from './engine.js';
@@ -221,7 +223,65 @@ export function factoryRoutes(factory: FactoryModule | null) {
       const [tickets, items] = await Promise.all([f.store.listRecentRuns(floorId, limit, machineId || undefined), f.store.listRecentItemRuns(floorId, limit, machineId || undefined)]);
       return [...tickets, ...items].sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, limit);
     });
+    /*
+     * The webhooks. Their key, log and counters, under `/api/factory` with the rest (the auth of the page); and the
+     * address another tool calls, `/hooks/factory/<identifier>`, outside the auth middleware: its key is checked here.
+     */
+    const hooks = factory.webhooks;
+    if (hooks) {
+      const managed = async (reply: FastifyReply, fn: () => Promise<unknown>) => {
+        await ready();
+        try { return await fn(); } catch (err) {
+          if (err instanceof WebhookError) return reply.code(err.status).send({ error: 'FACTORY_REFUSED', message: err.message });
+          throw err;
+        }
+      };
+      /** A new key, told whole this once (the old one stops working at once). */
+      app.post<{ Params: { machineId: string } }>('/api/factory/webhooks/:machineId/key', (request, reply) => managed(reply, () => hooks.generateKey(request.params.machineId)));
+      app.delete<{ Params: { machineId: string } }>('/api/factory/webhooks/:machineId/key', (request, reply) => managed(reply, async () => { await hooks.revokeKey(request.params.machineId); return { revoked: true }; }));
+      app.get<{ Params: { machineId: string } }>('/api/factory/webhooks/:machineId/calls', (request, reply) => managed(reply, () => hooks.calls(request.params.machineId)));
+
+      await app.register(async (pub) => {
+        /* the body is read by the webhook itself, once the call is let in: not parsed (nor refused) before the key is checked */
+        pub.removeAllContentTypeParsers();
+        pub.addContentTypeParser('*', (_request: FastifyRequest, payload: Readable, done: (err: Error | null, body?: unknown) => void) => done(null, payload));
+        pub.post<{ Params: { identifier: string } }>('/hooks/factory/:identifier', async (request, reply) => {
+          const answer = await hooks.receive({
+            identifier: request.params.identifier,
+            authorization: request.headers.authorization,
+            contentType: request.headers['content-type'],
+            origin: originOf(request),
+            readBody: (limit) => readBody(request.body as Readable | undefined, Number(request.headers['content-length']), limit),
+          });
+          return reply.code(answer.status).headers(answer.headers ?? {}).type('application/json').send(answer.body);
+        });
+      });
+    }
+
     /** Runs, failures, time and cost per machine over the last `days` days (7 by default, 90 at most). */
     app.get<{ Querystring: { days?: string } }>('/api/factory/stats', async (request) => (await ready()).stats(Number(request.query.days) || 7));
   };
+}
+
+/** Where the caller reached Fleex, as a proxy in front of it says it when there is one. */
+function originOf(request: FastifyRequest): string {
+  const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)?.split(',')[0]?.trim() || undefined;
+  const proto = first(request.headers['x-forwarded-proto']) ?? request.protocol ?? 'http';
+  const host = first(request.headers['x-forwarded-host']) ?? request.headers.host ?? 'localhost';
+  return `${proto}://${host}`;
+}
+
+/** A body up to `limit` bytes, or `too_large` past it (told by its length when it says one, before reading anything). */
+async function readBody(stream: Readable | undefined, length: number, limit: number): Promise<Buffer | 'too_large'> {
+  if (Number.isFinite(length) && length > limit) return 'too_large';
+  if (!stream || typeof (stream as { on?: unknown }).on !== 'function') return Buffer.alloc(0);
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
+    size += b.length;
+    if (size > limit) return 'too_large';
+    chunks.push(b);
+  }
+  return Buffer.concat(chunks);
 }

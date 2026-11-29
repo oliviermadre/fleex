@@ -16,8 +16,10 @@ import { refOf, SOURCE_COLORS, SOURCE_LABEL, SOURCE_TYPE_COLORS, sourceType } fr
 import { schedulerDock } from '../schedulerDock';
 import { BAR, bodyOf, CUT, DESK_COLOR, SCHEDULER_COLOR, KIND_LOOK, kindOf, MACHINE_ICONS, ROUND, SHOULDER, STACK, type Lamp, type Rect, type RunKind } from '../machineArt';
 import { portColor } from '../teleport';
+import { WEBHOOK_COLOR } from '../webhook';
 import { modelTag } from '../stationModel';
 import { tokenSprite, type TokenLook } from '../ticketToken';
+import { WEBHOOK_HELD_UP } from '../scene';
 import type { ArmView, ArmWay, BeltView, BridgeView, DockView, ExitView, LabelView, PortView, Placed, Quay, Scene, StationView, StatusView, ZoneView } from '../scene';
 import { DX, DY, exitStatus, humanCall, type AreaLabel, type AreaSpec, type FactoryLayout, type FactoryTicket, type MachineSpec, type SchedulerSpec, type StationSpec } from '../types';
 import type { ViewState } from '../renderer';
@@ -1224,9 +1226,10 @@ export class FleexSkin implements Skin {
    * in the dock) and DROPPED (what its rules left out over 24 h). What is let out waits at the quays of its arms.
    */
   protected dock(v: DockView, st: ViewState, pal: Palette): void {
+    if (v.hook) { this.webhookDock(v, v.hook, st, pal); return; }
     if (v.m.kind === 'scheduler') { this.schedulerDock(v, st, pal); return; }
     const ctx = this.ctx, { m } = v, { x, y, w, h } = m, z = this.cam.z, intake = m.kind === 'intake';
-    const col = m.kind === 'intake' ? SOURCE_COLORS[m.source] : DESK_COLOR;
+    const col = m.kind === 'intake' ? SOURCE_COLORS[m.source] : m.kind === 'webhook' ? WEBHOOK_COLOR : DESK_COLOR;
     rr(ctx, x + 0.06, y + 0.06, w - 0.12, h - 0.12, 0.22); ctx.fillStyle = pal.body; ctx.fill();
     ctx.strokeStyle = col; ctx.lineWidth = 0.05; ctx.stroke();
     const b = 0.6, bx = x + 0.24, by = y + 0.24;
@@ -1254,6 +1257,43 @@ export class FleexSkin implements Skin {
     }
     for (const p of v.held) this.ticket(p, st);
     if (v.more > 0) this.label(`+${v.more}`, x + w - 0.16, y + h - 0.6, 0.2, pal.text2, { align: 'right', mono: true, plate: 'rgba(9,9,11,0.84)' });
+    this.quays(v.quays, st, pal, false);
+  }
+
+  /**
+   * A webhook: a dock as a desk is, in violet, a hook on its badge, "WEBHOOK" over its name, RECEIVED and REFUSED over
+   * 24 hours (REFUSED in amber once one was), and what keeps calls out: NO KEY, PAUSED (the dock greyed and hatched),
+   * LOCAL (an address no tool elsewhere can reach).
+   */
+  protected webhookDock(v: DockView, hook: NonNullable<DockView['hook']>, st: ViewState, pal: Palette): void {
+    const ctx = this.ctx, { m } = v, { x, y, w, h } = m, z = this.cam.z, col = hook.paused ? pal.text3 : WEBHOOK_COLOR;
+    rr(ctx, x + 0.06, y + 0.06, w - 0.12, h - 0.12, 0.22); ctx.fillStyle = pal.body; ctx.fill();
+    ctx.strokeStyle = col; ctx.lineWidth = 0.05; ctx.stroke();
+    if (hook.paused) {
+      /* hatched, as something switched off */
+      ctx.save(); rr(ctx, x + 0.06, y + 0.06, w - 0.12, h - 0.12, 0.22); ctx.clip();
+      ctx.strokeStyle = mix(pal.text3, pal.body, 0.6); ctx.lineWidth = 0.04; ctx.beginPath();
+      for (let k = -h; k < w; k += 0.3) { ctx.moveTo(x + k, y + h); ctx.lineTo(x + k + h, y); }
+      ctx.stroke(); ctx.restore();
+    }
+    const b = 0.6, bx = x + 0.24, by = y + 0.24;
+    rr(ctx, bx, by, b, b, 0.14); ctx.fillStyle = mix(col, pal.body, 0.82); ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 0.03; ctx.stroke();
+    /* the hook: a shank, a curve and its point */
+    ctx.strokeStyle = col; ctx.lineWidth = 0.06; ctx.lineCap = 'round'; ctx.beginPath();
+    const cx = bx + b / 2, top = by + 0.12, r = 0.13, cy = by + b - 0.12 - r;
+    ctx.moveTo(cx + r, top); ctx.lineTo(cx + r, cy); ctx.arc(cx, cy, r, 0, Math.PI, false); ctx.lineTo(cx - r, cy - 0.08);
+    ctx.stroke(); ctx.beginPath(); ctx.arc(cx + r, top, 0.04, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill(); ctx.lineCap = 'butt';
+    if (z >= 7) this.label('WEBHOOK', bx + b + 0.16, by + 0.12, 0.17, col, { mono: true, weight: 700, min: 7, max: 10, fit: w - b - 0.6 });
+    this.label(m.name || 'Webhook', bx + b + 0.16, by + 0.42, 0.28, pal.text, { weight: 650, min: 9, max: 15, fit: w - b - 0.6 });
+    if (z >= 10) {
+      this.label(`RECEIVED ${hook.received}`, x + 0.26, y + h - 0.48, 0.16, hook.received ? pal.ok : pal.text3, { mono: true, weight: 700, min: 7, max: 10, fit: w - 0.4 });
+      this.label(`REFUSED ${hook.refused}`, x + 0.26, y + h - 0.26, 0.16, hook.refused ? pal.warn : pal.text3, { mono: true, weight: 700, min: 7, max: 10, fit: w - 0.4 });
+      /* what keeps calls out, then what keeps tickets in, one a line under the name: the counters have the bottom to themselves */
+      const badges = [hook.paused && ['PAUSED', pal.text2], hook.noKey && ['NO KEY', pal.danger], hook.local && ['LOCAL', pal.warn], z >= 14 && v.noArm && ['no arm takes from it', pal.danger]].filter(Boolean) as [string, string][];
+      badges.forEach(([text, c], i) => this.label(text, bx + b + 0.16, by + 0.78 + i * 0.24, 0.15, c, { mono: true, weight: 700, min: 7, max: 10, fit: w - b - 0.5 }));
+    }
+    for (const p of v.held) this.ticket(p, st);
+    if (v.more > 0) this.label(`+${v.more}`, x + w - 0.16, y + h - WEBHOOK_HELD_UP - 0.08, 0.2, pal.text2, { align: 'right', mono: true, plate: 'rgba(9,9,11,0.84)' });
     this.quays(v.quays, st, pal, false);
   }
 
@@ -1597,7 +1637,7 @@ export class FleexSkin implements Skin {
       if (m.kind === 'label' || m.kind === 'area') continue;
       const hot = lens && (m.kind === 'station' || m.kind === 'zone') ? heat(m.id) : null;
       c.globalAlpha = lens && !hot ? 0.45 : 1;
-      c.fillStyle = hot ?? (lens ? pal.edge : m.kind === 'belt' && m.fast ? pal.fast : m.kind === 'belt' || m.kind === 'bridge' ? pal.edge : m.kind === 'arm' ? armColor(m, { plain: pal.text2, sorts: pal.text2 }) : m.kind === 'exit' ? (exitStatus(m) === 'cancelled' ? pal.text3 : pal.ok) : m.kind === 'zone' ? (m.inbound ? pal.accent : pal.text3) : m.kind === 'teleporter' ? portColor(m, (id) => scene.machine(id) ?? undefined) : m.kind === 'desk' ? DESK_COLOR : m.kind === 'intake' ? SOURCE_COLORS[m.source] : m.kind === 'scheduler' ? SCHEDULER_COLOR : m.exec === 'human_gate' ? pal.warn : kindOf(m) ? mix(KIND_LOOK[kindOf(m)!].hue, pal.body, 0.35) : pal.text2);
+      c.fillStyle = hot ?? (lens ? pal.edge : m.kind === 'belt' && m.fast ? pal.fast : m.kind === 'belt' || m.kind === 'bridge' ? pal.edge : m.kind === 'arm' ? armColor(m, { plain: pal.text2, sorts: pal.text2 }) : m.kind === 'exit' ? (exitStatus(m) === 'cancelled' ? pal.text3 : pal.ok) : m.kind === 'zone' ? (m.inbound ? pal.accent : pal.text3) : m.kind === 'teleporter' ? portColor(m, (id) => scene.machine(id) ?? undefined) : m.kind === 'desk' ? DESK_COLOR : m.kind === 'webhook' ? WEBHOOK_COLOR : m.kind === 'intake' ? SOURCE_COLORS[m.source] : m.kind === 'scheduler' ? SCHEDULER_COLOR : m.exec === 'human_gate' ? pal.warn : kindOf(m) ? mix(KIND_LOOK[kindOf(m)!].hue, pal.body, 0.35) : pal.text2);
       c.fillRect(ox + m.x * s, oy + m.y * s, Math.max(1, m.w * s), Math.max(1, m.h * s));
     }
     c.globalAlpha = 1;

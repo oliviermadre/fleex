@@ -2,7 +2,7 @@ import { API_URL } from '../lib/constants';
 import { toast } from '../lib/toast';
 import type { ItemSource } from './items';
 import type { ItemFields } from './types';
-import type { SchedulerRun, SchedulerSchedule } from './types';
+import type { SchedulerRun, SchedulerSchedule, WebhookCalls } from './types';
 import type { ArchivedItem, ExitLog, FactoryLayout, FactoryRun, FactorySettings, FactorySnapshot, FactoryStats, Target } from './types';
 
 async function call<T>(path: string, init?: RequestInit, quiet = false): Promise<T> {
@@ -47,6 +47,10 @@ export const factoryApi = {
   /** Whether the mailbox the Gmail intakes read can be read: gogcli installed, Gmail authorized. */
   mailStatus: (refresh = false) => call<MailStatus>(`/mail/status${refresh ? '?refresh=1' : ''}`, undefined, true),
   /** Pull a Gmail intake now: how many messages it saw, and what became of them. */
+  /** A new key for a webhook, told whole this once; the old one stops working at once. */
+  webhookKey: (machineId: string) => post<{ key: string; prefix: string; createdAt: string }>(`/webhooks/${encodeURIComponent(machineId)}/key`),
+  revokeWebhookKey: (machineId: string) => call<{ revoked: true }>(`/webhooks/${encodeURIComponent(machineId)}/key`, { method: 'DELETE' }),
+  webhookCalls: (machineId: string) => call<WebhookCalls>(`/webhooks/${encodeURIComponent(machineId)}/calls`, undefined, true),
   pullIntake: (machineId: string) => post<PullResult & { snapshot: FactorySnapshot }>(`/intakes/${machineId}/pull`),
   /** The whole of an item's latest message: its text, and its HTML part for a mail. */
   itemBody: (itemId: string) => call<{ text: string; html: string | null; kept: boolean }>(`/items/${itemId}/body`, undefined, true),

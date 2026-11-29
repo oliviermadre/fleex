@@ -18,6 +18,7 @@ import { FactoryPopup } from './FactoryPopup';
 import { FactoryMachineConsole } from './FactoryMachineConsole';
 import { FactoryGantryConsole } from './FactoryGantryConsole';
 import { FactorySchedulerPopup } from './FactorySchedulerPopup';
+import { FactoryWebhookPopup } from './FactoryWebhookPopup';
 import { isConsole } from './stationConsole';
 import { TicketGlyphs, TicketToken } from './FactoryTicketMeta';
 import { since, span } from './format';
@@ -635,6 +636,9 @@ export function FactoryMachinePopup({ machineId, view, onClose, onPatch, onRemov
   }
   if (m.kind === 'belt' && m.set !== undefined) {
     return <FactoryGantryConsole key={m.id} m={m as BeltSpec & { set: SetOp[] }} view={view} onClose={onClose} onPatch={(p) => onPatch(m.id, p)} onRemove={() => onRemove(m.id)} />;
+  }
+  if (m.kind === 'webhook') {
+    return <FactoryWebhookPopup key={m.id} m={m} view={view} onClose={onClose} onPatch={(p) => onPatch(m.id, p)} onRemove={() => onRemove(m.id)} onOpenTicket={onOpenTicket} onOpenMachine={onOpenMachine} />;
   }
   /* what is left here: the machines with settings only, and a status station (lot B of the console) */
   const box = m.kind === 'station';

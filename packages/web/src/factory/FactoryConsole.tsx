@@ -64,6 +64,7 @@ function machineSub(m: MachineSpec, view: FactoryView, boardName: (id: string) =
   if (m.kind === 'intake') return `${m.name || 'Intake'} · ${m.source} items come in here, leave once quiet for ${m.quietSec ?? 120} s${(m.rules?.length ?? 0) + (m.drop?.length ?? 0) ? `, ${(m.rules?.length ?? 0) + (m.drop?.length ?? 0)} rule(s)` : ''}`;
   if (m.kind === 'scheduler') return `Scheduler · ${m.persona || 'no persona yet'} proposes one ticket per run${m.on ? '' : ' · switched off'}`;
   if (m.kind === 'desk') { const d = m.defaults ?? {}, with_ = [d.type, d.priority].filter(Boolean).join(', '); return `Desk · tickets are born here${with_ ? `, ${with_}` : ''}; New ticket opens the form`; }
+  if (m.kind === 'webhook') return `Webhook · tickets come in at /hooks/factory/${m.identifier}${m.off ? '; paused' : ''}`;
   if (m.kind === 'teleporter') {
     if (m.role === 'arrival') return 'Arrival · receives from its departures only, one ticket at a time; an arm takes it out';
     const to = arrivalOf(m, (id) => view.machine(id));
