@@ -128,7 +128,7 @@ const runRow = (id: string, executionId: string | null, status: FactoryRun['stat
 const runsAre = (rows: FactoryRun[]) => vi.mocked(factoryApi.runs).mockResolvedValue(rows);
 const running = (runId: string) => ({ ...ticket('dev', 'running'), runId });
 const streamShows = async (id: string) => waitFor(() => expect(screen.getByTestId('stream').getAttribute('data-execution-id')).toBe(id));
-/* the card stays visibility:hidden until the floor places it, so the tabs have no accessible name in jsdom: match their text */
+/* match the tabs by their text: their content (a count, a dot) is part of it */
 const tab = (name: RegExp) => { const t = screen.getAllByRole('tab', { hidden: true }).find((b) => name.test(b.textContent ?? '')); if (!t) throw new Error(`no tab ${name}`); return t; };
 
 describe('<FactoryPeek/> Thread · Run', () => {

@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AgentExecution, TicketComment } from '@fleex/shared';
 import { Button } from '../components/ui/Button';
 import { Spinner } from '../components/ui/Spinner';
@@ -18,6 +18,7 @@ import { complexityOf, priorityOf, TicketToken } from './FactoryTicketMeta';
 import { NEED_LABEL, needKind } from './needs';
 import { useTicketRuns } from './useTicketRuns';
 import { FactoryPeekRun, RunDot } from './FactoryPeekRun';
+import { peekDock } from './peekDock';
 import type { StationExec } from './types';
 
 const REFRESH_MS = 3000;
@@ -34,24 +35,8 @@ function Bubble({ c }: { c: TicketComment }) {
   );
 }
 
-/** Put a card beside what it is about (`r`, in the floor's pixels): to its right, else its left, clear of the list of what needs someone. */
-export function placeBeside(node: HTMLElement | null, r: { x: number; y: number; w: number; h: number }, at: { current: string }): void {
-  const host = node?.parentElement;
-  if (!node || !host) return;
-  const w = node.offsetWidth, h = node.offsetHeight, clear = 290;      // the list of what needs someone, on the left
-  const left = r.x + r.w + 12 + w <= host.clientWidth - 8 ? r.x + r.w + 12 : r.x - 12 - w >= clear ? r.x - 12 - w : Math.max(clear, host.clientWidth - w - 8);
-  const top = Math.max(8, Math.min(r.y, host.clientHeight - h - 8));
-  const next = `translate(${Math.round(Math.max(8, left))}px, ${Math.round(top)}px)`;
-  if (next !== at.current) { at.current = next; node.style.transform = next; node.style.visibility = 'visible'; }
-}
-
-export interface PeekHandle {
-  /** Where the ticket's machine (or the ticket itself) is on the floor, in the floor's own pixels: the card sits beside it. */
-  place(r: { x: number; y: number; w: number; h: number }): void;
-}
-
 /**
- * A ticket's thread, beside its machine, at the first click: enough to read what an agent asks or what a gate has
+ * A ticket's thread, docked on the right of the floor (`peekDock`), at the first click: enough to read what an agent asks or what a gate has
  * to decide on, without opening the ticket. The whole conversation scrolls; what was last delivered is listed on top.
  * What the ticket waits for is done from here: a decision with its optional reason, an answer, another run.
  *
@@ -62,7 +47,7 @@ export interface PeekHandle {
  * The thread carries the ticket's runs among its messages, as the Work stream does: a run card sits where the run
  * started. A click on one shows its log in the Run tab; a run no station started (no Run tab for it) pops out.
  */
-export const FactoryPeek = forwardRef<PeekHandle, { ticketId: string; onOpen: () => void; onClose: () => void; onPopOut?: (executionId: string, title: string) => void }>(function FactoryPeek({ ticketId, onOpen, onClose, onPopOut }, ref) {
+export function FactoryPeek({ ticketId, onOpen, onClose, onPopOut, hudHidden = false }: { ticketId: string; onOpen: () => void; onClose: () => void; onPopOut?: (executionId: string, title: string) => void; hudHidden?: boolean }) {
   const store = useFactoryStore();
   const ft = store.snapshot?.tickets.find((t) => t.ticketId === ticketId) ?? null;
   const machine = ft && store.layout ? store.layout.machines.find((m) => m.id === ft.machineId) ?? null : null;
@@ -79,9 +64,7 @@ export const FactoryPeek = forwardRef<PeekHandle, { ticketId: string; onOpen: ()
   const [busy, setBusy] = useState(false);
   const { deliverables } = useTicketDeliverables(ticketId);
   const openDeliverable = useUIStore((s) => s.openDeliverableOverlay);
-  const el = useRef<HTMLDivElement>(null), thread = useRef<HTMLDivElement>(null), seen = useRef(-1), at = useRef('');
-
-  useImperativeHandle(ref, () => ({ place: (r) => placeBeside(el.current, r, at) }), []);
+  const thread = useRef<HTMLDivElement>(null), seen = useRef(-1);
 
   const load = useCallback(async () => {
     /* the runs come with the messages, so a run card's state follows the run; without them the thread still shows */
@@ -126,9 +109,8 @@ export const FactoryPeek = forwardRef<PeekHandle, { ticketId: string; onOpen: ()
   const latest = [...deliverables].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 4);
 
   return (
-    <div ref={el} role="dialog" aria-label={`Ticket ${info?.displayId ?? ''}`} style={{ visibility: 'hidden' }}
-      className={cn('absolute left-0 top-0 z-[6] flex w-[380px] max-w-[calc(100%-16px)] flex-col rounded-xl border border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)] shadow-2xl',
-        view === 'run' ? 'h-[min(560px,calc(100%-16px))]' : 'max-h-[min(480px,calc(100%-16px))]')}>
+    <div role="dialog" aria-label={`Ticket ${info?.displayId ?? ''}`} style={peekDock(hudHidden)}
+      className="absolute z-[6] flex flex-col rounded-xl border border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)] shadow-2xl">
       <div className="flex flex-none items-center gap-2.5 border-b border-[var(--theme-border)] px-2.5 py-2">
         <TicketToken info={info ? { ...info, favorite: false } : null} size={26} />
         <div className="min-w-0 flex-1">
@@ -195,4 +177,4 @@ export const FactoryPeek = forwardRef<PeekHandle, { ticketId: string; onOpen: ()
       </div>
     </div>
   );
-});
+}
