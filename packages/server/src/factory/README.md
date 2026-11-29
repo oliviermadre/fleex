@@ -95,6 +95,38 @@ Work view. It was picked on `docs/factory/intake.html` (I1 for its look, N3 for 
   move, an arm, a belt): `canTake` is false for it, and `transfer` is the only way in.
 - Being born at a desk sets nothing on the ticket: its status is the form's (`doing`), its fields what was chosen.
 
+## Webhooks: a desk fed over HTTP
+
+A **webhook** (`kind: 'webhook'`, Build › Place › Webhook, #843) is a desk another tool calls: each
+`POST /hooks/factory/<identifier>` that carries its key creates a real ticket (`CreateTicketUseCase`), handed over on
+the webhook as a desk's is, and the first arm that wants it takes it out. `webhooks.ts` is all of it; the popup is
+`FactoryWebhookPopup.tsx`.
+
+- **The address.** `identifier` is a slug (`[a-z0-9]` words joined by dashes, 64 at most), unique among the webhooks
+  of the floor: `normaliseLayout` refuses a layout with two, and gives one sent without (the CLI) its name's, suffixed.
+  A paste or an import suffixes it too. The page builds the URL on its own origin and says LOCAL on the loop-back.
+- **The key.** One per machine, `fx_wh_` + 32 hex, shown whole once (in the popup's state only), kept as its SHA-256
+  (`factory_webhook_keys`), compared in constant time. Regenerating replaces it in one write; revoking deletes it. It
+  is not a PAT: it opens nothing under `/api`, and no Fleex session or PAT opens a webhook.
+- **The route** sits outside the auth middleware (`/hooks/` beside `/auth/` and `/health`): the key is checked in every
+  mode, before the body is read (the route takes the raw stream; `bodyLimit` would refuse a large body before the key).
+  Checks, the first that fails answers: Factory off 503, unknown identifier 404 (logged nowhere), no key or wrong key
+  401, paused or board gone 503, more than 60 authenticated calls in a rolling minute 429 (in memory: it starts over
+  with the server), over 64 KB 413, not JSON 415, not an object or a field wrong 422, a known `external_id` 200.
+- **What it creates.** On the machine's board (never the caller's), in `backlog`, type and priority from the call or the
+  machine, the caller's tags but `source:*` and `webhook:*`, plus `source:webhook` and `webhook:<identifier>`; an `url`
+  ends the description (`Source: <url>`). Its creation is the webhook's (`actorType: 'agent'`, `Webhook · <name>`). A
+  ticket created whose hand-over fails still answers 201, and goes to Inbound.
+- **Idempotence.** `factory_webhook_tickets` reserves `(machine_id, external_id)` before the ticket is created (the
+  unique key decides between two calls at once), then points it at the ticket. A ticket deleted since frees it.
+- **The log and the counters.** `factory_webhook_calls`: the last 50 calls of the last 7 days, never a body;
+  refusals of the same code and reason within a minute are one line (`repeat`). `factory_webhook_stats`: received and
+  refused hour by hour, for RECEIVED / REFUSED over 24 h on the dock (the snapshot's `webhooks`, with `hasKey`).
+- **Pause** is a station's switch (`off`, `POST …/machines/:id/power`). The emergency stop does not stop calls: the
+  ticket waits on the dock.
+- Nothing of it is in the layout but the spec: an exported floor carries no key, and an imported webhook comes with
+  `imported` set (its popup says to make a key; the first key made takes it off).
+
 
 ## Items, and the intakes they come in by
 
@@ -922,10 +954,11 @@ Left for later: the emergency stop and the limits, a station's switch, the line 
 
 ## What it touches
 
-Everything lives here, in `packages/web/src/factory/`, and in seven tables created by migrations `045_factory`
+Everything lives here, in `packages/web/src/factory/`, and in eleven tables created by migrations `045_factory`
 (`factory_floors`, `factory_tickets`, `factory_runs`), `047_factory_items` (`factory_items`),
 `048_factory_item_runs` (`factory_item_runs`), `050_factory_intake_pulls` (`factory_intake_pulls`) and
-`051_factory_item_bodies` (`factory_item_bodies`);
+`051_factory_item_bodies` (`factory_item_bodies`), `052_factory_webhooks` (`factory_webhook_keys`, `factory_webhook_calls`,
+`factory_webhook_stats`, `factory_webhook_tickets`);
 `049_factory_item_fields` adds `fields` to `factory_items`. No existing table is altered: a ticket is "handed over" when it
 has a row in `factory_tickets`.
 
@@ -963,7 +996,10 @@ database. With the flag off nothing is read at all, not even the floor. What doe
 
 | File | What |
 |---|---|
-| `infrastructure/migrations/index.ts` | registers `045_factory` to `051_factory_item_bodies` (046, an index on `factory_runs`, among them) |
+| `infrastructure/migrations/index.ts` | registers `045_factory` to `052_factory_webhooks` (046, an index on `factory_runs`, among them) |
+| `infrastructure/http/auth-middleware.ts` | `/hooks/` skips the middleware: a webhook checks its own key, in every auth mode |
+| `infrastructure/container.ts` | gives the module `webhookStore` (the factory store) and `createTicket` |
+| web: `vite.config.ts` | proxies `/hooks` in dev, so the address the popup shows answers |
 | `infrastructure/google/gog-mail.source.ts`, `google-calendar.client.ts` | the gogcli adapter of `MailSourcePort`; the agenda's client shares its gog runner and error mapping with it (`defaultGogRunner`, `gogFailure`, `parseJson`) |
 | shared `types/routine.ts`, `application/use-cases/execute-agent.ts` | `RunSubject.heading`: the first line of a run with no ticket ("Factory item from Slack"); unset, it stays "Routine run" |
 | `infrastructure/adapters/storage-factory.ts` | `factoryStore` per driver |
