@@ -1,19 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AgentExecution, TicketComment } from '@fleex/shared';
+import { TICKET_STATUS_LABELS, type AgentExecution, type TicketComment, type TicketType } from '@fleex/shared';
 import { Button } from '../components/ui/Button';
 import { Spinner } from '../components/ui/Spinner';
 import { MarkdownRenderer } from '../components/scratchpad/MarkdownRenderer';
 import { PriorityIndicator } from '../components/tickets/PriorityIndicator';
 import { ComplexityBadge } from '../components/tickets/ComplexityBadge';
+import { TicketTypeBadge } from '../components/tickets/TicketTypeBadge';
+import { PrBadgeGroup } from '../components/ui/PrBadgeGroup';
+import { ExternalLinkIcon } from '../components/sidebar/icons';
+import { DeliverableCard } from '../components/work/task/DeliverableCard';
 import { Composer } from '../components/work/task/Composer';
 import { RunCard } from '../components/work/task/RunCard';
 import { buildStream } from '../components/work/selectors';
 import { useTicketDeliverables } from '../components/work/panel/useTicketDeliverables';
-import { useUIStore } from '../stores/uiStore';
 import * as api from '../services/api';
 import { cn } from '../lib/cn';
+import { parseGithubPrRef, type LinkedPr } from '../lib/prRef';
 import { useFactoryStore } from './factoryStore';
-import { FactoryTicketWhy } from './FactoryTicketWhy';
 import { complexityOf, priorityOf, TicketToken } from './FactoryTicketMeta';
 import { NEED_LABEL, needKind } from './needs';
 import { useTicketRuns } from './useTicketRuns';
@@ -37,7 +40,9 @@ function Bubble({ c }: { c: TicketComment }) {
 
 /**
  * A ticket's thread, docked on the right of the floor (`peekDock`), at the first click: enough to read what an agent asks or what a gate has
- * to decide on, without opening the ticket. The whole conversation scrolls; what was last delivered is listed on top.
+ * to decide on, without opening the ticket. On top, what matters about the ticket: its type, status, priority and
+ * complexity, and its pull requests as the chips every Fleex view shows. The whole conversation scrolls, with the
+ * deliverables where they were produced.
  * What the ticket waits for is done from here: a decision with its optional reason, an answer, another run.
  *
  * Once a station has run the ticket, a Thread · Run switch shows that run's log in the card too. A ticket a station
@@ -63,7 +68,6 @@ export function FactoryPeek({ ticketId, onOpen, onClose, onPopOut, hudHidden = f
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const { deliverables } = useTicketDeliverables(ticketId);
-  const openDeliverable = useUIStore((s) => s.openDeliverableOverlay);
   const thread = useRef<HTMLDivElement>(null), seen = useRef(-1);
 
   const load = useCallback(async () => {
@@ -72,7 +76,7 @@ export function FactoryPeek({ ticketId, onOpen, onClose, onPopOut, hudHidden = f
     if (c.status === 'fulfilled') setComments(c.value);   // else the API helper already raised a toast
     if (e.status === 'fulfilled') setExecutions(e.value);
   }, [ticketId]);
-  const stream = useMemo(() => (comments ? buildStream(comments, [], executions) : null), [comments, executions]);
+  const stream = useMemo(() => (comments ? buildStream(comments, [], executions, deliverables) : null), [comments, executions, deliverables]);
   useEffect(() => { setComments(null); setExecutions([]); setDraft(''); setReason(''); seen.current = -1; void load(); const id = window.setInterval(() => { if (!document.hidden) void load(); }, REFRESH_MS); return () => window.clearInterval(id); }, [load]);
   /* it opens on the end of the thread and follows what is added; scrolled up, it stays where it was put */
   useEffect(() => { const n = thread.current; if (n && stream && stream.length !== seen.current) { seen.current = stream.length; n.scrollTop = n.scrollHeight; } }, [stream]);
@@ -106,23 +110,18 @@ export function FactoryPeek({ ticketId, onOpen, onClose, onPopOut, hudHidden = f
     if (e.key !== 'Escape' || e.defaultPrevented || !(field instanceof HTMLTextAreaElement)) return;
     e.preventDefault(); if (field.value) field.blur(); else onClose();
   };
-  const latest = [...deliverables].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 4);
+  const prs = (info?.links?.prs ?? []).flatMap((ref): LinkedPr[] => { const p = parseGithubPrRef(ref); return p ? [{ ...p, title: ref }] : []; });
 
   return (
     <div role="dialog" aria-label={`Ticket ${info?.displayId ?? ''}`} style={peekDock(hudHidden)}
-      className="absolute z-[9] flex flex-col rounded-xl border border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)] shadow-2xl">
-      <div className="flex flex-none items-center gap-2.5 border-b border-[var(--theme-border)] px-2.5 py-2">
+      className="absolute z-[9] flex flex-col rounded-xl border border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)] text-[var(--theme-text-primary)] shadow-2xl">
+      <div className="flex flex-none flex-wrap items-start gap-x-2.5 gap-y-1 border-b border-[var(--theme-border)] px-2.5 py-2">
         <TicketToken info={info ? { ...info, favorite: false } : null} size={26} />
         <div className="min-w-0 flex-1">
           <b className="block truncate text-[13px] text-[var(--theme-text-primary)]">{info?.title ?? ticketId}</b>
-          {switchable ? (
-            <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-[var(--theme-text-muted)]">
-              <span className="min-w-0 truncate"><span className="font-mono">#{info?.displayId ?? '?'}</span> · {where}</span>
-              <PriorityIndicator priority={priorityOf(info)} /><ComplexityBadge complexity={complexityOf(info)} />
-            </span>
-          ) : <span className="block truncate text-[11px] text-[var(--theme-text-muted)]"><span className="font-mono">#{info?.displayId ?? '?'}</span> · {where}</span>}
+          <span className="block truncate text-[11px] text-[var(--theme-text-muted)]"><span className="font-mono">#{info?.displayId ?? '?'}</span> · {where}</span>
         </div>
-        {switchable ? (
+        {switchable && (
           <div role="tablist" aria-label="Thread or run" className="flex flex-none gap-0.5 rounded-md bg-[var(--theme-bg-overlay)] p-0.5">
             {(['thread', 'run'] as const).map((k) => (
               <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setTab(k)}
@@ -131,27 +130,30 @@ export function FactoryPeek({ ticketId, onOpen, onClose, onPopOut, hudHidden = f
               </button>
             ))}
           </div>
-        ) : <><PriorityIndicator priority={priorityOf(info)} /><ComplexityBadge complexity={complexityOf(info)} /></>}
+        )}
+        <button type="button" onClick={onOpen} aria-label="Open the ticket" title="Open the whole ticket (also a double-click; Enter on the floor talks to it)"
+          className="flex h-6 w-6 flex-none items-center justify-center rounded-md text-[var(--theme-text-muted)] hover:bg-[var(--theme-bg-overlay)] hover:text-[var(--theme-text-primary)]">
+          <ExternalLinkIcon size={14} />
+        </button>
+        {/* full width under the token: the tabs leave the title column too narrow for two PR chips side by side */}
+        {info && (
+          <div className="flex min-w-0 basis-full flex-wrap items-center gap-x-2 gap-y-1 pl-[36px] text-[11px]" aria-label="Ticket context">
+            <TicketTypeBadge type={info.type as TicketType} />
+            <span className="text-[var(--theme-text-secondary)]">{TICKET_STATUS_LABELS[info.status] ?? info.status}</span>
+            <PriorityIndicator priority={priorityOf(info)} /><ComplexityBadge complexity={complexityOf(info)} />
+            {prs.length > 0 && <PrBadgeGroup prs={prs} density="card" />}
+          </div>
+        )}
       </div>
       {view === 'run' && <FactoryPeekRun runs={runs} shown={shown} next={next} onPick={setPick} onOpen={onOpen} onPopOut={onPopOut && ((id, title) => { onPopOut(id, title); onClose(); })} />}
       {/* the thread stays mounted behind the Run tab: its scroll, its comments and a draft survive a look at the log */}
       <div className={view === 'run' ? 'hidden' : 'contents'}>
-      {store.layout && <FactoryTicketWhy t={ft} layout={store.layout} serverTime={store.snapshot?.serverTime} />}
-      {latest.length > 0 && (
-        <div className="flex flex-none gap-1.5 overflow-x-auto border-b border-[var(--theme-border)] px-2.5 py-1.5 [scrollbar-width:none]" aria-label="Latest deliverables">
-          {latest.map((d) => (
-            <button key={d.id} type="button" onClick={() => openDeliverable(d)} title={d.title}
-              className="flex h-6 max-w-[190px] flex-none items-center gap-1.5 rounded-md border border-l-2 border-[var(--theme-border)] border-l-[var(--theme-accent)] px-2 text-[11px] hover:bg-[var(--theme-bg-overlay)]">
-              <span className="text-[var(--theme-text-muted)]">{d.type}</span><span className="truncate text-[var(--theme-text-primary)]">{d.title}</span>
-            </button>
-          ))}
-        </div>
-      )}
       <div ref={thread} className="flex min-h-[72px] flex-1 flex-col gap-2 overflow-y-auto p-2.5">
         {stream === null ? <div className="flex justify-center py-4"><Spinner /></div>
           : stream.length === 0 ? <div className="py-4 text-center text-xs text-[var(--theme-text-muted)]">No message on this ticket yet.</div>
           : stream.map((entry) => entry.kind === 'run' ? <RunCard key={`r-${entry.execution.id}`} execution={entry.execution} onOpen={openRun} />
-            : entry.kind === 'comment' ? <Bubble key={entry.comment.id} c={entry.comment} /> : null)}
+            : entry.kind === 'comment' ? <Bubble key={entry.comment.id} c={entry.comment} />
+            : entry.kind === 'deliverable' ? <DeliverableCard key={`d-${entry.deliverable.id}`} deliverable={entry.deliverable} /> : null)}
       </div>
       <div className="flex flex-none flex-wrap items-center gap-1.5 border-t border-[var(--theme-border)] p-2">
         {gate ? (
@@ -172,7 +174,6 @@ export function FactoryPeek({ ticketId, onOpen, onClose, onPopOut, hudHidden = f
             {ft.phase === 'failed' && <Button size="sm" disabled={busy} onClick={() => run(() => store.putBack(ticketId))}>Run again</Button>}
           </>
         )}
-        <Button size="sm" variant={gate ? 'ghost' : 'primary'} className="ml-auto" onClick={onOpen} title="The whole ticket (also a double-click; Enter on the floor talks to it)">Open</Button>
       </div>
       </div>
     </div>

@@ -25,7 +25,8 @@ vi.mock('./factoryApi', async (original) => {
 });
 /* the real stream loads and subscribes through the event store: here it only says which execution it shows */
 vi.mock('../components/main-panel/AgentEventStream', () => ({ AgentEventStream: ({ executionId }: { executionId: string }) => <div data-testid="stream" data-execution-id={executionId} /> }));
-vi.mock('../components/work/panel/useTicketDeliverables', () => ({ useTicketDeliverables: () => ({ deliverables: [], loading: false, removeDeliverable: () => {} }) }));
+const deliverables = vi.hoisted(() => ({ list: [] as unknown[] }));
+vi.mock('../components/work/panel/useTicketDeliverables', () => ({ useTicketDeliverables: () => ({ deliverables: deliverables.list, loading: false, removeDeliverable: () => {} }) }));
 vi.mock('../hooks/useExecConfig', () => ({ useExecConfig: () => ({ cycleMode: () => {}, setExecutionMode: () => {} }) }));
 vi.mock('../stores/panelStore', () => ({ usePanelStore: (pick: (s: unknown) => unknown) => pick({ loadPanels: async () => {}, panels: [] }) }));
 vi.mock('../stores/skillStore', () => ({ useSkillStore: (pick: (s: unknown) => unknown) => pick({ loadSkills: async () => {}, skills: [] }) }));
@@ -51,7 +52,7 @@ const paste = (field: HTMLElement, file: File) => fireEvent.paste(field, { clipb
 const shot = () => new File(['png'], 'shot.png', { type: 'image/png' });
 
 afterEach(() => { cleanup(); });
-beforeEach(() => { vi.clearAllMocks(); vi.mocked(factoryApi.runs).mockResolvedValue([]); });
+beforeEach(() => { vi.clearAllMocks(); deliverables.list = []; vi.mocked(factoryApi.runs).mockResolvedValue([]); });
 
 describe('<FactoryPeek/> reply', () => {
   it('posts a several-line markdown answer with a pasted screenshot, then empties the field', async () => {
@@ -286,5 +287,44 @@ describe('<FactoryPeek/> runs in the thread', () => {
     fireEvent.click(await screen.findByTitle('Open execution log'));
     expect(on.onPopOut).toHaveBeenCalledWith('e9', 'opus · execution log');
     expect(on.onClose).toHaveBeenCalled();
+  });
+});
+
+describe('<FactoryPeek/> what it shows', () => {
+  it('shows the ticket context and its PRs as chips, not the arms of its departure', () => {
+    const t = ticket('dev', 'question');
+    t.info = { ...t.info!, repos: ['acme/app'], links: { prs: ['acme/app#386', 'acme/app#12'], issues: 0, slack: 0 } };
+    seed(t);
+    open();
+    const ctx = screen.getByLabelText('Ticket context');
+    expect(ctx.textContent).toContain('Build');
+    expect(ctx.textContent).toContain('Doing');
+    expect(screen.getByText('app#12').closest('a')?.getAttribute('href')).toBe('https://github.com/acme/app/pull/12');
+    expect(screen.getByText('app#386')).toBeTruthy();
+    expect(screen.queryByText('Repository')).toBeNull();
+    expect(screen.queryByText(/NO ARM/)).toBeNull();
+  });
+
+  it('opens the ticket from the icon in the header; there is no Open button at the bottom', () => {
+    seed(ticket('dev', 'question'));
+    const on = open();
+    expect(screen.queryByRole('button', { name: 'Open' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open the ticket' }));
+    expect(on.onOpen).toHaveBeenCalled();
+  });
+
+  it('puts a deliverable in the thread where it was produced', async () => {
+    vi.mocked(api.fetchTicketComments).mockResolvedValue([
+      { id: 'c1', ticketId: 't1', authorType: 'user', authorName: 'Me', body: 'first', createdAt: '2026-11-15T09:00:00.000Z' },
+      { id: 'c2', ticketId: 't1', authorType: 'user', authorName: 'Me', body: 'second', createdAt: '2026-11-15T09:20:00.000Z' },
+    ] as TicketComment[]);
+    deliverables.list = [{ id: 'd1', ticketId: 't1', type: 'report', title: 'The review', createdAt: '2026-11-15T09:10:00.000Z', updatedAt: '2026-11-15T09:10:00.000Z' }];
+    seed(ticket('dev', 'question'));
+    open();
+    const card = await screen.findByText('The review');
+    const first = screen.getByText('first'), second = screen.getByText('second');
+    expect(first.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByLabelText('Latest deliverables')).toBeNull();
   });
 });
