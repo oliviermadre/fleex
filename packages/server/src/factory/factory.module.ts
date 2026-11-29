@@ -94,6 +94,7 @@ export class FactoryModule {
   readonly puller: IntakePuller;
   /** The Schedulers' clock and runs; null when this server cannot create their tickets. */
   readonly scheduler: SchedulerService | null;
+  private readonly schedulerStore: SchedulerStorePort | null;
   readonly mail: MailSourcePort | null;
 
   /**
@@ -210,9 +211,16 @@ export class FactoryModule {
     this.mail = deps.mail ?? null;
     this.puller = new IntakePuller({ engine: this.engine, mail: this.mail, logger: deps.logger });
     const schedulerStore = deps.schedulerStore ?? (isSchedulerStore(deps.store) ? deps.store : null);
+    this.schedulerStore = schedulerStore;
     const createTicket = deps.createTicket;
     this.scheduler = schedulerStore && createTicket ? new SchedulerService({
       engine: this.engine, store: schedulerStore, logger: deps.logger,
+      executionCosts: async (ids) => {
+        const out = new Map<string, number | null>();
+        if (!deps.agentEventStore.getExecutionsByIds) return out;
+        for (const e of await deps.agentEventStore.getExecutionsByIds(ids)) out.set(e.id, e.costUsd ?? null);
+        return out;
+      },
       floorId: () => this.engine.snapshot().floor.id,
       runAgent: (run, started) => runner.runAgent(run, started),
       cancelExecution: (executionId) => deps.executeAgent.cancelExecution(executionId),
@@ -351,11 +359,13 @@ export class FactoryModule {
       const batch = await Promise.all(ticketIds.slice(i, i + 8).map((id) => this.deps.agentEventStore.getExecutionsByTicket(id).catch(() => [])));
       for (const list of batch) for (const e of list) executions.push({ id: e.id, ticketId: e.ticketId, startedAt: e.startedAt, costUsd: e.costUsd ?? null });
     }
-    const itemExecutions = [...new Set(itemRuns.map((r) => r.executionId).filter((id): id is string => !!id))];
-    if (itemExecutions.length && this.deps.agentEventStore.getExecutionsByIds) {
-      for (const e of await this.deps.agentEventStore.getExecutionsByIds(itemExecutions).catch(() => [])) executions.push({ id: e.id, ticketId: e.ticketId, startedAt: e.startedAt, costUsd: e.costUsd ?? null });
+    /* a Scheduler's runs have no ticket either: priced by execution, as items are */
+    const schedulerRuns = this.schedulerStore ? await this.schedulerStore.listSchedulerRunsSince(floor.id, since) : [];
+    const byId = [...new Set([...itemRuns, ...schedulerRuns].map((r) => r.executionId).filter((id): id is string => !!id))];
+    if (byId.length && this.deps.agentEventStore.getExecutionsByIds) {
+      for (const e of await this.deps.agentEventStore.getExecutionsByIds(byId).catch(() => [])) executions.push({ id: e.id, ticketId: e.ticketId, startedAt: e.startedAt, costUsd: e.costUsd ?? null });
     }
-    return computeStats({ runs, executions, layout: floor.layout, since, until, days, exitItems });
+    return computeStats({ runs, executions, layout: floor.layout, since, until, days, exitItems, schedulerRuns });
   }
 
 

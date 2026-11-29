@@ -208,12 +208,31 @@ describe('Scheduler state and history (migration 052)', () => {
     expect((await store.listSchedulerStates('default'))[0]!.nextRunAt).toBe('2026-12-01T03:00:00.000Z');
   });
 
+  it('writes failures and the pause without ever putting back a slot: a stale instance cannot make a slot run twice', async () => {
+    await store.claimSchedulerSlot(state('2026-11-30T03:00:00.000Z'), null);
+    /* instance A takes the 04:00 slot */
+    expect(await store.claimSchedulerSlot(state('2026-12-01T03:00:00.000Z'), '2026-11-30T03:00:00.000Z')).toBe(true);
+    /* instance B, whose cache still says 04:00 today, counts a failure */
+    await store.saveSchedulerStatus({ ...state('2026-11-30T03:00:00.000Z'), consecutiveFailures: 3, pausedAt: NOW, pausedReason: 'boom' });
+    expect(await store.getSchedulerState('pm')).toMatchObject({ nextRunAt: '2026-12-01T03:00:00.000Z', consecutiveFailures: 3, pausedAt: NOW, pausedReason: 'boom' });
+    /* so B's claim on the slot already run fails */
+    expect(await store.claimSchedulerSlot(state('2026-12-01T03:00:00.000Z'), '2026-11-30T03:00:00.000Z')).toBe(false);
+    /* a Scheduler with no row yet gets one */
+    await store.saveSchedulerStatus({ ...state(null), machineId: 'other', consecutiveFailures: 1 });
+    expect(await store.getSchedulerState('other')).toMatchObject({ nextRunAt: null, consecutiveFailures: 1 });
+    expect(await store.getSchedulerState('nope')).toBeNull();
+  });
+
   it('keeps the history the latest first, and fails the runs left running', async () => {
     const run = (id: string, startedAt: string, outcome: 'running' | 'ticket') => ({ id, floorId: 'default', machineId: 'pm', trigger: 'run_now' as const, outcome, dueAt: null, startedAt, finishedAt: null, ticketId: null, reason: null, executionId: null, deliverableId: null });
     await store.saveSchedulerRun(run('a', '2026-11-29T10:00:00.000Z', 'ticket'));
     await store.saveSchedulerRun(run('b', '2026-11-29T11:00:00.000Z', 'running'));
     expect((await store.listSchedulerRuns('pm', 10)).map((r) => r.id)).toEqual(['b', 'a']);
-    expect(await store.interruptSchedulerRuns(NOW, 'restart')).toBe(1);
+    await store.saveSchedulerRun({ ...run('c', '2026-11-29T11:30:00.000Z', 'running'), floorId: 'other-floor', machineId: 'pm2' });
+    expect(await store.interruptSchedulerRuns('default', NOW, 'restart')).toBe(1);
+    /* another floor's run in flight is its own instance's business */
+    expect((await store.listSchedulerRuns('pm2', 1))[0]).toMatchObject({ outcome: 'running' });
+    expect((await store.listSchedulerRunsSince('default', '2026-11-29T10:30:00.000Z')).map((r) => r.id)).toEqual(['b']);
     expect((await store.listSchedulerRuns('pm', 1))[0]).toMatchObject({ id: 'b', outcome: 'failed', reason: 'restart' });
     expect((await store.listSchedulerRuns('pm', 10, '2026-11-29T11:00:00.000Z')).map((r) => r.id)).toEqual(['a']);
   });

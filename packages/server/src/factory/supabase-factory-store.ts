@@ -194,9 +194,25 @@ export class SupabaseFactoryStore implements FactoryStorePort, SchedulerStorePor
     return (data as SchedulerStateDbRow[]).map(schedulerStateFromRow);
   }
 
-  async saveSchedulerState(r: SchedulerStateRow): Promise<void> {
-    const { error } = await this.conn.client.from('factory_scheduler_states').upsert(schedulerStateToRow(r), { onConflict: 'machine_id' });
-    if (error) this.fail('saveSchedulerState', error.message);
+  async getSchedulerState(machineId: string): Promise<SchedulerStateRow | null> {
+    const { data, error } = await this.conn.client.from('factory_scheduler_states').select('*').eq('machine_id', machineId).maybeSingle();
+    if (error) this.fail('getSchedulerState', error.message);
+    return data ? schedulerStateFromRow(data as SchedulerStateDbRow) : null;
+  }
+
+  async saveSchedulerStatus(r: SchedulerStateRow): Promise<void> {
+    /* never `next_run_at` on a row that exists: only the claim moves it. An upsert would write every column, so: update, else insert */
+    const row = schedulerStateToRow(r);
+    const status = { consecutive_failures: row.consecutive_failures, paused_at: row.paused_at, paused_reason: row.paused_reason, updated_at: row.updated_at };
+    const updated = await this.conn.client.from('factory_scheduler_states').update(status).eq('machine_id', row.machine_id).select('machine_id');
+    if (updated.error) this.fail('saveSchedulerStatus', updated.error.message);
+    if ((updated.data as unknown[] | null)?.length) return;
+    const inserted = await this.conn.client.from('factory_scheduler_states').upsert(row, { onConflict: 'machine_id', ignoreDuplicates: true }).select('machine_id');
+    if (inserted.error) this.fail('saveSchedulerStatus', inserted.error.message);
+    if ((inserted.data as unknown[] | null)?.length) return;
+    /* another instance created it in between */
+    const again = await this.conn.client.from('factory_scheduler_states').update(status).eq('machine_id', row.machine_id);
+    if (again.error) this.fail('saveSchedulerStatus', again.error.message);
   }
 
   async claimSchedulerSlot(r: SchedulerStateRow, expected: string | null): Promise<boolean> {
@@ -224,8 +240,19 @@ export class SupabaseFactoryStore implements FactoryStorePort, SchedulerStorePor
     return (data as SchedulerRunDbRow[]).map(schedulerRunFromRow);
   }
 
-  async interruptSchedulerRuns(nowIso: string, reason: string): Promise<number> {
-    const { data, error } = await this.conn.client.from('factory_scheduler_runs').update({ outcome: 'failed', finished_at: nowIso, reason }).eq('outcome', 'running').select('id');
+  async listSchedulerRunsSince(floorId: string, sinceIso: string): Promise<SchedulerRunRow[]> {
+    const out: SchedulerRunRow[] = [];
+    /* paged: PostgREST caps a read at 1000 rows, silently */
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await this.conn.client.from('factory_scheduler_runs').select('*').eq('floor_id', floorId).gte('started_at', sinceIso).order('started_at').range(from, from + 999);
+      if (error) this.fail('listSchedulerRunsSince', error.message);
+      out.push(...(data as SchedulerRunDbRow[]).map(schedulerRunFromRow));
+      if ((data as unknown[]).length < 1000) return out;
+    }
+  }
+
+  async interruptSchedulerRuns(floorId: string, nowIso: string, reason: string): Promise<number> {
+    const { data, error } = await this.conn.client.from('factory_scheduler_runs').update({ outcome: 'failed', finished_at: nowIso, reason }).eq('floor_id', floorId).eq('outcome', 'running').select('id');
     if (error) this.fail('interruptSchedulerRuns', error.message);
     return (data as unknown[]).length;
   }

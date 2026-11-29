@@ -548,19 +548,31 @@ export class FactoryEngine {
     else if (m.spec.kind === 'arm') { if (m.item) { t.machineId = null; t.s.phase = 'loose'; this.dirty.add(t.ticketId); } else { m.item = t; m.armState = 'carry'; m.armP = t.s.p; } }
   }
 
-  /** Replace the layout. Tickets standing on a machine that disappears are left on the floor where it stood. */
+  /**
+   * Replace the layout. Tickets standing on a machine that disappears are left on the floor where it stood, except those
+   * waiting on a Scheduler's dock: they were never routed, so they go to Inbound (RG-20).
+   */
   async setLayout(input: FactoryLayout): Promise<void> {
     const layout = normaliseLayout(input);
+    const schedulersBefore = new Set(this.machines.filter((m) => m.spec.kind === 'scheduler').map((m) => m.spec.id));
     this.floor = { ...this.floor, layout, updatedAt: new Date(this.now()).toISOString() };
     this.build(layout);
+    const toInbound: Ticket[] = [];
     for (const t of this.tickets.values()) {
       const m = t.machineId ? this.byId.get(t.machineId) : null;
+      if (!m && t.machineId && schedulersBefore.has(t.machineId)) { toInbound.push(t); continue; }
       if (m && t.s.phase === 'running' && m.spec.kind !== 'station') { t.s.phase = 'loose'; t.machineId = null; this.dirty.add(t.ticketId); continue; }
       if (m && (m.spec.kind === 'station' || m.spec.kind === 'zone' || m.spec.kind === 'desk' || m.spec.kind === 'intake' || m.spec.kind === 'scheduler')) { t.s.x = m.spec.x; t.s.y = m.spec.y; continue; }
       if (!m && t.machineId) this.dirty.add(t.ticketId);
       this.attach(t);
     }
     await this.deps.store.saveFloor(this.floor);
+    if (toInbound.length) {
+      /* in two steps: `this.byId` is rebuilt while the Inbound zone is created */
+      const inboundId = await this.ensureInbound();
+      const inbound = this.byId.get(inboundId)!;
+      for (const t of toInbound) { t.machineId = null; this.accept(inbound, t); t.s.outcome = ''; }
+    }
     await this.flush();
   }
 
@@ -983,11 +995,13 @@ export class FactoryEngine {
    * Room for one more run, as a Scheduler asks before it starts one (its runs count in the floor's limits as a station's
    * do): null when there is, otherwise why not, in a few words.
    */
-  roomForRun(opts: { hourly?: boolean } = {}): { reason: 'halted' | 'hour' | 'concurrent'; text: string } | null {
+  roomForRun(opts: { hourly?: boolean } = {}): { reason: 'halted' | 'hour' | 'concurrent'; text: string; limit: number; used: number } | null {
     const s = this.floor.settings;
-    if (s.halted) return { reason: 'halted', text: 'Factory halted' };
-    if (opts.hourly !== false && this.runsLastHour() >= s.maxRunsPerHour) return { reason: 'hour', text: `Floor limit: ${s.maxRunsPerHour} runs an hour` };
-    if (this.runningCount() >= s.maxConcurrentRuns) return { reason: 'concurrent', text: `Floor limit: ${s.maxConcurrentRuns} runs at once` };
+    if (s.halted) return { reason: 'halted', text: 'Factory halted', limit: 0, used: 0 };
+    const hour = this.runsLastHour();
+    if (opts.hourly !== false && hour >= s.maxRunsPerHour) return { reason: 'hour', text: `Floor limit: ${s.maxRunsPerHour} runs an hour`, limit: s.maxRunsPerHour, used: hour };
+    const running = this.runningCount();
+    if (running >= s.maxConcurrentRuns) return { reason: 'concurrent', text: `Floor limit: ${s.maxConcurrentRuns} runs at once`, limit: s.maxConcurrentRuns, used: running };
     return null;
   }
   /** A run that is no station's (a Scheduler's) starts, or ends: it counts in the floor's limits while it runs. */

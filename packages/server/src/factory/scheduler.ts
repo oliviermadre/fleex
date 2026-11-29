@@ -6,7 +6,8 @@
  * first arm that wants it takes it into the floor's flow (`FactoryEngine.transfer`, as at a desk).
  *
  * The clock is the routines' (`routine-schedule.ts`: cron in an IANA zone, the same parser) and so is the multi-instance
- * lock: a slot is taken by the instance whose compare-and-set moves `next_run_at` on (`claimSchedulerSlot`). Slots are
+ * lock: a slot is taken by the instance whose compare-and-set moves `next_run_at` on (`claimSchedulerSlot`), and nothing
+ * else ever writes `next_run_at`: failures and the pause are written apart (`saveSchedulerStatus`). Slots are
  * never replayed; after the server was off, only the last missed slot runs, once, if it is under 12 hours old.
  *
  * A Scheduler knows nothing of what became of its tickets. Its runs count in the floor's limits as a station's do.
@@ -126,6 +127,9 @@ export function schedulerBrief(spec: SchedulerSpec, at: Date): string {
   ].filter((l, i, all) => l || all[i - 1]).join('\n');
 }
 
+/** A line of the history as the page reads it: with what the run's agent execution cost, when it is known. */
+export type SchedulerHistoryRow = SchedulerRunRow & { costUsd: number | null };
+
 export interface SchedulerView {
   /** Next slot, null when off, paused or not set up. */
   nextRunAt: string | null;
@@ -142,6 +146,8 @@ interface Running { row: SchedulerRunRow; executionId: string | null; cancelled:
 
 export interface SchedulerServiceDeps {
   engine: Pick<FactoryEngine, 'schedulers' | 'roomForRun' | 'outsideRunStarted' | 'outsideRunEnded' | 'transfer'> & { readonly halted: boolean };
+  /** What the agent executions cost, by id (an unknown one is left out). Without it the history shows no cost. */
+  executionCosts?(executionIds: string[]): Promise<Map<string, number | null>>;
   store: SchedulerStorePort;
   floorId: () => string;
   runAgent(run: Parameters<import('./station-runner.js').StationRunner['runAgent']>[0], onExecutionStarted: (executionId: string) => void): Promise<AgentRunResult>;
@@ -180,7 +186,7 @@ export class SchedulerService {
 
   private async load(): Promise<void> {
     const nowIso = this.iso();
-    await this.deps.store.interruptSchedulerRuns(nowIso, 'Run interrupted by a server restart');
+    await this.deps.store.interruptSchedulerRuns(this.deps.floorId(), nowIso, 'Run interrupted by a server restart');
     for (const s of await this.deps.store.listSchedulerStates(this.deps.floorId())) this.states.set(s.machineId, s);
     for (const spec of this.deps.engine.schedulers()) {
       this.recent.set(spec.id, await this.deps.store.listSchedulerRuns(spec.id, RECENT));
@@ -213,15 +219,15 @@ export class SchedulerService {
   private async tickOne(spec: SchedulerSpec): Promise<void> {
     const now = this.now(), state = this.state(spec.id), armed = this.armedFor(spec);
     if (!armed) {
-      /* off or not set up: no slot (RG-02) */
-      if (state.nextRunAt !== null) await this.saveState({ ...state, nextRunAt: null });
+      /* off or not set up: no slot (RG-02). Through the claim, as every move of `next_run_at` */
+      if (state.nextRunAt !== null) await this.claim(spec.id, state.nextRunAt, null);
       return;
     }
     /* a new schedule or time zone counts from now */
     const key = `${JSON.stringify(spec.schedule)}|${spec.timezone}`;
     if (!state.nextRunAt || (this.keys.has(spec.id) && this.keys.get(spec.id) !== key)) {
       this.keys.set(spec.id, key);
-      await this.saveState({ ...state, nextRunAt: this.nextAfter(spec, now) }); return;
+      await this.claim(spec.id, state.nextRunAt, this.nextAfter(spec, now)); return;
     }
     this.keys.set(spec.id, key);
     const due = Date.parse(state.nextRunAt);
@@ -245,10 +251,16 @@ export class SchedulerService {
     if (won) this.states.set(machineId, row);
     else {
       /* another instance took it: read where it stands now */
-      const fresh = (await this.deps.store.listSchedulerStates(this.deps.floorId())).find((s) => s.machineId === machineId);
-      if (fresh) this.states.set(machineId, fresh);
+      await this.fresh(machineId);
     }
     return won;
+  }
+
+  /** Read a Scheduler's state again from the storage another instance may have written to, and keep it. */
+  private async fresh(machineId: string): Promise<SchedulerStateRow> {
+    const row = await this.deps.store.getSchedulerState(machineId);
+    if (row) this.states.set(machineId, row);
+    return this.state(machineId);
   }
 
   /** A slot came (or is caught up): run it, or write why it is skipped (RG-03). */
@@ -302,29 +314,29 @@ export class SchedulerService {
     const room = this.deps.engine.roomForRun();
     if (room) {
       const mine = this.runsOf(machineId).length;
-      throw new FactoryError(room.reason === 'concurrent' ? `Run now refused. ${room.text} (${mine} from this Scheduler, ${this.othersRunning(room.text, mine)}). Nothing was queued.` : `Run now refused. ${room.text}. Nothing was queued.`);
+      throw new FactoryError(room.reason === 'concurrent' ? `Run now refused. ${room.text} (${mine} from this Scheduler, ${Math.max(0, room.used - mine)} from other stations). Nothing was queued.` : `Run now refused. ${room.text}. Nothing was queued.`);
     }
     return this.startRun(spec, 'run_now', null);
-  }
-
-  private othersRunning(text: string, mine: number): string {
-    const n = Number(/(\d+)/.exec(text)?.[1] ?? 0);
-    return `${Math.max(0, n - mine)} from other stations`;
   }
 
   /** Resume (RG-16): the failures go back to 0 and the pause is lifted. Nothing runs; the switch stays as it was. */
   async resume(machineId: string): Promise<void> {
     await this.init();
     this.spec(machineId);
-    const st = this.state(machineId);
-    await this.saveState({ ...st, consecutiveFailures: 0, pausedAt: null, pausedReason: null });
+    const st = await this.fresh(machineId);
+    await this.saveStatus({ ...st, consecutiveFailures: 0, pausedAt: null, pausedReason: null });
     this.deps.changed?.();
   }
 
-  /** A Scheduler's history, the latest first (50 at a time). */
-  async history(machineId: string, limit = 50, beforeIso?: string): Promise<SchedulerRunRow[]> {
+  /** A Scheduler's history, the latest first (50 at a time), each run with what its agent execution cost (CA-18). */
+  async history(machineId: string, limit = 50, beforeIso?: string): Promise<SchedulerHistoryRow[]> {
     await this.init();
-    return this.deps.store.listSchedulerRuns(machineId, Math.max(1, Math.min(200, limit)), beforeIso);
+    const rows = await this.deps.store.listSchedulerRuns(machineId, Math.max(1, Math.min(200, limit)), beforeIso);
+    const ids = [...new Set(rows.map((r) => r.executionId).filter((id): id is string => !!id))];
+    const costs = ids.length && this.deps.executionCosts
+      ? await this.deps.executionCosts(ids).catch((err) => { this.deps.logger.warn('Factory: could not price Scheduler runs', { error: String(err) }); return new Map<string, number | null>(); })
+      : new Map<string, number | null>();
+    return rows.map((r) => ({ ...r, costUsd: r.executionId ? costs.get(r.executionId) ?? null : null }));
   }
 
   // ---------- a run ----------
@@ -410,7 +422,7 @@ export class SchedulerService {
     await this.deps.store.saveSchedulerRun(row).catch(() => undefined);
     const when = new Intl.DateTimeFormat('en-GB', { timeZone: spec.timezone || 'UTC', weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(Date.parse(row.dueAt ?? row.startedAt)));
     const how = row.trigger === 'run_now' ? 'Run now' : row.trigger === 'catch_up' ? 'Catch-up' : 'Scheduled';
-    const origin = `**Proposed by ${name}, run of ${when} (${how})**\n\nCreated by the Factory from the agent's answer.${row.deliverableId ? ` Deliverable of the run: \`${row.deliverableId}\`.` : ''}`;
+    const origin = `**Proposed by ${name}, run of ${when} (${how})**\n\nCreated by the Factory from the agent's answer.${row.deliverableId ? ` The run also produced a deliverable: open it from the History tab of ${name}, on the floor.` : ''}`;
     await this.deps.writeOrigin(created.id, author, origin).catch((err) => this.deps.logger.warn('Factory: could not write a ticket\'s origin', { ticketId: created.id, error: String(err) }));
     /* born on the dock; a Scheduler removed meanwhile: in Inbound */
     const here = this.deps.engine.schedulers().some((s) => s.id === spec.id);
@@ -419,14 +431,14 @@ export class SchedulerService {
 
   /** Failures in a row, in the order runs end (RG-15); at 3 the Scheduler pauses. */
   private async countOutcome(spec: SchedulerSpec, row: SchedulerRunRow): Promise<void> {
-    const st = this.state(spec.id);
+    if (row.outcome !== 'failed' && row.outcome !== 'ticket' && row.outcome !== 'nothing') return;
+    /* counted from the storage: another instance may have counted, paused or resumed since this one last read */
+    const st = await this.fresh(spec.id).catch(() => this.state(spec.id));
     if (row.outcome === 'failed') {
       const n = st.consecutiveFailures + 1;
       const pause = n >= MAX_FAILURES && !st.pausedAt;
-      await this.saveState({ ...st, consecutiveFailures: n, ...(pause ? { pausedAt: this.iso(), pausedReason: row.reason } : {}) });
-    } else if (row.outcome === 'ticket' || row.outcome === 'nothing') {
-      if (st.consecutiveFailures) await this.saveState({ ...st, consecutiveFailures: 0 });
-    }
+      await this.saveStatus({ ...st, consecutiveFailures: n, ...(pause ? { pausedAt: this.iso(), pausedReason: row.reason } : {}) });
+    } else if (st.consecutiveFailures) await this.saveStatus({ ...st, consecutiveFailures: 0 });
   }
 
   private cancel(r: Running, why: string): void {
@@ -446,10 +458,11 @@ export class SchedulerService {
     return this.states.get(machineId) ?? { machineId, floorId: this.deps.floorId(), nextRunAt: null, consecutiveFailures: 0, pausedAt: null, pausedReason: null, updatedAt: this.iso() };
   }
 
-  private async saveState(row: SchedulerStateRow): Promise<void> {
+  /** Write the failures in a row and the pause; never `next_run_at`, which only the claim moves. */
+  private async saveStatus(row: SchedulerStateRow): Promise<void> {
     const next = { ...row, updatedAt: this.iso() };
     this.states.set(row.machineId, next);
-    await this.deps.store.saveSchedulerState(next);
+    await this.deps.store.saveSchedulerStatus(next);
   }
 
   private async record(machineId: string, r: Pick<SchedulerRunRow, 'trigger' | 'outcome' | 'dueAt' | 'reason'>): Promise<void> {

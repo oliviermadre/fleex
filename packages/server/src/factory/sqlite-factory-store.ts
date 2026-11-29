@@ -243,11 +243,17 @@ export class SqliteFactoryStore implements FactoryStorePort, SchedulerStorePort 
     return (this.conn.db.prepare('SELECT * FROM factory_scheduler_states WHERE floor_id = ?').all(floorId) as SchedulerStateDbRow[]).map(schedulerStateFromRow);
   }
 
-  async saveSchedulerState(r: SchedulerStateRow): Promise<void> {
+  async getSchedulerState(machineId: string): Promise<SchedulerStateRow | null> {
+    const row = this.conn.db.prepare('SELECT * FROM factory_scheduler_states WHERE machine_id = ?').get(machineId) as SchedulerStateDbRow | undefined;
+    return row ? schedulerStateFromRow(row) : null;
+  }
+
+  async saveSchedulerStatus(r: SchedulerStateRow): Promise<void> {
+    /* never `next_run_at` on a row that exists: only the claim moves it */
     this.conn.db.prepare(`
       INSERT INTO factory_scheduler_states (machine_id, floor_id, next_run_at, consecutive_failures, paused_at, paused_reason, updated_at)
       VALUES (@machine_id, @floor_id, @next_run_at, @consecutive_failures, @paused_at, @paused_reason, @updated_at)
-      ON CONFLICT(machine_id) DO UPDATE SET floor_id = excluded.floor_id, next_run_at = excluded.next_run_at, consecutive_failures = excluded.consecutive_failures,
+      ON CONFLICT(machine_id) DO UPDATE SET consecutive_failures = excluded.consecutive_failures,
         paused_at = excluded.paused_at, paused_reason = excluded.paused_reason, updated_at = excluded.updated_at
     `).run(schedulerStateToRow(r) as unknown as Record<string, unknown>);
   }
@@ -281,7 +287,11 @@ export class SqliteFactoryStore implements FactoryStorePort, SchedulerStorePort 
     return (rows as SchedulerRunDbRow[]).map(schedulerRunFromRow);
   }
 
-  async interruptSchedulerRuns(nowIso: string, reason: string): Promise<number> {
-    return (this.conn.db.prepare("UPDATE factory_scheduler_runs SET outcome = 'failed', finished_at = ?, reason = ? WHERE outcome = 'running' RETURNING id").all(nowIso, reason) as unknown[]).length;
+  async listSchedulerRunsSince(floorId: string, sinceIso: string): Promise<SchedulerRunRow[]> {
+    return (this.conn.db.prepare('SELECT * FROM factory_scheduler_runs WHERE floor_id = ? AND started_at >= ? ORDER BY started_at').all(floorId, sinceIso) as SchedulerRunDbRow[]).map(schedulerRunFromRow);
+  }
+
+  async interruptSchedulerRuns(floorId: string, nowIso: string, reason: string): Promise<number> {
+    return (this.conn.db.prepare("UPDATE factory_scheduler_runs SET outcome = 'failed', finished_at = ?, reason = ? WHERE floor_id = ? AND outcome = 'running' RETURNING id").all(nowIso, reason, floorId) as unknown[]).length;
   }
 }

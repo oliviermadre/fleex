@@ -39,7 +39,12 @@ class MemoryStore implements FactoryStorePort, SchedulerStorePort {
   async countRunsSince() { return 0; }
   async interruptRunningRuns() { return []; }
   async listSchedulerStates() { return [...this.states.values()].map((s) => structuredClone(s)); }
-  async saveSchedulerState(r: SchedulerStateRow) { this.states.set(r.machineId, structuredClone(r)); }
+  async getSchedulerState(machineId: string) { return structuredClone(this.states.get(machineId) ?? null); }
+  /* as the real stores: never `nextRunAt` on a row that exists */
+  async saveSchedulerStatus(r: SchedulerStateRow) {
+    const was = this.states.get(r.machineId);
+    this.states.set(r.machineId, was ? { ...was, consecutiveFailures: r.consecutiveFailures, pausedAt: r.pausedAt, pausedReason: r.pausedReason, updatedAt: r.updatedAt } : structuredClone(r));
+  }
   async claimSchedulerSlot(r: SchedulerStateRow, expected: string | null) {
     const was = this.states.get(r.machineId);
     if (!was) { this.states.set(r.machineId, structuredClone(r)); return true; }
@@ -51,9 +56,10 @@ class MemoryStore implements FactoryStorePort, SchedulerStorePort {
   async listSchedulerRuns(machineId: string, limit: number) {
     return [...this.runs.values()].filter((r) => r.machineId === machineId).sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, limit).map((r) => structuredClone(r));
   }
-  async interruptSchedulerRuns(nowIso: string, reason: string) {
+  async listSchedulerRunsSince(floorId: string, sinceIso: string) { return [...this.runs.values()].filter((r) => r.floorId === floorId && r.startedAt >= sinceIso).map((r) => structuredClone(r)); }
+  async interruptSchedulerRuns(floorId: string, nowIso: string, reason: string) {
     let n = 0;
-    for (const r of this.runs.values()) if (r.outcome === 'running') { r.outcome = 'failed'; r.finishedAt = nowIso; r.reason = reason; n++; }
+    for (const r of this.runs.values()) if (r.floorId === floorId && r.outcome === 'running') { r.outcome = 'failed'; r.finishedAt = nowIso; r.reason = reason; n++; }
     return n;
   }
 }
@@ -82,7 +88,7 @@ let agents: { brief: string; resolve: (r: AgentRunResult) => void; started: (id:
 const answer = (fields: Record<string, unknown>): AgentRunResult => ({ status: 'completed', fields, executionId: 'exec', error: null, reply: null, deliverableId: null });
 const view = (id = 'pm'): SchedulerView => (engine.snapshot().schedulers as Record<string, SchedulerView>)[id]!;
 
-async function boot(machines: MachineSpec[] = [SCHED, ARM, ZONE], settings?: { maxRunsPerHour?: number; maxConcurrentRuns?: number }, opts: { timeoutMs?: number } = {}): Promise<void> {
+async function boot(machines: MachineSpec[] = [SCHED, ARM, ZONE], settings?: { maxRunsPerHour?: number; maxConcurrentRuns?: number }, opts: { timeoutMs?: number; costs?: Record<string, number | null> } = {}): Promise<void> {
   engine = new FactoryEngine({
     store, now: () => clock, logger: { warn: () => {}, info: () => {} }, timing: { armSwing: 0.2, stationRestMs: 0, teleportRestMs: 0 },
     loadTicket: async (id) => infos.get(id) ?? null, setStatus: async () => {},
@@ -102,6 +108,7 @@ async function boot(machines: MachineSpec[] = [SCHED, ARM, ZONE], settings?: { m
     },
     writeOrigin: async (ticketId, _author, body) => { origins.push([ticketId, body]); },
     cancelExecution: async (id) => { cancelled.push(id); },
+    ...(opts.costs ? { executionCosts: async (ids: string[]) => new Map(ids.filter((id) => id in opts.costs!).map((id) => [id, opts.costs![id]!])) } : {}),
   });
   engine.schedulerViews = () => svc.views() as unknown as Record<string, unknown>;
   await svc.init();
@@ -285,6 +292,33 @@ describe('Scheduler runs', () => {
     expect(view().last).toMatchObject({ outcome: 'skipped', reason: 'Factory halted' });
   });
 
+  it('sends the tickets waiting on a removed Scheduler\'s dock to Inbound: they were never routed (CA-24, RG-20)', async () => {
+    await boot([SCHED, ZONE]);   // no arm: its tickets wait on the dock
+    await svc.runNow('pm');
+    agents[0]!.resolve(answer({ ticket: { title: 'Waits', description: 'd' } }));
+    await settle();
+    expect(engine.snapshot().tickets.find((t) => t.ticketId === 't1')!.machineId).toBe('pm');
+    await engine.setLayout({ w: 10, h: 5, machines: [ZONE] });
+    const inbound = engine.snapshot().floor.layout.machines.find((m) => m.kind === 'zone' && (m as { inbound?: boolean }).inbound)!;
+    expect(inbound).toBeDefined();
+    expect(engine.snapshot().tickets.find((t) => t.ticketId === 't1')!.machineId).toBe(inbound.id);
+  });
+
+  it('shows in its history what each run cost, from its agent execution (CA-18)', async () => {
+    await boot(undefined, undefined, { costs: { 'exec-1': 0.42 } });
+    await svc.runNow('pm');
+    agents[0]!.started('exec-1');
+    agents[0]!.resolve({ ...answer({ reason: 'Nothing tonight' }), executionId: 'exec-1' });
+    await settle();
+    clock = Date.parse('2026-11-30T03:00:10Z');
+    await boot([{ ...SCHED, on: false }, ARM, ZONE], { maxRunsPerHour: 0 });
+    await svc.runNow('pm').catch(() => undefined);
+    const rows = await svc.history('pm');
+    expect(rows.map((r) => [r.outcome, r.costUsd])).toEqual([['nothing', null]]);   // this instance has no pricing
+    await boot(undefined, undefined, { costs: { 'exec-1': 0.42 } });
+    expect((await svc.history('pm')).map((r) => [r.outcome, r.executionId, r.costUsd])).toEqual([['nothing', 'exec-1', 0.42]]);
+  });
+
   it('stops the runs of a Scheduler removed: they create no ticket (CA-24)', async () => {
     await boot();
     await svc.runNow('pm');
@@ -295,6 +329,47 @@ describe('Scheduler runs', () => {
     agents[0]!.resolve(answer({ ticket: { title: 'x', description: 'd' } }));
     await settle();
     expect(created).toHaveLength(0);
+  });
+});
+
+describe('two instances on the same storage', () => {
+  it('never runs a slot twice when an instance whose cache is behind counts a failure (multi-instance)', async () => {
+    await boot([{ ...SCHED }, ARM, ZONE]);
+    const a = svc;
+    await boot([{ ...SCHED }, ARM, ZONE]);
+    const b = svc;
+    await a.tick(); await b.tick();
+    expect(store.states.get('pm')!.nextRunAt).toBe('2026-11-30T03:00:00.000Z');
+    /* A takes the 04:00 slot; B has not ticked since */
+    clock = Date.parse('2026-11-30T03:00:05Z');
+    await a.tick();
+    expect(agents).toHaveLength(1);
+    expect(store.states.get('pm')!.nextRunAt).toBe('2026-12-01T03:00:00.000Z');
+    /* a Run now on B fails: B writes the failure, and must not put the 04:00 slot back */
+    await b.runNow('pm');
+    agents[1]!.resolve({ status: 'failed', fields: {}, executionId: null, error: 'boom', reply: null, deliverableId: null });
+    await settle();
+    expect(store.states.get('pm')).toMatchObject({ nextRunAt: '2026-12-01T03:00:00.000Z', consecutiveFailures: 1 });
+    await b.tick();
+    expect(agents).toHaveLength(2);
+  });
+
+  it('counts failures from the storage: a pause set by one instance is not erased by the other', async () => {
+    await boot([{ ...SCHED, on: false }, ARM, ZONE]);
+    const a = svc;
+    await boot([{ ...SCHED, on: false }, ARM, ZONE]);
+    const b = svc;
+    /* B starts a run before A fails three times */
+    await b.runNow('pm');
+    for (let i = 0; i < 3; i++) {
+      await a.runNow('pm');
+      agents[i + 1]!.resolve({ status: 'failed', fields: {}, executionId: null, error: `fail ${i}`, reply: null, deliverableId: null });
+      await settle();
+    }
+    expect(store.states.get('pm')!.pausedAt).not.toBeNull();
+    agents[0]!.resolve({ status: 'failed', fields: {}, executionId: null, error: 'fail on B', reply: null, deliverableId: null });
+    await settle();
+    expect(store.states.get('pm')).toMatchObject({ consecutiveFailures: 4, pausedReason: 'fail 2' });
   });
 });
 

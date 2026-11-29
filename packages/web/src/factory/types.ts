@@ -98,6 +98,8 @@ export type SchedulerOutcome = 'running' | 'ticket' | 'nothing' | 'failed' | 'sk
 export interface SchedulerRun {
   id: string; machineId: string; trigger: SchedulerTrigger; outcome: SchedulerOutcome; dueAt: string | null; startedAt: string; finishedAt: string | null;
   ticketId: string | null; reason: string | null; executionId?: string | null; deliverableId?: string | null;
+  /** What the run's agent execution cost, in the history (null when unknown; absent in the snapshot). */
+  costUsd?: number | null;
 }
 /** Where a Scheduler stands, as the snapshot gives it (mirrors `SchedulerView` in the server's `factory/scheduler.ts`). */
 export interface SchedulerState {

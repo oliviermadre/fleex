@@ -53,7 +53,13 @@ export interface FactoryStorePort {
 /** Where the Factory's Schedulers keep their state and history (`scheduler.ts`): both factory stores implement it. */
 export interface SchedulerStorePort {
   listSchedulerStates(floorId: string): Promise<SchedulerStateRow[]>;
-  saveSchedulerState(row: SchedulerStateRow): Promise<void>;
+  getSchedulerState(machineId: string): Promise<SchedulerStateRow | null>;
+  /**
+   * Write a Scheduler's failures in a row and its pause, and nothing else: `next_run_at` is moved only by
+   * `claimSchedulerSlot`, so an instance whose cache is behind can never put back a slot another one already took.
+   * A Scheduler with no row yet is created with the row given.
+   */
+  saveSchedulerStatus(row: SchedulerStateRow): Promise<void>;
   /**
    * Take a slot: move `next_run_at` from `expected` to `next`, only if it is still `expected`. True for the one instance
    * that moved it; another one sharing the storage sees false and runs nothing. A Scheduler with no row yet is created.
@@ -62,6 +68,8 @@ export interface SchedulerStorePort {
   saveSchedulerRun(row: SchedulerRunRow): Promise<void>;
   /** A Scheduler's history, the latest first; with `beforeIso`, older than that. */
   listSchedulerRuns(machineId: string, limit: number, beforeIso?: string): Promise<SchedulerRunRow[]>;
-  /** After a restart no Scheduler run is in flight any more: the ones left `running` become failures. Returns how many. */
-  interruptSchedulerRuns(nowIso: string, reason: string): Promise<number>;
+  /** The runs of a floor's Schedulers started since `sinceIso` (what the stats count). */
+  listSchedulerRunsSince(floorId: string, sinceIso: string): Promise<SchedulerRunRow[]>;
+  /** After a restart no Scheduler run of this floor is in flight any more: the ones left `running` become failures. Returns how many. */
+  interruptSchedulerRuns(floorId: string, nowIso: string, reason: string): Promise<number>;
 }

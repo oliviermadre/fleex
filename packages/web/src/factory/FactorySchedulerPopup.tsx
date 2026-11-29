@@ -8,6 +8,8 @@ import { ModelSelect } from '../components/agents/ModelSelect';
 import { useAgentPersonaStore } from '../stores/agentPersonaStore';
 import { useTicketStore } from '../stores/ticketStore';
 import { useSettingsStore } from '../stores/settingsStore';
+import { useUIStore } from '../stores/uiStore';
+import * as api from '../services/api';
 import { cn } from '../lib/cn';
 import { toast } from '../lib/toast';
 import { factoryApi } from './factoryApi';
@@ -19,6 +21,7 @@ import { armTag } from './armRules';
 import { CommitInput } from './FactoryMachinePopup';
 import { hhmm, outcomeWord, schedulerDock, TRIGGER_LABEL } from './schedulerDock';
 import { SCHEDULER_COLOR } from './machineArt';
+import { money } from './format';
 import type { FactoryView } from './renderer';
 import type { ArmSpec, MachineSpec, SchedulerRun, SchedulerSchedule, SchedulerSpec, SchedulerState } from './types';
 
@@ -234,6 +237,9 @@ function SchedulerHistory({ m, onOpenTicket, onRunNow, canRun }: { m: SchedulerS
   const [more, setMore] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const tickets = useFactoryStore((s) => s.snapshot?.tickets);
+  const openDeliverable = useUIStore((s) => s.openDeliverableOverlay);
+  /* a run's deliverable has no ticket: read by its id, as a station's visit to an item opens its own */
+  const showDeliverable = async (id: string) => { try { openDeliverable(await api.fetchDeliverable(id)); } catch { /* the API helper raised a toast */ } };
   const last = useFactoryStore((s) => s.snapshot?.schedulers?.[m.id]?.last?.id ?? '');
   const running = useFactoryStore((s) => s.snapshot?.schedulers?.[m.id]?.running.length ?? 0);
   useEffect(() => {
@@ -258,7 +264,7 @@ function SchedulerHistory({ m, onOpenTicket, onRunNow, canRun }: { m: SchedulerS
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
       <table className="w-full text-left text-xs">
-        <thead className="text-[var(--theme-text-muted)]"><tr><th className="py-1">When</th><th>Trigger</th><th>Outcome</th><th>Ticket</th><th>Duration</th></tr></thead>
+        <thead className="text-[var(--theme-text-muted)]"><tr><th className="py-1">When</th><th>Trigger</th><th>Outcome</th><th>Ticket</th><th>Duration</th><th className="text-right">Cost</th></tr></thead>
         <tbody>
           {rows.map((r) => {
             const info = r.ticketId ? titleOf(r.ticketId) : null;
@@ -271,13 +277,14 @@ function SchedulerHistory({ m, onOpenTicket, onRunNow, canRun }: { m: SchedulerS
                   <td className={r.outcome === 'failed' ? 'text-[var(--theme-danger)]' : r.outcome === 'skipped' || r.outcome === 'missed' ? 'text-[var(--theme-warning)]' : ''}>{outcomeWord(r, tz).toLowerCase().replace(/^./, (c) => c.toUpperCase())}</td>
                   <td>{r.ticketId ? <button type="button" className="hover:underline" onClick={(e) => { e.stopPropagation(); onOpenTicket(r.ticketId!); }}>{info ? `#${info.displayId} ${info.title}` : 'Open the ticket'}</button> : '—'}</td>
                   <td className="font-mono">{dur == null ? '—' : `${Math.floor(dur / 60)}:${String(dur % 60).padStart(2, '0')}`}</td>
+                  <td className="text-right font-mono">{r.costUsd == null ? '—' : money(r.costUsd)}</td>
                 </tr>
                 {open === r.id && (
-                  <tr><td colSpan={5} className="pb-2 text-[var(--theme-text-secondary)]">
+                  <tr><td colSpan={6} className="pb-2 text-[var(--theme-text-secondary)]">
                     {r.outcome === 'ticket' && <>The Factory created the ticket from the agent's answer.{r.reason ? ` ${r.reason}.` : ''}</>}
                     {r.outcome === 'nothing' && <>Agent's reason: “{r.reason}”</>}
                     {(r.outcome === 'failed' || r.outcome === 'skipped' || r.outcome === 'missed') && <>{r.reason}</>}
-                    {r.deliverableId && <> · Deliverable <span className="font-mono">{r.deliverableId.slice(0, 8)}</span></>}
+                    {r.deliverableId && <> · <button type="button" className="underline" onClick={(e) => { e.stopPropagation(); void showDeliverable(r.deliverableId!); }}>Open deliverable</button></>}
                   </td></tr>
                 )}
               </Fragment>
