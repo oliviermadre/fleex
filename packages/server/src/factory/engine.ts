@@ -11,7 +11,7 @@ import { acceptsOutcome, conditionsOf, evaluateAll, evaluateAny, isConditional, 
 import {
   AREA_LABELS, DEFAULT_FLOOR_ID, DEFAULT_SETTINGS, DX, DY, GROUP_SLOTS, ITEM_SOURCES, RUNS, SET_ASIDE,
   type AreaLabel, type ArmSpec, type BeltSpec, type ItemFields, type ItemRule, type FactoryFloorRow, type FactoryGroup, type FactoryItemInfo, type FactoryItemRow, type FactoryLayout, type FactoryRunRow, type FactorySettings,
-  type FactoryTicketInfo, type FactoryTicketState, type GithubSnapshot, type PrSnapshot, type ArmCondition, type IntakeSpec, type IntakePullRow, type ItemBody, type ItemInput, type ItemReading, type MachineSpec, type StationSpec, type ZoneSpec,
+  type FactoryTicketInfo, type FactoryTicketState, type GithubSnapshot, type PrSnapshot, type ArmCondition, type IntakeSpec, type IntakePullRow, type ItemBody, type ItemInput, type ItemReading, type MachineSpec, type SchedulerSpec, type StationSpec, type ZoneSpec,
 } from './types.js';
 
 /** Tiles per second on a belt. */
@@ -141,6 +141,8 @@ export interface FactorySnapshot {
   fastBelt: number;
   runsLastHour: number;
   running: number;
+  /** Where each Scheduler stands (next slot, runs in flight, last outcome, pause), by its id (`scheduler.ts`). */
+  schedulers?: Record<string, unknown>;
   serverTime: string;
   /** Something to tell the human once (the floor was started over for a new layout version), or null. */
   notice: string | null;
@@ -222,12 +224,45 @@ export function cleanGroups(input: unknown): FactoryGroup[] {
     return null;
   });
 }
-function isBox(m: Machine | null): boolean { return !!m && (m.spec.kind === 'station' || m.spec.kind === 'zone' || m.spec.kind === 'exit' || m.spec.kind === 'desk' || m.spec.kind === 'intake'); }
+function isBox(m: Machine | null): boolean { return !!m && (m.spec.kind === 'station' || m.spec.kind === 'zone' || m.spec.kind === 'exit' || m.spec.kind === 'desk' || m.spec.kind === 'intake' || m.spec.kind === 'scheduler'); }
 /** A desk's defaults as the page sent them: short strings, and nothing else. */
 function cleanDefaults(input: unknown): { boardId?: string; type?: string; priority?: string } | undefined {
   const d = input && typeof input === 'object' ? input as Record<string, unknown> : {}, out: Record<string, string> = {};
   for (const k of ['boardId', 'type', 'priority'] as const) if (typeof d[k] === 'string' && d[k].trim()) out[k] = (d[k] as string).trim().slice(0, 120);
   return Object.keys(out).length ? out : undefined;
+}
+
+/** A Scheduler's slug: its name in kebab-case, made unique among the Schedulers already read (`-2`, `-3`…). */
+export function schedulerSlug(name: string, taken: readonly string[]): string {
+  const base = name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'scheduler';
+  let slug = base, n = 2;
+  while (taken.includes(slug)) slug = `${base}-${n++}`;
+  return slug;
+}
+/**
+ * A Scheduler as the page sent it, made safe to keep: a dock of 3 by 3, short strings, a schedule of a known shape. Its
+ * slug is set once, from the first name other than the default one, and kept as it is after that (a rename keeps the tag).
+ */
+function normaliseScheduler(m: SchedulerSpec, before: readonly MachineSpec[]): void {
+  m.w = 3; m.h = 3;
+  const str = (v: unknown, max: number): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+  m.name = typeof m.name === 'string' ? m.name.trim().slice(0, 80) : '';
+  const taken = before.filter((o): o is SchedulerSpec => o.kind === 'scheduler' && !!o.slug).map((o) => o.slug!);
+  const slug = str(m.slug, 80);
+  if (slug && !taken.includes(slug)) m.slug = slug;
+  else if (m.name && m.name !== 'Scheduler') m.slug = schedulerSlug(m.name, taken);
+  else delete m.slug;
+  for (const k of ['persona', 'model', 'timezone'] as const) { const v = str(m[k], 120); if (v) m[k] = v; else delete m[k]; }
+  if (typeof m.prompt === 'string' && m.prompt.length > 60_000) throw new FactoryError(`the prompt of ${m.name || 'a Scheduler'} is too long`);
+  if (typeof m.prompt !== 'string' || !m.prompt.trim()) delete m.prompt;
+  const repos = Array.isArray(m.repos) ? [...new Set(m.repos.filter((r): r is string => typeof r === 'string' && /^[\w.-]+\/[\w.-]+$/.test(r.trim())).map((r) => r.trim()))].slice(0, 20) : [];
+  if (repos.length) m.repos = repos; else delete m.repos;
+  const sc = m.schedule as { mode?: unknown; time?: unknown; cron?: unknown } | undefined;
+  if (sc?.mode === 'cron' && typeof sc.cron === 'string') m.schedule = { mode: 'cron', cron: sc.cron.trim().slice(0, 120) };
+  else if (sc?.mode === 'daily' && typeof sc.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(sc.time.trim())) m.schedule = { mode: 'daily', time: sc.time.trim() };
+  else delete m.schedule;
+  const defaults = cleanDefaults(m.defaults); if (defaults) m.defaults = defaults; else delete m.defaults;
+  if (m.on === true) m.on = true; else delete m.on;
 }
 
 /** The largest side of an area, in tiles; the colour of one given none. */
@@ -333,6 +368,7 @@ export function normaliseLayout(input: FactoryLayout): FactoryLayout {
         .slice(0, 100).map((r) => ({ field: r.field, op: r.op, value: r.value.trim().slice(0, 300), ...(r.keep === true ? { keep: true } : {}) }));
       delete m.drop;
     }
+    else if (m.kind === 'scheduler') normaliseScheduler(m, machines);
     else if (m.kind === 'area') {
       m.w = Math.max(1, Math.min(AREA_MAX, Math.floor(m.w || 1))); m.h = Math.max(1, Math.min(AREA_MAX, Math.floor(m.h || 1)));
       m.name = typeof m.name === 'string' && m.name.trim() ? m.name.trim().slice(0, 40) : 'Area';
@@ -381,6 +417,8 @@ export class FactoryEngine {
   /** Tickets a dispatch station is reading again before it decides: not twice at once. */
   private dispatching = new Set<string>();
   private runStarts: number[] = [];
+  /** Runs no station of the floor owns (a Scheduler's) in flight: counted in the floor's limits. */
+  private outsideRuns = 0;
   /** Runs in flight, by id: what a human stopping one needs to find its execution. */
   private openRuns = new Map<string, FactoryRunRow>();
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -510,19 +548,31 @@ export class FactoryEngine {
     else if (m.spec.kind === 'arm') { if (m.item) { t.machineId = null; t.s.phase = 'loose'; this.dirty.add(t.ticketId); } else { m.item = t; m.armState = 'carry'; m.armP = t.s.p; } }
   }
 
-  /** Replace the layout. Tickets standing on a machine that disappears are left on the floor where it stood. */
+  /**
+   * Replace the layout. Tickets standing on a machine that disappears are left on the floor where it stood, except those
+   * waiting on a Scheduler's dock: they were never routed, so they go to Inbound (RG-20).
+   */
   async setLayout(input: FactoryLayout): Promise<void> {
     const layout = normaliseLayout(input);
+    const schedulersBefore = new Set(this.machines.filter((m) => m.spec.kind === 'scheduler').map((m) => m.spec.id));
     this.floor = { ...this.floor, layout, updatedAt: new Date(this.now()).toISOString() };
     this.build(layout);
+    const toInbound: Ticket[] = [];
     for (const t of this.tickets.values()) {
       const m = t.machineId ? this.byId.get(t.machineId) : null;
+      if (!m && t.machineId && schedulersBefore.has(t.machineId)) { toInbound.push(t); continue; }
       if (m && t.s.phase === 'running' && m.spec.kind !== 'station') { t.s.phase = 'loose'; t.machineId = null; this.dirty.add(t.ticketId); continue; }
-      if (m && (m.spec.kind === 'station' || m.spec.kind === 'zone' || m.spec.kind === 'desk' || m.spec.kind === 'intake')) { t.s.x = m.spec.x; t.s.y = m.spec.y; continue; }
+      if (m && (m.spec.kind === 'station' || m.spec.kind === 'zone' || m.spec.kind === 'desk' || m.spec.kind === 'intake' || m.spec.kind === 'scheduler')) { t.s.x = m.spec.x; t.s.y = m.spec.y; continue; }
       if (!m && t.machineId) this.dirty.add(t.ticketId);
       this.attach(t);
     }
     await this.deps.store.saveFloor(this.floor);
+    if (toInbound.length) {
+      /* in two steps: `this.byId` is rebuilt while the Inbound zone is created */
+      const inboundId = await this.ensureInbound();
+      const inbound = this.byId.get(inboundId)!;
+      for (const t of toInbound) { t.machineId = null; this.accept(inbound, t); t.s.outcome = ''; }
+    }
     await this.flush();
   }
 
@@ -553,6 +603,8 @@ export class FactoryEngine {
     if (m.spec.kind === 'desk') return false;
     /* nor into an intake: it only receives from its source */
     if (m.spec.kind === 'intake') return false;
+    /* nor into a Scheduler: a ticket is born there from its agent's answer */
+    if (m.spec.kind === 'scheduler') return false;
     if (m.spec.kind === 'bridge') return dir !== undefined && !(dir % 2 === 0 ? m.item : m.item2);   // 0 and 2 cross east-west
     if (m.spec.kind === 'station') {
       /* its places are for what it works on; what is done waits apart, and intake stops when that piles up as high */
@@ -592,7 +644,7 @@ export class FactoryEngine {
       } else t.s.phase = 'wait';
     } else if (spec.kind === 'zone') { t.s.phase = 'zone'; if (spec.status) this.applyStatus(t, spec.status); }
     /* a desk holds what was just created there, already free to go: the first arm that wants it takes it */
-    else if (spec.kind === 'desk') { t.s.phase = 'zone'; t.s.released = true; }
+    else if (spec.kind === 'desk' || spec.kind === 'scheduler') { t.s.phase = 'zone'; t.s.released = true; }
     /* an intake holds an item until its conversation has been quiet long enough (`updateIntake`) */
     else if (spec.kind === 'intake') { t.s.phase = 'zone'; }
     else if (spec.kind === 'exit' && t.item) {
@@ -787,7 +839,7 @@ export class FactoryEngine {
     }
     if (s.spec.kind === 'belt') return s.item && this.wants(arm, s.item) ? s.item : null;
     if (s.spec.kind === 'station') return this.inside(s).find((t) => ((t.s.phase === 'out' && this.rested(t)) || (t.s.phase === 'question' && takesQuestions(spec))) && this.wants(arm, t)) ?? null;
-    if (s.spec.kind === 'zone' || s.spec.kind === 'desk' || s.spec.kind === 'intake') return this.inside(s).find((t) => t.s.released && this.wants(arm, t)) ?? null;
+    if (s.spec.kind === 'zone' || s.spec.kind === 'desk' || s.spec.kind === 'intake' || s.spec.kind === 'scheduler') return this.inside(s).find((t) => t.s.released && this.wants(arm, t)) ?? null;
     /* out of an arrival only: what is in a departure is on its way somewhere else */
     if (s.spec.kind === 'teleporter') return s.spec.role === 'arrival' && s.item && this.ported(s.item) && this.wants(arm, s.item) ? s.item : null;
     return null;
@@ -937,7 +989,32 @@ export class FactoryEngine {
 
   // ---------- stations and zones ----------
 
-  private runningCount(): number { let n = 0; for (const t of this.tickets.values()) if (t.s.phase === 'running') n++; return n; }
+  private runningCount(): number { let n = this.outsideRuns; for (const t of this.tickets.values()) if (t.s.phase === 'running') n++; return n; }
+
+  /**
+   * Room for one more run, as a Scheduler asks before it starts one (its runs count in the floor's limits as a station's
+   * do): null when there is, otherwise why not, in a few words.
+   */
+  roomForRun(opts: { hourly?: boolean } = {}): { reason: 'halted' | 'hour' | 'concurrent'; text: string; limit: number; used: number } | null {
+    const s = this.floor.settings;
+    if (s.halted) return { reason: 'halted', text: 'Factory halted', limit: 0, used: 0 };
+    const hour = this.runsLastHour();
+    if (opts.hourly !== false && hour >= s.maxRunsPerHour) return { reason: 'hour', text: `Floor limit: ${s.maxRunsPerHour} runs an hour`, limit: s.maxRunsPerHour, used: hour };
+    const running = this.runningCount();
+    if (running >= s.maxConcurrentRuns) return { reason: 'concurrent', text: `Floor limit: ${s.maxConcurrentRuns} runs at once`, limit: s.maxConcurrentRuns, used: running };
+    return null;
+  }
+  /** A run that is no station's (a Scheduler's) starts, or ends: it counts in the floor's limits while it runs. */
+  outsideRunStarted(): void { this.outsideRuns++; this.runStarts.push(this.now()); }
+  outsideRunEnded(): void { this.outsideRuns = Math.max(0, this.outsideRuns - 1); }
+  /** The floor's id, read without building a snapshot (the snapshot asks the Scheduler for its views, which need this id). */
+  floorId(): string { return this.floor.id; }
+  /** The Schedulers of the floor, as the layout has them. */
+  schedulers(): SchedulerSpec[] { return this.ready ? this.machines.filter((m) => m.spec.kind === 'scheduler').map((m) => m.spec as SchedulerSpec) : []; }
+  /** The tickets waiting on a machine's dock (a Scheduler's, a desk's). */
+  waitingOn(machineId: string): number { let n = 0; for (const t of this.tickets.values()) if (t.machineId === machineId) n++; return n; }
+  /** What the page is told of each Scheduler beside the layout (`scheduler.ts`); set once the Scheduler service exists. */
+  schedulerViews: (() => Record<string, unknown>) | null = null;
 
   private runsLastHour(): number {
     const cutoff = this.now() - HOUR_MS;
@@ -1178,7 +1255,7 @@ export class FactoryEngine {
       s: { x: 0, y: 0, phase: 'loose', p: 0, fx: 1, fy: 0, outcome: '', released: false, since: nowIso, runId: null, note: '' },
     };
     const desk = target.machineId ? this.byId.get(target.machineId) : undefined;
-    if (desk?.spec.kind === 'desk') { this.tickets.set(ticketId, t); this.accept(desk, t); await this.flush(); return; }
+    if (desk?.spec.kind === 'desk' || desk?.spec.kind === 'scheduler') { this.tickets.set(ticketId, t); this.accept(desk, t); await this.flush(); return; }
     this.tickets.set(ticketId, t);
     this.place(t, target);
     await this.flush();
@@ -1187,7 +1264,7 @@ export class FactoryEngine {
   private place(t: Ticket, target: { machineId?: string; x?: number; y?: number }): void {
     const m = target.machineId ? this.byId.get(target.machineId) ?? null : target.x != null && target.y != null ? this.at(Math.floor(target.x), Math.floor(target.y)) : null;
     if (target.machineId && !m) throw new FactoryError('Unknown machine');
-    if (m && !this.canTake(m)) throw new FactoryError(m.spec.kind === 'belt' ? 'This belt tile is taken' : m.spec.kind === 'station' ? `${m.spec.name || 'This station'} is full` : m.spec.kind === 'bridge' ? 'A ticket cannot be dropped on a bridge: put it on the belt before it' : m.spec.kind === 'teleporter' ? (m.spec.role === 'arrival' ? 'Nothing can be dropped on an arrival: tickets come to it from its departures' : 'This teleporter already holds a ticket') : m.spec.kind === 'desk' ? 'A desk only holds the tickets created at it' : 'A ticket cannot be dropped on this machine');
+    if (m && !this.canTake(m)) throw new FactoryError(m.spec.kind === 'belt' ? 'This belt tile is taken' : m.spec.kind === 'station' ? `${m.spec.name || 'This station'} is full` : m.spec.kind === 'bridge' ? 'A ticket cannot be dropped on a bridge: put it on the belt before it' : m.spec.kind === 'teleporter' ? (m.spec.role === 'arrival' ? 'Nothing can be dropped on an arrival: tickets come to it from its departures' : 'This teleporter already holds a ticket') : m.spec.kind === 'desk' ? 'A desk only holds the tickets created at it' : m.spec.kind === 'scheduler' ? 'A Scheduler only holds the tickets its runs created' : 'A ticket cannot be dropped on this machine');
     this.detach(t);
     if (m) { this.accept(m, t); return; }
     t.s.phase = 'loose'; t.s.x = Math.floor(target.x ?? 0); t.s.y = Math.floor(target.y ?? 0);
@@ -1561,6 +1638,7 @@ export class FactoryEngine {
       /* arms, and the arms of tolls, which go by their belt's id */
       arms: this.machines.filter((m) => m.spec.kind === 'arm' || (m.spec.kind === 'belt' && !!m.spec.toll)).map((m) => ({ id: m.spec.id, p: m.armP, state: m.armState, carrying: (m.spec.kind === 'arm' ? m.item : m.item2)?.ticketId ?? null })),
       armSwing: this.armSwing, beltSpeed: BELT_SPEED, fastBelt: FAST_BELT,
+      ...(this.schedulerViews ? { schedulers: this.schedulerViews() } : {}),
       runsLastHour: this.runsLastHour(), running: this.runningCount(), serverTime: new Date(this.now()).toISOString(),
     };
   }

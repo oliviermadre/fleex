@@ -17,6 +17,7 @@ import { arrivalOf, arrivalsOn, departuresOf, portName, portOwnColor } from './t
 import { FactoryPopup } from './FactoryPopup';
 import { FactoryMachineConsole } from './FactoryMachineConsole';
 import { FactoryGantryConsole } from './FactoryGantryConsole';
+import { FactorySchedulerPopup } from './FactorySchedulerPopup';
 import { isConsole } from './stationConsole';
 import { TicketGlyphs, TicketToken } from './FactoryTicketMeta';
 import { since, span } from './format';
@@ -47,6 +48,7 @@ export function machineKind(m: MachineSpec): string {
   if (m.kind === 'station') return m.exec === 'human_gate' ? 'Gate' : m.exec === 'native' ? 'Status station' : m.exec === 'dispatch' ? 'Dispatch' : `${m.exec[0]!.toUpperCase()}${m.exec.slice(1)} station`;
   if (m.kind === 'teleporter') return m.role === 'arrival' ? 'Arrival teleporter' : 'Departure teleporter';
   if (m.kind === 'intake') return `${SOURCE_LABEL[m.source]} intake`;
+  if (m.kind === 'scheduler') return 'Scheduler';
   return m.kind === 'zone' && m.inbound ? 'Inbound zone' : `${m.kind[0]!.toUpperCase()}${m.kind.slice(1)}`;
 }
 export const machineIcon = (m: MachineSpec): string => (m.kind === 'belt' && m.toll ? 'toll' : m.kind === 'belt' && m.set !== undefined ? 'set' : m.kind === 'station' ? (m.exec === 'human_gate' ? 'gate' : m.exec) : m.kind === 'zone' && m.inbound ? 'inbound' : m.kind);
@@ -627,6 +629,9 @@ export function FactoryMachinePopup({ machineId, view, onClose, onPatch, onRemov
   view.use(layout);
   if (isConsole(m)) {
     return <FactoryMachineConsole key={m.id} m={m as StationSpec | ZoneSpec} view={view} onClose={onClose} onPatch={(p) => onPatch(m.id, p)} onRemove={() => onRemove(m.id)} onOpenTicket={onOpenTicket} onOpenMachine={onOpenMachine} />;
+  }
+  if (m.kind === 'scheduler') {
+    return <FactorySchedulerPopup key={m.id} m={m} view={view} onClose={onClose} onPatch={(p) => onPatch(m.id, p)} onRemove={() => onRemove(m.id)} onOpenTicket={onOpenTicket} onOpenMachine={onOpenMachine} />;
   }
   if (m.kind === 'belt' && m.set !== undefined) {
     return <FactoryGantryConsole key={m.id} m={m as BeltSpec & { set: SetOp[] }} view={view} onClose={onClose} onPatch={(p) => onPatch(m.id, p)} onRemove={() => onRemove(m.id)} />;

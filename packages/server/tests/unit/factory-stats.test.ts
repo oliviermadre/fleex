@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { computeStats, type ExecutionCost } from '../../src/factory/stats.js';
-import type { FactoryLayout, FactoryRunRow, MachineSpec } from '../../src/factory/types.js';
+import type { FactoryLayout, FactoryRunRow, MachineSpec, SchedulerRunRow } from '../../src/factory/types.js';
 
 const at = (hhmm: string) => `2026-11-15T${hhmm}:00.000Z`;
 const SINCE = '2026-11-08T12:00:00.000Z', UNTIL = at('12:00');
@@ -121,5 +121,21 @@ describe('computeStats', () => {
     expect(s.totals).toMatchObject({ shipped: 3, avgLeadMs: 3 * 3_600_000 });
     expect(s.exits).toEqual({ out: 4, bin: 1 });
     expect(s.machines).toEqual([]);
+  });
+
+  it('counts a Scheduler as a machine: its runs, failures and cost; slots skipped or missed ran nothing (CA-20)', () => {
+    const sched = (id: string, outcome: SchedulerRunRow['outcome'], executionId: string | null, over: Partial<SchedulerRunRow> = {}): SchedulerRunRow => ({
+      id, floorId: 'default', machineId: 'pm', trigger: 'scheduled', outcome, dueAt: null, startedAt: at('04:00'), finishedAt: at('04:04'), ticketId: null, reason: null, executionId, deliverableId: null, ...over,
+    });
+    const withPm: FactoryLayout = { ...layout, machines: [...layout.machines, { id: 'pm', kind: 'scheduler', x: 5, y: 0, w: 3, h: 3, name: 'Fleex PM' } as MachineSpec] };
+    const s = computeStats({
+      runs: [run('r1', { executionId: 'e1' })], layout: withPm, since: SINCE, until: UNTIL, days: 7,
+      executions: [exec('e1', 1), exec('s1', 0.4, { ticketId: null }), exec('s2', 0.1, { ticketId: null })],
+      schedulerRuns: [sched('a', 'ticket', 's1'), sched('b', 'failed', 's2'), sched('c', 'skipped', null), sched('d', 'missed', null), sched('e', 'nothing', null, { finishedAt: at('04:02') })],
+    });
+    expect(of(s, 'pm')).toMatchObject({ name: 'Fleex PM', onFloor: true, executor: 'agent', runs: 3, completed: 2, failed: 1, costUsd: 0.5, outcomes: { ticket: 1, failed: 1, nothing: 1 } });
+    expect(of(s, 'pm').avgRunMs).toBe(Math.round((4 + 4 + 2) / 3 * 60_000));
+    /* what the factory spent includes what its Schedulers spent */
+    expect(s.totals).toMatchObject({ runs: 4, failed: 1, costUsd: 1.5 });
   });
 });

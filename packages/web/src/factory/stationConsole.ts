@@ -10,7 +10,7 @@ import { incompleteLine, scriptOf } from './script';
 /** A machine's own colour in its popup (`--mc`): the one it was given, else one per kind. */
 const KIND_COLOUR: Record<string, string> = {
   agent: '#5a5ad8', skill: '#5a5ad8', panel: '#5a5ad8', script: '#2f8f9d', human_gate: '#c07a12', dispatch: '#c98a1a',
-  zone: '#1f9a78', intake: '#a252c9', arm: '#c98a1a', teleporter: '#17a3c4', exit: '#2e9d5b', desk: '#c07a12',
+  zone: '#1f9a78', intake: '#a252c9', arm: '#c98a1a', teleporter: '#17a3c4', exit: '#2e9d5b', desk: '#c07a12', scheduler: '#7c5cd6',
 };
 export function machineColour(m: MachineSpec): string {
   if ((m.kind === 'arm' || m.kind === 'teleporter' || m.kind === 'area' || m.kind === 'label') && m.color) return m.color;
@@ -93,7 +93,7 @@ export function outcomeSuggestions(m: StationSpec, machines: MachineSpec[], type
 
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 /** The run histogram: bars over the period (by hour over a day, by day up to a month, by week beyond), from the runs loaded. */
-export function runBars(runs: FactoryRun[], days: number, now: string, loadedMax = 60): { bars: number[]; truncated: boolean } {
+export function runBars(runs: Pick<FactoryRun, 'startedAt'>[], days: number, now: string, loadedMax = 60): { bars: number[]; truncated: boolean } {
   const end = Date.parse(now), step = days <= 1 ? HOUR : days <= 30 ? DAY : 7 * DAY;
   let start = end - days * DAY;
   const times = runs.map((r) => Date.parse(r.startedAt)).filter((t) => Number.isFinite(t));

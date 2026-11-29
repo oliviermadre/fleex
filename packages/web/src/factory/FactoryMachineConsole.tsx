@@ -38,20 +38,20 @@ const TAB_LABEL: Record<TabId, { label: string; icon: string }> = {
 type Patch = (patch: Partial<MachineSpec>) => void;
 type Box = StationSpec | ZoneSpec;
 
-const Hint = ({ children, tone }: { children: ReactNode; tone?: 'warning' | 'danger' }) => (
+export const Hint = ({ children, tone }: { children: ReactNode; tone?: 'warning' | 'danger' }) => (
   <p className={cn('text-xs', tone === 'danger' ? 'text-[var(--theme-danger)]' : tone === 'warning' ? 'text-[var(--theme-warning)]' : 'text-[var(--theme-text-muted)]')}>{children}</p>
 );
-const FieldLabel = ({ children }: { children: ReactNode }) => <span className="fx-display text-xs font-medium text-[var(--theme-text-secondary)]">{children}</span>;
+export const FieldLabel = ({ children }: { children: ReactNode }) => <span className="fx-display text-xs font-medium text-[var(--theme-text-secondary)]">{children}</span>;
 /** A panel of the console: a frame that groups what goes together. */
-const Card = ({ children, className }: { children: ReactNode; className?: string }) => (
+export const Card = ({ children, className }: { children: ReactNode; className?: string }) => (
   <div className={cn('flex min-w-0 flex-col gap-3 rounded-xl border border-[var(--theme-border)] bg-[var(--theme-bg-base)]/40 p-3.5', className)}>{children}</div>
 );
-const Columns = ({ children, wide }: { children: ReactNode; wide?: 'left' | 'right' }) => (
+export const Columns = ({ children, wide }: { children: ReactNode; wide?: 'left' | 'right' }) => (
   <div className={cn('grid grid-cols-1 gap-3', wide === 'left' ? '@min-[700px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]' : wide === 'right' ? '@min-[700px]:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]' : '@min-[700px]:grid-cols-2')}>{children}</div>
 );
 
 /** A choice drawn as cards, each with its icon (a radio group: arrows move between them). */
-function CardChoice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { value: T; label: string; sub: string; icon: string }[]; onChange: (v: T) => void }) {
+export function CardChoice<T extends string>({ label, value, options, onChange, cols = 3 }: { label: string; value: T; options: { value: T; label: string; sub: string; icon: string }[]; onChange: (v: T) => void; cols?: 2 | 3 }) {
   const move = (e: React.KeyboardEvent, i: number) => {
     const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
     if (!d) return;
@@ -64,7 +64,7 @@ function CardChoice<T extends string>({ label, value, options, onChange }: { lab
   return (
     <div className="flex flex-col gap-1">
       <FieldLabel>{label}</FieldLabel>
-      <div role="radiogroup" aria-label={label} className="grid grid-cols-3 gap-1.5">
+      <div role="radiogroup" aria-label={label} className={cn('grid gap-1.5', cols === 2 ? 'grid-cols-2' : 'grid-cols-3')}>
         {options.map((o, i) => {
           const on = o.value === value;
           return (
@@ -508,7 +508,7 @@ function SetupZone({ m, takers, onPatch, onOpenMachine }: { m: ZoneSpec; takers:
 /* ------------------------------------------------------------------ activity */
 
 /** A half-dial with a needle, over a fixed scale; amber from two thirds of it. */
-function Dial({ label, ms, max, warn }: { label: string; ms: number | null; max: number; warn?: boolean }) {
+export function Dial({ label, ms, max, warn }: { label: string; ms: number | null; max: number; warn?: boolean }) {
   const f = ms == null ? 0 : Math.min(1, Math.max(0, ms / max)), a = Math.PI * (1 - f), tone = warn || f >= 2 / 3 ? 'var(--theme-warning)' : 'var(--theme-success)';
   return (
     <Gauge label={label} value={span(ms)}>
@@ -521,7 +521,7 @@ function Dial({ label, ms, max, warn }: { label: string; ms: number | null; max:
     </Gauge>
   );
 }
-const Gauge = ({ label, value, sub, children }: { label: string; value: ReactNode; sub?: ReactNode; children: ReactNode }) => (
+export const Gauge = ({ label, value, sub, children }: { label: string; value: ReactNode; sub?: ReactNode; children: ReactNode }) => (
   <div className="flex min-w-0 flex-col items-center gap-1 rounded-lg border border-[var(--theme-border)] p-2">
     {children}
     <span className="font-mono text-base tabular-nums">{value}</span>
@@ -529,7 +529,7 @@ const Gauge = ({ label, value, sub, children }: { label: string; value: ReactNod
     {sub && <span className="text-[10.5px] text-[var(--theme-text-muted)]">{sub}</span>}
   </div>
 );
-const LampTile = ({ label, value, on, tone }: { label: string; value: ReactNode; on: boolean; tone: string }) => (
+export const LampTile = ({ label, value, on, tone }: { label: string; value: ReactNode; on: boolean; tone: string }) => (
   <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border border-[var(--theme-border)] px-2.5 py-1.5" style={on ? { borderColor: `color-mix(in srgb, ${tone} 50%, transparent)` } : undefined}>
     <span aria-hidden className="h-2.5 w-2.5 flex-none rounded-full" style={on ? { background: tone, boxShadow: `0 0 6px ${tone}` } : { background: 'var(--theme-bg-overlay)' }} />
     <span className="fx-display flex-none whitespace-nowrap text-[10px] font-semibold uppercase tracking-wider text-[var(--theme-text-muted)]">{label}</span>
@@ -538,7 +538,7 @@ const LampTile = ({ label, value, on, tone }: { label: string; value: ReactNode;
 );
 
 /** The runs of the period as tokens on a belt, coloured by how they ended, with a legend. */
-function OutcomeBelt({ s, order }: { s: MachineStats; order: string[] }) {
+export function OutcomeBelt({ s, order }: { s: MachineStats; order: string[] }) {
   const counts = Object.entries(s.outcomes);
   if (s.failed && !s.outcomes.failed) counts.push(['failed', s.failed]);
   const total = counts.reduce((n, [, c]) => n + c, 0);

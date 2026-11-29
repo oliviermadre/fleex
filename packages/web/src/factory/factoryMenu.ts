@@ -247,6 +247,7 @@ export function factoryMenu(c: MenuContext): Menu {
     3: place('area', 'Area', 'area', 'Drag a rectangle on the floor: a part of it with a name and a colour, a line or a team. Machines stand on it; nothing runs on it'),
     4: place('desk', 'Desk', 'area', 'Where tickets are born: New ticket opens the creation form on it, with its board, type and priority, and an arm takes the ticket out'),
     5: place('intake', 'Intake', 'area', 'Where items of one source come in (Slack, Gmail, GitHub): they wait while the conversation moves, what its rules recognise is dropped'),
+    6: place('scheduler', 'Scheduler', 'area', 'A dock with a clock and an agent: at the times you set (or on Run now) its persona proposes one ticket, which is born here and an arm takes it out. Placed off'),
   }, previous);
 
   const inHand = c.tool !== 'select';

@@ -2,6 +2,7 @@ import { API_URL } from '../lib/constants';
 import { toast } from '../lib/toast';
 import type { ItemSource } from './items';
 import type { ItemFields } from './types';
+import type { SchedulerRun, SchedulerSchedule } from './types';
 import type { ArchivedItem, ExitLog, FactoryLayout, FactoryRun, FactorySettings, FactorySnapshot, FactoryStats, Target } from './types';
 
 async function call<T>(path: string, init?: RequestInit, quiet = false): Promise<T> {
@@ -64,5 +65,10 @@ export const factoryApi = {
   archiveItem: (itemId: string) => post<FactorySnapshot>(`/items/${itemId}/archive`),
   /** What left by an exit (by every exit of the floor, with null) over the last `days` days. */
   exitLog: (machineId: string | null, days: number) => call<ExitLog>(`/exits/${machineId ? `${encodeURIComponent(machineId)}/` : ''}log?days=${days}`, undefined, true),
+  /** A Scheduler: Run now (refused with the reason, nothing queued), Resume after its automatic pause, its history, the next runs of a schedule. */
+  runScheduler: (machineId: string) => call<{ run: SchedulerRun; snapshot: FactorySnapshot }>(`/schedulers/${encodeURIComponent(machineId)}/run`, { method: 'POST', body: '{}' }, true),
+  resumeScheduler: (machineId: string) => post<FactorySnapshot>(`/schedulers/${encodeURIComponent(machineId)}/resume`),
+  schedulerHistory: (machineId: string, limit = 50, before?: string) => call<SchedulerRun[]>(`/schedulers/${encodeURIComponent(machineId)}/history?limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ''}`, undefined, true),
+  schedulerPreview: (schedule: SchedulerSchedule | undefined, timezone: string | undefined) => call<{ error: string | null; runs: string[] }>('/schedulers/preview', { method: 'POST', body: JSON.stringify({ schedule, timezone }) }, true),
   stats: (days: number) => call<FactoryStats>(`/stats?days=${days}`, undefined, true),
 };

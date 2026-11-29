@@ -2,7 +2,8 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { ForbiddenError } from '../domain/errors.js';
 import type { FactoryModule } from './factory.module.js';
 import { FactoryError } from './engine.js';
-import type { FactoryLayout, FactorySettings, ItemInput } from './types.js';
+import type { FactoryLayout, FactorySettings, ItemInput, SchedulerSchedule } from './types.js';
+import { previewRuns, scheduleError } from './scheduler.js';
 import { machine, machines, needs, overview, token, tokens, withMachinePatched, withMachines, withoutMachine } from './operate.js';
 
 type Target = { machineId?: string; x?: number; y?: number };
@@ -147,6 +148,29 @@ export function factoryRoutes(factory: FactoryModule | null) {
     app.post<{ Params: { machineId: string } }>('/api/factory/intakes/:machineId/pull', async (request) => {
       const f = await ready();
       return { ...(await f.puller.pull(request.params.machineId)), snapshot: f.state() };
+    });
+    /*
+     * Schedulers: Run now (a run of its own beside those running; refused with the reason, nothing queued), Resume after
+     * an automatic pause, the history (50 at a time, `before` for older), and the next runs of a schedule being typed.
+     */
+    app.post<{ Params: { machineId: string } }>('/api/factory/schedulers/:machineId/run', async (request, reply) => {
+      const f = await ready();
+      if (!f.scheduler) return reply.code(400).send({ error: 'FACTORY_REFUSED', message: 'Schedulers cannot run on this server' });
+      try { return { run: await f.scheduler.runNow(request.params.machineId), snapshot: f.state() }; } catch (err) { return refused(reply, err); }
+    });
+    app.post<{ Params: { machineId: string } }>('/api/factory/schedulers/:machineId/resume', async (request, reply) => {
+      const f = await ready();
+      if (!f.scheduler) return reply.code(400).send({ error: 'FACTORY_REFUSED', message: 'Schedulers cannot run on this server' });
+      try { await f.scheduler.resume(request.params.machineId); return f.state(); } catch (err) { return refused(reply, err); }
+    });
+    app.get<{ Params: { machineId: string }; Querystring: { limit?: string; before?: string } }>('/api/factory/schedulers/:machineId/history', async (request) => {
+      const f = await ready();
+      return f.scheduler ? f.scheduler.history(request.params.machineId, Number(request.query.limit) || 50, request.query.before || undefined) : [];
+    });
+    app.post<{ Body: { schedule?: SchedulerSchedule; timezone?: string } }>('/api/factory/schedulers/preview', async (request) => {
+      await ready();
+      const { schedule, timezone } = request.body ?? {};
+      return { error: scheduleError(schedule, timezone), runs: previewRuns(schedule, timezone, new Date(), 3) };
     });
     /** What left by an exit over the last `days` days (7 by default): the tickets it shipped and the items archived there. */
     app.get<{ Querystring: { days?: string } }>('/api/factory/exits/log', async (request) => (await ready()).exitLog(null, Number(request.query.days) || 7));
