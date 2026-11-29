@@ -26,7 +26,7 @@ function seed(m: WebhookSpec, hasKey = false) {
   const layout = { version: 2, w: 30, h: 12, machines: [m, other] };
   const snapshot: FactorySnapshot = { floor: { id: 'f', name: 'Floor', layout, settings: { maxRunsPerHour: 20, maxConcurrentRuns: 3 } }, tickets: [], arms: [], runsLastHour: 0, running: 0, serverTime: new Date().toISOString(), webhooks: { w1: { hasKey, received24h: 0, refused24h: 0 } } };
   const power = vi.fn(async () => {}), refresh = vi.fn(async () => {});
-  useFactoryStore.setState({ enabled: true, snapshot, layout, power, refresh } as never);
+  useFactoryStore.setState({ enabled: true, snapshot, layout, power, refresh, saved: async () => {} } as never);
   useTicketStore.setState({ boards: [{ id: 'b1', name: 'Projet A' }, { id: 'b2', name: 'Ops' }] } as never);
   return { power };
 }
@@ -62,6 +62,18 @@ describe('the key', () => {
     fireEvent.click(screen.getByRole('button', { name: 'I have copied it' }));
     await waitFor(() => expect(screen.queryByText(KEY)).toBeNull());
     expect(await screen.findByText('fx_wh_3f9a…')).toBeTruthy();
+  });
+
+  it('is asked for only once the board just chosen is saved: the server refuses a key to a webhook it knows no board for', async () => {
+    seed(hook());
+    let done!: () => void;
+    useFactoryStore.setState({ saved: () => new Promise<void>((r) => { done = r; }) } as never);
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Generate key' }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(api.webhookKey).not.toHaveBeenCalled();
+    done();
+    expect(await screen.findByText(KEY)).toBeTruthy();
   });
 
   it('asks before a regeneration cuts the callers off, and a cancel changes nothing', async () => {

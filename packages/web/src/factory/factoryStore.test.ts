@@ -8,11 +8,14 @@ const snap = (layout: FactoryLayout): FactorySnapshot => ({
   tickets: [], arms: [], runsLastHour: 0, running: 0, serverTime: '2026-11-15T10:00:00.000Z',
 });
 let server: FactoryLayout;
+/** What a save waits for before the server has it (a database that is not next door). */
+let slow: Promise<void> | undefined;
 
 vi.mock('./factoryApi', () => ({
   factoryApi: {
     state: async () => snap(server),
     setLayout: async (layout: FactoryLayout) => {
+      await slow;
       if (failNext) { failNext = false; throw new Error('refused'); }
       saved.push(layout); server = structuredClone(layout);
       return snap(server);
@@ -83,5 +86,20 @@ describe('factory layout history', () => {
     failNext = true;
     await store().setLayout(floor('a', 'b'));
     expect(ids()).toBe('a');
+  });
+
+  it('saved() waits for every edit sent so far: what is asked of the server next sees them', async () => {
+    /* a key asked for a webhook right after its board was chosen was refused: the server did not have the board yet */
+    let arrive!: () => void;
+    slow = new Promise<void>((r) => { arrive = r; });
+    void store().setLayout(floor('a', 'b'));
+    void store().setLayout(floor('a', 'b', 'c'));
+    const settled = vi.fn();
+    void store().saved().then(settled);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(settled).not.toHaveBeenCalled();
+    arrive(); slow = undefined;
+    await store().saved();
+    expect(server.machines.map((m) => m.id).join('')).toBe('abc');
   });
 });

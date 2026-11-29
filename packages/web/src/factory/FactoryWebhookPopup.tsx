@@ -83,6 +83,8 @@ export function FactoryWebhookPopup({ m, view, onClose, onPatch, onRemove, onOpe
   const generate = async () => {
     setBusy(true); setConfirm(null);
     try {
+      /* the board may have been chosen a moment ago: the server refuses a key until it has it */
+      await useFactoryStore.getState().saved();
       const r = await factoryApi.webhookKey(m.id);
       setRevealed(r.key);
       /* the import banner said to make one: it is made */

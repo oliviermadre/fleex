@@ -29,6 +29,8 @@ interface FactoryState {
   beginEdit: () => void;
   endEdit: () => void;
   setLayout: (layout: FactoryLayout) => Promise<void>;
+  /** Settles once every layout edit made so far is saved: what the server is asked next sees them (a key for a webhook whose board was just chosen). */
+  saved: () => Promise<void>;
   /** How many layout edits can be taken back, and put back. */
   undoable: number;
   redoable: number;
@@ -64,6 +66,8 @@ interface FactoryState {
 
 /** Edits in flight: while one is, a poll must not put the older server layout back. */
 let pendingLayoutSaves = 0;
+/** Every layout save sent so far: settled once the server holds what the page shows. */
+let saving: Promise<void> = Promise.resolve();
 /**
  * Layout history, for undo in build mode. `committed` is the last layout that was saved or received,
  * as opposed to a drag in progress. It lives for the page session only: a reload starts afresh.
@@ -88,7 +92,7 @@ let committed: FactoryLayout | null = null;
 let past: FactoryLayout[] = [];
 let future: FactoryLayout[] = [];
 /** Test hook: forget the history. */
-export function resetFactoryHistory(): void { feed = null; reading = null; lastPolled = ''; lastPolledAt = 0; committed = null; past = []; future = []; pendingLayoutSaves = 0; }
+export function resetFactoryHistory(): void { feed = null; reading = null; lastPolled = ''; lastPolledAt = 0; committed = null; past = []; future = []; pendingLayoutSaves = 0; saving = Promise.resolve(); }
 
 export const useFactoryStore = create<FactoryState>((set, get) => {
   const apply = (snapshot: FactorySnapshot) => {
@@ -103,13 +107,14 @@ export const useFactoryStore = create<FactoryState>((set, get) => {
     managed: new Set(snapshot.tickets.map((t) => t.ticketId)),
     };
   });
-  const save = async (layout: FactoryLayout) => {
+  const send = async (layout: FactoryLayout) => {
     committed = layout;
     set({ layout, undoable: past.length, redoable: future.length });
     pendingLayoutSaves++;
     try { const snapshot = await factoryApi.setLayout(layout); pendingLayoutSaves--; apply(snapshot); }
     catch { pendingLayoutSaves--; const s = get().snapshot; if (s && pendingLayoutSaves === 0) { committed = s.floor.layout; set({ layout: s.floor.layout }); } }
   };
+  const save = (layout: FactoryLayout) => { const sent = send(layout); saving = Promise.all([saving, sent]).then(() => undefined); return sent; };
   const act = async (fn: () => Promise<FactorySnapshot>) => { try { apply(await fn()); } catch { /* the API call already raised a toast */ } };
   return {
     supported: false, enabled: false, snapshot: null, receivedAt: 0, layout: null, managed: new Set<string>(), stats: null, statsDays: 7,
@@ -156,6 +161,7 @@ export const useFactoryStore = create<FactoryState>((set, get) => {
       if (committed && committed !== layout) { past.push(committed); if (past.length > HISTORY) past.shift(); future = []; }
       await save(layout);
     },
+    saved: () => saving,
     undo: async () => {
       const prev = past.pop();
       if (!prev) return;
