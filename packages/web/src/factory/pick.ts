@@ -20,6 +20,22 @@ export const ticketIds = (s: Selection): string[] => (s && 'tickets' in s ? s.ti
 export const machinesSel = (ids: string[]): Selection => (ids.length > 1 ? { machines: ids } : ids.length === 1 ? { machine: ids[0]! } : null);
 export const ticketsSel = (ids: string[]): Selection => (ids.length > 1 ? { tickets: ids } : ids.length === 1 ? { ticket: ids[0]! } : null);
 
+/**
+ * What a press on an area's name does, in build mode. With Shift, a click adds the area to the selection or takes it
+ * out, as for any machine. Without Shift, an area that is one of several selected lifts the whole group (a drag moves
+ * them together, a click then selects the area alone); otherwise the area is selected alone, at once.
+ */
+export function areaGrip(s: Selection, id: string, shift: boolean): 'toggle' | 'group' | 'alone' {
+  if (shift) return 'toggle';
+  return s && 'machines' in s && s.machines.includes(id) ? 'group' : 'alone';
+}
+
+/** The selection once build mode is left: out of it an area is decor and is not selected, alone or among others. */
+export function outOfBuild(s: Selection, machines: readonly MachineSpec[]): Selection {
+  const ids = machineIds(s), areas = new Set(machines.filter((m) => m.kind === 'area').map((m) => m.id));
+  return ids.some((id) => areas.has(id)) ? machinesSel(ids.filter((id) => !areas.has(id))) : s;
+}
+
 /** Whether two selections hold the same things, in the same order. */
 export const sameSelection = (a: Selection, b: Selection): boolean => JSON.stringify(a) === JSON.stringify(b);
 

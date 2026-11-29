@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { addTo, sameSelection } from './pick';
+import { addTo, areaGrip, outOfBuild, sameSelection } from './pick';
 import { groupOf, ticketsIn } from './pick';
 import type { FactoryTicket, MachineSpec, TicketPhase } from './types';
 
@@ -72,5 +72,41 @@ describe('what a group of tickets can do together', () => {
     expect(groupOf([fav('a', true), fav('b', true)], [zone]).starred).toBe(true);
     expect(groupOf([fav('a', true), fav('b', false)], [zone]).starred).toBe(false);
     expect(groupOf([], [zone])).toEqual({ count: 0, release: 0, retry: 0, aside: 0, starred: false });
+  });
+});
+
+/* #851: in build mode an area's name answers Shift like any machine on the floor, and lifts the whole group it is part of. */
+describe('a press on an area\'s name', () => {
+  it('with Shift adds the area to the selection or takes it out, as for a machine', () => {
+    expect(areaGrip({ machine: 'dev' }, 'a1', true)).toBe('toggle');
+    expect(areaGrip({ machines: ['a1', 'dev'] }, 'a1', true)).toBe('toggle');
+    expect(addTo(['dev'], ['a1'], true, true)).toEqual(['dev', 'a1']);
+    expect(addTo(['dev', 'a1'], ['a1'], true, true)).toEqual(['dev']);
+  });
+  it('lifts the group when the area is one of several selected: the area moves with the stations on it', () => {
+    expect(areaGrip({ machines: ['a1', 'dev'] }, 'a1', false)).toBe('group');
+  });
+  it('without Shift, on an area not in a group, selects that area alone at once', () => {
+    expect(areaGrip(null, 'a1', false)).toBe('alone');
+    expect(areaGrip({ machine: 'a1' }, 'a1', false)).toBe('alone');
+    expect(areaGrip({ machines: ['dev', 'qa'] }, 'a1', false)).toBe('alone');
+  });
+});
+
+/* out of build mode an area is decor: it leaves the selection, whether it was alone or among others */
+describe('the selection when build mode is left', () => {
+  const area: MachineSpec = { id: 'a1', kind: 'area', x: 0, y: 0, w: 10, h: 8, name: 'Line', color: '#60a5fa' };
+  const machines = [station, gate, area];
+  it('drops the areas and keeps the rest', () => {
+    expect(outOfBuild({ machine: 'a1' }, machines)).toBeNull();
+    expect(outOfBuild({ machines: ['a1', 'dev'] }, machines)).toEqual({ machine: 'dev' });
+    expect(outOfBuild({ machines: ['a1', 'dev', 'qa'] }, machines)).toEqual({ machines: ['dev', 'qa'] });
+  });
+  it('leaves a selection without area as it is (same object: nothing to re-render)', () => {
+    const sel = { machines: ['dev', 'qa'] };
+    expect(outOfBuild(sel, machines)).toBe(sel);
+    expect(outOfBuild(null, machines)).toBeNull();
+    const tickets = { tickets: ['t1', 't2'] };
+    expect(outOfBuild(tickets, machines)).toBe(tickets);
   });
 });

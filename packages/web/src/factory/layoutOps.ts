@@ -2,7 +2,7 @@
 import { DX, DY, type Dir, type FactoryLayout, type MachineSpec, type StationExec, type ArmCondition } from './types';
 import { relink } from './teleport';
 import { freeIdentifier, identifiersOf, slugify } from './webhook';
-import { areasOf, fits } from './areas';
+import { areasOf, fits, nameBox } from './areas';
 import { DEFAULT_FALLBACK, dispatchOutcomes, STARTER_RULES } from './dispatch';
 import { QUALIFY_PROMPT } from './qualifyPrompt';
 
@@ -182,10 +182,11 @@ export function moveMany(layout: FactoryLayout, ids: ReadonlySet<string>, dx: nu
   return { ...layout, machines: [...rest, ...moved] };
 }
 export const eraseMany = (layout: FactoryLayout, ids: ReadonlySet<string>): FactoryLayout => ({ ...layout, machines: layout.machines.filter((m) => !ids.has(m.id)) });
-/** Ids of the machines that touch a rectangle given in world units. Areas are not taken: a frame selects machines, an area is selected by itself. */
+/** Ids of the machines that touch a rectangle given in world units. An area is taken when the rectangle touches its name, the part of it that answers the pointer: the rest of it is floor. */
 export function machinesIn(layout: FactoryLayout, x0: number, y0: number, x1: number, y1: number): string[] {
   const ax = Math.min(x0, x1), ay = Math.min(y0, y1), bx = Math.max(x0, x1), by = Math.max(y0, y1);
-  return layout.machines.filter((m) => m.kind !== 'area' && m.x < bx && ax < m.x + m.w && m.y < by && ay < m.y + m.h).map((m) => m.id);
+  const touched = (r: { x: number; y: number; w: number; h: number }) => r.x < bx && ax < r.x + r.w && r.y < by && ay < r.y + r.h;
+  return layout.machines.filter((m) => touched(m.kind === 'area' ? nameBox(m) : m)).map((m) => m.id);
 }
 
 /** Machines lifted off the floor to be put down elsewhere: positions are relative to the group's top-left corner. */

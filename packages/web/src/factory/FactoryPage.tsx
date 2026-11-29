@@ -43,7 +43,7 @@ import { FactoryPeek } from './FactoryPeek';
 import { FloatingExecutionPanel } from '../components/tickets/ExecutionModal';
 import { needsOf, stepNeed } from './needs';
 import { edgeCursorCss, useEdgeScroll } from './edgeScroll';
-import { addTo, groupOf, machineIds, machinesSel, sameSelection, ticketIds, ticketsIn, ticketsSel } from './pick';
+import { addTo, areaGrip, groupOf, machineIds, machinesSel, outOfBuild, sameSelection, ticketIds, ticketsIn, ticketsSel } from './pick';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { FactoryWorkbench } from './FactoryWorkbench';
 import { FactoryDeskForm } from './FactoryDeskForm';
@@ -475,8 +475,13 @@ function Floor() {
       else if (t === 'select') {
         const hit = v.pick(p.x, p.y, st, false), m = hit && 'machineId' in hit ? v.machine(hit.machineId) : null, area = grabArea(v, w.x, w.y);
         /* an area's handles first, then what stands on the floor, then an area's name, which moves it */
-        /* a handle, or a name, selects its area at once: a click on it is enough */
-        if (area?.kind === 'area-resize' || (area && !m)) { press.current = area; if (area.kind === 'area-resize' || area.kind === 'area-move') setSelection({ machine: area.id }); }
+        /* a handle, or a name, selects its area at once: a click on it is enough. With Shift a name is clicked as a machine
+           is (the area joins the selection or leaves it, on release); the name of an area selected among others lifts the group */
+        if (area?.kind === 'area-resize' || (area?.kind === 'area-move' && !m)) {
+          const grip = area.kind === 'area-move' ? areaGrip(live.current.selection, area.id, e.shiftKey) : 'alone';
+          if (grip === 'group') press.current = { kind: 'machine', id: area.id, sx: tx, sy: ty, dragging: false, group: machineIds(live.current.selection) };
+          else { press.current = area; if (grip === 'alone') setSelection({ machine: area.id }); }
+        }
         else if (m) { const sel = live.current.selection, group = sel && 'machines' in sel && sel.machines.includes(m.id) ? sel.machines : [m.id]; press.current = { kind: 'machine', id: m.id, sx: tx, sy: ty, dragging: false, group }; }
         else press.current = { kind: 'marquee', x0: w.x, y0: w.y };
       } else press.current = { kind: 'place' };
@@ -513,8 +518,8 @@ function Floor() {
     } else if (pr?.kind === 'machine') {
       if (moved.current > 5) {
         pr.dragging = true;
-        const ids = new Set(pr.group), ox = tx - pr.sx, oy = ty - pr.sy, cells = st.layout.machines.filter((m) => ids.has(m.id)).map((m) => ({ x: m.x + ox, y: m.y + oy, w: m.w, h: m.h, label: m.kind === 'label' }));
-        live.current.ghost = { cells, ok: cells.every((c) => c.label || canPlace(st.layout, c, ids)), text: pr.group.length > 1 ? `Move ${pr.group.length} machines` : 'Move' };
+        const ids = new Set(pr.group), ox = tx - pr.sx, oy = ty - pr.sy, cells = st.layout.machines.filter((m) => ids.has(m.id)).map((m) => ({ x: m.x + ox, y: m.y + oy, w: m.w, h: m.h }));
+        live.current.ghost = { cells, ok: !!moveMany(st.layout, ids, ox, oy), text: pr.group.length > 1 ? `Move ${pr.group.length} machines` : 'Move' };
       }
     } else if (pr?.kind === 'area-draw' || pr?.kind === 'area-resize' || pr?.kind === 'area-move') {
       /* the area as it would be let go now, and whether it may be there */
@@ -562,7 +567,9 @@ function Floor() {
       else if (!pr.dragging || pr.group.length === 1) setSelection({ machine: pr.id });
     } else if (pr?.kind === 'area-draw' || pr?.kind === 'area-resize' || pr?.kind === 'area-move') {
       const g = live.current.areaGhost; live.current.areaGhost = null;
-      if (!g || (pr.kind === 'area-move' && click)) return;
+      /* a click on a name: Shift adds the area to the selection or takes it out, as for a machine */
+      if (pr.kind === 'area-move' && click) { setSelection(e.shiftKey ? machinesSel(addTo(machineIds(live.current.selection), [pr.id], true, true)) : { machine: pr.id }); return; }
+      if (!g) return;
       const r = { x: g.x, y: g.y, w: g.w, h: g.h };
       if (!g.ok) { toast.warning(CROSSING); return; }
       if (pr.kind === 'area-draw') {
@@ -571,7 +578,7 @@ function Floor() {
       } else { const done = shapedArea(st.layout, pr.id, r); if (done) commit(done); else toast.warning(CROSSING); }
     } else if (pr?.kind === 'marquee') {
       const q = live.current.marquee; live.current.marquee = null;
-      /* a click on the floor clears the selection, inside an area as outside (an area is taken by its name or a handle); a frame selects machines, never areas */
+      /* a click on the floor clears the selection, inside an area as outside (an area is taken by its name or a handle); a frame takes the areas whose name it touches */
       const ids = q && !click ? machinesIn(st.layout, q.x0, q.y0, q.x1, q.y1) : [];
       /* with Shift a frame adds to the selection, and a click on bare floor leaves it as it is */
       setSelection(machinesSel(e.shiftKey ? addTo(machineIds(live.current.selection), ids, true) : ids));
@@ -910,8 +917,8 @@ function Floor() {
   /* a sub-menu belongs to what was on screen when it was opened: selecting something, or leaving build mode, closes it */
   const selKind = selection ? Object.keys(selection)[0] : '';
   useEffect(() => { setPath([]); }, [building, selKind]);
-  /* out of build mode an area is decor: it does not stay selected */
-  useEffect(() => { if (!building && selMachine?.kind === 'area') setSelection(null); }, [building, selMachine]);
+  /* out of build mode an area is decor: it does not stay selected, alone or among others */
+  useEffect(() => { if (!building && layout) { const next = outOfBuild(selection, layout.machines); if (next !== selection) setSelection(next); } }, [building, selection, layout]);
   /* where the card is, from the floor down: Factory › Build › Move */
   const trail = useMemo(() => [...(root.title === 'Factory' ? [] : ['Factory']), ...(building && root.title !== 'Build' ? ['Build'] : []), ...card.titles], [root.title, building, card.titles]);
   const runCommand = useCallback((c: Command) => {

@@ -136,7 +136,18 @@ describe('areas among the machines', () => {
   it('take no tile: machines are placed, found and framed on them as on bare floor', () => {
     expect(canPlace(floor, { x: 4, y: 1, w: 2, h: 2 })).toBe(true);
     expect(place(floor, specFor('zone', 5, 2, 0)!)?.machines.some((m) => m.id === 'line')).toBe(true);
-    expect(machinesIn(floor, -1, -1, 20, 20)).toEqual(['b']);
+    expect(machinesIn(floor, -1, -1, 20, 20)).toEqual(['line', 'b']);
+  });
+
+  /* #851: an area is taken by a frame as soon as the frame touches its name, its sensitive part, so an area and the
+     stations on it, or several areas, are selected and moved in one go. The rest of the area is floor: framing the
+     stations on it, away from its name, does not take it. */
+  it('are taken by a frame that touches their name, not by one that only touches their floor', () => {
+    // 'line' writes its name bottom-left by default: x 0..2, y 3.25..4
+    expect(machinesIn(floor, 1, 3.5, 1.5, 3.8)).toEqual(['line']);
+    expect(machinesIn(floor, 1.5, 0.5, 3.5, 2)).toEqual(['b']);
+    const two: FactoryLayout = { ...floor, machines: [...floor.machines, { ...line, id: 'other', x: 12 }] };
+    expect(machinesIn(two, -1, -1, 30, 5)).toEqual(['line', 'b', 'other']);
   });
 
   it('are copied, pasted and moved only where they do not cross another', () => {
