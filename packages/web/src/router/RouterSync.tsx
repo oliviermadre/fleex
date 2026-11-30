@@ -23,6 +23,7 @@ import { useAgentPersonaStore } from '../stores/agentPersonaStore';
 import { useSkillStore } from '../stores/skillStore';
 import { usePanelStore } from '../stores/panelStore';
 import { useWorkflowTemplateStore } from '../stores/workflowTemplateStore';
+import { useFactoryStore } from '../factory/factoryStore';
 
 type ActivePanel = 'repositories' | 'tickets' | 'claude-config' | 'agents' | 'cluster' | 'settings' | 'scratchpads' | 'analytics' | 'execution-log' | 'documents' | 'assistant' | 'routines' | 'agenda' | 'work' | 'focus' | 'factory';
 
@@ -100,6 +101,8 @@ interface ParsedUrl {
   /** Settings › Actions sub-route; set only when settingsTab is 'actions'. */
   actionsRoute?: ActionsRoute;
   analyticsTab: AnalyticsTab | null;
+  /** One-shot `?ticket=` on /factory: the ticket to bring into view, then dropped from the URL. */
+  factoryTicket?: string;
   redirect?: string;
 }
 
@@ -212,8 +215,10 @@ export function parseUrl(pathname: string, search: string): ParsedUrl {
   }
 
   // Experimental Factory (src/factory). The page itself shows a notice when the feature is off.
+  // `?ticket=<id>` asks the floor to go to a ticket and open its peek, once (see factoryStore `focus`).
   if (pathname === '/factory') {
-    return { ...base, panel: 'factory' };
+    const ticket = params.get('ticket');
+    return { ...base, panel: 'factory', ...(ticket ? { factoryTicket: ticket } : {}) };
   }
 
   // Agenda. Which period is shown is not in the URL: it reopens on today.
@@ -685,6 +690,12 @@ export function RouterSync() {
           navigate(storeToUrl({ activePanel: 'work', workTicketId, workMode }), { replace: true });
         }
       }
+    }
+
+    // A one-shot /factory?ticket=<id>: hand the ticket to the floor, and name the page plainly.
+    if (parsed.panel === 'factory' && parsed.factoryTicket) {
+      useFactoryStore.getState().requestFocus(parsed.factoryTicket);
+      navigate({ pathname: '/factory', search: '' }, { replace: true });
     }
 
     // Update repo selection

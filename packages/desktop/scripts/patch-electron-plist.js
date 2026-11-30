@@ -36,6 +36,10 @@ for (const [key, value] of Object.entries(patches)) {
   execSync(`plutil -replace "${key}" -string "${value}" "${plist}"`);
 }
 
+// The fleex:// scheme, so another app can send the window somewhere (src/main.js, "fleex:// links").
+// A dev Electron cannot rely on app.setAsDefaultProtocolClient alone on macOS: the bundle must declare it.
+execSync(`plutil -replace CFBundleURLTypes -json '[{"CFBundleURLName":"dev.fleex.desktop","CFBundleURLSchemes":["fleex"]}]' "${plist}"`);
+
 // Update electron's path.txt so the module can find the renamed binary
 const pathTxt = path.join(__dirname, '..', 'node_modules', 'electron', 'path.txt');
 if (existsSync(pathTxt)) {

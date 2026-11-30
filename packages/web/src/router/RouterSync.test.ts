@@ -8,6 +8,14 @@ describe('parseUrl', () => {
     expect(result.panel).toBe('tickets');
   });
 
+  it('parses /factory, with a one-shot ?ticket= to bring into view', () => {
+    expect(parseUrl('/factory', '').panel).toBe('factory');
+    expect(parseUrl('/factory', '').factoryTicket).toBeUndefined();
+    const linked = parseUrl('/factory', '?ticket=89135cf1-daa9-4767-a7bf-1b26cf3d972c');
+    expect(linked.panel).toBe('factory');
+    expect(linked.factoryTicket).toBe('89135cf1-daa9-4767-a7bf-1b26cf3d972c');
+  });
+
   it('parses /focus', () => {
     expect(parseUrl('/focus', '').panel).toBe('focus');
   });

@@ -13,6 +13,12 @@ interface FactoryState {
   receivedAt: number;
   /** The layout being edited: ahead of the server between a local edit and its save. */
   layout: FactoryLayout | null;
+  /**
+   * A ticket to bring into view once the floor shows it: a link `/factory?ticket=<id>` (from another app, through the
+   * desktop's `fleex://factory/ticket/<id>`). One-shot: the page goes to it, opens its peek, and clears it.
+   */
+  focus: string | null;
+  requestFocus: (ticketId: string | null) => void;
   /** Tickets handed over to the Factory, for what shows them elsewhere in Fleex (the Work view's context and thread). */
   managed: ReadonlySet<string>;
   /** What the floor did over the last `statsDays` days; null until first loaded. */
@@ -118,6 +124,8 @@ export const useFactoryStore = create<FactoryState>((set, get) => {
   const act = async (fn: () => Promise<FactorySnapshot>) => { try { apply(await fn()); } catch { /* the API call already raised a toast */ } };
   return {
     supported: false, enabled: false, snapshot: null, receivedAt: 0, layout: null, managed: new Set<string>(), stats: null, statsDays: 7,
+    focus: null,
+    requestFocus: (ticketId) => set({ focus: ticketId }),
     loadStats: async (days) => {
       const span = days ?? get().statsDays;
       if (span !== get().statsDays) set({ statsDays: span, stats: null });
