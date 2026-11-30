@@ -691,6 +691,27 @@ function Floor() {
   /* what waits for someone: listed top-left, and walked with the left and right arrows */
   const needs = useMemo(() => (snapshot && layout ? needsOf(snapshot.tickets, layout.machines, snapshot.serverTime) : []), [snapshot, layout]);
   const pickNeed = useCallback((ticketId: string) => { goTo(ticketId); setPeekOpen(true); }, [goTo]);
+  /*
+   * a link to a ticket on the floor (/factory?ticket=<id>, e.g. FleexBar through fleex://): once the floor is drawn,
+   * go to it as a need is gone to. Its place is known after a frame or two; past half a second, select it anyway.
+   */
+  const focus = useFactoryStore((s) => s.focus);
+  useEffect(() => {
+    if (!focus || !snapshot || !view) return;
+    if (!snapshot.tickets.some((t) => t.ticketId === focus)) {
+      useFactoryStore.getState().requestFocus(null);
+      toast.info('That ticket is no longer on the floor');
+      return;
+    }
+    let raf = 0, tries = 0;
+    const attempt = () => {
+      if (!view.ticketPos(focus) && ++tries < 30) { raf = requestAnimationFrame(attempt); return; }
+      useFactoryStore.getState().requestFocus(null);
+      pickNeed(focus);
+    };
+    raf = requestAnimationFrame(attempt);
+    return () => cancelAnimationFrame(raf);
+  }, [focus, snapshot, view, pickNeed]);
   /* who the line talks to besides the assistant: the ticket selected, else the first ticket that needs you */
   /* a ticket as the line names it: its number and title, where it stands, the station it is at */
   const describeTicket = useCallback((ticketId: string): TalkTicket | null => {

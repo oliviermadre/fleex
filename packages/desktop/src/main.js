@@ -733,6 +733,60 @@ function createWindow() {
   });
 }
 
+// ── fleex:// links ───────────────────────────────────────────────────────────
+// Another app (FleexBar, a note, `open fleex://…` in a terminal) sends the window somewhere:
+//   fleex://factory               → the Factory
+//   fleex://factory/ticket/<id>   → the Factory, on that ticket with its peek open (/factory?ticket=<id>)
+//   fleex://work/<id>             → the ticket in Work
+// The scheme is declared in the bundle's Info.plist (scripts/patch-electron-plist.js). macOS hands the link to the
+// running app; one that arrives before the window exists waits for it. Anything else is ignored.
+
+let pendingLink = null;
+
+function linkPath(link) {
+  let u;
+  try { u = new URL(link); } catch { return null; }
+  if (u.protocol !== 'fleex:') return null;
+  const parts = [u.hostname, ...u.pathname.split('/')].filter(Boolean);
+  const id = (s) => (typeof s === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(s) ? s : null);
+  if (parts[0] === 'factory') {
+    return parts[1] === 'ticket' && id(parts[2]) ? `/factory?ticket=${parts[2]}` : '/factory';
+  }
+  if (parts[0] === 'work' && id(parts[1])) return `/work/${parts[1]}`;
+  return null;
+}
+
+function openLink(link) {
+  const target = linkPath(link);
+  if (!target) return;
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    mainWindow.webContents.once('did-finish-load', () => openLink(link));
+    return;
+  }
+  const wc = mainWindow.webContents;
+  const origin = `http://localhost:${currentWebPort()}`;
+  let here = null;
+  try { here = new URL(wc.getURL()); } catch { /* not loaded yet */ }
+  if (here && here.origin === origin && !wc.isLoading()) {
+    // The SPA is up: navigate inside it (react-router follows popstate), so the floor is not reloaded.
+    const js = `window.history.pushState(null, '', ${JSON.stringify(target)}); window.dispatchEvent(new PopStateEvent('popstate'));`;
+    wc.executeJavaScript(js).catch(() => wc.loadURL(origin + target));
+  } else {
+    wc.loadURL(origin + target);
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  app.focus({ steal: true });
+}
+
+// Registered before 'ready': a link can be what launched the app.
+app.on('open-url', (event, link) => {
+  event.preventDefault();
+  if (app.isReady() && mainWindow) openLink(link);
+  else pendingLink = link;
+});
+
 // ── App lifecycle ────────────────────────────────────────────────────────────
 
 app.whenReady().then(() => {
@@ -741,6 +795,12 @@ app.whenReady().then(() => {
   }
   buildApplicationMenu();
   createWindow();
+  app.setAsDefaultProtocolClient('fleex');
+  if (pendingLink) {
+    const link = pendingLink;
+    pendingLink = null;
+    mainWindow.webContents.once('did-finish-load', () => openLink(link));
+  }
 });
 
 app.on('window-all-closed', () => {
