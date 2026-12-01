@@ -2,21 +2,30 @@ import { API_URL } from '../lib/constants';
 import { toast } from '../lib/toast';
 import type { ItemSource } from './items';
 import type { ItemFields } from './types';
-import type { SchedulerRun, SchedulerSchedule, WebhookCalls } from './types';
+import type { GithubIntakeView, GithubLogRow, GithubProject, SchedulerRun, SchedulerSchedule, WebhookCalls } from './types';
 import type { ArchivedItem, ExitLog, FactoryLayout, FactoryRun, FactorySettings, FactorySnapshot, FactoryStats, Target } from './types';
+
+/** What the server answered when it refused: its message, and what else it said (`code`, `command`, `login`…). */
+export class FactoryApiError extends Error {
+  constructor(message: string, readonly status: number, readonly body: Record<string, unknown>) { super(message); this.name = 'FactoryApiError'; }
+  get code(): string | undefined { return typeof this.body['code'] === 'string' ? this.body['code'] : undefined; }
+}
 
 async function call<T>(path: string, init?: RequestInit, quiet = false): Promise<T> {
   const res = await fetch(`${API_URL}/factory${path}`, { ...init, headers: init?.body ? { 'Content-Type': 'application/json' } : undefined });
   if (!res.ok) {
-    let message = res.statusText;
-    try { message = ((await res.json()) as { message?: string }).message ?? message; } catch { /* not JSON */ }
+    let message = res.statusText, body: Record<string, unknown> = {};
+    try { body = ((await res.json()) as Record<string, unknown>) ?? {}; if (typeof body['message'] === 'string') message = body['message']; } catch { /* not JSON */ }
     if (!quiet) toast.error(message);
-    throw new Error(message);
+    throw new FactoryApiError(message, res.status, body);
   }
   return res.json() as Promise<T>;
 }
 export interface MailStatus { provider: string | null; installed: boolean; version: string | null; connected: boolean; account: string | null; error: string | null; setupUrl: string | null }
 export interface PullResult { pulled: number; new: number; updated: number; moved: number; error: string | null }
+export interface GithubPrefill { project: GithubProject; filter: string | null; from: 'view' | 'project'; filterUnreadable: boolean }
+export type GithubCheck = { ok: true; count: number } | { ok: false; message: string; part: string; start: number; end: number };
+export interface GithubPreview { matching: number; withoutTicket: number; withTicket: number; confirmAt: number; limit: number }
 const post = <T,>(path: string, body?: unknown) => call<T>(path, { method: 'POST', body: JSON.stringify(body ?? {}) });
 
 export const factoryApi = {
@@ -51,6 +60,16 @@ export const factoryApi = {
   webhookKey: (machineId: string) => post<{ key: string; prefix: string; createdAt: string }>(`/webhooks/${encodeURIComponent(machineId)}/key`),
   revokeWebhookKey: (machineId: string) => call<{ revoked: true }>(`/webhooks/${encodeURIComponent(machineId)}/key`, { method: 'DELETE' }),
   webhookCalls: (machineId: string) => call<WebhookCalls>(`/webhooks/${encodeURIComponent(machineId)}/calls`, undefined, true),
+  /** GitHub Intake: what a pasted project or view URL names (never kept), how many issues a filter matches now. */
+  githubPrefill: (url: string) => call<GithubPrefill>('/github/prefill', { method: 'POST', body: JSON.stringify({ url }) }, true),
+  githubCheck: (project: Omit<GithubProject, 'title'>, filter: string) =>
+    call<GithubCheck>('/github/check', { method: 'POST', body: JSON.stringify({ project: { ownerType: project.ownerType, owner: project.owner, number: project.number }, filter }) }, true),
+  githubPulls: (machineId: string) => call<{ log: GithubLogRow[]; view: GithubIntakeView }>(`/github/${encodeURIComponent(machineId)}/pulls`, undefined, true),
+  githubPull: (machineId: string) => post<{ created: number; skipped: number; failed: number; error: string | null }>(`/github/${encodeURIComponent(machineId)}/pull`),
+  githubPreview: (machineId: string) => post<GithubPreview>(`/github/${encodeURIComponent(machineId)}/preview`),
+  githubStart: (machineId: string, mode: 'new' | 'import') => post<{ started: true; import?: { total: number } }>(`/github/${encodeURIComponent(machineId)}/start`, { mode }),
+  githubImport: (machineId: string) => post<{ import: { total: number } }>(`/github/${encodeURIComponent(machineId)}/import`),
+  githubStopImport: (machineId: string) => call<{ stopped: true }>(`/github/${encodeURIComponent(machineId)}/import`, { method: 'DELETE' }),
   pullIntake: (machineId: string) => post<PullResult & { snapshot: FactorySnapshot }>(`/intakes/${machineId}/pull`),
   /** The whole of an item's latest message: its text, and its HTML part for a mail. */
   itemBody: (itemId: string) => call<{ text: string; html: string | null; kept: boolean }>(`/items/${itemId}/body`, undefined, true),

@@ -24,6 +24,7 @@ export function dropAt(v: FloorReader, tickets: readonly FactoryTicket[], wx: nu
   if (m.kind === 'arm' || m.kind === 'label') return { target: {}, ok: false, can: false, text: 'Not on an arm' };
   if (m.kind === 'desk') return { target: {}, ok: false, can: false, text: 'Not on a desk: tickets are born there' };
   if (m.kind === 'scheduler') return { target: {}, ok: false, can: false, text: 'Not in a Scheduler: its tickets are born there from its agent\'s answer' };
+  if (m.kind === 'github') return { target: {}, ok: false, can: false, text: 'Not on a GitHub Intake: its tickets come from GitHub' };
   if (m.kind === 'webhook') return { target: {}, ok: false, can: false, text: 'Not on a webhook: its tickets come from its calls' };
   if (m.kind === 'intake') return { target: {}, ok: false, can: false, text: 'Not in an intake: items come to it from their source' };
   if (m.kind === 'teleporter') {

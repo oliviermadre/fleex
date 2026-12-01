@@ -9,7 +9,7 @@ import { QUALIFY_PROMPT } from './qualifyPrompt';
 /** What takes no tile: a label and an area are written or laid on the floor, machines stand on them. */
 export const decor = (m: Pick<MachineSpec, 'kind'>): boolean => m.kind === 'label' || m.kind === 'area';
 
-export type Tool = 'select' | 'belt' | 'fastbelt' | 'bridge' | 'arm' | 'fastarm' | 'agent' | 'skill' | 'panel' | 'script' | 'gate' | 'dispatch' | 'qualify' | 'native' | 'zone' | 'exit' | 'label' | 'area' | 'teleporter' | 'desk' | 'intake' | 'scheduler' | 'webhook' | 'set' | 'toll' | 'erase' | 'paste';
+export type Tool = 'select' | 'belt' | 'fastbelt' | 'bridge' | 'arm' | 'fastarm' | 'agent' | 'skill' | 'panel' | 'script' | 'gate' | 'dispatch' | 'qualify' | 'native' | 'zone' | 'exit' | 'label' | 'area' | 'teleporter' | 'desk' | 'intake' | 'scheduler' | 'webhook' | 'github' | 'set' | 'toll' | 'erase' | 'paste';
 
 export const newId = (): string => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
 
@@ -30,7 +30,7 @@ export function armFacing(layout: FactoryLayout, x: number, y: number, dir: Dir)
   const gives = (d: number) => {
     const m = at(d);
     if (!m) return false;
-    if (m.kind === 'station' || m.kind === 'zone' || m.kind === 'desk' || m.kind === 'intake' || m.kind === 'scheduler' || m.kind === 'webhook') return true;
+    if (m.kind === 'station' || m.kind === 'zone' || m.kind === 'desk' || m.kind === 'intake' || m.kind === 'scheduler' || m.kind === 'webhook' || m.kind === 'github') return true;
     if (m.kind === 'teleporter') return m.role === 'arrival';
     /* a belt that ends on this tile: it points back here */
     return m.kind === 'belt' && m.dir === (d + 2) % 4;
@@ -89,6 +89,8 @@ export function specFor(tool: Tool, x: number, y: number, dir: Dir): MachineSpec
     case 'intake': return { id, kind: 'intake', x: x - 1, y: y - 1, w: DESK_W, h: DESK_H, name: '', source: 'slack', quietSec: 120, drop: [] };
     /* a dock as a desk is; its identifier is given by the server, from its name, the first one free */
     case 'webhook': return { id, kind: 'webhook', x: x - 1, y: y - 1, w: DESK_W, h: DESK_H, name: 'Webhook', identifier: '' };
+    /* a dock of 3 by 3, as a webhook is: not set up until it has a project and is started from its popup */
+    case 'github': return { id, kind: 'github', x: x - 1, y: y - 1, w: DESK_W, h: DESK_H, name: 'GitHub Intake' };
     default: return null;
   }
 }

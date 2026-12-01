@@ -252,6 +252,7 @@ export function factoryMenu(c: MenuContext): Menu {
     5: place('intake', 'Intake', 'area', 'Where items of one source come in (Slack, Gmail, GitHub): they wait while the conversation moves, what its rules recognise is dropped'),
     6: place('scheduler', 'Scheduler', 'area', 'A dock with a clock and an agent: at the times you set (or on Run now) its persona proposes one ticket, which is born here and an arm takes it out. Placed off'),
     7: place('webhook', 'Webhook', 'area', 'Where tickets come in from another tool: each call to its address, with its key, creates a ticket here, and an arm takes it out'),
+    9: place('github', 'GitHub', 'area', 'GitHub Intake: a dock that pulls a GitHub Project with a filter; each issue entering the filter becomes a ticket here, and an arm takes it out'),
   }, previous);
 
   const inHand = c.tool !== 'select';

@@ -119,3 +119,18 @@ describe('a webhook on the floor', () => {
     expect(dock(hook, {}).hook?.noKey).toBe(false);
   });
 });
+
+describe('a GitHub Intake on the floor', () => {
+  const gh: MachineSpec = { id: 'g', kind: 'github', x: 0, y: 0, w: 3, h: 3, name: 'Support / TMA', project: { ownerType: 'org', owner: 'ODYS-TRAVEL', number: 3, title: 'SaaS' } };
+  const dock = (more: Partial<ViewState>, tickets: FactoryTicket[] = []) => new FloorScene().build(state(layout(gh), tickets, more), 1 / 60).boxes.find((b): b is DockView => b.kind === 'dock')!;
+  const v = { started: true, lastPullAt: null, lastPullOk: null, lastError: null, rateLimitedUntil: null, nextPullAt: null, pulling: false, created24h: 3, skipped24h: 1, import: null };
+
+  it('is a dock that holds its tickets above its counters, as a webhook, and carries what the server says of it', () => {
+    const d = dock({ githubIntakes: { g: v } }, ['a', 'b', 'c'].map((id) => ticket(id, 'g', 'zone', { released: true })));
+    expect(d.gh).toEqual({ view: v });
+    expect(d.held).toHaveLength(2);
+    expect(d.more).toBe(1);
+    for (const p of d.held) expect(p.y + p.s).toBeLessThan(gh.y + gh.h - 0.6);
+    expect(dock({}).gh).toEqual({ view: null });
+  });
+});
