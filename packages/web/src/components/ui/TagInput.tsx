@@ -9,9 +9,14 @@ interface TagInputProps {
   helperText?: React.ReactNode;
   /** `compact` matches the dense side-panel inputs (11px, same height as a one-line text input). */
   size?: 'default' | 'compact';
+  /** The id of the text field (a label elsewhere can point at it) and its name for assistive technology when there is no `label`. */
+  id?: string;
+  ariaLabel?: string;
+  /** Add what is left typed when the field is left, rather than drop it. */
+  commitOnBlur?: boolean;
 }
 
-export function TagInput({ label, tags, onChange, placeholder, helperText, size = 'default' }: TagInputProps) {
+export function TagInput({ label, tags, onChange, placeholder, helperText, size = 'default', id, ariaLabel, commitOnBlur = false }: TagInputProps) {
   const compact = size === 'compact';
   const [input, setInput] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
@@ -93,6 +98,9 @@ export function TagInput({ label, tags, onChange, placeholder, helperText, size 
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
+          onBlur={commitOnBlur ? () => { if (input.trim()) { addTags(input); setInput(''); } } : undefined}
+          id={id}
+          aria-label={ariaLabel ?? label}
           placeholder={tags.length === 0 ? placeholder : undefined}
         />
       </div>

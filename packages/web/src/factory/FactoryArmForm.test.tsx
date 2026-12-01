@@ -77,3 +77,25 @@ describe('what is being typed', () => {
     expect((screen.getByRole('textbox', { name: 'Key' }) as HTMLInputElement).value).toBe('priority');
   });
 });
+
+describe('tags, one chip each', () => {
+  it('a pasted list becomes chips and is saved at once; a cross takes one out', () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<FactoryArmForm arm={arm([{ field: 'tag', op: 'is', values: [] }])} view={view} layout={layout} onChange={onChange} />);
+    fireEvent.paste(screen.getByRole('textbox', { name: 'Values' }), { clipboardData: { getData: () => 'priority:p2, priority:p3' } });
+    expect(onChange).toHaveBeenLastCalledWith([{ field: 'tag', op: 'is', values: ['priority:p2', 'priority:p3'] }]);
+    rerender(<FactoryArmForm arm={arm([{ field: 'tag', op: 'is', values: ['priority:p2', 'priority:p3'] }])} view={view} layout={layout} onChange={onChange} />);
+    expect(screen.getByText('priority:p2')).toBeTruthy();
+    fireEvent.click(screen.getByText('priority:p2').querySelector('button')!);
+    expect(onChange).toHaveBeenLastCalledWith([{ field: 'tag', op: 'is', values: ['priority:p3'] }]);
+  });
+
+  it('what is left typed is added when the field is left', () => {
+    const onChange = vi.fn();
+    render(<FactoryArmForm arm={arm([{ field: 'tag', op: 'is', values: [] }])} view={view} layout={layout} onChange={onChange} />);
+    const box = screen.getByRole('textbox', { name: 'Values' });
+    fireEvent.change(box, { target: { value: 'urgent' } });
+    fireEvent.blur(box);
+    expect(onChange).toHaveBeenLastCalledWith([{ field: 'tag', op: 'is', values: ['urgent'] }]);
+  });
+});

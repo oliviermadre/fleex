@@ -5,6 +5,7 @@ import { MultiSelect } from '../components/ui/MultiSelect';
 import { Select } from '../components/ui/Select';
 import { useTicketStore } from '../stores/ticketStore';
 import { useSettingsStore } from '../stores/settingsStore';
+import { TagInput } from '../components/ui/TagInput';
 import { cn } from '../lib/cn';
 import { arity, blank, conditionsOf, FIELD_LABEL, FIELDS, incomplete, LINK_FIELD_LIST, opLabel, OPS_BY_FIELD, optionsFor, withOp } from './armRules';
 import { contradiction, linkSentence, PR_GROUPS } from './linkRules';
@@ -13,8 +14,8 @@ import { DX, DY, type ArmCondition, type ArmField, type ArmOp, type ArmSpec, typ
 
 const list = (v: string) => v.split(',').map((s) => s.trim()).filter(Boolean);
 
-/** Free text for the fields that have no finite list (tags): saved when left, or on Enter. */
-function TextValues({ id, values, onCommit, label = 'Values, comma separated', placeholder = 'one, or several separated by commas' }: { id: string; values: string[]; onCommit: (v: string[]) => void; label?: string; placeholder?: string }) {
+/** Free text for one value of a Tag value condition (its key, what it is compared to): saved when left, or on Enter. */
+function TextValues({ id, values, onCommit, label, placeholder }: { id: string; values: string[]; onCommit: (v: string[]) => void; label: string; placeholder: string }) {
   /* follows what is saved when it changes, not when the same values come back in a new array (a poll, a ticket that moves) */
   const saved = values.join(', ');
   const [draft, setDraft] = useState(saved);
@@ -154,7 +155,8 @@ export function FactoryArmForm({ arm, view, layout, onChange, heading: ownHeadin
                 {c.values.length > 0 && <div className="text-[11px] text-[var(--theme-text-secondary)]">{c.values.map(label).join(c.op === 'is_not' ? ', nor ' : ' or ')}</div>}
               </>
             )}
-            {n === 'many' && !options && <TextValues id={`f-cond-values-${i}`} values={c.values} onCommit={(values) => patch(i, { ...c, values })} />}
+            {/* tags, one chip each: added on Enter, a comma or a space, or when the field is left; saved at once */}
+            {n === 'many' && !options && <TagInput id={`f-cond-values-${i}`} ariaLabel="Values" tags={c.values} onChange={(values) => patch(i, { ...c, values })} placeholder="a tag, or key:value" commitOnBlur />}
             {n === 'keyed' && (
               <div className="grid grid-cols-2 gap-1.5">
                 <TextValues id={`f-cond-key-${i}`} label="Key" placeholder="key, such as passes" values={c.values[0] ? [c.values[0]] : []} onCommit={(v) => patch(i, { ...c, values: [(v[0] ?? '').replace(/:.*$/, ''), c.values[1] ?? ''] })} />
