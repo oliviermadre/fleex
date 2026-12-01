@@ -53,6 +53,15 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('NewTask — board, epics, repos', () => {
+  it('has no desk in the Work view: no DESK cell, and every field can be changed', () => {
+    render(<NewTask />);
+    expect(screen.queryByText('DESK')).toBeNull();
+    expect(screen.queryByLabelText(/set by the desk/)).toBeNull();
+    expect(screen.getByTitle('Click to change board')).toBeTruthy();
+    expect(screen.getByTitle('Click to change type')).toBeTruthy();
+    expect(screen.getByTitle(/^Priority: .* click to change$/)).toBeTruthy();
+  });
+
   it('shows Epics between Board and Repos when the board has active epics', async () => {
     render(<NewTask />);
 

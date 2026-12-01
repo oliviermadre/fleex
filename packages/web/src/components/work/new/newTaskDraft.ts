@@ -1,5 +1,22 @@
 import { createContext, createElement, useContext, type ReactNode } from 'react';
+import type { TicketPriority, TicketType } from '@fleex/shared';
 import { useWorkStore, type WorkDraft } from '../../../stores/workStore';
+
+/**
+ * The desk a ticket created from the Factory is born at, as the composer shows it. Only the Factory's forms give one:
+ * the Work view has no desk, so its composer has no DESK cell and nothing locked.
+ */
+export interface NewTaskDesk {
+  /** The desks of the floor, in the layout's order. */
+  options: { id: string; name: string }[];
+  /** The chosen desk; null when it left the floor while the form was open (Start waits for another one). */
+  selectedId: string | null;
+  /** Whether another desk can be chosen in the composer (the phone chooses it before, in the + sheet). */
+  pickable: boolean;
+  select: (id: string) => void;
+  /** What the chosen desk imposes: shown with a lock, and created as is. */
+  locked: { boardId?: string; type?: TicketType; priority?: TicketPriority };
+}
 
 /**
  * The draft the new-task screens work on, and where Cancel goes. In the Work view it is the Work store's own draft,
@@ -11,6 +28,8 @@ export interface NewTaskDraftState {
   update: (patch: Partial<WorkDraft>) => void;
   reset: (boardId?: string | null) => void;
   cancel: () => void;
+  /** The desk the ticket is born at (Factory only). */
+  desk?: NewTaskDesk;
 }
 
 const Ctx = createContext<NewTaskDraftState | null>(null);

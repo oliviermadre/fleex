@@ -19,6 +19,11 @@ import { RepoBaseBranchSelect, REPO_BUSY_LABEL, extractLinkError } from '../../t
 import { BusyLine } from '../../ui/Spinner';
 import { epicOptions, repoOptions } from './draftOptions';
 import { SourceChip } from './SourceChip';
+import { DeskLocked, DraftDeskPicker } from './DraftDeskPicker';
+import { TICKET_TYPE_LABELS } from '@fleex/shared';
+import { TYPE_COLORS } from '../../tickets/TicketTypeBadge';
+import { PriorityIndicator, PRIORITY_LABELS } from '../../tickets/PriorityIndicator';
+import { cn } from '../../../lib/cn';
 
 /**
  * The composer — the last screen of the new-task flow. It is the former NewTask
@@ -50,7 +55,13 @@ export function NewTaskCompose({
   const addLink = useTicketStore((s) => s.addLink);
   const addTicketToGroup = useTicketGroupStore((s) => s.addTicketToGroup);
   const repositories = useRepositoryStore((s) => s.repositories);
-  const { draft, update: updateDraft, reset: resetDraft, cancel } = useNewTaskDraft();
+  const { draft, update: updateDraft, reset: resetDraft, cancel, desk } = useNewTaskDraft();
+  // What the Factory's desk imposes wins over the draft; the Work view has no desk, so nothing is locked there.
+  const locked = desk?.locked ?? {};
+  const type = locked.type ?? draft.type;
+  const priority = locked.priority ?? draft.priority;
+  // The chosen desk left the floor: Start waits for another one.
+  const deskMissing = !!desk && desk.selectedId === null;
   const setView = useWorkStore((s) => s.setView);
   const selectTicket = useWorkStore((s) => s.selectTicket);
   const pinTicket = useWorkStore((s) => s.pinTicket);
@@ -88,9 +99,10 @@ export function NewTaskCompose({
     ta.style.height = `${ta.scrollHeight}px`;
   }, [draft.text]);
 
-  const effectiveBoardId = boards.some((b) => b.id === draft.boardId) ? draft.boardId : (boards[0]?.id ?? null);
+  const boardId = locked.boardId ?? draft.boardId;
+  const effectiveBoardId = boards.some((b) => b.id === boardId) ? boardId : (boards[0]?.id ?? null);
   // Not mid-upload: the description would still hold the `Uploading…` placeholder.
-  const canStart = draft.title.trim().length > 0 && !!effectiveBoardId && !creating && !fileUpload.isUploading;
+  const canStart = draft.title.trim().length > 0 && !!effectiveBoardId && !creating && !fileUpload.isUploading && !deskMissing;
 
   const boardEpics = useBoardEpics(effectiveBoardId);
   const epicChoices = useMemo(() => epicOptions(boardEpics), [boardEpics]);
@@ -102,6 +114,7 @@ export function NewTaskCompose({
   }, [repositories, tickets, effectiveBoardId]);
 
   const pr = draft.source?.pr;
+  const lockedBoard = locked.boardId ? boards.find((b) => b.id === effectiveBoardId) : undefined;
 
   async function start() {
     if (!canStart || !effectiveBoardId) return;
@@ -112,8 +125,8 @@ export function NewTaskCompose({
         boardId: effectiveBoardId,
         title: draft.title.trim(),
         description: draft.text.trim(),
-        type: draft.type,
-        priority: draft.priority,
+        type,
+        priority,
         complexity: draft.complexity,
         status: 'doing',
         ...(draft.source?.tags?.length ? { tags: draft.source.tags } : {}),
@@ -270,8 +283,21 @@ export function NewTaskCompose({
 
         <div className="mt-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-t border-[var(--theme-border-subtle)] pt-3">
           <div className="flex items-start gap-3">
+            {desk && (
+              <Cell label="DESK">
+                <DraftDeskPicker desk={desk} />
+              </Cell>
+            )}
             <Cell label="BOARD">
-              <WorkBoardPicker value={effectiveBoardId} onChange={(boardId) => updateDraft({ boardId, epicIds: [] })} />
+              {locked.boardId ? (
+                <DeskLocked name="Board">
+                  <span className="font-medium text-[var(--theme-text-primary)]">
+                    {lockedBoard ? `${lockedBoard.emoji} ${lockedBoard.name}` : 'No board'}
+                  </span>
+                </DeskLocked>
+              ) : (
+                <WorkBoardPicker value={effectiveBoardId} onChange={(boardId) => updateDraft({ boardId, epicIds: [] })} />
+              )}
             </Cell>
             {epicChoices.length > 0 && (
               <Cell label="EPICS">
@@ -298,10 +324,23 @@ export function NewTaskCompose({
           </div>
           <div className="flex items-start gap-3">
             <Cell label="TYPE">
-              <DraftTypePicker value={draft.type} onChange={(type) => updateDraft({ type })} />
+              {locked.type ? (
+                <DeskLocked name="Type">
+                  <span className={cn('font-medium', TYPE_COLORS[type])}>{TICKET_TYPE_LABELS[type]}</span>
+                </DeskLocked>
+              ) : (
+                <DraftTypePicker value={type} onChange={(type) => updateDraft({ type })} />
+              )}
             </Cell>
             <Cell label="PRIORITY">
-              <DraftPriorityPicker value={draft.priority} onChange={(priority) => updateDraft({ priority })} />
+              {locked.priority ? (
+                <DeskLocked name="Priority">
+                  <PriorityIndicator priority={priority} size="md" />
+                  <span className="text-[var(--theme-text-secondary)]">{PRIORITY_LABELS[priority]}</span>
+                </DeskLocked>
+              ) : (
+                <DraftPriorityPicker value={priority} onChange={(priority) => updateDraft({ priority })} />
+              )}
             </Cell>
             <Cell label="COMPLEXITY">
               <DraftComplexityPicker value={draft.complexity} onChange={(complexity) => updateDraft({ complexity })} />

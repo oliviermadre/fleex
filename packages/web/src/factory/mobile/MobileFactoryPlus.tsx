@@ -1,15 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Ticket } from '@fleex/shared';
 import { NewTask } from '../../components/work/new/NewTask';
-import { NewTaskDraftProvider, type NewTaskDraftState } from '../../components/work/new/newTaskDraft';
-import type { WorkDraft } from '../../stores/workStore';
+import { NewTaskDraftProvider } from '../../components/work/new/newTaskDraft';
 import { useRepositoryStore } from '../../stores/repositoryStore';
 import { useTicketStore } from '../../stores/ticketStore';
-import { toast } from '../../lib/toast';
 import { MobileSheet } from '../../mobile/MobileSheet';
 import { MobilePageHeader } from '../../mobile/MobilePageHeader';
 import { useMobileNavStore } from '../../mobile/mobileNavStore';
-import { deskDraft } from '../FactoryDeskForm';
+import { useDeskDraft } from '../FactoryDeskForm';
 import { useFactoryStore } from '../factoryStore';
 import type { DeskSpec } from '../types';
 import { BTN } from './MobileFactoryActs';
@@ -53,32 +51,19 @@ export function MobileFactoryPlus({ onClose, onPick }: { onClose: () => void; on
 
 /**
  * A ticket born on the floor, from the phone: the new-task flow of Tasks as it is (`NewTask`), on a draft of its own
- * that starts from the desk's board, type and priority. Once created, the ticket is handed over to the Factory at that
+ * that starts from what the desk imposes (locked in the composer). Once created, the ticket is handed over to the Factory at that
  * desk, as the page's own form does (`FactoryDeskForm.tsx`).
  */
 export function MobileFactoryNewTicket({ desk, onClose }: { desk: DeskSpec | null; onClose: () => void }) {
-  const boards = useTicketStore((s) => s.boards);
-  const [draft, setDraft] = useState<WorkDraft>(() => deskDraft(desk, boards.map((b) => b.id)));
+  /* the desk is chosen in the + sheet: the composer shows it, read only, and locks what it imposes */
+  const { draftState, heading, label, created } = useDeskDraft(desk, onClose, false);
   useEffect(() => { void useRepositoryStore.getState().fetchRepositories(); }, []);
-  const where = desk ? desk.name || 'Desk' : 'Inbound';
-  const draftState: NewTaskDraftState = {
-    draft,
-    update: (patch) => setDraft((d) => ({ ...d, ...patch })),
-    /* starting over keeps what the desk gives */
-    reset: () => setDraft(deskDraft(desk, boards.map((b) => b.id))),
-    cancel: onClose,
-  };
-  const created = useCallback(async (ticket: Ticket) => {
-    await useFactoryStore.getState().transfer(ticket.id, desk ? { machineId: desk.id } : {});
-    toast.success(`#${ticket.displayId} ${ticket.title}`, { detail: desk ? `Born at ${where}` : 'Landed in Inbound: no desk on the floor' });
-    onClose();
-  }, [desk, where, onClose]);
 
   return (
-    <div className="fixed inset-0 z-[45] flex flex-col bg-[var(--theme-bg-base)]" style={{ paddingTop: 'env(safe-area-inset-top)' }} role="dialog" aria-label={`New ticket at ${where}`}>
+    <div className="fixed inset-0 z-[45] flex flex-col bg-[var(--theme-bg-base)]" style={{ paddingTop: 'env(safe-area-inset-top)' }} role="dialog" aria-label={label}>
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-[var(--theme-border)] px-2">
         <button type="button" onClick={onClose} className="flex min-h-11 shrink-0 items-center px-2 text-[15px] text-[var(--theme-accent)]">‹ Cancel</button>
-        <h1 className="min-w-0 flex-1 truncate text-right text-[15px] font-semibold">New ticket <span className="font-normal text-[var(--theme-text-muted)]">· {desk ? `born at ${where}` : 'lands in Inbound'}</span></h1>
+        <h1 className="min-w-0 flex-1 truncate text-right text-[15px] font-semibold">New ticket <span className="font-normal text-[var(--theme-text-muted)]">· {heading}</span></h1>
       </header>
       {/* the same screens as in Tasks; only the card padding is tightened for a phone */}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto [&>div]:!p-3" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
