@@ -382,8 +382,9 @@ function IntakeSettings({ m, onPatch, takers, onSelect, onNewItem }: { m: Intake
 }
 
 /**
- * A desk: its name, and what the creation form opened on it starts with (board, type, priority). Each can be changed
- * in the form; a "Bug desk" set to Fix and wired to a line of fixes routes what is created at it.
+ * A desk: its name, and what it imposes on the creation form (board, type, priority). A value set here is locked in
+ * the form; one left to the form's own stays editable. A "Bug desk" set to Fix and wired to a line of fixes routes
+ * what is created at it.
  */
 function DeskSettings({ m, onPatch, takers, onSelect }: { m: DeskSpec; onPatch: (patch: Partial<MachineSpec>) => void; takers: ArmSpec[]; onSelect: (machineId: string) => void }) {
   const boards = useTicketStore((s) => s.boards), d = m.defaults ?? {};
@@ -397,8 +398,9 @@ function DeskSettings({ m, onPatch, takers, onSelect }: { m: DeskSpec; onPatch: 
       <Hint>Where tickets are born. New ticket on the command card (or a double-click on the desk) opens the creation form; the ticket it creates is handed over to the Factory here, and an arm takes it out at once.</Hint>
       <CommitInput id="f-name" label="Name" value={m.name ?? ''} placeholder="Desk" onCommit={(v) => onPatch({ name: v.trim().slice(0, 40) })} />
       <Head>The form starts with</Head>
+      <Hint>Each value set here is imposed and locked in the form; left to the form's own, the field stays editable.</Hint>
       <Select id="f-desk-board" label="Board" value={d.boardId ?? ''} onChange={(e) => set('boardId', e.target.value)}
-        options={[{ value: '', label: 'the first board' }, ...boards.map((b) => ({ value: b.id, label: b.name }))]} />
+        options={[{ value: '', label: 'the form\'s own' }, ...boards.map((b) => ({ value: b.id, label: b.name }))]} />
       <div className="grid grid-cols-2 gap-2">
         <Select id="f-desk-type" label="Type" value={d.type ?? ''} onChange={(e) => set('type', e.target.value)}
           options={[{ value: '', label: 'Build (the form\'s own)' }, ...TICKET_TYPES.map((t) => ({ value: t, label: TICKET_TYPE_LABELS[t] ?? t }))]} />
