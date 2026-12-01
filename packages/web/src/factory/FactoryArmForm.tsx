@@ -15,8 +15,10 @@ const list = (v: string) => v.split(',').map((s) => s.trim()).filter(Boolean);
 
 /** Free text for the fields that have no finite list (tags): saved when left, or on Enter. */
 function TextValues({ id, values, onCommit, label = 'Values, comma separated', placeholder = 'one, or several separated by commas' }: { id: string; values: string[]; onCommit: (v: string[]) => void; label?: string; placeholder?: string }) {
-  const [draft, setDraft] = useState(values.join(', '));
-  useEffect(() => setDraft(values.join(', ')), [values]);
+  /* follows what is saved when it changes, not when the same values come back in a new array (a poll, a ticket that moves) */
+  const saved = values.join(', ');
+  const [draft, setDraft] = useState(saved);
+  useEffect(() => setDraft(saved), [saved]);
   return (
     <Input id={id} aria-label={label} placeholder={placeholder} value={draft} onChange={(e) => setDraft(e.target.value)}
       onBlur={() => { if (list(draft).join() !== values.join()) onCommit(list(draft)); }} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />

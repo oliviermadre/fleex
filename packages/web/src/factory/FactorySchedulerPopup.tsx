@@ -258,7 +258,9 @@ function ScheduleTab({ m, state, dock, onPatch, onLog }: { m: SchedulerSpec; sta
   /* the schedule as typed: saved only once it is valid */
   const [draft, setDraft] = useState<SchedulerSchedule>(m.schedule ?? { mode: 'daily', time: '04:00' });
   const [tz, setTz] = useState(m.timezone ?? 'UTC');
-  useEffect(() => { if (m.schedule) setDraft(m.schedule); }, [m.schedule]);
+  /* follows what is saved when it changes, not when the same schedule comes back in a new object (a poll) */
+  const savedSchedule = m.schedule ? JSON.stringify(m.schedule) : null;
+  useEffect(() => { if (savedSchedule) setDraft(JSON.parse(savedSchedule) as SchedulerSchedule); }, [savedSchedule]);
   useEffect(() => { if (m.timezone) setTz(m.timezone); }, [m.timezone]);
   const preview = usePreview(draft, tz);
   const commit = useCallback((schedule: SchedulerSchedule, timezone: string) => {

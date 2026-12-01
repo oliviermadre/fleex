@@ -60,3 +60,20 @@ describe('the condition editor, on links', () => {
     expect(screen.getByText('1 incomplete condition(s) are kept in this form only: the floor is saved without them.')).toBeTruthy();
   });
 });
+
+describe('what is being typed', () => {
+  it('survives the form drawn again with the same conditions in a new array (a poll, a ticket that moves)', () => {
+    const when: ArmCondition[] = [{ field: 'tagkey', op: 'is', values: [] }];
+    const { rerender } = render(<FactoryArmForm arm={arm(when)} view={view} layout={layout} onChange={() => {}} />);
+    const key = screen.getByRole('textbox', { name: 'Key' }) as HTMLInputElement;
+    fireEvent.change(key, { target: { value: 'priority' } });
+    rerender(<FactoryArmForm arm={arm(structuredClone(when))} view={view} layout={{ ...layout }} onChange={() => {}} />);
+    expect((screen.getByRole('textbox', { name: 'Key' }) as HTMLInputElement).value).toBe('priority');
+  });
+
+  it('still follows the floor when what is saved changes under it (an undo, another tab)', () => {
+    const { rerender } = render(<FactoryArmForm arm={arm([{ field: 'tagkey', op: 'is', values: ['passes', '3'] }])} view={view} layout={layout} onChange={() => {}} />);
+    rerender(<FactoryArmForm arm={arm([{ field: 'tagkey', op: 'is', values: ['priority', '2'] }])} view={view} layout={layout} onChange={() => {}} />);
+    expect((screen.getByRole('textbox', { name: 'Key' }) as HTMLInputElement).value).toBe('priority');
+  });
+});

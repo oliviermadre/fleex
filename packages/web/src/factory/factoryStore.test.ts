@@ -3,9 +3,11 @@ import type { FactoryLayout, FactorySnapshot, MachineSpec } from './types';
 
 const saved: FactoryLayout[] = [];
 let failNext = false;
+/** The tickets the server has: one that moves makes a poll that is not the same floor. */
+let tickets: FactorySnapshot['tickets'] = [];
 const snap = (layout: FactoryLayout): FactorySnapshot => ({
   floor: { id: 'default', name: 'Factory', layout, settings: { maxRunsPerHour: 20, maxConcurrentRuns: 3 } },
-  tickets: [], arms: [], runsLastHour: 0, running: 0, serverTime: '2026-11-15T10:00:00.000Z',
+  tickets, arms: [], runsLastHour: 0, running: 0, serverTime: '2026-11-15T10:00:00.000Z',
 });
 let server: FactoryLayout;
 /** What a save waits for before the server has it (a database that is not next door). */
@@ -31,7 +33,7 @@ const ids = () => useFactoryStore.getState().layout!.machines.map((m) => m.id).j
 const store = () => useFactoryStore.getState();
 
 beforeEach(async () => {
-  resetFactoryHistory(); saved.length = 0; failNext = false;
+  resetFactoryHistory(); saved.length = 0; failNext = false; tickets = [];
   server = floor('a');
   useFactoryStore.setState({ snapshot: null, layout: null, undoable: 0, redoable: 0 });
   await store().refresh();
@@ -101,5 +103,21 @@ describe('factory layout history', () => {
     arrive(); slow = undefined;
     await store().saved();
     expect(server.machines.map((m) => m.id).join('')).toBe('abc');
+  });
+});
+
+describe('a poll that brings the same floor back', () => {
+  it('keeps the layout the page holds, so what reads it is not handed a copy that changes nothing', async () => {
+    const held = store().layout;
+    /* a ticket moved: the snapshot is new, the layout comes as a fresh copy of the same floor */
+    server = structuredClone(server); tickets = [{ ticketId: 't1' } as FactorySnapshot['tickets'][number]];
+    await store().refresh();
+    expect(store().snapshot!.tickets).toHaveLength(1);
+    expect(store().layout).toBe(held);
+    expect(store().snapshot!.floor.layout).toBe(held);
+    /* a floor that did change is taken */
+    server = floor('a', 'b'); tickets = [];
+    await store().refresh();
+    expect(ids()).toBe('ab');
   });
 });

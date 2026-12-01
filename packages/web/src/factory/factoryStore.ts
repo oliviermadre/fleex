@@ -107,6 +107,8 @@ export const useFactoryStore = create<FactoryState>((set, get) => {
     take(snapshot);
   };
   const take = (snapshot: FactorySnapshot) => set((s) => {
+    /* the same floor read again keeps the layout the page holds: what reads it is not handed a copy that changes nothing */
+    if (s.layout && snapshot.floor.layout !== s.layout && JSON.stringify(snapshot.floor.layout) === JSON.stringify(s.layout)) snapshot = { ...snapshot, floor: { ...snapshot.floor, layout: s.layout } };
     if (pendingLayoutSaves === 0) committed = snapshot.floor.layout;
     return {
     snapshot, receivedAt: performance.now(), layout: pendingLayoutSaves > 0 && s.layout ? s.layout : snapshot.floor.layout,
