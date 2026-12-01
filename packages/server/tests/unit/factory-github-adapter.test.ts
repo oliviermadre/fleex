@@ -30,6 +30,18 @@ describe('reading a Project', () => {
     expect(seen[1]).toContain('cursor=c1');
   });
 
+  it('hands the filter to GitHub on every page, and none when there is none', async () => {
+    const page = { data: { node: { items: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } } };
+    const seen: string[][] = [];
+    const a = new GitHubProjectAdapter(exec([page, page], seen));
+    await a.issues('P_1', 'track:"Support / TMA" -priority:P4');
+    await a.issues('P_1', '   ');
+    expect(seen[0]).toContain('filter=track:"Support / TMA" -priority:P4');
+    expect(seen[1]!.some((x) => x.startsWith('filter='))).toBe(false);
+    /* `query=` is the GraphQL document for gh: the filter must never take that name */
+    expect(seen[0]!.filter((x) => x.startsWith('query='))).toHaveLength(1);
+  });
+
   it('reads every comment of an issue, beyond the first hundred (CA-27)', async () => {
     const page = (from: number, count: number, next: boolean) => ({ data: { repository: { issue: { body: 'b', author: null, comments: { pageInfo: { hasNextPage: next, endCursor: next ? 'n' : null }, nodes: Array.from({ length: count }, (_, i) => ({ author: { login: `u${from + i}` }, body: 'x', createdAt: '2026-11-28T10:00:00Z', isMinimized: false })) } } } } });
     const a = new GitHubProjectAdapter(exec([page(0, 100, true), page(100, 30, false)]));

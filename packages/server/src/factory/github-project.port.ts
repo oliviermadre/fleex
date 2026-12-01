@@ -37,8 +37,11 @@ export interface GithubProjectPort {
   project(ref: GithubProjectRef): Promise<ProjectInfo>;
   /** The filter saved on a view of the Project; null when GitHub does not tell it. */
   viewFilter(ref: GithubProjectRef, view: number): Promise<string | null>;
-  /** Every issue of the Project that is not archived, with its fields, page by page. */
-  issues(projectId: string): Promise<ProjectIssue[]>;
+  /**
+   * Every issue of the Project that is not archived, with its fields, page by page. A `query` (the filter of a view) is
+   * applied by GitHub first, so only what may match travels: a narrowing, never the last word.
+   */
+  issues(projectId: string, query?: string): Promise<ProjectIssue[]>;
   thread(repository: string, number: number): Promise<IssueThread>;
   /** A file hosted by GitHub; throws with the reason in a few words (`over 100 MB`, `404`…). */
   download(url: string, maxBytes: number): Promise<DownloadedFile>;

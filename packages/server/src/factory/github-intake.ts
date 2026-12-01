@@ -181,7 +181,7 @@ export class GithubIntakeService {
     const info = await this.project(ref);
     const parsed = parseFilter(filter ?? '', info.fields);
     if (!parsed.ok) return parsed;
-    const issues = await this.call(() => this.deps.github.issues(info.id));
+    const issues = await this.issues(info.id, filter);
     return { ok: true, count: issues.filter((i) => matches(subject(i), parsed.terms, info.fields)).length };
   }
 
@@ -302,6 +302,20 @@ export class GithubIntakeService {
   }
   private project(ref: GithubProjectRef): Promise<ProjectInfo> { return this.call(() => this.deps.github.project(ref)); }
 
+  /**
+   * The issues a filter may take: GitHub applies it first (a Project of a thousand items is ten slow pages read whole,
+   * against one when filtered), then `matches` stays the judge. Should GitHub refuse the filter, the whole Project is read.
+   */
+  private async issues(projectId: string, filter: string | null | undefined): Promise<ProjectIssue[]> {
+    const query = filter?.trim();
+    if (query) {
+      try { return await this.call(() => this.deps.github.issues(projectId, query)); } catch (e) {
+        if (!(e instanceof GithubError) || e.code !== 'other') throw e;
+      }
+    }
+    return this.call(() => this.deps.github.issues(projectId));
+  }
+
   /** `M`: the issues of the Project that satisfy the filter now. A filter that no longer reads fails (RG-2). */
   private async matching(spec: GithubIntakeSpec): Promise<ProjectIssue[]> {
     const info = await this.project(spec.project!);
@@ -310,7 +324,7 @@ export class GithubIntakeService {
       const field = /^No field "(.+)"/.exec(parsed.message)?.[1];
       throw new GithubError('other', field ? `The filter uses "${field}", which this project no longer has.` : parsed.message);
     }
-    const issues = await this.call(() => this.deps.github.issues(info.id));
+    const issues = await this.issues(info.id, spec.filter);
     return issues.filter((i) => matches(subject(i), parsed.terms, info.fields));
   }
 

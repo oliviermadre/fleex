@@ -77,17 +77,18 @@ export class GitHubProjectAdapter implements GithubProjectPort {
     return v ? (v.filter ?? '') : null;
   }
 
-  async issues(projectId: string): Promise<ProjectIssue[]> {
+  async issues(projectId: string, query?: string): Promise<ProjectIssue[]> {
+    const q = query?.trim() || null;
     const out: ProjectIssue[] = [];
     let cursor: string | null = null;
     for (let page = 0; page < 200; page++) {
       const data: { node: { items: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: ItemNode[] } } | null } = await this.graphql(
-        `query($id: ID!, $cursor: String) { node(id: $id) { ... on ProjectV2 { items(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes {
+        `query($id: ID!, $cursor: String, $filter: String) { node(id: $id) { ... on ProjectV2 { items(first: 100, after: $cursor, query: $filter) { pageInfo { hasNextPage endCursor } nodes {
           isArchived
           content { __typename ... on Issue { number title url state repository { nameWithOwner } labels(first: 50) { nodes { name } } assignees(first: 20) { nodes { login } } milestone { title } issueType { name } } }
           ${FIELD_VALUES}
         } } } } }`,
-        { id: projectId, cursor },
+        { id: projectId, cursor, filter: q },
       );
       const items = data.node?.items;
       if (!items) throw new GithubError('inaccessible', "This project can't be read.");

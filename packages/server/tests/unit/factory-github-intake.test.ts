@@ -376,4 +376,18 @@ describe('prefill and check', () => {
     failNext = new GithubError('auth', "gh can't read projects: the read:project scope is missing.", { command: 'gh auth refresh -s read:project' });
     await expect(service.check({ ownerType: 'org', owner: 'ODYS-TRAVEL', number: 3 }, TMA)).rejects.toMatchObject({ code: 'auth', extra: { command: 'gh auth refresh -s read:project', login: 'oliviermadre' } });
   });
+
+  it('asks GitHub to apply the filter, keeps judging what comes back, and reads the whole Project when GitHub refuses it', async () => {
+    const asked: (string | undefined)[] = [];
+    /* GitHub answers loosely: a P4 slips through, and `matches` still keeps it out */
+    service = make({ github: { ...github(), issues: async (_id, q) => { asked.push(q); return structuredClone(project); } } });
+    expect(await service.check({ ownerType: 'org', owner: 'ODYS-TRAVEL', number: 3 }, TMA)).toEqual({ ok: true, count: 2 });
+    expect(await service.check({ ownerType: 'org', owner: 'ODYS-TRAVEL', number: 3 }, '  ')).toEqual({ ok: true, count: 3 });
+    expect(asked).toEqual([TMA, undefined]);
+
+    asked.length = 0;
+    service = make({ github: { ...github(), issues: async (_id, q) => { asked.push(q); if (q) throw new GithubError('other', 'Invalid query'); return structuredClone(project); } } });
+    expect(await service.check({ ownerType: 'org', owner: 'ODYS-TRAVEL', number: 3 }, TMA)).toEqual({ ok: true, count: 2 });
+    expect(asked).toEqual([TMA, undefined]);
+  });
 });
