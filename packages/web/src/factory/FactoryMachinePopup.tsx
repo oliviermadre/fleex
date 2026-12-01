@@ -28,6 +28,7 @@ import { ITEM_SOURCES, refOf, SOURCE_LABEL } from './items';
 import { COMMON_FIELDS, opsFor, PULLED_SOURCES, SOURCE_FIELDS, type SourceField } from './itemSources';
 import { FactoryMailSetup, useMailStatus } from './FactoryMailSetup';
 import { toast } from '../lib/toast';
+import { sizesOf } from './layoutOps';
 import { canSetAside, exitStatus, LABEL_COLORS, needsHuman, PALETTE, SET_ASIDE, type AreaLabel, type ArmSpec, type BeltSpec, type DeskSpec, type IntakeSpec, type ItemFields, type ItemRule, type FactoryTicket, type MachineSpec, type StationSpec, type TeleporterSpec, type ZoneSpec } from './types';
 
 export const STATUS_OPTIONS = [{ value: '', label: 'none' }, ...(['backlog', 'todo', 'doing', 'reviewing'] as TicketStatus[]).map((s) => ({ value: s, label: s }))];
@@ -104,13 +105,7 @@ const ArmColour = ({ arm, onChange }: { arm: ArmSpec; onChange: (color: string |
     hint="Its quay, the arrow under it and its tag take the same colour." onChange={onChange} />
 );
 
-/**
- * The sizes a machine of a fixed size can be given, odd so that what comes in and goes out lines up on its middle: a
- * station (but a status one), a desk, an intake. One built before keeps its size until it is given another.
- */
-export const sizesOf = (m: MachineSpec): [number, number][] | null =>
-  m.kind === 'station' ? (m.exec === 'native' ? null : [[5, 5], [5, 3], [7, 5]])
-    : m.kind === 'desk' || m.kind === 'intake' ? [[3, 3]] : null;
+export { sizesOf };
 
 const ITEM_VARS = ['FLEEX_ITEM_KEY', 'FLEEX_ITEM_SOURCE', 'FLEEX_ITEM_TITLE', 'FLEEX_ITEM_AUTHOR', 'FLEEX_ITEM_URL', 'FLEEX_ITEM_TAGS', 'FLEEX_ITEM_ID', 'FLEEX_ITEM_FIELD_LABELS', 'FLEEX_ITEM_JSON', 'FLEEX_WORKSPACE'];
 const TICKET_VARS = ['FLEEX_TICKET_NUMBER', 'FLEEX_TICKET_TITLE', 'FLEEX_TICKET_ID', 'FLEEX_REPO', 'FLEEX_WORKSPACE'];

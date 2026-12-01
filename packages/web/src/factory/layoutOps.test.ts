@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { armFacing, canPaste, canPlace, copyOf, erase, machinesIn, move, moveMany, paintBelts, pasteAt, place, rotate, setBelt, setSpeed, specFor } from './layoutOps';
+import { armFacing, canPaste, canPlace, copyOf, erase, machinesIn, move, moveMany, paintBelts, pasteAt, place, reshape, resizable, resizedMachine, rotate, setBelt, setSpeed, specFor } from './layoutOps';
 import type { FactoryLayout } from './types';
 
 const empty: FactoryLayout = { w: 20, h: 10, machines: [] };
@@ -186,5 +186,43 @@ describe('the way an arm faces when it is put down', () => {
     expect(armFacing(two, 5, 1, 0)).toBe(0);   // from the station into the zone, as asked
     expect([0, 2]).toContain(armFacing(two, 5, 1, 1));
     expect(armFacing(at(), 3, 3, 1)).toBe(1);  // nothing round it: as asked
+  });
+});
+
+describe('resizing a machine by its handles, in build mode', () => {
+  const station = specFor('agent', 2, 2, 0)!;              // 5 × 5 at (0, 0)
+  const zone = { ...specFor('zone', 1, 1, 0)!, x: 0, y: 0 }; // 4 × 4 at (0, 0)
+
+  it('shows handles on a zone, an exit and a station, none on what has one size', () => {
+    expect(resizable(zone)).toBe('free');
+    expect(resizable(specFor('exit', 1, 1, 0)!)).toBe('free');
+    expect(resizable(station)).toEqual([[5, 5], [5, 3], [7, 5]]);
+    for (const t of ['native', 'desk', 'intake', 'scheduler', 'webhook', 'github', 'belt', 'arm'] as const) expect(resizable(specFor(t, 3, 3, 0)!)).toBeNull();
+  });
+
+  it('a zone follows the drag on whole tiles, the opposite side staying, up to 30 a side', () => {
+    expect(resizedMachine(zone, 'se', 6.4, 2.6)).toEqual({ x: 0, y: 0, w: 6, h: 3 });
+    expect(resizedMachine(zone, 'w', -2, 1)).toEqual({ x: -2, y: 0, w: 6, h: 4 });
+    expect(resizedMachine(zone, 'e', 99, 1)).toEqual({ x: 0, y: 0, w: 30, h: 4 });
+    expect(resizedMachine(zone, 'n', 1, 9)).toEqual({ x: 0, y: 3, w: 4, h: 1 });
+  });
+
+  it('a station takes the size of its list nearest the drag, the side pulled first', () => {
+    expect(resizedMachine(station, 'e', 7.2, 2)).toMatchObject({ w: 7, h: 5 });
+    expect(resizedMachine(station, 's', 2, 3)).toEqual({ x: 0, y: 0, w: 5, h: 3 });
+    /* 7 × 5 pulled up to 3 tall is 5 × 3, not 7 × 5 again */
+    expect(resizedMachine({ ...station, w: 7 }, 's', 2, 3)).toEqual({ x: 0, y: 0, w: 5, h: 3 });
+    /* from the left or the top, the right and bottom sides stay */
+    expect(resizedMachine(station, 'w', -2, 2)).toEqual({ x: -2, y: 0, w: 7, h: 5 });
+    expect(resizedMachine(station, 'n', 2, 2)).toEqual({ x: 0, y: 2, w: 5, h: 3 });
+  });
+
+  it('lands on belts as a move does, never on a machine', () => {
+    const belt = specFor('belt', 6, 1, 0)!, other = specFor('agent', 10, 2, 0)!;
+    const l: FactoryLayout = { ...empty, machines: [station, belt, other] };
+    const grown = reshape(l, station.id, { x: 0, y: 0, w: 7, h: 5 })!;
+    expect(grown.machines.find((m) => m.id === station.id)).toMatchObject({ w: 7, h: 5 });
+    expect(grown.machines.some((m) => m.id === belt.id)).toBe(false);
+    expect(reshape(l, station.id, { x: 0, y: 0, w: 9, h: 5 })).toBeNull();
   });
 });

@@ -1585,7 +1585,7 @@ export class FleexSkin implements Skin {
     /* build mode: the area selected, with its handles; the one being drawn, moved or resized */
     if (st.edit) {
       const sa = st.areaSel ? this.machine(st.areaSel) : null, hs = Math.max(0.16, 7 / this.cam.z);
-      const grips = (a: AreaSpec, size: number, edge: string) => {
+      const grips = (a: { x: number; y: number; w: number; h: number }, size: number, edge: string) => {
         for (const [hx, hy] of [[0, 0], [0.5, 0], [1, 0], [1, 0.5], [1, 1], [0.5, 1], [0, 1], [0, 0.5]] as const) {
           const px = a.x + a.w * hx, py = a.y + a.h * hy;
           ctx.fillStyle = pal.light ? '#ffffff' : '#09090b'; ctx.strokeStyle = edge; ctx.lineWidth = 0.05;
@@ -1598,6 +1598,9 @@ export class FleexSkin implements Skin {
         ctx.strokeStyle = pal.accent; ctx.lineWidth = 0.07; ctx.setLineDash([0.22, 0.14]); ctx.strokeRect(sa.x, sa.y, sa.w, sa.h); ctx.setLineDash([]);
         grips(sa, hs, pal.accent);
       }
+      /* a zone, an exit or a station selected alone: its handles, to resize it on the floor */
+      const rs = st.resizeSel ? this.machine(st.resizeSel) : null;
+      if (rs && !st.areaGhost) grips(rs, hs, pal.accent);
       const ag = st.areaGhost;
       if (ag) {
         ctx.fillStyle = ag.ok ? 'rgba(96,165,250,0.16)' : 'rgba(239,68,68,0.2)'; ctx.fillRect(ag.x, ag.y, ag.w, ag.h);

@@ -54,6 +54,8 @@ export interface ViewState {
   /** Build mode: the area selected (its handles show), and the one being drawn, moved or resized (and whether it may be there). */
   areaSel?: string | null;
   areaGhost?: { x: number; y: number; w: number; h: number; ok: boolean } | null;
+  /** Build mode: the machine selected alone that can be resized (a zone, an exit, a station): its handles show. */
+  resizeSel?: string | null;
   /** Tickets a filter keeps: ringed, and named when `named` says so. */
   found?: ReadonlySet<string> | null;
   /** Tickets that carry their name on the floor, on top of favourites and the selected one. */

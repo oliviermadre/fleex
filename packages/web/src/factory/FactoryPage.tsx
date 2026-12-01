@@ -29,8 +29,8 @@ import { byKey, menuAt, type Command } from './menu';
 import { slotOfCode } from './keys';
 import { FactoryView, type DragState, type Ghost, type ViewState } from './renderer';
 import { MAX_STEP_S, frameGap } from './frameRate';
-import { armFacing, canPaste, canPlace, clipAt, copyOf, erase, eraseMany, machineAt, machinesIn, moveMany, newId, paintBelts, pasteAt, place, rotate, setBelt, setSpeed, specFor, update, type Clip, type Tool, gantryAt } from './layoutOps';
-import { areasOf, fits, handleOfAny, laidArea, moved as movedArea, nameAt, resize, shapedArea, spanOf, type Handle } from './areas';
+import { armFacing, canPaste, canPlace, clipAt, copyOf, erase, eraseMany, machineAt, machinesIn, moveMany, newId, paintBelts, pasteAt, place, reshape, resizable, resizedMachine, rotate, setBelt, setSpeed, specFor, update, type Clip, type Tool, gantryAt } from './layoutOps';
+import { areasOf, fits, handleAt, handleOfAny, laidArea, moved as movedArea, nameAt, resize, shapedArea, spanOf, type Handle } from './areas';
 import { find, NO_FINDER, type Finder } from './finder';
 import { FactoryFinder, FiltersTab } from './FactoryFinder';
 import { ConsoleStrip, FactoryCounters } from './FactoryHudOverlay';
@@ -126,6 +126,8 @@ type Press =
   | { kind: 'area-draw'; ax: number; ay: number }
   | { kind: 'area-resize'; id: string; h: Handle }
   | { kind: 'area-move'; id: string; ax: number; ay: number; from: AreaSpec }
+  /* build mode: the machine selected, resized by one of its handles (a zone, an exit, a station among its sizes) */
+  | { kind: 'machine-resize'; id: string; h: Handle }
   | null;
 
 /** The cursor over each handle of an area. */
@@ -342,6 +344,8 @@ function Floor() {
       /* an area selected shows its handles, in build mode only (out of it, it is decor) */
       areaSel: l.building && l.selection && 'machine' in l.selection && s.layout.machines.some((m) => m.id === (l.selection as { machine: string }).machine && m.kind === 'area') ? l.selection.machine : null,
       areaGhost: l.building ? l.areaGhost : null,
+      /* a machine selected alone that can be resized shows its handles, in build mode with the pointer in hand */
+      resizeSel: l.building && l.tool === 'select' && l.selection && 'machine' in l.selection ? (() => { const id = (l.selection as { machine: string }).machine, m = s.layout.machines.find((q) => q.id === id); return m && resizable(m) ? id : null; })() : null,
       dim: l.marks.dim, found: l.marks.found, named: l.marks.named,
       allNames: l.show.names, armTags: l.show.arms, numbers: l.show.numbers, grid: l.show.grid,
       exits: s.stats?.exits ?? null, exitDays: s.stats?.days,
@@ -450,6 +454,9 @@ function Floor() {
    */
   const grabArea = (v: FactoryView, wx: number, wy: number): Press => {
     const l = useFactoryStore.getState().layout; if (!l) return null;
+    /* the handles of the machine selected come first: they show on it only */
+    const sel0 = live.current.selection, own = sel0 && 'machine' in sel0 ? l.machines.find((m) => m.id === sel0.machine) : null;
+    if (own && resizable(own)) { const h = handleAt(own, wx, wy, Math.max(0.2, 8 / v.cam.z)); if (h) return { kind: 'machine-resize', id: own.id, h }; }
     const areas = areasOf(l.machines), sel = live.current.selection;
     const grip = handleOfAny(areas, sel && 'machine' in sel ? sel.machine : null, wx, wy, Math.max(0.2, 8 / v.cam.z));
     if (grip) return { kind: 'area-resize', id: grip.area.id, h: grip.h };
@@ -479,7 +486,8 @@ function Floor() {
         /* an area's handles first, then what stands on the floor, then an area's name, which moves it */
         /* a handle, or a name, selects its area at once: a click on it is enough. With Shift a name is clicked as a machine
            is (the area joins the selection or leaves it, on release); the name of an area selected among others lifts the group */
-        if (area?.kind === 'area-resize' || (area?.kind === 'area-move' && !m)) {
+        if (area?.kind === 'machine-resize') press.current = area;
+        else if (area?.kind === 'area-resize' || (area?.kind === 'area-move' && !m)) {
           const grip = area.kind === 'area-move' ? areaGrip(live.current.selection, area.id, e.shiftKey) : 'alone';
           if (grip === 'group') press.current = { kind: 'machine', id: area.id, sx: tx, sy: ty, dragging: false, group: machineIds(live.current.selection) };
           else { press.current = area; if (grip === 'alone') setSelection({ machine: area.id }); }
@@ -509,7 +517,7 @@ function Floor() {
       if (hit && 'ticketId' in hit) tipRef.current?.show(hit.ticketId, p.x, p.y); else tipRef.current?.hide();
       if (hit && 'lamp' in hit) lampTipRef.current?.show(hit.lamp, p.x, p.y); else lampTipRef.current?.hide();
       const grab = live.current.building && live.current.tool === 'select' ? grabArea(v, w.x, w.y) : null;
-      e.currentTarget.style.cursor = live.current.space ? 'grab' : grab?.kind === 'area-resize' ? HANDLE_CURSOR[grab.h] : grab?.kind === 'area-move' && !hit ? 'move' : hit && 'lamp' in hit ? 'pointer' : '';
+      e.currentTarget.style.cursor = live.current.space ? 'grab' : grab?.kind === 'area-resize' || grab?.kind === 'machine-resize' ? HANDLE_CURSOR[grab.h] : grab?.kind === 'area-move' && !hit ? 'move' : hit && 'lamp' in hit ? 'pointer' : '';
       return;
     }
     const dx = p.x - lastPt.current.x, dy = p.y - lastPt.current.y; moved.current += Math.abs(dx) + Math.abs(dy); lastPt.current = p;
@@ -530,6 +538,10 @@ function Floor() {
       if (pr.kind === 'area-move' && moved.current <= 5) return;
       const r = pr.kind === 'area-draw' ? spanOf(pr.ax, pr.ay, w.x, w.y) : pr.kind === 'area-resize' ? resize(was!, pr.h, w.x, w.y) : movedArea(pr.from, w.x - pr.ax, w.y - pr.ay);
       live.current.areaGhost = { ...r, ok: fits(r, areas.filter((a) => a.id !== was?.id), 'nest') };
+    } else if (pr?.kind === 'machine-resize') {
+      /* the machine as it would be let go now (a station at the size of its list nearest the drag), and whether it fits */
+      const m = st.layout.machines.find((q) => q.id === pr.id), r = m ? resizedMachine(m, pr.h, w.x, w.y) : null;
+      live.current.areaGhost = r ? { ...r, ok: canPlace(st.layout, r, pr.id) } : null;
     } else if (pr?.kind === 'marquee') {
       live.current.marquee = { x0: pr.x0, y0: pr.y0, x1: w.x, y1: w.y };
     } else if (pr?.kind === 'pick') {
@@ -578,6 +590,12 @@ function Floor() {
         const done = laidArea(st.layout, r, newId());
         if (done) { commit(done.layout); setTool('select'); setSelection({ machine: done.area.id }); } else toast.warning(CROSSING);
       } else { const done = shapedArea(st.layout, pr.id, r); if (done) commit(done); else toast.warning(CROSSING); }
+    } else if (pr?.kind === 'machine-resize') {
+      const g = live.current.areaGhost; live.current.areaGhost = null;
+      const m = st.layout.machines.find((q) => q.id === pr.id), same = !g || !m || (g.x === m.x && g.y === m.y && g.w === m.w && g.h === m.h);
+      if (same) return;
+      const next = reshape(st.layout, pr.id, g);
+      if (next) commit(next); else toast.warning('No room to resize here');
     } else if (pr?.kind === 'marquee') {
       const q = live.current.marquee; live.current.marquee = null;
       /* a click on the floor clears the selection, inside an area as outside (an area is taken by its name or a handle); a frame takes the areas whose name it touches */

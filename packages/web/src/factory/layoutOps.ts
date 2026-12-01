@@ -2,7 +2,7 @@
 import { DX, DY, type Dir, type FactoryLayout, type MachineSpec, type StationExec, type ArmCondition } from './types';
 import { relink } from './teleport';
 import { freeIdentifier, identifiersOf, slugify } from './webhook';
-import { areasOf, fits, nameBox } from './areas';
+import { areasOf, fits, nameBox, resize, type Handle, type Rect } from './areas';
 import { DEFAULT_FALLBACK, dispatchOutcomes, STARTER_RULES } from './dispatch';
 import { QUALIFY_PROMPT } from './qualifyPrompt';
 
@@ -163,6 +163,56 @@ export function paintBelts(layout: FactoryLayout, from: { x: number; y: number }
 }
 
 export const erase = (layout: FactoryLayout, id: string): FactoryLayout => ({ ...layout, machines: layout.machines.filter((m) => m.id !== id) });
+/**
+ * The sizes a machine of a fixed size can be given, odd so that what comes in and goes out lines up on its middle: a
+ * station (but a status one), a desk, an intake. One built before keeps its size until it is given another.
+ */
+export const sizesOf = (m: MachineSpec): [number, number][] | null =>
+  m.kind === 'station' ? (m.exec === 'native' ? null : [[5, 5], [5, 3], [7, 5]])
+    : m.kind === 'desk' || m.kind === 'intake' ? [[3, 3]] : null;
+
+/** The largest side a zone or an exit takes, as their Width and Height say. */
+export const MAX_SIDE = 30;
+
+/**
+ * How a machine is resized by its handles in build mode: a zone or an exit freely (1 to 30 a side), a station among its
+ * sizes; null for what has one size only (a desk, an intake, a status station, a dock…), which shows no handle.
+ */
+export function resizable(m: MachineSpec): 'free' | [number, number][] | null {
+  if (m.kind === 'zone' || m.kind === 'exit') return 'free';
+  const list = sizesOf(m);
+  return list && list.length > 1 ? list : null;
+}
+
+/**
+ * A machine with that handle dragged to a point: on whole tiles, the opposite side staying where it is. A station takes
+ * the size of its list nearest the drag, the side pulled first (`7 × 5` pulled up to 3 is `5 × 3`). Null when it cannot be resized.
+ */
+export function resizedMachine(m: MachineSpec, h: Handle, px: number, py: number): Rect | null {
+  const how = resizable(m); if (!how) return null;
+  const r = resize(m, h, px, py);
+  if (how === 'free') {
+    const w = Math.min(r.w, MAX_SIDE), hh = Math.min(r.h, MAX_SIDE);
+    return { x: h.includes('w') ? r.x + r.w - w : r.x, y: h.includes('n') ? r.y + r.h - hh : r.y, w, h: hh };
+  }
+  const pullsW = h.includes('e') || h.includes('w'), pullsH = h.includes('n') || h.includes('s');
+  const score = ([w, hh]: [number, number]) => {
+    const pulled = (pullsW ? Math.abs(w - r.w) : 0) + (pullsH ? Math.abs(hh - r.h) : 0);
+    return pulled * 100 + Math.abs(w - r.w) + Math.abs(hh - r.h);
+  };
+  const [w, hh] = [...how].sort((a, b) => score(a) - score(b))[0]!;
+  /* the opposite side stays: a handle on the left or the top moves the corner */
+  return { x: h.includes('w') ? m.x + m.w - w : m.x, y: h.includes('n') ? m.y + m.h - hh : m.y, w, h: hh };
+}
+
+/** A machine given another place and size, if it fits there: as for a move, the belts it lands on make way. */
+export function reshape(layout: FactoryLayout, id: string, r: Rect): FactoryLayout | null {
+  const m = layout.machines.find((q) => q.id === id);
+  if (!m || decor(m) || !canPlace(layout, r, id)) return null;
+  const next = { ...m, x: r.x, y: r.y, w: r.w, h: r.h } as MachineSpec;
+  return { ...layout, machines: layout.machines.filter((q) => q.id !== id && !(q.kind === 'belt' && overlaps(q, next))).concat(next) };
+}
+
 export const update = (layout: FactoryLayout, id: string, patch: Partial<MachineSpec>): FactoryLayout =>
   ({ ...layout, machines: layout.machines.map((m) => (m.id === id ? ({ ...m, ...patch } as MachineSpec) : m)) });
 
