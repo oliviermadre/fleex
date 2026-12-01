@@ -36,23 +36,7 @@ export class GitHubIssueImportAdapter implements ImportSourceAdapter {
     const sections: string[] = [];
     if (detail.body) sections.push(detail.body);
 
-    const metaLines: string[] = [];
-    metaLines.push(`- **Repository**: ${org}/${name}`);
-    metaLines.push(`- **Issue**: #${issueNumber}`);
-    metaLines.push(`- **State**: ${detail.state}`);
-    metaLines.push(`- **Author**: @${detail.author}`);
-    if (detail.assignees.length > 0) {
-      metaLines.push(`- **Assignees**: ${detail.assignees.map((a) => `@${a}`).join(', ')}`);
-    }
-    if (detail.labels.length > 0) {
-      metaLines.push(`- **Labels**: ${detail.labels.join(', ')}`);
-    }
-    if (detail.milestone) {
-      metaLines.push(`- **Milestone**: ${detail.milestone}`);
-    }
-    metaLines.push(`- **URL**: ${detail.url}`);
-
-    sections.push(`\n---\n\n#### GitHub Metadata\n\n${metaLines.join('\n')}`);
+    sections.push(githubMetadataFooter(`${org}/${name}`, issueNumber, detail));
 
     return {
       title: detail.title,
@@ -70,4 +54,31 @@ export class GitHubIssueImportAdapter implements ImportSourceAdapter {
       },
     };
   }
+}
+
+/**
+ * The "GitHub Metadata" footer of an imported issue, as the import has always written it: the Factory's GitHub Intake
+ * writes the same one (`github-ticket.ts`).
+ */
+export function githubMetadataFooter(
+  repository: string,
+  issueNumber: number,
+  detail: { state: string; author: string; assignees: string[]; labels: string[]; milestone: string | null; url: string },
+): string {
+  const metaLines: string[] = [];
+  metaLines.push(`- **Repository**: ${repository}`);
+  metaLines.push(`- **Issue**: #${issueNumber}`);
+  metaLines.push(`- **State**: ${detail.state}`);
+  metaLines.push(`- **Author**: @${detail.author}`);
+  if (detail.assignees.length > 0) {
+    metaLines.push(`- **Assignees**: ${detail.assignees.map((a) => `@${a}`).join(', ')}`);
+  }
+  if (detail.labels.length > 0) {
+    metaLines.push(`- **Labels**: ${detail.labels.join(', ')}`);
+  }
+  if (detail.milestone) {
+    metaLines.push(`- **Milestone**: ${detail.milestone}`);
+  }
+  metaLines.push(`- **URL**: ${detail.url}`);
+  return `\n---\n\n#### GitHub Metadata\n\n${metaLines.join('\n')}`;
 }

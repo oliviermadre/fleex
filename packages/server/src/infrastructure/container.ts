@@ -1,6 +1,8 @@
 import { createFactoryModule } from '../factory/factory.module.js';
 import { linkRepository, unlinkRepository, type RepoLinkDeps } from './ticket-repo-links.js';
 import { GogMailSource } from './google/gog-mail.source.js';
+import { FileMetadataEntity } from '../domain/entities/file-metadata.entity.js';
+import { GitHubProjectAdapter } from './adapters/github-project.adapter.js';
 import { hostname } from 'node:os';
 import { existsSync, realpathSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -490,6 +492,15 @@ export async function createContainer() {
     },
     /* the webhooks: their keys, log and counters beside the floor's tables, and a ticket created as the HTTP route creates one */
     webhookStore: factoryStore,
+    /* the GitHub Intakes: their state beside the floor's tables, GitHub read through gh, the files of an issue kept as uploads are */
+    githubStore: factoryStore,
+    githubProjects: new GitHubProjectAdapter(execFn),
+    saveFile: async (file) => {
+      const id = randomUUID();
+      await fileStore.save(id, file.bytes, file.mimeType);
+      await fileMetaStore.save(FileMetadataEntity.create({ id, originalName: file.name || 'file', mimeType: file.mimeType, sizeBytes: file.bytes.length }));
+      return { id };
+    },
     /* the Gmail intakes read the mailbox through gogcli, as the agenda reads the calendar */
     mail: new GogMailSource({ logger }),
     /* the conditions of arms and tolls on pull requests read them as the PR chip does */

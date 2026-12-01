@@ -128,6 +128,54 @@ the webhook as a desk's is, and the first arm that wants it takes it out. `webho
   `imported` set (its popup says to make a key; the first key made takes it off).
 
 
+## GitHub Intakes: issues of a Project, as tickets
+
+A **GitHub Intake** (`kind: 'github'`, Build › Place › GitHub, #864) is a dock that reads the issues of a GitHub
+Project (Projects v2) satisfying a filter, and creates a real ticket for each one that **enters** the filter, born on
+the dock and released at once, as at a webhook. `github-intake.ts` is the service, `github-filter.ts` the filter,
+`github-ticket.ts` what a ticket says, `github-project.port.ts` what it asks GitHub (the adapter reads it through the
+machine's `gh`: `infrastructure/adapters/github-project.adapter.ts`); the popup is `FactoryGithubIntakePopup.tsx`.
+
+- **The spec** keeps a Project (`ownerType`, `owner`, `number`, `title`) and a filter, never a view nor the URL pasted:
+  a view or Project URL only prefills the form (`POST /api/factory/github/prefill`; a `filterQuery` in the URL wins
+  over the view's saved filter). An empty filter is the whole Project. `slug` is set once, as a Scheduler's, and gives
+  `github:<slug>`. `everySec` is one of 60, 300 (default), 900, 1800, 3600.
+- **The filter** is always read and applied by Fleex (`github-filter.ts`), whatever GitHub could do: `field:value`,
+  quoted values, `a,b` (any), `-field:` (none), `label:`, `assignee:`, `is:open|closed`, `no:`/`has:`. Anything else
+  (`updated:`, comparisons, `@me`, free text) is refused with the part highlighted, so a station never imports a wrong
+  set. A field removed from the Project after the save fails the pull.
+- **A pull** reads every item of the Project (pages of 100, drafts, pull requests and archived items left out),
+  keeps those the filter takes (`M`), and imports `M` minus what matched at the last successful pull (`known`, in
+  `factory_github_state`). An issue that left the filter and comes back is imported again if it has no ticket. A
+  creation that fails stays out of `known`, so the next pull tries it again; a pull that fails keeps `known` and says
+  why on the dock; a rate limit stops every call until the time GitHub gives (15 min when it gives none).
+- **Starting.** Nothing is pulled until Save and start. "New issues only" takes `known := M` and creates nothing;
+  "Import existing" (`/preview`, then `/start` or `/import`) creates a ticket for every issue of `M` without one, by
+  batches of 20, pulls suspended meanwhile; confirmation from 25, refused over 500. Stop import (and a server stop,
+  told in the log at the next start) leaves the rest in `known`: Import existing takes it again. Changing the Project
+  or the filter takes `known` again on the next tick and imports nothing (the log says how many match now).
+- **Never twice.** An issue with a ticket anywhere (a `github_issue` link, compared without case, archived tickets
+  included) is skipped and counted "already on floor". `factory_github_claims` reserves an issue before its ticket is
+  created, so two intakes or two servers create one ticket; a ticket deleted frees its issue for Import existing.
+- **The ticket.** Board, type and priority of the station, in `backlog`, the issue's title; a `github_issue` link, and
+  the repository attached when Fleex knows it (`resolvedRepositories`), else a line says so. Tags: `source:github`,
+  `github:<slug>`, `repo:<owner/name>`, one per Project field (`track:support-tma`; a text field is `<field>:yes`),
+  `label:` and `assignee:` per value, `milestone:`, the issue's own type when the Project's Type field says nothing.
+  The description: a provenance line (content written outside Fleex), the body, "GitHub fields" (full values),
+  "GitHub Metadata" (as a manual import writes it), "GitHub thread" (every comment, bots included, minimized ones left
+  out) and "Files copied from GitHub". A snapshot: nothing is synchronised after.
+- **Files.** Attachments GitHub hosts (`github.com/user-attachments/…`, `github.com/<owner>/<repo>/assets/…`,
+  `(private-)user-images.githubusercontent.com`) are copied into Fleex (100 MB each, 50 per issue, any type) and their
+  links rewritten to `/api/files/<id>`. The token of `gh` goes to github.com only, never to the storage a redirect
+  signs. One that fails keeps its link, followed by why, and the log says so. `/api/files/:id` shows images and PDFs
+  only; anything else (SVG and HTML included) is downloaded (on the disk driver; Supabase redirects to its signed URL).
+- **The log and the counters.** `factory_github_log` (7 days): created, already on the floor, created with files not
+  copied, created without repository, could not create, pull failed, import, filter changed; consecutive empty pulls
+  are one line. `factory_github_stats`: created and skipped hour by hour, for the dock's 24-hour counters (the
+  snapshot's `githubIntakes`).
+- Nothing of it travels with a floor: an imported GitHub Intake has no state, so it starts "Not set up".
+
+
 ## Items, and the intakes they come in by
 
 An **item** is a conversation that came in from a source (Slack, Gmail, GitHub, or made by hand) and may ask

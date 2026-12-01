@@ -5,6 +5,7 @@ import type { CommentStorePort } from '../../application/ports/comment-store.por
 import type { AnnotationStorePort } from '../../application/ports/annotation-store.port.js';
 import type { FactoryStorePort, SchedulerStorePort } from '../../factory/factory-store.port.js';
 import type { WebhookStorePort } from '../../factory/webhook-store.port.js';
+import type { GithubStorePort } from '../../factory/github-store.port.js';
 import type { TodoStorePort } from '../../application/ports/todo-store.port.js';
 import type { MentionStorePort } from '../../application/ports/mention-store.port.js';
 import type { DeliverableStorePort } from '../../application/ports/deliverable-store.port.js';
@@ -37,7 +38,7 @@ export interface StorageStores {
   commentStore: CommentStorePort;
   annotationStore: AnnotationStorePort;
   /** Experimental Factory (see `src/factory`). Null on drivers it does not support. */
-  factoryStore: (FactoryStorePort & SchedulerStorePort & WebhookStorePort) | null;
+  factoryStore: (FactoryStorePort & SchedulerStorePort & WebhookStorePort & GithubStorePort) | null;
   todoStore: TodoStorePort;
   mentionStore: MentionStorePort;
   deliverableStore: DeliverableStorePort;
