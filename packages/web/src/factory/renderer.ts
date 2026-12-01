@@ -70,6 +70,8 @@ export interface ViewState {
   grid?: boolean;
   /** The machine whose light the pointer is on. */
   hoverLamp?: string | null;
+  /** Build mode: the zone whose padlock is under the pointer (a click turns it). */
+  hoverLock?: string | null;
   /** The emergency stop is on: belts stand still, arms stay where they are, nothing pulses. */
   halted?: boolean;
   /** Exit id → how many tickets left by it over the last `exitDays` days. */

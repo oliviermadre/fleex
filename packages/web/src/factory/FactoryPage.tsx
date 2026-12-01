@@ -30,6 +30,7 @@ import { slotOfCode } from './keys';
 import { FactoryView, type DragState, type Ghost, type ViewState } from './renderer';
 import { MAX_STEP_S, frameGap } from './frameRate';
 import { armFacing, canPaste, canPlace, clipAt, copyOf, erase, eraseMany, machineAt, machinesIn, moveMany, newId, paintBelts, pasteAt, place, reshape, resizable, resizedMachine, rotate, setBelt, setSpeed, specFor, update, type Clip, type Tool, gantryAt } from './layoutOps';
+import { lockAt, lockHint, toggledRelease } from './zoneLock';
 import { areasOf, fits, handleAt, handleOfAny, laidArea, moved as movedArea, nameAt, resize, shapedArea, spanOf, type Handle } from './areas';
 import { find, NO_FINDER, type Finder } from './finder';
 import { FactoryFinder, FiltersTab } from './FactoryFinder';
@@ -128,6 +129,8 @@ type Press =
   | { kind: 'area-move'; id: string; ax: number; ay: number; from: AreaSpec }
   /* build mode: the machine selected, resized by one of its handles (a zone, an exit, a station among its sizes) */
   | { kind: 'machine-resize'; id: string; h: Handle }
+  /* build mode: the padlock of a zone, which a click turns (held ↔ let out by itself) */
+  | { kind: 'lock'; id: string }
   | null;
 
 /** The cursor over each handle of an area. */
@@ -272,7 +275,7 @@ function Floor() {
     const keep = new Set(found.map((t) => t.ticketId));
     return { dim: new Set(snapshot.tickets.filter((t) => !keep.has(t.ticketId)).map((t) => t.ticketId)), found: keep, named: keep.size <= NAMED_MAX ? keep : null };
   }, [found, snapshot]);
-  const live = useRef({ turned: false, shownDir: 0 as Dir, building, tool, dir, selection, lens: layer, marks, hover: null as string | null, hoverLamp: null as string | null, ghost: null as Ghost | null, areaGhost: null as ViewState['areaGhost'], drag: null as DragState | null, marquee: null as ViewState['marquee'], pick: null as ReadonlySet<string> | null, space: false, show, unset: null as ReadonlySet<string> | null });
+  const live = useRef({ turned: false, shownDir: 0 as Dir, building, tool, dir, selection, lens: layer, marks, hover: null as string | null, hoverLamp: null as string | null, hoverLock: null as string | null, ghost: null as Ghost | null, areaGhost: null as ViewState['areaGhost'], drag: null as DragState | null, marquee: null as ViewState['marquee'], pick: null as ReadonlySet<string> | null, space: false, show, unset: null as ReadonlySet<string> | null });
   if (live.current.tool !== tool) live.current.turned = false;
   live.current.building = building; live.current.tool = tool; live.current.dir = dir; live.current.selection = selection; live.current.lens = layer; live.current.marks = marks; live.current.show = show;
   const fitted = useRef(false);
@@ -344,6 +347,7 @@ function Floor() {
       /* an area selected shows its handles, in build mode only (out of it, it is decor) */
       areaSel: l.building && l.selection && 'machine' in l.selection && s.layout.machines.some((m) => m.id === (l.selection as { machine: string }).machine && m.kind === 'area') ? l.selection.machine : null,
       areaGhost: l.building ? l.areaGhost : null,
+      hoverLock: l.building && l.tool === 'select' ? l.hoverLock : null,
       /* a machine selected alone that can be resized shows its handles, in build mode with the pointer in hand */
       resizeSel: l.building && l.tool === 'select' && l.selection && 'machine' in l.selection ? (() => { const id = (l.selection as { machine: string }).machine, m = s.layout.machines.find((q) => q.id === id); return m && resizable(m) ? id : null; })() : null,
       dim: l.marks.dim, found: l.marks.found, named: l.marks.named,
@@ -486,7 +490,10 @@ function Floor() {
         /* an area's handles first, then what stands on the floor, then an area's name, which moves it */
         /* a handle, or a name, selects its area at once: a click on it is enough. With Shift a name is clicked as a machine
            is (the area joins the selection or leaves it, on release); the name of an area selected among others lifts the group */
+        const lock = area?.kind === 'machine-resize' ? null : lockAt(st.layout.machines, w.x, w.y, Math.max(0.04, 4 / v.cam.z));
         if (area?.kind === 'machine-resize') press.current = area;
+        /* a zone's padlock answers before the zone does: a click on it turns it */
+        else if (lock) press.current = { kind: 'lock', id: lock.id };
         else if (area?.kind === 'area-resize' || (area?.kind === 'area-move' && !m)) {
           const grip = area.kind === 'area-move' ? areaGrip(live.current.selection, area.id, e.shiftKey) : 'alone';
           if (grip === 'group') press.current = { kind: 'machine', id: area.id, sx: tx, sy: ty, dragging: false, group: machineIds(live.current.selection) };
@@ -517,7 +524,10 @@ function Floor() {
       if (hit && 'ticketId' in hit) tipRef.current?.show(hit.ticketId, p.x, p.y); else tipRef.current?.hide();
       if (hit && 'lamp' in hit) lampTipRef.current?.show(hit.lamp, p.x, p.y); else lampTipRef.current?.hide();
       const grab = live.current.building && live.current.tool === 'select' ? grabArea(v, w.x, w.y) : null;
-      e.currentTarget.style.cursor = live.current.space ? 'grab' : grab?.kind === 'area-resize' || grab?.kind === 'machine-resize' ? HANDLE_CURSOR[grab.h] : grab?.kind === 'area-move' && !hit ? 'move' : hit && 'lamp' in hit ? 'pointer' : '';
+      const lock = live.current.building && live.current.tool === 'select' && grab?.kind !== 'machine-resize' ? lockAt(st.layout.machines, w.x, w.y, Math.max(0.04, 4 / v.cam.z)) : null;
+      live.current.hoverLock = lock?.id ?? null;
+      e.currentTarget.title = lock ? lockHint(lock) : '';
+      e.currentTarget.style.cursor = live.current.space ? 'grab' : lock ? 'pointer' : grab?.kind === 'area-resize' || grab?.kind === 'machine-resize' ? HANDLE_CURSOR[grab.h] : grab?.kind === 'area-move' && !hit ? 'move' : hit && 'lamp' in hit ? 'pointer' : '';
       return;
     }
     const dx = p.x - lastPt.current.x, dy = p.y - lastPt.current.y; moved.current += Math.abs(dx) + Math.abs(dy); lastPt.current = p;
@@ -590,6 +600,9 @@ function Floor() {
         const done = laidArea(st.layout, r, newId());
         if (done) { commit(done.layout); setTool('select'); setSelection({ machine: done.area.id }); } else toast.warning(CROSSING);
       } else { const done = shapedArea(st.layout, pr.id, r); if (done) commit(done); else toast.warning(CROSSING); }
+    } else if (pr?.kind === 'lock') {
+      const z = st.layout.machines.find((q) => q.id === pr.id);
+      if (click && z?.kind === 'zone') patchMachine(z.id, { release: toggledRelease(z) });
     } else if (pr?.kind === 'machine-resize') {
       const g = live.current.areaGhost; live.current.areaGhost = null;
       const m = st.layout.machines.find((q) => q.id === pr.id), same = !g || !m || (g.x === m.x && g.y === m.y && g.w === m.w && g.h === m.h);
@@ -657,6 +670,8 @@ function Floor() {
     const v = viewRef.current, st = viewState(); if (!v || !st) return;
     const p = local(e), hit = v.pick(p.x, p.y, st, true);
     if (hit && 'ticketId' in hit) { setOpenTicket(hit.ticketId); return; }
+    /* two quick clicks on a padlock turn it twice: they do not open the zone */
+    if (live.current.hoverLock) return;
     /* a machine opens in its popup: its settings, what it holds, what it did. In build mode too, with nothing in hand */
     const m = hit && 'machineId' in hit && (!live.current.building || live.current.tool === 'select') ? v.machine(hit.machineId) : null;
     /* a desk opens its form out of build mode, which is what it is for; its settings are Edit */
@@ -1053,7 +1068,7 @@ function Floor() {
           <canvas
             ref={canvasRef} className={cn('absolute inset-0 h-full w-full touch-none', building && tool !== 'select' && 'cursor-crosshair')}
             aria-label="Factory floor" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
-            onPointerLeave={() => { live.current.hover = null; live.current.hoverLamp = null; live.current.ghost = null; tipRef.current?.hide(); lampTipRef.current?.hide(); }} onWheel={onWheel} onDoubleClick={onDoubleClick} onContextMenu={(e) => e.preventDefault()}
+            onPointerLeave={() => { live.current.hover = null; live.current.hoverLamp = null; live.current.hoverLock = null; live.current.ghost = null; tipRef.current?.hide(); lampTipRef.current?.hide(); }} onWheel={onWheel} onDoubleClick={onDoubleClick} onContextMenu={(e) => e.preventDefault()}
           />
           {/* the console casts a shadow on the floor along its contour; the build tape lies over it */}
           {!hudHidden && <FactoryHudShadow hud={HUD} light={chrome ? chrome.light : undefined} />}

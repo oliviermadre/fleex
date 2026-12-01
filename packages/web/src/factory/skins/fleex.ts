@@ -16,6 +16,7 @@ import { refOf, SOURCE_COLORS, SOURCE_LABEL, SOURCE_TYPE_COLORS, sourceType } fr
 import { schedulerDock } from '../schedulerDock';
 import { BAR, bodyOf, CUT, DESK_COLOR, SCHEDULER_COLOR, KIND_LOOK, kindOf, MACHINE_ICONS, ROUND, SHOULDER, STACK, type Lamp, type Rect, type RunKind } from '../machineArt';
 import { portColor } from '../teleport';
+import { LOCK_K, lockAnchor } from '../zoneLock';
 import { WEBHOOK_COLOR } from '../webhook';
 import { GITHUB_COLOR, githubDock } from '../githubIntake';
 import { modelTag } from '../stationModel';
@@ -1203,7 +1204,12 @@ export class FleexSkin implements Skin {
     for (const [cx, cy, sx, sy] of [[x, y, 1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1]] as const) { ctx.moveTo(cx + sx * 0.4, cy + sy * 0.055); ctx.lineTo(cx + sx * 0.055, cy + sy * 0.055); ctx.lineTo(cx + sx * 0.055, cy + sy * 0.4); }
     ctx.stroke(); ctx.lineCap = 'butt';
     this.label((m.name || 'Zone').toUpperCase(), x + 0.26, y + 0.42, 0.26, c, { mono: true, weight: 700, min: 9, max: 15, fit: w - (auto ? 1.25 : 0.95) });
-    this.padlock(x + w - (auto ? 0.86 : 0.52), y + 0.2, auto, auto ? pal.ok : pal.danger);
+    const lock = lockAnchor(m), col = auto ? pal.ok : pal.danger;
+    if (st.edit && st.hoverLock === m.id) {
+      /* build mode, the pointer on it: the shackle going to and fro towards what a click makes of it, in its colour */
+      const t = (1 - Math.cos(this.clock * 5)) / 2, to = auto ? pal.danger : pal.ok;
+      this.padlock(lock.x, lock.y, auto ? 1 - t : t, mix(col, to, t * 0.85), auto);
+    } else this.padlock(lock.x, lock.y, auto ? 1 : 0, col, auto);
     /* the stock, on the ground: tickets stand on it */
     if (w >= 2 && h >= 2) this.stencil(String(stock).padStart(2, '0'), x + 0.2, y + h - 0.56, 0.9, c, pal.light ? (stock ? 0.4 : 0.22) : stock ? 0.3 : 0.14, { mono: true, weight: 700 });
     if (auto && m.status === 'todo') {
@@ -1383,15 +1389,17 @@ export class FleexSkin implements Skin {
   }
 
   /** A padlock, stencilled: shut and red, or open and green with two chevrons after it (what it holds leaves by itself). Laid out on a grid of 40 to the tile. */
-  private padlock(x: number, y: number, open: boolean, col: string): void {
-    const ctx = this.ctx, k = 1 / 40, top = y + (open ? 0.5 : 2.5) * k;
+  /** `lift`: 0 shut, 1 open, and every step between (the shackle going up or down); `chevrons`: drawn when it is open, faded as it shuts. */
+  private padlock(x: number, y: number, lift: number, col: string, chevrons = lift >= 1): void {
+    const ctx = this.ctx, k = LOCK_K, top = y + (2.5 - 2 * lift) * k;
     ctx.fillStyle = col; rr(ctx, x, y + 5 * k, 11 * k, 9 * k, 2 * k); ctx.fill();
     ctx.strokeStyle = col; ctx.lineWidth = 1.8 * k; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.beginPath(); ctx.moveTo(x + 2.5 * k, y + 5 * k); ctx.lineTo(x + 2.5 * k, top); ctx.arc(x + 5.5 * k, top, 3 * k, Math.PI, 0); ctx.lineTo(x + 8.5 * k, top + (open ? 1 : 2.5) * k); ctx.stroke();
-    if (open) {
+    ctx.beginPath(); ctx.moveTo(x + 2.5 * k, y + 5 * k); ctx.lineTo(x + 2.5 * k, top); ctx.arc(x + 5.5 * k, top, 3 * k, Math.PI, 0); ctx.lineTo(x + 8.5 * k, top + (2.5 - 1.5 * lift) * k); ctx.stroke();
+    if (chevrons && lift > 0) {
+      ctx.globalAlpha = lift;
       ctx.beginPath();
       for (const cx of [15, 20]) { ctx.moveTo(x + cx * k, y + 5.5 * k); ctx.lineTo(x + (cx + 4) * k, y + 9.5 * k); ctx.lineTo(x + cx * k, y + 13.5 * k); }
-      ctx.stroke();
+      ctx.stroke(); ctx.globalAlpha = 1;
     }
     ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
   }
