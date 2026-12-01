@@ -173,6 +173,37 @@ export interface WebhookSpec extends MachineBase {
    */
   imported?: { from?: string };
 }
+/**
+ * Where tickets come in from a GitHub Project (`github-intake.ts`): a dock that, at its interval, reads the issues of
+ * `project` that satisfy `filter` and creates a ticket for each one that entered the filter since its last pull and has
+ * none yet. A ticket is born here, released at once, as at a webhook. Nothing on the floor can put a ticket into it.
+ * Its run state (what matched at the last pull, its log, its counters, an import in progress) is kept outside the
+ * layout (`factory_github_*`): it never travels with a floor, so an imported one starts "Not set up".
+ */
+export interface GithubIntakeSpec extends MachineBase {
+  kind: 'github';
+  /** Set once, from the first name saved, and never computed again: `github:<slug>` survives a rename. */
+  slug?: string;
+  /** The Project, read from a pasted URL; `title` is its name, read again at each save. No view is ever kept (D2). */
+  project?: GithubProjectRef & { title: string };
+  /** As typed; empty is every issue of the Project (D12). */
+  filter?: string;
+  defaults?: { boardId?: string; type?: string; priority?: string };
+  /** One of `GITHUB_EVERY`, 300 by default. */
+  everySec?: number;
+  /** Paused: nothing is pulled at the interval (Pull now and Import existing still work). */
+  off?: boolean;
+}
+export interface GithubProjectRef { ownerType: 'org' | 'user'; owner: string; number: number }
+export const GITHUB_EVERY: readonly number[] = [60, 300, 900, 1800, 3600];
+/** Where a GitHub Intake stands, as the page draws it (`GithubIntakeService.view`). */
+export interface GithubIntakeView {
+  started: boolean;
+  lastPullAt: string | null; lastPullOk: boolean | null; lastError: string | null;
+  rateLimitedUntil: string | null; nextPullAt: string | null; pulling: boolean;
+  created24h: number; skipped24h: number;
+  import: { total: number; done: number; failed: number; waiting: boolean } | null;
+}
 /** Where a webhook stands, as the page draws it: whether it has a key, and the calls of the last 24 hours. */
 export interface WebhookState { hasKey: boolean; received24h: number; refused24h: number }
 /** Where items come from. `manual` is an item made by hand (a test, or a source not connected yet). */
@@ -220,7 +251,7 @@ export const AREA_LABELS: readonly AreaLabel[] = ['tl', 'tr', 'bl', 'br', 'above
  * wholly inside the other, or they do not meet.
  */
 export interface AreaSpec extends MachineBase { kind: 'area'; name: string; color: string; label?: AreaLabel }
-export type MachineSpec = BeltSpec | ArmSpec | StationSpec | ZoneSpec | ExitSpec | LabelSpec | BridgeSpec | TeleporterSpec | AreaSpec | DeskSpec | IntakeSpec | SchedulerSpec | WebhookSpec;
+export type MachineSpec = BeltSpec | ArmSpec | StationSpec | ZoneSpec | ExitSpec | LabelSpec | BridgeSpec | TeleporterSpec | AreaSpec | DeskSpec | IntakeSpec | SchedulerSpec | WebhookSpec | GithubIntakeSpec;
 
 /**
  * `w` and `h` are the extent of what is built, kept for reference: the floor itself has no edge. `version` says what

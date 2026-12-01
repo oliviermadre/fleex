@@ -2,7 +2,7 @@ import type { Command } from 'commander';
 import { c, die } from '../../../core/colors.ts';
 import { parseDir, parseInteger, parseObject, type MachineDetail } from '../_shared.ts';
 
-export const MACHINE_KINDS = ['belt', 'arm', 'station', 'zone', 'exit', 'label', 'bridge', 'teleporter', 'area', 'desk', 'intake', 'webhook'] as const;
+export const MACHINE_KINDS = ['belt', 'arm', 'station', 'zone', 'exit', 'label', 'bridge', 'teleporter', 'area', 'desk', 'intake', 'webhook', 'github'] as const;
 export const STATION_EXECS = ['agent', 'skill', 'panel', 'script', 'human_gate', 'native', 'dispatch'] as const;
 
 /** The settings most machines are built with, as flags; anything else a machine has goes through `--spec`. */
@@ -74,6 +74,8 @@ export const SPEC_NOTES = `  --spec takes the machine's settings as the layout h
     desk        "defaults": {"boardId":"…","type":"fix","priority":"high"}
     webhook     "identifier": "ticket-projet-a" (its address, /hooks/factory/<identifier>; from its name when left out)
                 · "defaults": {"boardId":"…","type":"fix","priority":"high"} · "off": true (paused). Its key is made in the page.
+    github      "project": {"ownerType":"org","owner":"ODYS-TRAVEL","number":3,"title":"SaaS"} · "filter": "track:\"Support / TMA\" -priority:P4"
+                · "defaults": {"boardId":"…"} · "everySec": 60|300|900|1800|3600 · "off": true. Started from the page (Save and start).
     teleporter  "role": "departure|arrival" · "to": "<arrival id>" · "color": "#rrggbb"
     label       "text": "Rework line" · area  "color": "#rrggbb", "label": "tl|tr|bl|br|above|below"
 `;

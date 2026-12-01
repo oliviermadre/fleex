@@ -11,6 +11,9 @@ import type { ApplyTicketMutationUseCase } from '../application/use-cases/apply-
 import type { TicketPriority, TicketType } from '@fleex/shared';
 import { WebhookService } from './webhooks.js';
 import type { WebhookStorePort } from './webhook-store.port.js';
+import { GithubIntakeService, linkedGithubIssues } from './github-intake.js';
+import type { GithubStorePort } from './github-store.port.js';
+import type { DownloadedFile, GithubProjectPort } from './github-project.port.js';
 import type { SubmitDeliverableUseCase } from '../application/use-cases/submit-deliverable.js';
 import type { PostCommentUseCase } from '../application/use-cases/post-comment.js';
 import type { CreateTicketUseCase } from '../application/use-cases/create-ticket.js';
@@ -84,6 +87,11 @@ export interface FactoryModuleDeps {
   mail?: MailSourcePort | null;
   /** What the webhooks keep outside the layout. Without it (or without `createTicket`), the floor has no working webhook. */
   webhookStore?: WebhookStorePort | null;
+  /** What the GitHub Intakes keep outside the layout, and what reads GitHub for them. Without either, they pull nothing. */
+  githubStore?: GithubStorePort | null;
+  githubProjects?: GithubProjectPort | null;
+  /** Where a GitHub Intake stores the files an issue cites (`/api/files/<id>`). */
+  saveFile?(file: DownloadedFile): Promise<{ id: string }>;
 }
 
 /**
@@ -105,6 +113,8 @@ export class FactoryModule {
   readonly mail: MailSourcePort | null;
   /** The webhooks' keys, log and counters, and the calls to `/hooks/factory/…`; null where the store keeps none. */
   readonly webhooks: WebhookService | null;
+  /** The GitHub Intakes' pulls, state and log; null where the store keeps none or GitHub cannot be read. */
+  readonly githubIntakes: GithubIntakeService | null;
 
   /**
    * A script station on a ticket: where the ticket's workspace and worktrees are, what each of its repositories
@@ -210,6 +220,7 @@ export class FactoryModule {
         deps.eventBus.emit({ type: 'comment.posted', commentId: comment.id, ticketId, authorType: 'user', authorName, createdMentions: [], occurredAt: new Date() });
       },
       webhookState: (machineId) => this.webhooks?.state(machineId) ?? { hasKey: false, received24h: 0, refused24h: 0 },
+      githubView: (machineId) => this.githubIntakes?.view(machineId) ?? { started: false, lastPullAt: null, lastPullOk: null, lastError: null, rateLimitedUntil: null, nextPullAt: null, pulling: false, created24h: 0, skipped24h: 0, import: null },
       recordDispatch: async (ticketId, station, lane, why) => {
         const authorName = `Factory → ${station}`;
         const body = `**${station} → ${lane}**${why ? ` · ${why}` : ''}`;
@@ -231,6 +242,31 @@ export class FactoryModule {
         const t = await createTicket.execute({
           boardId: input.boardId, title: input.title, description: input.description, status: 'backlog',
           type: (input.type as TicketType | undefined) ?? null, priority: (input.priority as TicketPriority | undefined) ?? 'none', tags: input.tags,
+          actor: { actorType: 'agent', actorName: input.actorName, source: 'api' },
+        });
+        const dto = t.toDTO();
+        return { id: dto.id, displayId: dto.displayId };
+      },
+      transfer: (ticketId, machineId) => this.engine.transfer(ticketId, machineId ? { machineId } : {}),
+    }) : null;
+    this.githubIntakes = deps.githubStore && deps.githubProjects && createTicket && deps.saveFile ? new GithubIntakeService({
+      store: deps.githubStore, github: deps.githubProjects, logger: deps.logger, saveFile: deps.saveFile,
+      floorId: () => this.engine.floorId(),
+      intakes: () => this.engine.githubIntakes(),
+      /* every ticket, archived ones included and paged (RG-5, D5) */
+      linkedIssues: () => linkedGithubIssues(deps.ticketStore),
+      ticketNumber: async (ticketId) => (await deps.ticketStore.getTicketById(ticketId))?.toDTO().displayId ?? null,
+      knownRepos: () => (Array.isArray(deps.config.get().resolvedRepositories) ? deps.config.get().resolvedRepositories as string[] : []),
+      boardExists: async (boardId) => !!(await deps.ticketStore.getBoardById(boardId)),
+      /* in backlog, as a webhook's or an imported issue's; its issue linked, its repository attached when Fleex knows it */
+      createTicket: async (input) => {
+        const t = await createTicket.execute({
+          boardId: input.boardId, title: input.title, description: input.description, status: 'backlog',
+          type: (input.type as TicketType | undefined) ?? null, priority: (input.priority as TicketPriority | undefined) ?? 'none', tags: input.tags,
+          links: [
+            { type: 'github_issue' as const, ref: input.issue.key, label: `#${input.issue.number}`, url: input.issue.url },
+            ...(input.repo ? [{ type: 'repository' as const, ref: input.repo, label: input.repo, url: null }] : []),
+          ],
           actor: { actorType: 'agent', actorName: input.actorName, source: 'api' },
         });
         const dto = t.toDTO();
@@ -343,7 +379,7 @@ export class FactoryModule {
 
   /** Loads the floor on first use, so a workspace that never enables the Factory never queries its tables. */
   ensureReady(): Promise<void> {
-    if (!this.initPromise) this.initPromise = this.engine.init().then(() => this.scheduler?.init()).then(() => this.webhooks?.load()).then(() => { this.loaded = true; }, (err) => { this.initPromise = null; throw err; });
+    if (!this.initPromise) this.initPromise = this.engine.init().then(() => this.scheduler?.init()).then(() => this.webhooks?.load()).then(() => this.githubIntakes?.load()).then(() => { this.loaded = true; }, (err) => { this.initPromise = null; throw err; });
     return this.initPromise;
   }
 
@@ -442,9 +478,10 @@ export class FactoryModule {
     });
     this.puller.start(() => this.enabled() && this.loaded);
     this.scheduler?.start(() => this.enabled() && this.loaded);
+    this.githubIntakes?.start(() => this.enabled() && this.loaded);
   }
 
-  stop(): Promise<void> { this.puller.stop(); this.scheduler?.stop(); return this.engine.stop(); }
+  stop(): Promise<void> { this.puller.stop(); this.scheduler?.stop(); this.githubIntakes?.stop(); return this.engine.stop(); }
 }
 
 function isSchedulerStore(store: unknown): store is SchedulerStorePort {

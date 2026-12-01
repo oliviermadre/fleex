@@ -1,7 +1,8 @@
 import type { SupabaseConnection } from '../infrastructure/adapters/supabase/connection.js';
 import type { FactoryStorePort, SchedulerStorePort } from './factory-store.port.js';
 import type { FactoryFloorRow, FactoryItemRow, FactoryLayout, FactoryRunRow, FactorySettings, FactoryTicketRow, FactoryTicketState, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow } from './types.js';
-import { callFromRow, callToRow, itemFromRow, itemToRow, keyFromRow, keyToRow, pullFromRow, pullToRow, runFromRow, statFromRow, schedulerRunFromRow, schedulerRunToRow, schedulerStateFromRow, schedulerStateToRow, type IntakePullDbRow, type ItemDbRow, type WebhookCallDbRow, type WebhookKeyDbRow, type WebhookStatDbRow, type SchedulerRunDbRow, type SchedulerStateDbRow } from './sqlite-factory-store.js';
+import { callFromRow, callToRow, itemFromRow, itemToRow, keyFromRow, keyToRow, pullFromRow, pullToRow, runFromRow, statFromRow, schedulerRunFromRow, schedulerRunToRow, schedulerStateFromRow, schedulerStateToRow, type IntakePullDbRow, type ItemDbRow, type WebhookCallDbRow, type WebhookKeyDbRow, type WebhookStatDbRow, type SchedulerRunDbRow, type SchedulerStateDbRow, githubStateFromRow, githubStateToRow, githubLogFromRow, githubLogToRow, githubStatFromRow, githubClaimFromRow, type GithubStateDbRow, type GithubLogDbRow, type GithubStatDbRow, type GithubClaimDbRow } from './sqlite-factory-store.js';
+import type { GithubClaimRow, GithubLogRow, GithubStateRow, GithubStatRow, GithubStorePort } from './github-store.port.js';
 import type { WebhookCallRow, WebhookKeyRow, WebhookStatRow, WebhookStorePort } from './webhook-store.port.js';
 
 interface FloorRow { id: string; name: string; layout: FactoryLayout; settings: FactorySettings; created_at: string; updated_at: string }
@@ -11,7 +12,7 @@ type RunRow = Parameters<typeof runFromRow>[0];
 /** A machine-run executor that starts an agent: what the hourly limit counts. */
 const COUNTED = ['agent', 'skill', 'panel'];
 
-export class SupabaseFactoryStore implements FactoryStorePort, SchedulerStorePort, WebhookStorePort {
+export class SupabaseFactoryStore implements FactoryStorePort, SchedulerStorePort, WebhookStorePort, GithubStorePort {
   constructor(private readonly conn: SupabaseConnection) {}
 
   private fail(op: string, message: string): never { throw new Error(`SupabaseFactoryStore.${op} failed: ${message}`); }
@@ -344,5 +345,77 @@ export class SupabaseFactoryStore implements FactoryStorePort, SchedulerStorePor
   async releaseWebhookTicket(machineId: string, externalId: string): Promise<void> {
     const { error } = await this.conn.client.from('factory_webhook_tickets').delete().eq('machine_id', machineId).eq('external_id', externalId);
     if (error) this.fail('releaseWebhookTicket', error.message);
+  }
+
+  // ---------- GitHub Intakes ----------
+
+  async listGithubStates(floorId: string): Promise<GithubStateRow[]> {
+    const { data, error } = await this.conn.client.from('factory_github_state').select('*').eq('floor_id', floorId);
+    if (error) this.fail('listGithubStates', error.message);
+    return (data as GithubStateDbRow[]).map(githubStateFromRow);
+  }
+
+  async saveGithubState(r: GithubStateRow): Promise<void> {
+    const { error } = await this.conn.client.from('factory_github_state').upsert(githubStateToRow(r), { onConflict: 'machine_id' });
+    if (error) this.fail('saveGithubState', error.message);
+  }
+
+  async deleteGithubMachine(machineId: string): Promise<void> {
+    const a = await this.conn.client.from('factory_github_state').delete().eq('machine_id', machineId);
+    if (a.error) this.fail('deleteGithubMachine', a.error.message);
+    const b = await this.conn.client.from('factory_github_log').delete().eq('machine_id', machineId);
+    if (b.error) this.fail('deleteGithubMachine', b.error.message);
+  }
+
+  async listGithubLog(machineId: string, sinceIso: string): Promise<GithubLogRow[]> {
+    const { data, error } = await this.conn.client.from('factory_github_log').select('*').eq('machine_id', machineId).gte('at', sinceIso).order('at', { ascending: false }).limit(5000);
+    if (error) this.fail('listGithubLog', error.message);
+    return (data as GithubLogDbRow[]).map(githubLogFromRow);
+  }
+
+  async saveGithubLog(r: GithubLogRow): Promise<void> {
+    const { error } = await this.conn.client.from('factory_github_log').upsert(githubLogToRow(r), { onConflict: 'id' });
+    if (error) this.fail('saveGithubLog', error.message);
+  }
+
+  async deleteGithubLogBefore(beforeIso: string): Promise<void> {
+    const { error } = await this.conn.client.from('factory_github_log').delete().lt('at', beforeIso);
+    if (error) this.fail('deleteGithubLogBefore', error.message);
+  }
+
+  async listGithubStats(sinceHour: string): Promise<GithubStatRow[]> {
+    const { data, error } = await this.conn.client.from('factory_github_stats').select('*').gte('hour', sinceHour).limit(10000);
+    if (error) this.fail('listGithubStats', error.message);
+    return (data as GithubStatDbRow[]).map(githubStatFromRow);
+  }
+
+  async saveGithubStat(r: GithubStatRow): Promise<void> {
+    const { error } = await this.conn.client.from('factory_github_stats').upsert({ machine_id: r.machineId, hour: r.hour, created: r.created, skipped: r.skipped }, { onConflict: 'machine_id,hour' });
+    if (error) this.fail('saveGithubStat', error.message);
+  }
+
+  async getGithubClaim(issueKey: string): Promise<GithubClaimRow | null> {
+    const { data, error } = await this.conn.client.from('factory_github_claims').select('*').eq('issue_key', issueKey).maybeSingle();
+    if (error) this.fail('getGithubClaim', error.message);
+    return data ? githubClaimFromRow(data as GithubClaimDbRow) : null;
+  }
+
+  async claimGithubIssue(issueKey: string, machineId: string, atIso: string): Promise<boolean> {
+    const { error } = await this.conn.client.from('factory_github_claims').insert({ issue_key: issueKey, machine_id: machineId, ticket_id: '', created_at: atIso });
+    /* the unique key decides between two intakes, or two servers, claiming the same issue */
+    if (error && (error as { code?: string }).code === '23505') return false;
+    if (error) this.fail('claimGithubIssue', error.message);
+    return true;
+  }
+
+  async swapGithubClaim(issueKey: string, from: string, to: string, atIso: string): Promise<boolean> {
+    const { data, error } = await this.conn.client.from('factory_github_claims').update({ ticket_id: to, created_at: atIso }).eq('issue_key', issueKey).eq('ticket_id', from).select('issue_key');
+    if (error) this.fail('swapGithubClaim', error.message);
+    return (data as unknown[]).length === 1;
+  }
+
+  async releaseGithubClaim(issueKey: string): Promise<void> {
+    const { error } = await this.conn.client.from('factory_github_claims').delete().eq('issue_key', issueKey);
+    if (error) this.fail('releaseGithubClaim', error.message);
   }
 }

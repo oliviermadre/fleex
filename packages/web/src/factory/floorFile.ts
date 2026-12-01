@@ -25,7 +25,7 @@ interface Board { id: string; name: string }
 /** The boards a machine names: a desk's, those an arm or a toll tests, those a gantry sets. */
 function boardsOf(m: MachineSpec): string[] {
   const conds = (c: ArmCondition[] | undefined) => (c ?? []).filter((q) => q.field === 'board').flatMap((q) => q.values);
-  if (m.kind === 'desk' || m.kind === 'webhook') return m.defaults?.boardId ? [m.defaults.boardId] : [];
+  if (m.kind === 'desk' || m.kind === 'webhook' || m.kind === 'github') return m.defaults?.boardId ? [m.defaults.boardId] : [];
   if (m.kind === 'arm') return conds(m.when);
   if (m.kind === 'belt') return [...conds(m.toll?.when), ...(m.set ?? []).filter((o) => o.field === 'board').map((o) => o.value)];
   return [];
@@ -48,7 +48,7 @@ export interface Known { personas: readonly string[]; skills: readonly string[];
 export interface Dropped { machineId: string; name: string; what: string; nothing?: boolean }
 export type ReadFloor = { ok: true; machines: MachineSpec[]; w: number; h: number; dropped: Dropped[] } | { ok: false; error: string };
 
-const label = (m: MachineSpec): string => ('name' in m && m.name) || (m.kind === 'station' ? `${m.exec === 'agent' ? 'Agent' : m.exec === 'skill' ? 'Skill' : m.exec === 'panel' ? 'Panel' : 'A'} station` : m.kind === 'arm' ? 'An arm' : m.kind === 'belt' ? 'A gantry' : m.kind === 'desk' ? 'A desk' : m.kind === 'webhook' ? 'A webhook' : m.kind);
+const label = (m: MachineSpec): string => ('name' in m && m.name) || (m.kind === 'station' ? `${m.exec === 'agent' ? 'Agent' : m.exec === 'skill' ? 'Skill' : m.exec === 'panel' ? 'Panel' : 'A'} station` : m.kind === 'arm' ? 'An arm' : m.kind === 'belt' ? 'A gantry' : m.kind === 'desk' ? 'A desk' : m.kind === 'webhook' ? 'A webhook' : m.kind === 'github' ? 'A GitHub Intake' : m.kind);
 
 /**
  * Read a file: refused when it is not a floor, or one this Fleex cannot read (a newer layout, or one too old to carry
@@ -91,7 +91,7 @@ export function readFloor(text: string, layoutVersion: number, known: Known): Re
     }
     /* a key never travels with a floor: an imported webhook has none, and says so until one is made */
     if (m.kind === 'webhook') { m.imported = {}; }
-    if ((m.kind === 'desk' || m.kind === 'webhook') && m.defaults?.boardId) {
+    if ((m.kind === 'desk' || m.kind === 'webhook' || m.kind === 'github') && m.defaults?.boardId) {
       const b = board(m.defaults.boardId);
       if (!b) { off(boardName(m.defaults.boardId)); const { boardId: _, ...rest } = m.defaults; m.defaults = rest; } else m.defaults = { ...m.defaults, boardId: b };
     }

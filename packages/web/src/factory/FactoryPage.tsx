@@ -108,6 +108,7 @@ const TOOLS: [Tool, string, string, string][] = [
   ['desk', 'K', 'Desk', 'Where tickets are born: New ticket opens the creation form on it'],
   ['scheduler', '', 'Scheduler', 'A dock with a clock and an agent: at the times you set, its persona proposes one ticket, born here'],
   ['webhook', '', 'Webhook', 'Where tickets come in from another tool: each call to its address, with its key, creates a ticket here'],
+  ['github', '', 'GitHub Intake', 'Where tickets come in from a GitHub Project: each issue entering its filter becomes a ticket here'],
   ['erase', 'X', 'Erase', 'Click or drag to remove machines'],
 ];
 
@@ -346,6 +347,7 @@ function Floor() {
       exits: s.stats?.exits ?? null, exitDays: s.stats?.days,
       intakes: s.snapshot.intakes ?? null, schedulers: s.snapshot.schedulers ?? null,
       webhooks: s.snapshot.webhooks ?? null,
+      githubIntakes: s.snapshot.githubIntakes ?? null,
       unset: l.unset,
     };
   }, [boardName, modelOf, pickedSet]);

@@ -1,6 +1,7 @@
 import type { SqliteConnection } from '../infrastructure/adapters/sqlite/connection.js';
 import type { FactoryStorePort, SchedulerStorePort } from './factory-store.port.js';
 import type { WebhookCallRow, WebhookKeyRow, WebhookStatRow, WebhookStorePort } from './webhook-store.port.js';
+import type { GithubClaimRow, GithubLogKind, GithubLogRow, GithubStateRow, GithubStatRow, GithubStorePort } from './github-store.port.js';
 import type { FactoryFloorRow, FactoryItemRow, FactoryRunRow, FactoryTicketRow, ItemSource, RunExecutor, FactoryRunStatus, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow, SchedulerOutcome, SchedulerTrigger } from './types.js';
 
 interface FloorRow { id: string; name: string; layout: string; settings: string; created_at: string; updated_at: string }
@@ -52,6 +53,36 @@ export const callToRow = (r: WebhookCallRow): WebhookCallDbRow => ({ id: r.id, m
 export interface WebhookStatDbRow { machine_id: string; hour: string; received: number; refused: number }
 export const statFromRow = (r: WebhookStatDbRow): WebhookStatRow => ({ machineId: r.machine_id, hour: r.hour, received: Number(r.received) || 0, refused: Number(r.refused) || 0 });
 
+/* the GitHub Intakes' tables, as either driver returns them */
+export interface GithubStateDbRow {
+  machine_id: string; floor_id: string; known: string | string[]; config_key: string; started_at: string | null; last_pull_at: string | null;
+  last_pull_ok: number | boolean | null; last_error: string | null; rate_limited_until: string | null;
+  import_total: number | null; import_done: number; import_failed: number; updated_at: string;
+}
+export const githubStateFromRow = (r: GithubStateDbRow): GithubStateRow => ({
+  machineId: r.machine_id, floorId: r.floor_id, known: (typeof r.known === 'string' ? JSON.parse(r.known) : r.known) ?? [], configKey: r.config_key ?? '',
+  startedAt: iso(r.started_at), lastPullAt: iso(r.last_pull_at), lastPullOk: r.last_pull_ok == null ? null : Boolean(Number(r.last_pull_ok)), lastError: r.last_error,
+  rateLimitedUntil: iso(r.rate_limited_until), importTotal: r.import_total == null ? null : Number(r.import_total), importDone: Number(r.import_done) || 0, importFailed: Number(r.import_failed) || 0,
+  updatedAt: iso(r.updated_at)!,
+});
+export const githubStateToRow = (r: GithubStateRow): GithubStateDbRow => ({
+  machine_id: r.machineId, floor_id: r.floorId, known: JSON.stringify(r.known), config_key: r.configKey, started_at: r.startedAt, last_pull_at: r.lastPullAt,
+  last_pull_ok: r.lastPullOk == null ? null : r.lastPullOk ? 1 : 0, last_error: r.lastError, rate_limited_until: r.rateLimitedUntil,
+  import_total: r.importTotal, import_done: r.importDone, import_failed: r.importFailed, updated_at: r.updatedAt,
+});
+export interface GithubLogDbRow { id: string; machine_id: string; at: string; kind: string; text: string | null; ticket_id: string | null; ticket_display_id: number | null; issue_key: string | null; issue_title: string | null; repeat: number }
+export const githubLogFromRow = (r: GithubLogDbRow): GithubLogRow => ({
+  id: r.id, machineId: r.machine_id, at: iso(r.at)!, kind: r.kind as GithubLogKind, text: r.text, ticketId: r.ticket_id,
+  ticketDisplayId: r.ticket_display_id == null ? null : Number(r.ticket_display_id), issueKey: r.issue_key, issueTitle: r.issue_title, repeat: Number(r.repeat) || 1,
+});
+export const githubLogToRow = (r: GithubLogRow): GithubLogDbRow => ({
+  id: r.id, machine_id: r.machineId, at: r.at, kind: r.kind, text: r.text, ticket_id: r.ticketId, ticket_display_id: r.ticketDisplayId, issue_key: r.issueKey, issue_title: r.issueTitle, repeat: r.repeat,
+});
+export interface GithubStatDbRow { machine_id: string; hour: string; created: number; skipped: number }
+export const githubStatFromRow = (r: GithubStatDbRow): GithubStatRow => ({ machineId: r.machine_id, hour: r.hour, created: Number(r.created) || 0, skipped: Number(r.skipped) || 0 });
+export interface GithubClaimDbRow { issue_key: string; machine_id: string; ticket_id: string; created_at: string }
+export const githubClaimFromRow = (r: GithubClaimDbRow): GithubClaimRow => ({ issueKey: r.issue_key, machineId: r.machine_id, ticketId: r.ticket_id, createdAt: iso(r.created_at)! });
+
 export function runFromRow(r: RunRow & { item_id?: string; reply?: string | null; deliverable_id?: string | null }): FactoryRunRow {
   return {
     ...(r.item_id ? { reply: r.reply ?? null, deliverableId: r.deliverable_id ?? null } : {}),
@@ -82,7 +113,7 @@ export const schedulerRunToRow = (r: SchedulerRunRow): SchedulerRunDbRow => ({
   ticket_id: r.ticketId, reason: r.reason, execution_id: r.executionId, deliverable_id: r.deliverableId,
 });
 
-export class SqliteFactoryStore implements FactoryStorePort, SchedulerStorePort, WebhookStorePort {
+export class SqliteFactoryStore implements FactoryStorePort, SchedulerStorePort, WebhookStorePort, GithubStorePort {
   constructor(private readonly conn: SqliteConnection) {}
 
   async getFloor(id: string): Promise<FactoryFloorRow | null> {
@@ -381,5 +412,70 @@ export class SqliteFactoryStore implements FactoryStorePort, SchedulerStorePort,
 
   async releaseWebhookTicket(machineId: string, externalId: string): Promise<void> {
     this.conn.db.prepare('DELETE FROM factory_webhook_tickets WHERE machine_id = ? AND external_id = ?').run(machineId, externalId);
+  }
+
+  // ---------- GitHub Intakes ----------
+
+  async listGithubStates(floorId: string): Promise<GithubStateRow[]> {
+    return (this.conn.db.prepare('SELECT * FROM factory_github_state WHERE floor_id = ?').all(floorId) as GithubStateDbRow[]).map(githubStateFromRow);
+  }
+
+  async saveGithubState(r: GithubStateRow): Promise<void> {
+    this.conn.db.prepare(`
+      INSERT INTO factory_github_state (machine_id, floor_id, known, config_key, started_at, last_pull_at, last_pull_ok, last_error, rate_limited_until, import_total, import_done, import_failed, updated_at)
+      VALUES (@machine_id, @floor_id, @known, @config_key, @started_at, @last_pull_at, @last_pull_ok, @last_error, @rate_limited_until, @import_total, @import_done, @import_failed, @updated_at)
+      ON CONFLICT(machine_id) DO UPDATE SET floor_id = excluded.floor_id, known = excluded.known, config_key = excluded.config_key, started_at = excluded.started_at,
+        last_pull_at = excluded.last_pull_at, last_pull_ok = excluded.last_pull_ok, last_error = excluded.last_error, rate_limited_until = excluded.rate_limited_until,
+        import_total = excluded.import_total, import_done = excluded.import_done, import_failed = excluded.import_failed, updated_at = excluded.updated_at
+    `).run(githubStateToRow(r) as unknown as Record<string, unknown>);
+  }
+
+  async deleteGithubMachine(machineId: string): Promise<void> {
+    this.conn.db.prepare('DELETE FROM factory_github_state WHERE machine_id = ?').run(machineId);
+    this.conn.db.prepare('DELETE FROM factory_github_log WHERE machine_id = ?').run(machineId);
+  }
+
+  async listGithubLog(machineId: string, sinceIso: string): Promise<GithubLogRow[]> {
+    return (this.conn.db.prepare('SELECT * FROM factory_github_log WHERE machine_id = ? AND at >= ? ORDER BY at DESC').all(machineId, sinceIso) as GithubLogDbRow[]).map(githubLogFromRow);
+  }
+
+  async saveGithubLog(r: GithubLogRow): Promise<void> {
+    this.conn.db.prepare(`
+      INSERT INTO factory_github_log (id, machine_id, at, kind, text, ticket_id, ticket_display_id, issue_key, issue_title, repeat)
+      VALUES (@id, @machine_id, @at, @kind, @text, @ticket_id, @ticket_display_id, @issue_key, @issue_title, @repeat)
+      ON CONFLICT(id) DO UPDATE SET at = excluded.at, text = excluded.text, repeat = excluded.repeat
+    `).run(githubLogToRow(r) as unknown as Record<string, unknown>);
+  }
+
+  async deleteGithubLogBefore(beforeIso: string): Promise<void> {
+    this.conn.db.prepare('DELETE FROM factory_github_log WHERE at < ?').run(beforeIso);
+  }
+
+  async listGithubStats(sinceHour: string): Promise<GithubStatRow[]> {
+    return (this.conn.db.prepare('SELECT * FROM factory_github_stats WHERE hour >= ?').all(sinceHour) as GithubStatDbRow[]).map(githubStatFromRow);
+  }
+
+  async saveGithubStat(r: GithubStatRow): Promise<void> {
+    this.conn.db.prepare(`
+      INSERT INTO factory_github_stats (machine_id, hour, created, skipped) VALUES (?, ?, ?, ?)
+      ON CONFLICT(machine_id, hour) DO UPDATE SET created = excluded.created, skipped = excluded.skipped
+    `).run(r.machineId, r.hour, r.created, r.skipped);
+  }
+
+  async getGithubClaim(issueKey: string): Promise<GithubClaimRow | null> {
+    const r = this.conn.db.prepare('SELECT * FROM factory_github_claims WHERE issue_key = ?').get(issueKey) as GithubClaimDbRow | undefined;
+    return r ? githubClaimFromRow(r) : null;
+  }
+
+  async claimGithubIssue(issueKey: string, machineId: string, atIso: string): Promise<boolean> {
+    return !!this.conn.db.prepare("INSERT OR IGNORE INTO factory_github_claims (issue_key, machine_id, ticket_id, created_at) VALUES (?, ?, '', ?) RETURNING issue_key").get(issueKey, machineId, atIso);
+  }
+
+  async swapGithubClaim(issueKey: string, from: string, to: string, atIso: string): Promise<boolean> {
+    return !!this.conn.db.prepare('UPDATE factory_github_claims SET ticket_id = ?, created_at = ? WHERE issue_key = ? AND ticket_id = ? RETURNING issue_key').get(to, atIso, issueKey, from);
+  }
+
+  async releaseGithubClaim(issueKey: string): Promise<void> {
+    this.conn.db.prepare('DELETE FROM factory_github_claims WHERE issue_key = ?').run(issueKey);
   }
 }

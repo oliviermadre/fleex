@@ -4,6 +4,8 @@ import { FileMetadataEntity } from '../../domain/entities/file-metadata.entity.j
 import { MAX_FILE_SIZE, validateFileMime } from './file-validation.js';
 import type { Container } from '../container.js';
 
+const INLINE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf']);
+
 export function fileRoutes(container: Container) {
   return async function (app: FastifyInstance) {
     // POST /api/files — multipart upload
@@ -67,10 +69,13 @@ export function fileRoutes(container: Container) {
         return reply.code(404).send({ error: 'File not found on disk' });
       }
 
-      const isImage = meta.mimeType.startsWith('image/');
-      const disposition = isImage
+      /*
+       * Shown in the page: images and PDFs only. Anything else (SVG and HTML included, which a GitHub Intake may copy
+       * from an issue) is downloaded, never rendered: it cannot run in Fleex's origin.
+       */
+      const disposition = INLINE_TYPES.has(meta.mimeType)
         ? 'inline'
-        : `attachment; filename="${meta.originalName}"`;
+        : `attachment; filename="${meta.originalName.replace(/["\\\r\n]/g, '_')}"`;
 
       return reply
         .type(meta.mimeType)

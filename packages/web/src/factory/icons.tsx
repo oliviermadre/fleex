@@ -64,6 +64,8 @@ const PATHS: Record<string, ReactNode> = {
   /* a hook: what another tool calls */
   key: <><circle cx="8" cy="15" r="3.5" /><path d="M10.5 12.5L19 4M16 7l2.5 2.5M13.5 9.5l2 2" /></>,
   webhook: <><path d="M15 4v8a4 4 0 0 1-8 0v-1" /><path d="M5 13l2-2 2 2" /><circle cx="15" cy="4" r="1.2" /></>,
+  /* GitHub's mark, as an item of the GitHub source is drawn on the floor (`SOURCE_PARTS.github`) */
+  github: <><path d="M4.5 11.5V4l4.5 3.5h6L19.5 4v7.5c0 5-3.4 8.5-7.5 8.5s-7.5-3.5-7.5-8.5z" /><circle cx="9" cy="12.5" r="0.6" /><circle cx="15" cy="12.5" r="0.6" /></>,
   desk: <><path d="M3 11h18v3H3z" /><path d="M5 14v6M19 14v6M8 11V6h8v5" /><path d="M10.5 8.5h3" /></>,
   newticket: <><rect x="4" y="4" width="13" height="13" rx="3" /><path d="M19 15v6M16 18h6" /></>,
   scheduler: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3.5 2" /></>,

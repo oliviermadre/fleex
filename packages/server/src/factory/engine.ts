@@ -11,7 +11,7 @@ import { acceptsOutcome, conditionsOf, evaluateAll, evaluateAny, isConditional, 
 import {
   AREA_LABELS, DEFAULT_FLOOR_ID, DEFAULT_SETTINGS, DX, DY, GROUP_SLOTS, ITEM_SOURCES, RUNS, SET_ASIDE,
   type AreaLabel, type ArmSpec, type BeltSpec, type ItemFields, type ItemRule, type FactoryFloorRow, type FactoryGroup, type FactoryItemInfo, type FactoryItemRow, type FactoryLayout, type FactoryRunRow, type FactorySettings,
-  type FactoryTicketInfo, type FactoryTicketState, type GithubSnapshot, type PrSnapshot, type ArmCondition, type IntakeSpec, type IntakePullRow, type ItemBody, type ItemInput, type ItemReading, type MachineSpec, type SchedulerSpec, type WebhookSpec, type WebhookState, type StationSpec, type ZoneSpec,
+  type FactoryTicketInfo, type FactoryTicketState, type GithubSnapshot, type PrSnapshot, type ArmCondition, type IntakeSpec, type IntakePullRow, type ItemBody, type ItemInput, type ItemReading, type MachineSpec, type SchedulerSpec, type WebhookSpec, type WebhookState, type GithubIntakeSpec, type GithubIntakeView, GITHUB_EVERY, type StationSpec, type ZoneSpec,
 } from './types.js';
 
 /** Tiles per second on a belt. */
@@ -133,6 +133,8 @@ export interface FactorySnapshot {
   /** What each intake dropped over the last 24 hours, by its id. */
   /** Each webhook, by its id: whether it has a key, and the calls it received and refused over the last 24 hours. */
   webhooks?: Record<string, WebhookState>;
+  /** Each GitHub Intake, by its id: its last pull, its 24-hour counters, an import in progress (`github-intake.ts`). */
+  githubIntakes?: Record<string, GithubIntakeView>;
   intakes?: Record<string, { dropped: number; /** A pulled intake (Gmail): its last pull, and what went wrong with it. */ pulledAt?: string | null; pullError?: string | null }>;
   /** `p` is how far each arm has swung (0 at its source, 1 at its destination) and `state` which way it is going, so the page can carry the motion on between two snapshots. */
   arms: { id: string; p: number; state: 'rest' | 'carry' | 'back'; carrying: string | null }[];
@@ -183,6 +185,8 @@ export interface FactoryEngineDeps {
   readPrs?(refs: string[], detail: string[]): Promise<Map<string, PrRead>>;
   /** Where a webhook stands, as the snapshot tells the page (`WebhookService.state`). Without it the snapshot has no `webhooks`. */
   webhookState?(machineId: string): WebhookState;
+  /** Where a GitHub Intake stands (`GithubIntakeService.view`). Without it the snapshot has no `githubIntakes`. */
+  githubView?(machineId: string): GithubIntakeView;
 }
 
 /**
@@ -228,9 +232,9 @@ export function cleanGroups(input: unknown): FactoryGroup[] {
     return null;
   });
 }
-function isBox(m: Machine | null): boolean { return !!m && (m.spec.kind === 'station' || m.spec.kind === 'zone' || m.spec.kind === 'exit' || m.spec.kind === 'desk' || m.spec.kind === 'intake' || m.spec.kind === 'scheduler' || m.spec.kind === 'webhook'); }
-/** A dock where tickets are born, already free to go: a desk, a Scheduler, or a webhook. */
-const bornAt = (kind: string): boolean => kind === 'desk' || kind === 'scheduler' || kind === 'webhook';
+function isBox(m: Machine | null): boolean { return !!m && (m.spec.kind === 'station' || m.spec.kind === 'zone' || m.spec.kind === 'exit' || m.spec.kind === 'desk' || m.spec.kind === 'intake' || m.spec.kind === 'scheduler' || m.spec.kind === 'webhook' || m.spec.kind === 'github'); }
+/** A dock where tickets are born, already free to go: a desk, a Scheduler, a webhook or a GitHub Intake. */
+const bornAt = (kind: string): boolean => kind === 'desk' || kind === 'scheduler' || kind === 'webhook' || kind === 'github';
 /** A desk's defaults as the page sent them: short strings, and nothing else. */
 function cleanDefaults(input: unknown): { boardId?: string; type?: string; priority?: string } | undefined {
   const d = input && typeof input === 'object' ? input as Record<string, unknown> : {}, out: Record<string, string> = {};
@@ -269,6 +273,32 @@ function normaliseScheduler(m: SchedulerSpec, before: readonly MachineSpec[]): v
   else delete m.schedule;
   const defaults = cleanDefaults(m.defaults); if (defaults) m.defaults = defaults; else delete m.defaults;
   if (m.on === true) m.on = true; else delete m.on;
+}
+
+/**
+ * A GitHub Intake as the page sent it, made safe to keep: a dock of 3 by 3, a Project of a known shape, a filter of
+ * 1000 characters at most, an interval among `GITHUB_EVERY`. Its slug is set once, as a Scheduler's, and kept unique
+ * among the GitHub Intakes of the floor (a copy gets `-2`).
+ */
+function normaliseGithub(m: GithubIntakeSpec, before: readonly MachineSpec[]): void {
+  m.w = 3; m.h = 3;
+  m.name = typeof m.name === 'string' ? m.name.trim().slice(0, 80) : '';
+  const taken = before.filter((o): o is GithubIntakeSpec => o.kind === 'github' && !!o.slug).map((o) => o.slug!);
+  const slug = typeof m.slug === 'string' ? m.slug.trim().slice(0, 64) : '';
+  if (slug && /^[a-z0-9-]+$/.test(slug) && !taken.includes(slug)) m.slug = slug;
+  else if (slug || (m.name && m.name !== 'GitHub Intake')) m.slug = schedulerSlug(m.name || slug, taken).slice(0, 64);
+  else delete m.slug;
+  const p = m.project as Partial<GithubIntakeSpec['project']> | undefined;
+  if (p && (p.ownerType === 'org' || p.ownerType === 'user') && typeof p.owner === 'string' && /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(p.owner) && Number.isInteger(p.number) && p.number! > 0) {
+    m.project = { ownerType: p.ownerType, owner: p.owner, number: p.number!, title: typeof p.title === 'string' ? p.title.trim().slice(0, 200) : '' };
+  } else delete m.project;
+  if (typeof m.filter === 'string' && m.filter.length > 1000) throw new FactoryError(`the filter of ${m.name || 'a GitHub Intake'} is too long`);
+  if (typeof m.filter === 'string' && m.filter.trim()) m.filter = m.filter.trim(); else delete m.filter;
+  const defaults = cleanDefaults(m.defaults); if (defaults) m.defaults = defaults; else delete m.defaults;
+  m.everySec = GITHUB_EVERY.includes(Number(m.everySec)) ? Number(m.everySec) : 300;
+  if (m.off === true) m.off = true; else delete m.off;
+  /* a station knows a Project and a filter, never a view nor the URL pasted (D2) */
+  for (const k of ['view', 'url', 'viewUrl']) delete (m as unknown as Record<string, unknown>)[k];
 }
 
 /** The largest side of an area, in tiles; the colour of one given none. */
@@ -377,6 +407,7 @@ export function normaliseLayout(input: FactoryLayout): FactoryLayout {
       if (given && !isWebhookIdentifier(given)) throw new FactoryError(`"${given}" is not a webhook identifier: use letters, digits and dashes only (1 to 64)`);
       m.identifier = given;
     }
+    else if (m.kind === 'github') normaliseGithub(m, machines);
     else if (m.kind === 'intake') {
       /* a dock of three by three (two high for one built before), as a desk */
       m.w = 3; m.h = m.h === 2 ? 2 : 3;
@@ -600,7 +631,7 @@ export class FactoryEngine {
       const m = t.machineId ? this.byId.get(t.machineId) : null;
       if (!m && t.machineId && schedulersBefore.has(t.machineId)) { toInbound.push(t); continue; }
       if (m && t.s.phase === 'running' && m.spec.kind !== 'station') { t.s.phase = 'loose'; t.machineId = null; this.dirty.add(t.ticketId); continue; }
-      if (m && (m.spec.kind === 'station' || m.spec.kind === 'zone' || m.spec.kind === 'desk' || m.spec.kind === 'intake' || m.spec.kind === 'scheduler' || m.spec.kind === 'webhook')) { t.s.x = m.spec.x; t.s.y = m.spec.y; continue; }
+      if (m && (m.spec.kind === 'station' || m.spec.kind === 'zone' || m.spec.kind === 'desk' || m.spec.kind === 'intake' || m.spec.kind === 'scheduler' || m.spec.kind === 'webhook' || m.spec.kind === 'github')) { t.s.x = m.spec.x; t.s.y = m.spec.y; continue; }
       if (!m && t.machineId) this.dirty.add(t.ticketId);
       this.attach(t);
     }
@@ -638,7 +669,7 @@ export class FactoryEngine {
     /* a departure takes one ticket; nothing on the floor goes into an arrival, which only receives from its departures */
     if (m.spec.kind === 'teleporter') return m.spec.role === 'departure' && !m.item;
     /* a ticket is born at a desk (see `transfer`): nothing on the floor goes into one */
-    if (m.spec.kind === 'desk' || m.spec.kind === 'webhook') return false;
+    if (m.spec.kind === 'desk' || m.spec.kind === 'webhook' || m.spec.kind === 'github') return false;
     /* nor into an intake: it only receives from its source */
     if (m.spec.kind === 'intake') return false;
     /* nor into a Scheduler: a ticket is born there from its agent's answer */
@@ -877,7 +908,7 @@ export class FactoryEngine {
     }
     if (s.spec.kind === 'belt') return s.item && this.wants(arm, s.item) ? s.item : null;
     if (s.spec.kind === 'station') return this.inside(s).find((t) => ((t.s.phase === 'out' && this.rested(t)) || (t.s.phase === 'question' && takesQuestions(spec))) && this.wants(arm, t)) ?? null;
-    if (s.spec.kind === 'zone' || s.spec.kind === 'desk' || s.spec.kind === 'intake' || s.spec.kind === 'scheduler' || s.spec.kind === 'webhook') return this.inside(s).find((t) => t.s.released && this.wants(arm, t)) ?? null;
+    if (s.spec.kind === 'zone' || s.spec.kind === 'desk' || s.spec.kind === 'intake' || s.spec.kind === 'scheduler' || s.spec.kind === 'webhook' || s.spec.kind === 'github') return this.inside(s).find((t) => t.s.released && this.wants(arm, t)) ?? null;
     /* out of an arrival only: what is in a departure is on its way somewhere else */
     if (s.spec.kind === 'teleporter') return s.spec.role === 'arrival' && s.item && this.ported(s.item) && this.wants(arm, s.item) ? s.item : null;
     return null;
@@ -1049,6 +1080,8 @@ export class FactoryEngine {
   floorId(): string { return this.floor.id; }
   /** The Schedulers of the floor, as the layout has them. */
   schedulers(): SchedulerSpec[] { return this.ready ? this.machines.filter((m) => m.spec.kind === 'scheduler').map((m) => m.spec as SchedulerSpec) : []; }
+  /** The GitHub Intakes of the floor, as the layout has them. */
+  githubIntakes(): GithubIntakeSpec[] { return this.ready ? this.machines.filter((m) => m.spec.kind === 'github').map((m) => m.spec as GithubIntakeSpec) : []; }
   /** The tickets waiting on a machine's dock (a Scheduler's, a desk's). */
   waitingOn(machineId: string): number { let n = 0; for (const t of this.tickets.values()) if (t.machineId === machineId) n++; return n; }
   /** What the page is told of each Scheduler beside the layout (`scheduler.ts`); set once the Scheduler service exists. */
@@ -1302,7 +1335,7 @@ export class FactoryEngine {
   private place(t: Ticket, target: { machineId?: string; x?: number; y?: number }): void {
     const m = target.machineId ? this.byId.get(target.machineId) ?? null : target.x != null && target.y != null ? this.at(Math.floor(target.x), Math.floor(target.y)) : null;
     if (target.machineId && !m) throw new FactoryError('Unknown machine');
-    if (m && !this.canTake(m)) throw new FactoryError(m.spec.kind === 'belt' ? 'This belt tile is taken' : m.spec.kind === 'station' ? `${m.spec.name || 'This station'} is full` : m.spec.kind === 'bridge' ? 'A ticket cannot be dropped on a bridge: put it on the belt before it' : m.spec.kind === 'teleporter' ? (m.spec.role === 'arrival' ? 'Nothing can be dropped on an arrival: tickets come to it from its departures' : 'This teleporter already holds a ticket') : m.spec.kind === 'desk' ? 'A desk only holds the tickets created at it' : m.spec.kind === 'scheduler' ? 'A Scheduler only holds the tickets its runs created' : m.spec.kind === 'webhook' ? 'A webhook only holds the tickets created by its calls' : 'A ticket cannot be dropped on this machine');
+    if (m && !this.canTake(m)) throw new FactoryError(m.spec.kind === 'belt' ? 'This belt tile is taken' : m.spec.kind === 'station' ? `${m.spec.name || 'This station'} is full` : m.spec.kind === 'bridge' ? 'A ticket cannot be dropped on a bridge: put it on the belt before it' : m.spec.kind === 'teleporter' ? (m.spec.role === 'arrival' ? 'Nothing can be dropped on an arrival: tickets come to it from its departures' : 'This teleporter already holds a ticket') : m.spec.kind === 'desk' ? 'A desk only holds the tickets created at it' : m.spec.kind === 'scheduler' ? 'A Scheduler only holds the tickets its runs created' : m.spec.kind === 'webhook' ? 'A webhook only holds the tickets created by its calls' : m.spec.kind === 'github' ? 'A GitHub Intake only holds the tickets it created from issues' : 'A ticket cannot be dropped on this machine');
     this.detach(t);
     if (m) { this.accept(m, t); return; }
     t.s.phase = 'loose'; t.s.x = Math.floor(target.x ?? 0); t.s.y = Math.floor(target.y ?? 0);
@@ -1616,9 +1649,9 @@ export class FactoryEngine {
   /** Switch a station on or off. Off, it takes tickets in but starts nothing on them; what already runs finishes. */
   async setPower(machineId: string, on: boolean): Promise<void> {
     const m = this.byId.get(machineId);
-    const switched = !!m && ((m.spec.kind === 'station' && RUNS.includes(m.spec.exec)) || m.spec.kind === 'webhook');
-    if (!m || !switched) throw new FactoryError('Only a station that runs something, or a webhook, has a switch');
-    const spec = m.spec as StationSpec | WebhookSpec;
+    const switched = !!m && ((m.spec.kind === 'station' && RUNS.includes(m.spec.exec)) || m.spec.kind === 'webhook' || m.spec.kind === 'github');
+    if (!m || !switched) throw new FactoryError('Only a station that runs something, a webhook or a GitHub Intake has a switch');
+    const spec = m.spec as StationSpec | WebhookSpec | GithubIntakeSpec;
     if (on) delete spec.off; else spec.off = true;
     for (const t of this.inside(m)) if (t.s.phase === 'wait' && t.s.note) { t.s.note = ''; this.dirty.add(t.ticketId); }
     this.floor = { ...this.floor, layout: { ...this.floor.layout }, updatedAt: new Date(this.now()).toISOString() };
@@ -1676,6 +1709,7 @@ export class FactoryEngine {
         return [m.spec.id, { dropped: this.dropped.get(m.spec.id) ?? 0, ...(PULLED_SOURCES[(m.spec as IntakeSpec).source] ? { pulledAt: pull?.lastPulledAt ?? null, pullError: pull?.error ?? null } : {}) }];
       })),
       /* each webhook: whether it has a key, and what it received and refused over 24 hours (`webhooks.ts`) */
+      ...(this.deps.githubView ? { githubIntakes: Object.fromEntries(this.machines.filter((m) => m.spec.kind === 'github').map((m) => [m.spec.id, this.deps.githubView!(m.spec.id)])) } : {}),
       ...(this.deps.webhookState ? { webhooks: Object.fromEntries(this.machines.filter((m) => m.spec.kind === 'webhook').map((m) => [m.spec.id, this.deps.webhookState!(m.spec.id)])) } : {}),
       /* arms, and the arms of tolls, which go by their belt's id */
       arms: this.machines.filter((m) => m.spec.kind === 'arm' || (m.spec.kind === 'belt' && !!m.spec.toll)).map((m) => ({ id: m.spec.id, p: m.armP, state: m.armState, carrying: (m.spec.kind === 'arm' ? m.item : m.item2)?.ticketId ?? null })),

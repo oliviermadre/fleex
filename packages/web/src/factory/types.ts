@@ -128,6 +128,52 @@ export interface WebhookState { hasKey: boolean; received24h: number; refused24h
 /** One line of a webhook's log (`repeat` refusals of one code and reason within a minute). */
 export interface WebhookCall { id: string; machineId: string; at: string; status: number; reason: string | null; ticketId: string | null; ticketDisplayId: number | null; repeat: number; minute: string }
 export interface WebhookCalls { calls: WebhookCall[]; received24h: number; refused24h: number; key: { prefix: string; createdAt: string; lastUsedAt: string | null } | null }
+/** A GitHub Project, as a pasted URL named it. `title` is its display name ("SaaS"). */
+export interface GithubProject { ownerType: 'org' | 'user'; owner: string; number: number; title: string }
+/**
+ * Where tickets come in from a GitHub Project: a dock of 3 by 3 that pulls the Project's issues matching its filter,
+ * every `everySec`, and creates one ticket per issue entering the filter (#864). A pasted project or view URL only
+ * prefills `project` and `filter`; it is never kept. Its log, counters and import live on the server, never here.
+ */
+export interface GithubIntakeSpec extends MachineBase {
+  kind: 'github';
+  /** Set once by the server from the first name saved (`github:<slug>` tag); sent back only as it came. */
+  slug?: string;
+  project?: GithubProject;
+  /** Free text, as typed; empty is every issue of the Project. */
+  filter?: string;
+  defaults?: DeskDefaults;
+  /** One of 60, 300, 900, 1800, 3600; 300 when unset. */
+  everySec?: number;
+  /** Paused: nothing is pulled at the interval (Pull now and Import existing still work). */
+  off?: boolean;
+}
+/** Where a GitHub Intake stands (the snapshot's `githubIntakes`, mirrors `GithubIntakeView` on the server). */
+export interface GithubIntakeView {
+  /** Save and start was done. False: "Not set up", nothing is pulled. */
+  started: boolean;
+  lastPullAt: string | null;
+  lastPullOk: boolean | null;
+  lastError: string | null;
+  rateLimitedUntil: string | null;
+  nextPullAt: string | null;
+  pulling: boolean;
+  created24h: number;
+  skipped24h: number;
+  import: { total: number; done: number; failed: number; waiting: boolean } | null;
+}
+export type GithubLogKind = 'created' | 'skipped' | 'files' | 'norepo' | 'empty' | 'failed' | 'error' | 'import' | 'filter';
+/** One line of a GitHub Intake's log. */
+export interface GithubLogRow {
+  id: string; at: string; kind: GithubLogKind;
+  /** What the line says after its label: a reason, a count, file names and reasons. */
+  text: string | null;
+  ticketId: string | null; ticketDisplayId: number | null;
+  /** `ODYS-TRAVEL/odys-saas#2187` */
+  issueKey: string | null; issueTitle: string | null;
+  /** Consecutive "Pull · nothing new". */
+  repeat: number;
+}
 /** How floors saved before `ItemRule` wrote a rule: read as a drop rule on "contains". */
 export interface DropRule { field: 'author' | 'title' | 'text'; contains: string }
 /**
@@ -157,7 +203,7 @@ export type AreaLabel = 'tl' | 'tr' | 'bl' | 'br' | 'above' | 'below';
  * click. Seen from three quarters it is a platform that raises what stands wholly on it.
  */
 export interface AreaSpec extends MachineBase { kind: 'area'; name: string; color: string; label?: AreaLabel }
-export type MachineSpec = BeltSpec | ArmSpec | StationSpec | ZoneSpec | ExitSpec | LabelSpec | BridgeSpec | TeleporterSpec | AreaSpec | DeskSpec | IntakeSpec | SchedulerSpec | WebhookSpec;
+export type MachineSpec = BeltSpec | ArmSpec | StationSpec | ZoneSpec | ExitSpec | LabelSpec | BridgeSpec | TeleporterSpec | AreaSpec | DeskSpec | IntakeSpec | SchedulerSpec | WebhookSpec | GithubIntakeSpec;
 export type MachineKind = MachineSpec['kind'];
 
 /** `version` says what the document means; the engine sets it, and starts a floor over when it cannot carry an older one across. */
@@ -228,6 +274,8 @@ export interface FactorySnapshot {
   schedulers?: Record<string, SchedulerState>;
   /** Each webhook, by its id: whether it has a key, and its 24-hour counters. */
   webhooks?: Record<string, WebhookState>;
+  /** Each GitHub Intake, by its id: whether it was started, its last pull, its 24-hour counters, an import in progress. */
+  githubIntakes?: Record<string, GithubIntakeView>;
   /** The server's live feed, and the last of its patches this snapshot already holds (see `FactoryPatch`). */
   epoch?: string;
   seq?: number;
@@ -255,6 +303,8 @@ export interface FactoryPatch {
   intakes?: Record<string, IntakeState>;
   schedulers?: Record<string, SchedulerState>;
   webhooks?: Record<string, WebhookState>;
+  /** Each GitHub Intake, by its id: whether it was started, its last pull, its 24-hour counters, an import in progress. */
+  githubIntakes?: Record<string, GithubIntakeView>;
   serverTime: string;
 }
 /** A station visit, or a ticket reaching an exit (`startedAt` is then when it was handed over). */

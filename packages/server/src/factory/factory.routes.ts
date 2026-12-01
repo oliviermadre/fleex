@@ -1,6 +1,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Readable } from 'node:stream';
 import { WebhookError } from './webhooks.js';
+import { GithubIntakeError } from './github-intake.js';
+import { GithubError } from './github-project.port.js';
 import { ForbiddenError } from '../domain/errors.js';
 import type { FactoryModule } from './factory.module.js';
 import { FactoryError } from './engine.js';
@@ -256,6 +258,39 @@ export function factoryRoutes(factory: FactoryModule | null) {
           return reply.code(answer.status).headers(answer.headers ?? {}).type('application/json').send(answer.body);
         });
       });
+    }
+
+    /*
+     * The GitHub Intakes: what a pasted URL names, how many issues a filter takes, their log, start, import and pull.
+     * A refusal says why, and what the page needs to say it: `code` (auth, inaccessible, not_project, rate, too_many),
+     * the command to run and the account when it is the authentication.
+     */
+    const gh = factory.githubIntakes;
+    if (gh) {
+      const github = async (reply: FastifyReply, fn: () => Promise<unknown>) => {
+        await ready();
+        try { return await fn(); } catch (err) {
+          if (err instanceof GithubIntakeError) return reply.code(err.status).send({ error: 'FACTORY_REFUSED', message: err.message, ...err.extra });
+          if (err instanceof GithubError) {
+            const status = err.code === 'auth' ? 401 : err.code === 'inaccessible' ? 404 : err.code === 'rate' ? 429 : 502;
+            return reply.code(status).send({ error: 'FACTORY_REFUSED', message: err.message, code: err.code, ...err.extra });
+          }
+          throw err;
+        }
+      };
+      type Ref = { ownerType?: string; owner?: string; number?: number };
+      app.post<{ Body: { url?: string } }>('/api/factory/github/prefill', (request, reply) => github(reply, () => gh.prefill(String(request.body?.url ?? ''))));
+      app.post<{ Body: { project?: Ref; filter?: string } }>('/api/factory/github/check', (request, reply) => github(reply, async () => {
+        const p = request.body?.project;
+        if (!p || (p.ownerType !== 'org' && p.ownerType !== 'user') || typeof p.owner !== 'string' || !Number.isInteger(p.number)) throw new GithubIntakeError(400, 'A project is needed: { ownerType, owner, number }.');
+        return gh.check({ ownerType: p.ownerType, owner: p.owner, number: p.number! }, String(request.body?.filter ?? ''));
+      }));
+      app.get<{ Params: { machineId: string } }>('/api/factory/github/:machineId/pulls', (request, reply) => github(reply, () => gh.pulls(request.params.machineId)));
+      app.post<{ Params: { machineId: string } }>('/api/factory/github/:machineId/pull', (request, reply) => github(reply, () => gh.pullNow(request.params.machineId)));
+      app.post<{ Params: { machineId: string } }>('/api/factory/github/:machineId/preview', (request, reply) => github(reply, () => gh.preview(request.params.machineId)));
+      app.post<{ Params: { machineId: string }; Body: { mode?: string } }>('/api/factory/github/:machineId/start', (request, reply) => github(reply, () => gh.begin(request.params.machineId, request.body?.mode === 'import' ? 'import' : 'new')));
+      app.post<{ Params: { machineId: string } }>('/api/factory/github/:machineId/import', (request, reply) => github(reply, async () => ({ import: await gh.importExisting(request.params.machineId) })));
+      app.delete<{ Params: { machineId: string } }>('/api/factory/github/:machineId/import', (request, reply) => github(reply, () => gh.stopImport(request.params.machineId)));
     }
 
     /** Runs, failures, time and cost per machine over the last `days` days (7 by default, 90 at most). */
