@@ -26,6 +26,34 @@ const RATE_WAIT_MS = 15 * 60_000;
 /** A claim still empty after this long was left by a creation that died: it is taken over. */
 const CLAIM_STALE_MS = 10 * 60_000;
 
+type LinkedTicket = { toDTO(): { id: string; displayId: number; links?: readonly { type: string; ref: string | null }[] | null } };
+/** Archived tickets are read by pages of this size, until one comes back empty. */
+export const ARCHIVED_PAGE = 1000;
+
+/**
+ * Every issue a ticket already has (RG-5), by its key lowercased (S6): active tickets and archived ones, as a closed
+ * or archived ticket still has its issue (D5). Archived tickets are paged until a page comes back empty, never read in
+ * one call: Supabase (PostgREST) caps a response at `max-rows` without saying so, and an issue linked by hand would
+ * then get a second ticket.
+ */
+export async function linkedGithubIssues(tickets: {
+  getAllTickets(): Promise<readonly LinkedTicket[]>;
+  getArchivedTickets(boardId?: string, limit?: number, offset?: number): Promise<readonly LinkedTicket[]>;
+}): Promise<Map<string, { id: string; displayId: number }>> {
+  const out = new Map<string, { id: string; displayId: number }>();
+  const add = (list: readonly LinkedTicket[]) => {
+    for (const e of list) { const t = e.toDTO(); for (const l of t.links ?? []) if (l.type === 'github_issue' && l.ref) out.set(l.ref.toLowerCase(), { id: t.id, displayId: t.displayId }); }
+  };
+  add(await tickets.getAllTickets());
+  for (let offset = 0; ;) {
+    const page = await tickets.getArchivedTickets(undefined, ARCHIVED_PAGE, offset);
+    if (!page.length) break;
+    add(page);
+    offset += page.length;
+  }
+  return out;
+}
+
 const hourOf = (ms: number) => new Date(ms).toISOString().slice(0, 13);
 /** What `known` was read for: the Project and the filter, as saved. */
 export const configKey = (s: GithubIntakeSpec): string => (s.project ? `${s.project.ownerType}:${s.project.owner.toLowerCase()}/${s.project.number}|${s.filter ?? ''}` : '');
@@ -300,6 +328,8 @@ export class GithubIntakeService {
   private async pull(spec: GithubIntakeSpec): Promise<{ created: number; skipped: number; failed: number; error: string | null }> {
     const out = { created: 0, skipped: 0, failed: 0, error: null as string | null };
     if (this.busy.has(spec.id)) return out;
+    /* the Project or the filter changed since known was taken (Pull now before the clock saw it): rebase, import nothing (S3) */
+    if (this.state(spec.id).configKey !== configKey(spec)) { await this.rebase(spec); return out; }
     this.busy.add(spec.id);
     const before = this.state(spec.id), known = new Set(before.known), done = new Set<string>();
     try {

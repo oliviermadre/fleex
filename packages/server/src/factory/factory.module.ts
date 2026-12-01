@@ -11,7 +11,7 @@ import type { ApplyTicketMutationUseCase } from '../application/use-cases/apply-
 import type { TicketPriority, TicketType } from '@fleex/shared';
 import { WebhookService } from './webhooks.js';
 import type { WebhookStorePort } from './webhook-store.port.js';
-import { GithubIntakeService } from './github-intake.js';
+import { GithubIntakeService, linkedGithubIssues } from './github-intake.js';
 import type { GithubStorePort } from './github-store.port.js';
 import type { DownloadedFile, GithubProjectPort } from './github-project.port.js';
 import type { SubmitDeliverableUseCase } from '../application/use-cases/submit-deliverable.js';
@@ -253,13 +253,8 @@ export class FactoryModule {
       store: deps.githubStore, github: deps.githubProjects, logger: deps.logger, saveFile: deps.saveFile,
       floorId: () => this.engine.floorId(),
       intakes: () => this.engine.githubIntakes(),
-      linkedIssues: async () => {
-        /* every ticket, archived ones included: a closed or archived ticket still has its issue (D5) */
-        const all = [...await deps.ticketStore.getAllTickets(), ...await deps.ticketStore.getArchivedTickets(undefined, 1_000_000)];
-        const out = new Map<string, { id: string; displayId: number }>();
-        for (const e of all) { const t = e.toDTO(); for (const l of t.links ?? []) if (l.type === 'github_issue' && l.ref) out.set(l.ref.toLowerCase(), { id: t.id, displayId: t.displayId }); }
-        return out;
-      },
+      /* every ticket, archived ones included and paged (RG-5, D5) */
+      linkedIssues: () => linkedGithubIssues(deps.ticketStore),
       ticketNumber: async (ticketId) => (await deps.ticketStore.getTicketById(ticketId))?.toDTO().displayId ?? null,
       knownRepos: () => (Array.isArray(deps.config.get().resolvedRepositories) ? deps.config.get().resolvedRepositories as string[] : []),
       boardExists: async (boardId) => !!(await deps.ticketStore.getBoardById(boardId)),

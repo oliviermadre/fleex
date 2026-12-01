@@ -7,7 +7,7 @@
  * The service with GitHub, the stores and the ticket store in memory.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
-import { GithubIntakeService, GithubIntakeError, type GithubTicketInput } from '../../src/factory/github-intake.js';
+import { GithubIntakeService, GithubIntakeError, linkedGithubIssues, type GithubTicketInput } from '../../src/factory/github-intake.js';
 import { GithubError, type GithubProjectPort, type ProjectIssue } from '../../src/factory/github-project.port.js';
 import type { GithubClaimRow, GithubLogRow, GithubStateRow, GithubStatRow, GithubStorePort } from '../../src/factory/github-store.port.js';
 import type { GithubIntakeSpec } from '../../src/factory/types.js';
@@ -241,6 +241,41 @@ describe('a changed filter (S3)', () => {
     later(5); await service.tick();
     expect(tickets.size).toBe(0);
     expect(store.log.find((r) => r.kind === 'filter')?.text).toBe('Filter changed · 3 issues match now, kept in GitHub');
+  });
+
+  it('imports nothing either when Pull now comes before the clock saw the change (review #390)', async () => {
+    await service.begin('g1', 'new');
+    spec.filter = 'track:"Support / TMA"'; // #2203 (P4) enters the filter
+    later(1);
+    expect(await service.pullNow('g1')).toMatchObject({ created: 0 });
+    later(5); await service.tick();
+    expect(tickets.size).toBe(0);
+    expect(store.log.filter((r) => r.kind === 'filter')).toHaveLength(1);
+  });
+
+  it('imports nothing from a changed Project at Pull now', async () => {
+    await service.begin('g1', 'new');
+    spec.project = { ownerType: 'org', owner: 'ODYS-TRAVEL', number: 5, title: 'Booking' };
+    project = [...project, gh(3001)];
+    expect(await service.pullNow('g1')).toMatchObject({ created: 0 });
+    expect(tickets.size).toBe(0);
+    expect(store.log.find((r) => r.kind === 'filter')).toBeDefined();
+  });
+});
+
+describe('the tickets an issue already has (RG-5)', () => {
+  const ticket = (n: number, ref: string) => ({ toDTO: () => ({ id: `t${n}`, displayId: n, links: [{ type: 'github_issue', ref }] }) });
+
+  it('reads every archived ticket, beyond a store that caps each response at 1000 rows', async () => {
+    const archived = Array.from({ length: 2500 }, (_, i) => ticket(i + 1, `odys-travel/odys-saas#${i + 1}`));
+    const cap = 1000;
+    const m = await linkedGithubIssues({
+      getAllTickets: async () => [ticket(9001, 'ODYS-TRAVEL/odys-saas#9001')],
+      getArchivedTickets: async (_b, limit = 50, offset = 0) => archived.slice(offset, offset + Math.min(limit, cap)),
+    });
+    expect(m.get('odys-travel/odys-saas#2400')).toEqual({ id: 't2400', displayId: 2400 });
+    expect(m.get('odys-travel/odys-saas#9001')).toEqual({ id: 't9001', displayId: 9001 });
+    expect(m.size).toBe(2501);
   });
 });
 
