@@ -12,7 +12,7 @@ const def: CommandDef = {
   name: 'list',
   access: 'read',
   aliases: ['ls'],
-  description: 'List the machines of the floor with what each holds — stations, zones, exits, desks, intakes, teleporters; belts, arms and decor only with --kind or --all',
+  description: 'List the machines of the floor with what each holds — stations, zones, exits, desks, intakes, schedulers, teleporters; belts, arms and decor only with --kind or --all',
   setup(cmd) {
     cmd.option('--kind <kind>', `Only this kind: ${MACHINE_KINDS.join(', ')}`);
     cmd.option('--all', 'Also list belts, bridges, arms, labels and areas (a floor has hundreds)');
