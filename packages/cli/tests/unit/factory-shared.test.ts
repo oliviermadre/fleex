@@ -4,16 +4,19 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-const { apiGet, apiPost, apiCall } = vi.hoisted(() => ({ apiGet: vi.fn(), apiPost: vi.fn(), apiCall: vi.fn() }));
-vi.mock('../../src/core/api.ts', () => ({ apiBase: () => 'http://localhost:9999', apiGet, apiPost, apiCall, apiPatch: vi.fn(), apiPut: vi.fn(), apiDelete: vi.fn(), LLM_TIMEOUT_MS: 1 }));
+const { apiGet, apiPost, apiCall, apiPatch } = vi.hoisted(() => ({ apiGet: vi.fn(), apiPost: vi.fn(), apiCall: vi.fn(), apiPatch: vi.fn() }));
+vi.mock('../../src/core/api.ts', () => ({ apiBase: () => 'http://localhost:9999', apiGet, apiPost, apiCall, apiPatch, apiPut: vi.fn(), apiDelete: vi.fn(), LLM_TIMEOUT_MS: 1 }));
+import { readFileSync } from 'node:fs';
 
 import { setJsonMode } from '../../src/core/colors.ts';
 import { ago, parseDir, pickMachine, pickToken, resolveTarget, type FloorMachine, type FloorToken } from '../../src/commands/factory/_shared.ts';
 import { parseFields } from '../../src/commands/factory/item/_shared.ts';
-import { specFromFlags } from '../../src/commands/factory/machine/_shared.ts';
+import { MACHINE_KINDS, SPEC_NOTES, specFromFlags } from '../../src/commands/factory/machine/_shared.ts';
 import { machinesOf } from '../../src/commands/factory/layout/import/index.ts';
 import decideDef from '../../src/commands/factory/ticket/decide/index.ts';
 import addDef from '../../src/commands/factory/machine/add/index.ts';
+import editDef from '../../src/commands/factory/machine/edit/index.ts';
+import listDef from '../../src/commands/factory/machine/list/index.ts';
 
 const token = (over: Partial<FloorToken>): FloorToken => ({
   id: 'aaaaaaaa-0000-0000-0000-000000000001', kind: 'ticket', displayId: 42, title: 'A ticket', type: 'fix', priority: 'high', status: 'todo', tags: [],
@@ -205,5 +208,101 @@ describe('what a command sends and answers', () => {
     await expect((addDef.action as any)('station', { x: '1', y: '1' })).rejects.toThrow('exit');
     expect(apiPost).not.toHaveBeenCalled();
     x.restore();
+  });
+});
+
+describe('a scheduler from the command line', () => {
+  const PREVIEW = 'http://localhost:9999/api/factory/schedulers/preview';
+  const SCHED = machine({ id: 'dddddddd-0000-0000-0000-000000000001', kind: 'scheduler', name: 'Nightly', w: 3, h: 3 });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const run = (def: { action: unknown }, ...args: unknown[]) => (def.action as any)(...args);
+  beforeEach(() => { apiGet.mockReset(); apiPost.mockReset(); apiPatch.mockReset(); setJsonMode(true); });
+  afterEach(() => { setJsonMode(false); });
+
+  it('knows every kind the floor holds, so none is refused as invalid', () => {
+    // The floor's kinds are the members of the web's MachineSpec union: a kind added there and not here cannot be built from the CLI.
+    const types = readFileSync(new URL('../../../web/src/factory/types.ts', import.meta.url), 'utf8');
+    const union = /export type MachineSpec = ([^;]+);/.exec(types)![1]!.split('|').map((t) => t.trim());
+    const kinds = union.map((t) => new RegExp(`interface ${t} extends MachineBase \\{\\s*kind: '(\\w+)'`).exec(types)?.[1]);
+    expect(kinds).not.toContain(undefined);
+    expect([...MACHINE_KINDS].sort()).toEqual([...kinds].sort());
+  });
+
+  it('documents its settings in the notes that --help and the documentation print', () => {
+    expect(SPEC_NOTES).toMatch(/^ {4}scheduler {3}"persona"/m);
+    for (const field of ['"schedule"', '"timezone"', '"defaults"', '"on"', '"repos"', '"slug"']) expect(SPEC_NOTES).toContain(field);
+  });
+
+  it('builds one with its settings, after the floor has said its schedule can run', async () => {
+    apiPost.mockImplementation(async (url: string, body: Record<string, unknown>) => (url === PREVIEW ? { error: null, runs: [] } : { machines: [{ ...body, id: 's1', spec: body, tokens: [] }] }));
+    const spec = { persona: 'visionary', schedule: { mode: 'daily', time: '04:00' }, timezone: 'Europe/Paris', defaults: { boardId: 'b1', type: 'build', priority: 'low' } };
+    await captureStdout(() => run(addDef, 'scheduler', { x: '-42', y: '79', name: 'Test scheduler', prompt: 'Fais X', model: 'claude-opus-5-5', spec: JSON.stringify(spec) }));
+    expect(apiPost).toHaveBeenNthCalledWith(1, PREVIEW, { schedule: spec.schedule, timezone: 'Europe/Paris' });
+    expect(apiPost).toHaveBeenLastCalledWith('http://localhost:9999/api/factory/machines', { kind: 'scheduler', x: -42, y: 79, name: 'Test scheduler', prompt: 'Fais X', model: 'claude-opus-5-5', ...spec });
+  });
+
+  it('builds an unconfigured one with no more than a place, as the page does', async () => {
+    apiPost.mockResolvedValue({ machines: [{ id: 's1', kind: 'scheduler', spec: {}, tokens: [] }] });
+    await captureStdout(() => run(addDef, 'scheduler', { x: '0', y: '0', spec: '{"schedule":{"mode":"daily","time":"04:00"}}' }));
+    // No time zone yet: nothing to ask the floor, the scheduler is only not set up.
+    expect(apiPost).toHaveBeenCalledTimes(1);
+    expect(apiPost.mock.calls[0]![0]).toBe('http://localhost:9999/api/factory/machines');
+  });
+
+  it('refuses a schedule of an unknown shape before writing, since the floor would drop it without a word', async () => {
+    const x = exits();
+    for (const schedule of [{ mode: 'daily', time: '25:00' }, { mode: 'daily', time: '4h' }, { mode: 'cron', cron: ' ' }, { mode: 'weekly' }, 'daily']) {
+      await expect(run(addDef, 'scheduler', { x: '0', y: '0', spec: JSON.stringify({ schedule }) })).rejects.toThrow('exit');
+    }
+    x.restore();
+    expect(apiPost).not.toHaveBeenCalled();
+  });
+
+  it('refuses a cron or a time zone the floor cannot run, with its reason, before writing', async () => {
+    apiPost.mockResolvedValue({ error: 'Invalid cron expression', runs: [] });
+    const x = exits();
+    const out = await captureStdout(() => expect(run(addDef, 'scheduler', { x: '0', y: '0', spec: '{"schedule":{"mode":"cron","cron":"pas un cron"},"timezone":"Europe/Paris"}' })).rejects.toThrow('exit'));
+    x.restore();
+    expect(JSON.parse(out).error).toBe('Invalid schedule: Invalid cron expression');
+    expect(apiPost).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the schedule of another kind alone', async () => {
+    apiPost.mockResolvedValue({ machines: [{ id: 'd1', kind: 'desk', spec: {}, tokens: [] }] });
+    await captureStdout(() => run(addDef, 'desk', { x: '0', y: '0', spec: '{"schedule":"whatever","timezone":"Mars/Olympus"}' }));
+    expect(apiPost).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks an edited schedule against the time zone it already has', async () => {
+    apiGet.mockImplementation(async (url: string) => (url.endsWith('/machines') ? [SCHED] : { ...SCHED, spec: { kind: 'scheduler', timezone: 'Europe/Paris', schedule: { mode: 'daily', time: '04:00' } }, tokens: [] }));
+    apiPost.mockResolvedValue({ error: null, runs: [] });
+    apiPatch.mockResolvedValue({ ...SCHED, spec: {}, tokens: [] });
+    await captureStdout(() => run(editDef, 'Nightly', { spec: '{"schedule":{"mode":"cron","cron":"0 6 * * 1"}}' }));
+    expect(apiPost).toHaveBeenCalledWith(PREVIEW, { schedule: { mode: 'cron', cron: '0 6 * * 1' }, timezone: 'Europe/Paris' });
+    expect(apiPatch).toHaveBeenCalledWith(`http://localhost:9999/api/factory/machines/${SCHED.id}`, { schedule: { mode: 'cron', cron: '0 6 * * 1' } });
+  });
+
+  it('does not write an edit whose time zone the floor does not know', async () => {
+    apiGet.mockImplementation(async (url: string) => (url.endsWith('/machines') ? [SCHED] : { ...SCHED, spec: { kind: 'scheduler', schedule: { mode: 'daily', time: '04:00' } }, tokens: [] }));
+    apiPost.mockResolvedValue({ error: 'Invalid time zone', runs: [] });
+    const x = exits();
+    await captureStdout(() => expect(run(editDef, 'Nightly', { spec: '{"timezone":"Mars/Olympus"}' })).rejects.toThrow('exit'));
+    x.restore();
+    expect(apiPatch).not.toHaveBeenCalled();
+  });
+
+  it('turns it on, off or takes its schedule off without asking about the schedule', async () => {
+    apiGet.mockResolvedValue([SCHED]);
+    apiPatch.mockResolvedValue({ ...SCHED, spec: {}, tokens: [] });
+    await captureStdout(() => run(editDef, 'Nightly', { spec: '{"on":true}' }));
+    await captureStdout(() => run(editDef, 'Nightly', { spec: '{"schedule":null}' }));
+    expect(apiPost).not.toHaveBeenCalled();
+    expect(apiPatch.mock.calls.map((c) => c[1])).toEqual([{ on: true }, { schedule: null }]);
+  });
+
+  it('lists the schedulers of the floor alone with --kind scheduler', async () => {
+    apiGet.mockResolvedValue([SCHED, machine({})]);
+    const out = await captureStdout(() => run(listDef, { kind: 'scheduler' }));
+    expect(JSON.parse(out).map((m: { kind: string }) => m.kind)).toEqual(['scheduler']);
   });
 });

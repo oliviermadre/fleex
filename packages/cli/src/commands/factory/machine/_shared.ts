@@ -1,8 +1,10 @@
 import type { Command } from 'commander';
 import { c, die } from '../../../core/colors.ts';
-import { parseDir, parseInteger, parseObject, type MachineDetail } from '../_shared.ts';
+import { apiPost } from '../../../core/api.ts';
+import { fx, parseDir, parseInteger, parseObject, type MachineDetail } from '../_shared.ts';
 
-export const MACHINE_KINDS = ['belt', 'arm', 'station', 'zone', 'exit', 'label', 'bridge', 'teleporter', 'area', 'desk', 'intake', 'webhook', 'github'] as const;
+/** Every kind the floor holds (`MachineSpec` in the web's `factory/types.ts`): a kind missing here cannot be added or listed. */
+export const MACHINE_KINDS = ['belt', 'arm', 'station', 'zone', 'exit', 'label', 'bridge', 'teleporter', 'area', 'desk', 'intake', 'scheduler', 'webhook', 'github'] as const;
 export const STATION_EXECS = ['agent', 'skill', 'panel', 'script', 'human_gate', 'native', 'dispatch'] as const;
 
 /** The settings most machines are built with, as flags; anything else a machine has goes through `--spec`. */
@@ -20,10 +22,10 @@ export function specFlags(cmd: Command): void {
   cmd.option('--h <n>', 'Height in tiles (a station takes 5, or 3)');
   cmd.option('--exec <kind>', `A station: what runs in it — ${STATION_EXECS.join(', ')}`);
   cmd.option('--ref <name>', 'An agent, skill or panel station: the persona, the skill command or the panel it runs');
-  cmd.option('--prompt <text>', 'A station: its instructions for each ticket');
+  cmd.option('--prompt <text>', 'A station or a scheduler: its instructions (for each ticket, or for each run)');
   cmd.option('--outcomes <list>', 'A station: its ways out, comma-separated, the way forward first (ok,rework)');
   cmd.option('--cap <n>', 'A station: how many tickets it works on at once (1 to 50)');
-  cmd.option('--model <id>', 'An agent or skill station: the model to run on instead of the persona\'s own');
+  cmd.option('--model <id>', 'An agent or skill station, or a scheduler: the model to run on instead of the persona\'s own');
   cmd.option('--mode <mode>', 'An agent station: talk, plan or edit');
   cmd.option('--spec <json>', 'Any other setting, as a JSON object merged over the flags; on edit a null takes a setting off (see Notes)');
 }
@@ -71,6 +73,11 @@ export const SPEC_NOTES = `  --spec takes the machine's settings as the layout h
     exit        "status": "cancelled" (done unless said)
     intake      "source": "slack|gmail|github|manual" · "quietSec": 120 · "query": "from:@acme.com" · "everySec": 300
                 · "rules": [{"field":"channel","op":"contains|is|is_not","value":"#ops","keep":true}]
+    scheduler   "persona": "visionary" · "prompt"/"model" (or the flags) · "repos": ["org/name"]
+                · "schedule": {"mode":"daily","time":"04:00"} | {"mode":"cron","cron":"0 6 * * 1"} · "timezone": "Europe/Paris"
+                · "defaults": {"boardId":"…","type":"build","priority":"low"} · "on": true (placed off; runs once persona,
+                  prompt, board, schedule and time zone are set; on edit "on": null or false turns it off — not \`machine power\`)
+                · "slug" (from its first name; kept through a rename)
     desk        "defaults": {"boardId":"…","type":"fix","priority":"high"}
     webhook     "identifier": "ticket-projet-a" (its address, /hooks/factory/<identifier>; from its name when left out)
                 · "defaults": {"boardId":"…","type":"fix","priority":"high"} · "off": true (paused). Its key is made in the page.
@@ -79,6 +86,32 @@ export const SPEC_NOTES = `  --spec takes the machine's settings as the layout h
     teleporter  "role": "departure|arrival" · "to": "<arrival id>" · "color": "#rrggbb"
     label       "text": "Rework line" · area  "color": "#rrggbb", "label": "tl|tr|bl|br|above|below"
 `;
+
+const SCHEDULE_HINT = 'Invalid schedule: use {"mode":"daily","time":"HH:MM"} or {"mode":"cron","cron":"<5 fields>"}';
+
+/**
+ * Refuses a scheduler's `schedule` the floor would drop without a word (it keeps only a known shape). Null or absent
+ * passes: null takes the schedule off on edit, and a scheduler may be placed without one.
+ */
+export function checkScheduleShape(schedule: unknown): void {
+  if (schedule === undefined || schedule === null) return;
+  const s = schedule as { mode?: unknown; time?: unknown; cron?: unknown };
+  if (typeof s !== 'object' || Array.isArray(s)) die(SCHEDULE_HINT);
+  if (s.mode === 'daily' && typeof s.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s.time.trim())) return;
+  if (s.mode === 'cron' && typeof s.cron === 'string' && s.cron.trim()) return;
+  die(SCHEDULE_HINT);
+}
+
+/**
+ * Asks the floor whether a scheduler's schedule can run in its time zone (a cron it can read, a zone it knows), once
+ * both are set; a schedule without a time zone is not an error, the scheduler is only not set up yet.
+ */
+export async function checkScheduleRuns(spec: Record<string, unknown>): Promise<void> {
+  const { schedule, timezone } = spec;
+  if (schedule === undefined || schedule === null || timezone === undefined || timezone === null) return;
+  const { error } = await apiPost<{ error: string | null }>(fx('/schedulers/preview'), { schedule, timezone });
+  if (error) die(`Invalid schedule: ${error}`);
+}
 
 /** A machine and what stands on it, as `show`, `add` and `edit` end with. */
 export function printMachine(m: MachineDetail): void {

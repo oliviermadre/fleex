@@ -2,7 +2,7 @@ import type { CommandDef } from '../../../../core/types.ts';
 import { die, ok, present } from '../../../../core/colors.ts';
 import { apiPost } from '../../../../core/api.ts';
 import { fx, parseInteger, type MachineDetail } from '../../_shared.ts';
-import { MACHINE_KINDS, SPEC_NOTES, printMachine, specFlags, specFromFlags, type SpecOptions } from '../_shared.ts';
+import { MACHINE_KINDS, SPEC_NOTES, checkScheduleRuns, checkScheduleShape, printMachine, specFlags, specFromFlags, type SpecOptions } from '../_shared.ts';
 
 const STEP = [[1, 0], [0, 1], [-1, 0], [0, -1]] as const;
 
@@ -25,6 +25,7 @@ const def: CommandDef = {
     // What the page fills in when it places one: a belt or an arm faces east, a station has room for one outcome.
     if ((kind === 'belt' || kind === 'arm') && spec['dir'] === undefined) spec['dir'] = 0;
     if (kind === 'station' && spec['exec'] === undefined) die('A station needs --exec: what runs in it (agent, skill, panel, script, human_gate).');
+    if (kind === 'scheduler') { checkScheduleShape(spec['schedule']); await checkScheduleRuns(spec); }
     const length = opts.length !== undefined ? parseInteger(opts.length, '--length') : 1;
     if (length !== 1 && kind !== 'belt') die('--length lays a line of belts: it only goes with `add belt`.');
     if (length < 1 || length > 500) die('--length takes 1 to 500.');
