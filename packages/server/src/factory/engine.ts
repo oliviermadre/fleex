@@ -1170,8 +1170,10 @@ export class FactoryEngine {
     const spec = m.spec as ZoneSpec;
     if (spec.release !== 'auto') return;
     const inside = this.inside(m);
-    if (inside.some((t) => t.s.released)) return;       // one at a time: the arm takes it, then the next one is let out
-    const next = inside[0];
+    /* what an arm of this zone would take: a ticket none of them wants is not let out, and holds no one back */
+    const taken = (t: Ticket) => !m.takers.length || m.takers.some((a) => this.wants(a, t));
+    if (inside.some((t) => t.s.released && taken(t))) return;       // one at a time: the arm takes it, then the next one is let out
+    const next = inside.find((t) => !t.s.released && taken(t));
     if (!next) return;
     if (spec.status === 'todo') {
       let wip = 0;

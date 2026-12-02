@@ -788,6 +788,30 @@ describe('FactoryEngine', () => {
     expect([where('a'), where('b')]).toEqual(['z:zone', 'in:zone']);
   });
 
+  it('a zone that lets out by itself lets out what its arms take: an older ticket none of them wants does not hold the others back', async () => {
+    await boot([zone('in', 1, 1, { release: 'auto' }), arm('qualified', 3, 1, 0, 'tag', ['priority-auto-qualified']), zone('z', 4, 1)]);
+    infos.set('b', info('b', { tags: ['priority:p3', 'priority-auto-qualified'] }));
+    infos.set('c', info('c', { tags: ['priority-auto-qualified'] }));
+    /* the oldest has no such tag: the arm is not for it */
+    await engine.transfer('a', { machineId: 'in' }); clock += 1000;
+    await engine.transfer('b', { machineId: 'in' }); clock += 1000;
+    await engine.transfer('c', { machineId: 'in' });
+    await run(3);
+    expect(where('b')).toBe('z:zone');
+    expect(where('a')).toBe('in:zone');
+    expect(engine.snapshot().tickets.find((t) => t.ticketId === 'a')!.released).toBe(false);
+    /* one at a time still, oldest first among what is taken: c after b */
+    await run(4);
+    expect([where('c'), where('a')]).toEqual(['z:zone', 'in:zone']);
+  });
+
+  it('a zone that lets out by itself and no arm wants anything in it lets nothing out', async () => {
+    await boot([zone('in', 1, 1, { release: 'auto' }), arm('qualified', 3, 1, 0, 'tag', ['priority-auto-qualified']), zone('z', 4, 1)]);
+    await engine.transfer('a', { machineId: 'in' });
+    await run(2);
+    expect(engine.snapshot().tickets.find((t) => t.ticketId === 'a')!.released).toBe(false);
+  });
+
   it('the exit sets done and hands the ticket back to plain Fleex', async () => {
     await boot([belt('b1', 1, 1), exit('out', 2, 1)]);
     await engine.transfer('a', { machineId: 'b1' });
