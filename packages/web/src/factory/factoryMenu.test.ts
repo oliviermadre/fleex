@@ -53,23 +53,24 @@ describe('the command card', () => {
     expect(depth(factoryMenu(ctx()))).toBe(1);
   });
 
-  it('the commands that never move are where they are in every menu: Fit, Undo, Redo, Next and the last slot', () => {
-    expect([FIT_SLOT, UNDO_SLOT, REDO_SLOT, NEXT_SLOT, BACK_SLOT]).toEqual([8, 10, 11, 13, 14]);
-    /* Fit is the fourth key of the middle row, which is F on any keyboard: it is there in every menu */
-    for (const [name, m] of everyMenu()) expect([name, at(m, FIT_SLOT)]).toEqual([name, 'Fit']);
+  it('the commands that never move are where they are in every menu: Undo, Redo, Next and the last slot', () => {
+    expect([FIT_SLOT, UNDO_SLOT, REDO_SLOT, NEXT_SLOT, BACK_SLOT]).toEqual([8, 11, 12, 13, 14]);
+    /* the fourth key of the middle row, F on any keyboard, frames the floor (as the minimap's button): no menu takes it */
+    for (const [name, m] of everyMenu()) expect([name, at(m, FIT_SLOT)]).toEqual([name, null]);
+    expect(everyMenu().some(([, m]) => m.slots.some((c) => c?.id === 'fit'))).toBe(false);
   });
 
   it('an exit selected: View (what left by it) first, Edit under E', () => {
     const c = ctx({ machine: { kind: 'exit', waiting: false, popup: true } }), m = factoryMenu(c);
     expect(rows(m)[0]).toEqual(['View', null, 'Edit', null, null]);
-    expect(rows(m)[1]).toEqual([null, null, null, 'Fit', null]);
+    expect(rows(m)[1]).toEqual([null, null, null, null, null]);
     m.slots[0]!.run!(); expect(c.act.viewExit).toHaveBeenCalled();
     m.slots[2]!.run!(); expect(c.act.openMachine).toHaveBeenCalled();
   });
 
   it('with nothing selected: what the floor offers on the first row, and Build where Done will be', () => {
     const c = ctx(), root = factoryMenu(c);
-    expect(rows(root)).toEqual([['Intake', 'Tickets', 'Stats', 'Limits', 'New ticket'], [null, 'Archived', 'Exits', 'Fit', null], [null, null, null, 'Next', 'Build']]);
+    expect(rows(root)).toEqual([['Intake', 'Tickets', 'Stats', 'Limits', 'New ticket'], [null, 'Archived', 'Exits', null, null], [null, null, null, 'Next', 'Build']]);
     expect(byKey(root, 'Tab')).toMatchObject({ id: 'tickets', label: 'Tickets' });
     /* under Stats: what left by every exit */
     root.slots[7]!.run!(); expect(c.act.exits).toHaveBeenCalled();
@@ -109,7 +110,7 @@ describe('the command card', () => {
   it('an item selected: release it, open its source, archive it; nothing a ticket only has', () => {
     const c = ctx({ ticket: { phase: 'zone', released: false, favorite: null, outcomes: [], item: { url: 'https://x.slack.com/a' } } }), m = factoryMenu(c);
     expect(m.title).toBe('Item');
-    expect(rows(m)).toEqual([['Release', null, null, null, null], ['Open', 'Source', null, 'Fit', 'Archive'], [null, null, null, 'Next', 'Previous']]);
+    expect(rows(m)).toEqual([['Release', null, null, null, null], ['Open', 'Source', null, null, 'Archive'], [null, null, null, 'Next', 'Previous']]);
     m.slots[5]!.run!(); expect(c.act.openTicket).toHaveBeenCalled();
     m.slots[6]!.run!(); expect(c.act.openSource).toHaveBeenCalled();
     m.slots[9]!.run!(); expect(c.act.archive).toHaveBeenCalled();
@@ -124,13 +125,16 @@ describe('the command card', () => {
     expect(rows(factoryMenu(ctx({ ticket: { phase: 'review', released: false, favorite: null, outcomes: ['approve', 'reject'], item: { url: null } } })))[0]).toEqual(['approve', 'reject', null, null, null]);
   });
 
-  it('build sorts what can be placed into Move, Station and Place', () => {
+  it('build sorts what can be placed into Move, Station, Place and Inbound', () => {
     const build = factoryMenu(ctx({ building: true }));
-    expect(rows(build)).toEqual([['Move', 'Station', 'Place', 'Plan', 'Erase'], [null, 'Export', 'Import', 'Fit', null], ['Undo', 'Redo', null, null, 'Done']]);
+    expect(rows(build)).toEqual([['Move', 'Station', 'Place', 'Inbound', null], ['Plan', 'Export', 'Import', null, null], [null, 'Undo', 'Redo', 'Erase', 'Done']]);
     /* what goes on a line of belts is in Move: the Set gantry is there, next to the toll */
-    expect(rows(menuAt(build, ['move']).menu)).toEqual([['Belt', 'Arm', 'Bridge', 'Teleporter', 'Set'], ['Fast belt', 'Fast arm', 'Toll', 'Fit', 'Face →'], ['Undo', 'Redo', null, null, 'Previous']]);
-    expect(rows(menuAt(build, ['station']).menu).slice(0, 2)).toEqual([['Agent', 'Skill', 'Panel', 'Script', 'Gate'], ['Qualify', 'Dispatch', null, 'Fit', null]]);
-    expect(rows(menuAt(build, ['place']).menu).slice(0, 2)).toEqual([['Zone', 'Exit', 'Label', 'Area', 'Desk'], ['Intake', 'Scheduler', 'Webhook', 'Fit', 'GitHub']]);
+    expect(rows(menuAt(build, ['move']).menu)).toEqual([['Belt', 'Arm', 'Bridge', 'Teleporter', 'Set'], ['Fast belt', 'Fast arm', 'Toll', null, 'Face →'], [null, 'Undo', 'Redo', null, 'Previous']]);
+    expect(rows(menuAt(build, ['station']).menu).slice(0, 2)).toEqual([['Agent', 'Skill', 'Panel', 'Script', 'Gate'], ['Qualify', 'Dispatch', null, null, null]]);
+    expect(rows(menuAt(build, ['place']).menu).slice(0, 2)).toEqual([['Zone', 'Exit', 'Label', 'Area', null], [null, null, null, null, null]]);
+    /* what puts tickets and items on the floor has its own menu */
+    expect(rows(menuAt(build, ['inbound']).menu).slice(0, 2)).toEqual([['Desk', 'Intake', 'Scheduler', 'Webhook', 'GitHub'], [null, null, null, null, null]]);
+    expect(menuAt(build, ['inbound']).titles).toEqual(['Build', 'Inbound']);
     expect(menuAt(build, ['move']).titles).toEqual(['Build', 'Move']);
   });
 
@@ -159,14 +163,14 @@ describe('the command card', () => {
 
   it('keeps Undo, Redo and the way back at the same place in every build menu, and leaves copy, cut and paste to the keyboard', () => {
     const build = factoryMenu(ctx({ building: true }));
-    const menus = [build, menuAt(build, ['move']).menu, menuAt(build, ['station']).menu, menuAt(build, ['place']).menu,
+    const menus = [build, menuAt(build, ['move']).menu, menuAt(build, ['station']).menu, menuAt(build, ['place']).menu, menuAt(build, ['inbound']).menu,
       factoryMenu(ctx({ building: true, machine: { kind: 'belt', waiting: false } })), factoryMenu(ctx({ building: true, many: 4 }))];
     for (const m of menus) {
       expect([UNDO_SLOT, REDO_SLOT].map((i) => at(m, i))).toEqual(['Undo', 'Redo']);
       expect(m.slots.some((c) => c && ['Copy', 'Cut', 'Paste'].includes(c.label))).toBe(false);
       expect(m.slots[BACK_SLOT]).toMatchObject({ id: 'back', also: 'Escape' });
     }
-    expect(menus.map((m) => at(m, BACK_SLOT))).toEqual(['Done', 'Previous', 'Previous', 'Previous', 'Previous', 'Previous']);
+    expect(menus.map((m) => at(m, BACK_SLOT))).toEqual(['Done', 'Previous', 'Previous', 'Previous', 'Previous', 'Previous', 'Previous']);
   });
 
   it('undo and redo wait for something to take back; a selection has its own commands', () => {
@@ -182,7 +186,7 @@ describe('the command card', () => {
 
   it('shows the tool in hand, and offers to put it down instead of leaving', () => {
     const erasing = factoryMenu(ctx({ building: true, tool: 'erase' }));
-    expect(erasing.slots[4]).toMatchObject({ label: 'Erase', active: true });
+    expect(erasing.slots[13]).toMatchObject({ label: 'Erase', active: true });
     expect(erasing.slots.some((c) => c?.label === 'Select')).toBe(false);          // a click or a drag selects: no command for it
     expect(at(erasing, BACK_SLOT)).toBe('Cancel');
     const belts = menuAt(factoryMenu(ctx({ building: true, tool: 'belt', dir: 1 })), ['move']).menu;
@@ -206,7 +210,7 @@ describe('the command card', () => {
 
   it('a ticket shows what it waits for on the first row, then the same commands on the second', () => {
     const gate = factoryMenu(ctx({ ticket: { phase: 'review', released: false, favorite: false, outcomes: ['approve', 'rework'] } }));
-    expect(rows(gate)).toEqual([['approve', 'rework', null, null, null], ['Open', 'Star', null, 'Fit', 'Give back'], [null, null, null, 'Next', 'Previous']]);
+    expect(rows(gate)).toEqual([['approve', 'rework', null, null, null], ['Open', 'Star', null, null, 'Give back'], [null, null, null, 'Next', 'Previous']]);
     const zone = factoryMenu(ctx({ ticket: { phase: 'zone', released: false, favorite: true, outcomes: [] } }));
     expect([at(zone, 0), at(zone, 5), at(zone, 6), at(zone, 9)]).toEqual(['Release', 'Open', 'Unstar', 'Give back']);
     expect(at(factoryMenu(ctx({ ticket: { phase: 'question', released: false, favorite: false, outcomes: [] } })), 0)).toBe('Run again');
@@ -223,7 +227,7 @@ describe('the command card', () => {
 
   it('a machine is stopped or started from the card, and Edit opens its popup where a ticket has Open', () => {
     const c = ctx({ machine: { kind: 'station', waiting: false, popup: true, power: 'on' } }), on = factoryMenu(c);
-    expect(rows(on)).toEqual([['Stop', null, null, null, null], ['Edit', null, null, 'Fit', null], [null, null, null, 'Next', 'Previous']]);
+    expect(rows(on)).toEqual([['Stop', null, null, null, null], ['Edit', null, null, null, null], [null, null, null, 'Next', 'Previous']]);
     on.slots[0]!.run!(); expect(c.act.power).toHaveBeenCalled();
     on.slots[5]!.run!(); expect(c.act.openMachine).toHaveBeenCalled();
     expect(at(factoryMenu(ctx({ machine: { kind: 'station', waiting: false, popup: true, power: 'off' } })), 0)).toBe('Start');
@@ -284,7 +288,7 @@ describe('several tickets selected together', () => {
 
   it('have each command where a single ticket has it, and only those that apply to some of them', () => {
     const c = ctx({ group }), m = factoryMenu(c);
-    expect(rows(m)).toEqual([['Release', 'Run again', null, null, null], [null, 'Star', 'Set aside', 'Fit', 'Give back'], [null, null, null, 'Next', 'Previous']]);
+    expect(rows(m)).toEqual([['Release', 'Run again', null, null, null], [null, 'Star', 'Set aside', null, 'Give back'], [null, null, null, 'Next', 'Previous']]);
     expect(m.title).toBe('Tickets');
     m.slots[0]!.run!(); expect(c.act.release).toHaveBeenCalled();
     m.slots[7]!.run!(); expect(c.act.setAside).toHaveBeenCalled();
@@ -292,7 +296,7 @@ describe('several tickets selected together', () => {
     byKey(m, 'Escape')!.run!(); expect(c.act.deselect).toHaveBeenCalled();
     expect(m.slots[0]!.title).toContain('2 of the 5 tickets');
     const quiet = factoryMenu(ctx({ group: { count: 3, release: 0, retry: 0, aside: 0, starred: true } }));
-    expect(rows(quiet)).toEqual([[null, null, null, null, null], [null, 'Unstar', null, 'Fit', 'Give back'], [null, null, null, 'Next', 'Previous']]);
+    expect(rows(quiet)).toEqual([[null, null, null, null, null], [null, 'Unstar', null, null, 'Give back'], [null, null, null, 'Next', 'Previous']]);
   });
 
   it('fit the grid like every other menu, and give way to build mode', () => {

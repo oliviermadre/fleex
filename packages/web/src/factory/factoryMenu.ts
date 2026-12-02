@@ -3,14 +3,16 @@
  *
  *   Factory ─ Build ─┬─ Move      (belt, bridge, arm, the way they face)
  *                    ├─ Station   (agent, skill, panel, gate, status)
- *                    ├─ Place     (zone, exit, label, area, desk, intake)
+ *                    ├─ Place     (zone, exit, label, area)
+ *                    ├─ Inbound   (desk, intake, scheduler, webhook, github: where tickets are born)
  *                    └─ a selection (turn, remove)
  *           └ a ticket or a machine selected on the floor (a machine: stop or start it, and Edit opens its popup)
  *
  * The card is five columns by three rows, and a command's key is its place on the keyboard (`keys.ts`). A command
- * keeps its place from one menu to the next. The bottom row never moves: Undo and Redo first (build mode), Next
- * fourth (the floor), and last the way in and out: Build, Done, Previous, Cancel. Fit is fourth in the middle row in
- * every menu, which is the F key on any keyboard. Only the top row and the rest of the middle row change.
+ * keeps its place from one menu to the next. The bottom row never moves: Undo and Redo second and third (build mode),
+ * Next fourth (the floor), and last the way in and out: Build, Done, Previous, Cancel. The fourth key of the middle
+ * row (F on any keyboard) is left empty in every menu: it frames the floor, like the minimap's button. Only the top
+ * row and the rest of the middle row change.
  */
 import type { Tool } from './layoutOps';
 import type { TicketGroup } from './pick';
@@ -42,7 +44,7 @@ export interface MenuContext {
   /** How the platform writes its chord key: `⌘` or `Ctrl+`. */
   mod: string;
   act: {
-    build(): void; done(): void; intake(): void; fit(): void; plan(): void;
+    build(): void; done(): void; intake(): void; plan(): void;
     /** Open the ticket creation form: at the desk selected, else at the floor's first desk, else for Inbound. */
     newTicket(): void;
     /** Open the list of the tickets on the floor. */
@@ -85,13 +87,15 @@ export interface MenuContext {
   };
 }
 
-/** Where the commands that never move are: Fit, Undo, Redo, Next, and the last slot (`BACK_SLOT`). */
-export const FIT_SLOT = 8, UNDO_SLOT = 10, REDO_SLOT = 11, NEXT_SLOT = 13;
+/**
+ * Where the commands that never move are: Undo, Redo, Next, and the last slot (`BACK_SLOT`). `FIT_SLOT` is the F key:
+ * it frames the floor, as the minimap's button does, so no menu puts a command there.
+ */
+export const FIT_SLOT = 8, UNDO_SLOT = 11, REDO_SLOT = 12, NEXT_SLOT = 13;
 
 export function factoryMenu(c: MenuContext): Menu {
   const a = c.act;
   const back = (label: string, title: string, run: () => void): Command => ({ id: 'back', also: 'Escape', label, icon: 'back', tone: 'back', title, run });
-  const fit: Command = { id: 'fit', label: 'Fit', icon: 'fit', tone: 'plain', title: 'Frame the floor', run: a.fit };
 
   /* out of build mode, always at the same place: the next ticket that waits for someone */
   const next: Command = { id: 'next', also: 'N', label: 'Next', icon: 'person', tone: 'plan', disabled: !c.waiting, title: c.waiting ? 'Go to the next ticket that waits for you (Shift+N: the one before)' : 'No ticket waits for you', run: a.next };
@@ -105,7 +109,6 @@ export function factoryMenu(c: MenuContext): Menu {
       1: g.retry > 0 && { id: 'retry', label: 'Run again', icon: 'loop', tone: 'ticket', title: `Put back ${of(g.retry)}: their station runs on them again`, run: a.retry },
       6: { id: 'star', label: g.starred ? 'Unstar' : 'Star', icon: 'star', tone: 'plan', active: g.starred, title: g.starred ? 'Remove them from your favourites' : 'Make them favourites: they then carry their name on the floor', run: a.star },
       7: g.aside > 0 && { id: 'aside', label: 'Set aside', icon: 'person', tone: 'plan', title: `Keep ${of(g.aside)} in their station until you put them back; a run in progress is stopped`, run: a.setAside },
-      [FIT_SLOT]: fit,
       9: { id: 'give', label: 'Give back', icon: 'give', tone: 'plain', title: `Take the ${g.count} tickets out of the Factory (asked first)`, run: a.giveBack },
       [NEXT_SLOT]: next,
       [BACK_SLOT]: back('Previous', 'Back to the floor', a.deselect),
@@ -126,7 +129,6 @@ export function factoryMenu(c: MenuContext): Menu {
       ...first,
       5: { id: 'open', label: 'Open', icon: 'open', tone: 'ticket', title: 'The item: what the Factory keeps of it, its tags, its source\'s fields, what stations said (also Enter)', run: a.openTicket },
       6: { id: 'source', label: 'Source', icon: 'exit', tone: 'ticket', disabled: !url, title: url ? 'Open it where it lives' : 'This item has no link to its source', run: a.openSource },
-      [FIT_SLOT]: fit,
       9: { id: 'archive', label: 'Archive', icon: 'trash', tone: 'danger', title: 'Junk, or done with: it leaves the floor. A new message in its conversation brings it back', run: a.archive },
       [NEXT_SLOT]: next,
       [BACK_SLOT]: back('Previous', 'Back to the floor', a.deselect),
@@ -146,7 +148,6 @@ export function factoryMenu(c: MenuContext): Menu {
       5: { id: 'open', label: 'Open', icon: 'open', tone: 'ticket', title: 'The ticket, its thread and its actions, without leaving the floor (also a double-click; Enter talks to it)', run: a.openTicket },
       6: t.favorite === null ? null : { id: 'star', label: t.favorite ? 'Unstar' : 'Star', icon: 'star', tone: 'plan', active: t.favorite, title: t.favorite ? 'Remove from your favourites' : 'Make it a favourite: it then carries its name on the floor', run: a.star },
       7: t.canAside ? { id: 'aside', label: 'Set aside', icon: 'person', tone: 'plan', title: t.phase === 'running' ? 'Stop the run and keep the ticket in its station until you put it back' : 'Keep the ticket in its station until you put it back', run: a.setAside } : null,
-      [FIT_SLOT]: fit,
       9: { id: 'give', label: 'Give back', icon: 'give', tone: 'plain', title: 'Take this ticket out of the Factory', run: a.giveBack },
       [NEXT_SLOT]: next,
       [BACK_SLOT]: back('Previous', 'Back to the floor', a.deselect),
@@ -175,7 +176,6 @@ export function factoryMenu(c: MenuContext): Menu {
         1: c.machine.kind === 'intake' ? { id: 'archived-here', label: 'Archived', icon: 'list', tone: 'plain', title: 'The items this intake let in that were archived over the period: by hand, by an exit; open one, or bring it back', run: a.archivedHere } : null,
         2: c.machine.kind === 'exit' && c.machine.popup && exitEdit,
         5: c.machine.kind !== 'exit' && c.machine.popup && edit,
-        [FIT_SLOT]: fit,
         [NEXT_SLOT]: next,
         [BACK_SLOT]: back('Previous', 'Back to the floor', a.deselect),
       });
@@ -190,7 +190,6 @@ export function factoryMenu(c: MenuContext): Menu {
       6: { id: 'archived', label: 'Archived', icon: 'list', tone: 'plain', title: 'The items archived over the period: by hand, by an exit; open one, or bring it back', run: a.archived },
       /* under Stats */
       7: { id: 'exits', label: 'Exits', icon: 'exit', tone: 'plain', title: 'What left by every exit of the floor over the period, exit by exit: the tickets shipped, the throughput', run: a.exits },
-      [FIT_SLOT]: fit,
       [NEXT_SLOT]: next,
       /* the way into build mode is where the way out of it is */
       [BACK_SLOT]: { id: 'build', label: 'Build', icon: 'build', tone: 'go', title: 'Lay belts, arms, stations and zones', run: a.build },
@@ -202,7 +201,6 @@ export function factoryMenu(c: MenuContext): Menu {
   const selected = c.tool === 'select' && (c.many > 1 || !!c.machine);
   const frame = (title: string, top: Record<number, Command | null | false>, last: Command): Menu => menu(title, {
     ...top,
-    [FIT_SLOT]: fit,
     [UNDO_SLOT]: { id: 'undo', label: 'Undo', icon: 'undo', tone: 'plain', disabled: !c.undoable, title: `Take back the last change to the floor (also ${c.mod}Z)`, run: a.undo },
     [REDO_SLOT]: { id: 'redo', label: 'Redo', icon: 'redo', tone: 'plain', disabled: !c.redoable, title: `Put back the change you took back (also ${c.mod}Shift+Z)`, run: a.redo },
     [BACK_SLOT]: last,
@@ -248,11 +246,14 @@ export function factoryMenu(c: MenuContext): Menu {
     1: place('exit', 'Exit', 'area', 'Hands the ticket back to Fleex, set to done or cancelled'),
     2: place('label', 'Label', 'area', 'A name on the floor'),
     3: place('area', 'Area', 'area', 'Drag a rectangle on the floor: a part of it with a name and a colour, a line or a team. Machines stand on it; nothing runs on it'),
-    4: place('desk', 'Desk', 'area', 'Where tickets are born: New ticket opens the creation form on it, with its board, type and priority, and an arm takes the ticket out'),
-    5: place('intake', 'Intake', 'area', 'Where items of one source come in (Slack, Gmail, GitHub): they wait while the conversation moves, what its rules recognise is dropped'),
-    6: place('scheduler', 'Scheduler', 'area', 'A dock with a clock and an agent: at the times you set (or on Run now) its persona proposes one ticket, which is born here and an arm takes it out. Placed off'),
-    7: place('webhook', 'Webhook', 'area', 'Where tickets come in from another tool: each call to its address, with its key, creates a ticket here, and an arm takes it out'),
-    9: place('github', 'GitHub', 'area', 'GitHub Intake: a dock that pulls a GitHub Project with a filter; each issue entering the filter becomes a ticket here, and an arm takes it out'),
+  }, previous);
+  /* where tickets and items are born: each puts them on the floor, and an arm takes them out */
+  const inbound = frame('Inbound', {
+    0: place('desk', 'Desk', 'area', 'Where tickets are born: New ticket opens the creation form on it, with its board, type and priority, and an arm takes the ticket out'),
+    1: place('intake', 'Intake', 'area', 'Where items of one source come in (Slack, Gmail, GitHub): they wait while the conversation moves, what its rules recognise is dropped'),
+    2: place('scheduler', 'Scheduler', 'area', 'A dock with a clock and an agent: at the times you set (or on Run now) its persona proposes one ticket, which is born here and an arm takes it out. Placed off'),
+    3: place('webhook', 'Webhook', 'area', 'Where tickets come in from another tool: each call to its address, with its key, creates a ticket here, and an arm takes it out'),
+    4: place('github', 'GitHub', 'area', 'GitHub Intake: a dock that pulls a GitHub Project with a filter; each issue entering the filter becomes a ticket here, and an arm takes it out'),
   }, previous);
 
   const inHand = c.tool !== 'select';
@@ -260,9 +261,10 @@ export function factoryMenu(c: MenuContext): Menu {
     0: { id: 'move', label: 'Move', icon: 'belt', tone: 'move', title: 'What carries tickets: belts, bridges, arms, teleporters, and the gantries that go on a belt', menu: move },
     1: { id: 'station', label: 'Station', icon: 'agent', tone: 'station', title: 'What works on tickets: agents, skills, panels, scripts, gates, status changes', menu: station },
     2: { id: 'place', label: 'Place', icon: 'zone', tone: 'area', title: 'Where tickets wait or leave, names on the floor, and areas', menu: where },
-    3: { id: 'plan', label: 'Plan', icon: 'plan', tone: 'plan', title: 'Turn one of your workflows into machines and put them on the floor', run: a.plan },
-    4: { ...place('erase', 'Erase', 'danger', 'Click or drag to remove machines') },
+    3: { id: 'inbound', label: 'Inbound', icon: 'inbound', tone: 'area', title: 'Where tickets and items come from: desks, intakes, schedulers, webhooks, GitHub', menu: inbound },
+    5: { id: 'plan', label: 'Plan', icon: 'plan', tone: 'plan', title: 'Turn one of your workflows into machines and put them on the floor', run: a.plan },
     6: { id: 'export', label: 'Export', icon: 'give', tone: 'plain', title: 'Download the floor as a JSON file: its machines and their settings, not the tickets. To share it, or keep a copy', run: a.exportFloor },
     7: { id: 'import', label: 'Import', icon: 'inbound', tone: 'plain', title: 'Read a floor from a JSON file: in place of this one, or in hand. What this instance does not have (a persona, a skill, a board) is taken off the machines, and they show it', run: a.importFloor },
+    13: { ...place('erase', 'Erase', 'danger', 'Click or drag to remove machines') },
   }, inHand ? back('Cancel', 'Put down what is in hand', a.select) : back('Done', 'Leave build mode', a.done));
 }

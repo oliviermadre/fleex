@@ -24,7 +24,7 @@ import { useFactorySkin } from './useFactorySkin';
 import { FactoryFloorPopup } from './FactoryFloorPopup';
 import { FactoryLimitsPopup } from './FactoryLimits';
 import { FactoryConsole } from './FactoryConsole';
-import { factoryMenu } from './factoryMenu';
+import { factoryMenu, FIT_SLOT } from './factoryMenu';
 import { byKey, menuAt, type Command } from './menu';
 import { slotOfCode } from './keys';
 import { FactoryView, type DragState, type Ghost, type ViewState } from './renderer';
@@ -913,7 +913,7 @@ function Floor() {
       /* at the desk selected, else at the floor's first desk, else in Inbound */
       newTicket: () => setDeskForm({ desk: selMachine?.kind === 'desk' ? selMachine : layout?.machines.find((m): m is DeskSpec => m.kind === 'desk') ?? null }),
       tickets: () => setListOpen(true),
-      fit, plan: () => setPlanOpen(true), paste,
+      plan: () => setPlanOpen(true), paste,
       exportFloor: downloadFloor, importFloor: () => fileRef.current?.click(),
       tool: (t) => setTool((cur) => (cur === t ? 'select' : t)),
       select: () => setTool('select'),
@@ -968,7 +968,7 @@ function Floor() {
       speed: () => { const l = useFactoryStore.getState().layout; if (l && beltSpeed) commit(setSpeed(l, new Set(selMany.length > 1 ? selMany : selMachine ? [selMachine.id] : []), beltSpeed === 'up')); },
       releaseNext: () => { if (zoneNext) void store.release(zoneNext.ticketId); },
     },
-  }), [building, tool, dir, selMany, selTicket, selMachine, gate, zoneNext, hasClip, store, fit, paste, copy, commit, removeMachine, needs.length, stepWaiting, beltSpeed, group, selTickets, layout, downloadFloor, schedRefusal]);
+  }), [building, tool, dir, selMany, selTicket, selMachine, gate, zoneNext, hasClip, store, paste, copy, commit, removeMachine, needs.length, stepWaiting, beltSpeed, group, selTickets, layout, downloadFloor, schedRefusal]);
   const card = useMemo(() => menuAt(root, path), [root, path]);
   /* a sub-menu belongs to what was on screen when it was opened: selecting something, or leaving build mode, closes it */
   const selKind = selection ? Object.keys(selection)[0] : '';
@@ -1041,6 +1041,8 @@ function Floor() {
       if (digit) { e.preventDefault(); onGroup((Number(digit[1]) + GROUPS - 1) % GROUPS, e.shiftKey); return; }
       /* the card's keys: the one of a command's place on the keyboard, whatever it types; then the named keys (Escape, Delete) */
       const slot = slotOfCode(e.code), key = e.key === 'Backspace' ? 'Delete' : e.key;
+      /* F frames the floor, as the minimap's button does: the card keeps that key free */
+      if (slot === FIT_SLOT) { e.preventDefault(); fit(); return; }
       const cmd = (slot >= 0 ? card.menu.slots[slot] : null) ?? byKey(card.menu, key);
       if (cmd) { e.preventDefault(); if (!cmd.disabled) runCommand(cmd); }
       else if (key === 'Escape' && selection) setSelection(null);
