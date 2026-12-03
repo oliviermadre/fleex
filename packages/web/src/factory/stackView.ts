@@ -10,7 +10,7 @@
  */
 import { needKind } from './needs';
 import { isArrival, leadsAway, PORT_COLOR } from './teleport';
-import type { FactoryTicket, MachineSpec } from './types';
+import type { FactoryTicket, MachineSpec, TeleporterSpec } from './types';
 
 export interface Box { x0: number; y0: number; x1: number; y1: number }
 /**
@@ -118,14 +118,80 @@ const machineInk = (m: MachineSpec, ink: StackInk): string | null =>
     : m.kind === 'teleporter' ? m.color ?? PORT_COLOR
     : ink.text;
 
+export interface Pt { x: number; y: number }
+/**
+ * A teleporter that leads from a floor to another, as the stack draws it: a curve from the departure (`a`) to its
+ * arrival (`b`), which leaves and lands square to the plates. `from` and `to` are the places of the two floors in
+ * the list the stack was given.
+ */
+export interface StackLink { from: number; to: number; dep: TeleporterSpec; arr: TeleporterSpec; color: string; a: Pt; c1: Pt; c2: Pt; b: Pt }
+/** How much of the way between its two ends a link keeps its first heading. */
+const BEND = 0.6;
+
+/** The links between the floors: one per departure whose arrival stands on another floor of the stack. */
+export function stackLinks(g: StackGeom, floors: readonly StackFloor[]): StackLink[] {
+  const at = new Map(floors.map((f, i) => [f.id, i])), out: StackLink[] = [];
+  floors.forEach((f, i) => {
+    for (const m of f.machines) {
+      if (!leadsAway(m)) continue;
+      const j = at.get(m.toFloor!), arr = j === undefined ? undefined : floors[j]!.machines.find((q) => q.id === m.to);
+      if (j === undefined || j === i || !isArrival(arr)) continue;
+      const a = project(g, i, m.x + m.w / 2, m.y + m.h / 2), b = project(g, j, arr.x + arr.w / 2, arr.y + arr.h / 2), dx = b.x - a.x, dy = b.y - a.y;
+      /* in a pile it leaves and lands upright, from a plate to the one over or under it; in a mosaic, level between two plates of a row, upright between two rows */
+      const tall = g.plates[i]!.k > 0 || Math.abs(dy) >= Math.abs(dx);
+      out.push({
+        from: i, to: j, dep: m, arr, color: m.color ?? arr.color ?? PORT_COLOR, a, b,
+        c1: tall ? { x: a.x, y: a.y + dy * BEND } : { x: a.x + dx * BEND, y: a.y }, c2: tall ? { x: b.x, y: b.y - dy * BEND } : { x: b.x - dx * BEND, y: b.y },
+      });
+    }
+  });
+  return out;
+}
+/** The point of a link `t` of the way from its departure (0) to its arrival (1). */
+export function linkPoint(l: StackLink, t: number): Pt {
+  const u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
+  return { x: a * l.a.x + b * l.c1.x + c * l.c2.x + d * l.b.x, y: a * l.a.y + b * l.c1.y + c * l.c2.y + d * l.b.y };
+}
+/** Which way a link heads at `t`, as an angle: always from the departure to the arrival. */
+export function linkHeading(l: StackLink, t: number): number {
+  const p = linkPoint(l, Math.max(0, t - 0.02)), q = linkPoint(l, Math.min(1, t + 0.02));
+  return Math.atan2(q.y - p.y, q.x - p.x);
+}
+const STEPS = 28;
+/** The link under a point of the screen, within `reach` pixels of its curve: the nearest one; null when there is none. */
+export function linkAt(links: readonly StackLink[], px: number, py: number, reach = 7): number | null {
+  let best: number | null = null, near = reach * reach;
+  links.forEach((l, n) => {
+    let p = l.a;
+    for (let k = 1; k <= STEPS; k++) {
+      const q = linkPoint(l, k / STEPS), vx = q.x - p.x, vy = q.y - p.y, len = vx * vx + vy * vy;
+      const t = len ? Math.max(0, Math.min(1, ((px - p.x) * vx + (py - p.y) * vy) / len)) : 0, ex = p.x + vx * t - px, ey = p.y + vy * t - py, d = ex * ex + ey * ey;
+      if (d <= near) { near = d; best = n; }
+      p = q;
+    }
+  });
+  return best;
+}
+/** An arrowhead whose tip is at `p`, heading `ang`. */
+function arrowhead(c: CanvasRenderingContext2D, p: Pt, ang: number, size: number): void {
+  c.beginPath(); c.moveTo(p.x, p.y);
+  c.lineTo(p.x - size * Math.cos(ang - 0.45), p.y - size * Math.sin(ang - 0.45));
+  c.lineTo(p.x - size * 0.62 * Math.cos(ang), p.y - size * 0.62 * Math.sin(ang));
+  c.lineTo(p.x - size * Math.cos(ang + 0.45), p.y - size * Math.sin(ang + 0.45));
+  c.closePath(); c.fill();
+}
+
 /**
  * Paint the stack: each plate with its areas, its machines and its tickets (those that wait for someone larger, in
- * the warning colour), then the teleporters that lead from one floor to another, as a line between their plates.
- * `hot` is the floor pointed at: it is painted over the others, which fade.
+ * the warning colour), then the teleporters that lead from one floor to another: a curve between their plates, a
+ * dot where it leaves, an arrowhead half-way and another where it lands, so the way it goes reads at a glance.
+ * `hot` is the floor pointed at: it is painted over the others, which fade. `hotLink` is the link pointed at: it
+ * is drawn stronger, and all but its two floors and itself fade.
  */
-export function paintStack(c: CanvasRenderingContext2D, g: StackGeom, floors: readonly StackFloor[], boxes: readonly Box[], ink: StackInk, hot: number | null): void {
+export function paintStack(c: CanvasRenderingContext2D, g: StackGeom, floors: readonly StackFloor[], boxes: readonly Box[], ink: StackInk, hot: number | null, links: readonly StackLink[] = [], hotLink: number | null = null): void {
+  const held = hotLink != null ? links[hotLink] ?? null : null;
   for (const i of paintOrder(floors.length, hot)) {
-    const f = floors[i]!, b = boxes[i]!, fade = hot != null && hot !== i ? 0.35 : 1, lit = hot === i || f.shown;
+    const f = floors[i]!, b = boxes[i]!, fade = held ? (i === held.from || i === held.to ? 1 : 0.35) : hot != null && hot !== i ? 0.35 : 1, lit = hot === i || f.shown;
     c.globalAlpha = fade;
     quad(c, g, i, b); c.fillStyle = ink.surface; c.fill();
     c.globalAlpha = fade * (f.shown ? 0.2 : 0.09); c.fillStyle = f.color; c.fill();
@@ -144,19 +210,18 @@ export function paintStack(c: CanvasRenderingContext2D, g: StackGeom, floors: re
       c.fillStyle = needs ? ink.warn : ink.text; c.beginPath(); c.arc(p.x, p.y, needs ? 3 : 1.8, 0, Math.PI * 2); c.fill();
     }
   }
-  /* what leads from a floor to another: a line from the departure to its arrival, over the plates */
-  const at = new Map(floors.map((f, i) => [f.id, i]));
-  c.setLineDash([5, 4]); c.lineWidth = 1.25;
-  floors.forEach((f, i) => {
-    for (const m of f.machines) {
-      if (!leadsAway(m)) continue;
-      const j = at.get(m.toFloor!), to = j === undefined ? undefined : floors[j]!.machines.find((q) => q.id === m.to);
-      if (j === undefined || !isArrival(to)) continue;
-      const a = project(g, i, m.x + 0.5, m.y + 0.5), b = project(g, j, to.x + 0.5, to.y + 0.5);
-      c.globalAlpha = hot != null && hot !== i && hot !== j ? 0.2 : 0.85; c.strokeStyle = m.color ?? to.color ?? PORT_COLOR;
-      c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke();
-      c.beginPath(); c.arc(b.x, b.y, 3, 0, Math.PI * 2); c.fillStyle = c.strokeStyle; c.fill();
-    }
-  });
-  c.setLineDash([]); c.globalAlpha = 1;
+  /* what leads from a floor to another, over the plates; the one pointed at last, over the others */
+  c.lineCap = 'round';
+  const draw = (l: StackLink, strong: boolean) => {
+    c.globalAlpha = held ? (strong ? 1 : 0.15) : hot != null && hot !== l.from && hot !== l.to ? 0.2 : 0.9;
+    c.strokeStyle = l.color; c.fillStyle = l.color; c.lineWidth = strong ? 2.6 : 1.6;
+    c.beginPath(); c.moveTo(l.a.x, l.a.y); c.bezierCurveTo(l.c1.x, l.c1.y, l.c2.x, l.c2.y, l.b.x, l.b.y); c.stroke();
+    c.beginPath(); c.arc(l.a.x, l.a.y, strong ? 3.5 : 2.6, 0, Math.PI * 2); c.fill();
+    const size = strong ? 12 : 9.5, half = linkHeading(l, 0.5), mid = linkPoint(l, 0.5);
+    arrowhead(c, { x: mid.x + (size / 2) * Math.cos(half), y: mid.y + (size / 2) * Math.sin(half) }, half, size);
+    arrowhead(c, l.b, linkHeading(l, 1), size);
+  };
+  links.forEach((l, n) => { if (n !== hotLink) draw(l, false); });
+  if (held) draw(held, true);
+  c.globalAlpha = 1;
 }
