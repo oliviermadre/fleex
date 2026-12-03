@@ -16,7 +16,8 @@ const watchers = new Set<() => number>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let unhook: (() => void)[] = [];
 
-const read = () => { if (typeof document === 'undefined' || !document.hidden) void useFactoryStore.getState().refresh(); };
+/* the floor shown, and the other floors beside it (they are read less often: the store sees to that) */
+const read = () => { if (typeof document === 'undefined' || !document.hidden) { void useFactoryStore.getState().refresh(); void useFactoryStore.getState().loadFloors(); } };
 
 function schedule(): void {
   if (timer) clearTimeout(timer);

@@ -15,7 +15,7 @@ import { bridgeFlow } from './bridges';
 import { follow, type Track, type TrackPos } from './ticketMotion';
 import { kindOf, lampOf, machineParts, sortInto, type Lamp, type MachineParts, type Rect, type RunKind, type Sorted } from './machineArt';
 import { dispatch, entryOf, QUAY_ROOM, quayRect, quaySpot, reachOf, type Dispatch, type EdgePoint } from './quays';
-import { arrivalOf, departuresOf, isArrival, isDeparture, isPort, portBad, portColor, portLine, portName, portState, type PortState } from './teleport';
+import { arrivalOf, departuresOf, isArrival, isDeparture, isPort, leadsAway, portBad, portColor, portLine, portName, portState, type PortState } from './teleport';
 import { opText, plateLines } from './setOps';
 import { scriptPlate, scriptSummary } from './script';
 import { PULLED_SOURCES } from './itemSources';
@@ -603,7 +603,9 @@ export class FloorScene {
 
   private port(m: TeleporterSpec, held: FactoryTicket | null, noEntry: { x: number; y: number }[]): PortView {
     const st = this.st, { x, y } = m, cx = x + 0.5, cy = y + 0.5, find = (id: string) => this.byId.get(id), dep = m.role === 'departure';
-    const arrival = arrivalOf(m, find), state = portState(m, { arrival, arrivalHolds: !!arrival && !!this.inside.get(arrival.id)?.length, holds: held, takers: dep ? [] : this.takersOf(m) });
+    const far = st.far, away = leadsAway(m), arrival = arrivalOf(m, find, far);
+    const arrivalHolds = away ? !!far?.arrivals.get(m.to!)?.holds : !!arrival && !!this.inside.get(arrival.id)?.length;
+    const state = portState(m, { arrival, arrivalHolds, holds: held, takers: dep ? [] : this.takersOf(m) });
     /* a ticket on its way out of here, or into here: see `jumped` */
     const out = this.jumps.find((j) => j.from.id === m.id), into = this.jumps.find((j) => j.to.id === m.id), w = (j: Jump) => j.age / JUMP_S;
     const burst = out && w(out) < 0.5 ? w(out) / 0.5 : into && w(into) > 0.5 ? 1 - (w(into) - 0.5) / 0.5 : 0;
@@ -620,9 +622,9 @@ export class FloorScene {
     }
     const bad = portBad(state);
     return {
-      kind: 'port', m, dep, state, bad, waiting: state === 'waiting', color: portColor(m, find), burst, held: placed,
+      kind: 'port', m, dep, state, bad, waiting: state === 'waiting', color: portColor(m, find, far), burst, held: placed,
       gone: out && w(out) < 0.4 ? { type: out.type, k: 1 - w(out) / 0.4 } : null,
-      name: portName(m), line: portLine(m, state, arrival, dep ? 0 : departuresOf(m, st.layout.machines).length),
+      name: portName(m), line: portLine(m, state, arrival, dep ? 0 : departuresOf(m, st.layout.machines).length + (far?.leading.get(m.id)?.length ?? 0), far),
       asked: st.selMachine === m.id || st.hoverMachine === m.id,
       plate: !this.at(m.x, m.y + 1) ? 'below' : !this.at(m.x, m.y - 1) ? 'above' : 'right',
     };
@@ -667,7 +669,8 @@ export class FloorScene {
     for (const id of [st.selMachine, st.hoverMachine]) {
       const m = id ? this.byId.get(id) : null;
       if (!isPort(m)) continue;
-      const a = arrivalOf(m, find);
+      /* a departure that leads to another floor has no line to draw on this one */
+      const a = leadsAway(m) ? null : arrivalOf(m, find);
       if (a) arcs.set(m.id, { from: m, to: a, packet: null });
       else if (m.role === 'arrival') for (const d of departuresOf(m, st.layout.machines)) arcs.set(d.id, { from: d, to: m, packet: null });
     }

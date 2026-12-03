@@ -3,7 +3,7 @@ import type { FactoryPatch, FactorySnapshot, FactoryTicket } from './types';
 
 let server: FactorySnapshot;
 let reads = 0;
-vi.mock('./factoryApi', () => ({ factoryApi: { state: async () => { reads++; return structuredClone(server); }, halt: async () => structuredClone(server) } }));
+vi.mock('./factoryApi', () => ({ setApiFloor: () => {}, FactoryApiError: class extends Error {}, factoryApi: { state: async () => { reads++; return structuredClone(server); }, halt: async () => structuredClone(server) } }));
 
 import { resetFactoryHistory, useFactoryStore } from './factoryStore';
 

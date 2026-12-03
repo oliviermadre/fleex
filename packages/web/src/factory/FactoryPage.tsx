@@ -27,7 +27,7 @@ import { FactoryConsole } from './FactoryConsole';
 import { factoryMenu, FIT_SLOT } from './factoryMenu';
 import { byKey, menuAt, type Command } from './menu';
 import { slotOfCode } from './keys';
-import { FactoryView, type DragState, type Ghost, type ViewState } from './renderer';
+import { FactoryView, FRAME_HALL, type DragState, type Ghost, type ViewState } from './renderer';
 import { MAX_STEP_S, frameGap } from './frameRate';
 import { armFacing, canPaste, canPlace, clipAt, copyOf, erase, eraseMany, machineAt, machinesIn, moveMany, newId, paintBelts, pasteAt, place, reshape, resizable, resizedMachine, rotate, setBelt, setSpeed, specFor, update, type Clip, type Tool, gantryAt } from './layoutOps';
 import { lockAt, lockHint, toggledRelease } from './zoneLock';
@@ -40,6 +40,12 @@ import { FloatingPortal, usePopover } from '../hooks/usePopover';
 import { FactoryTicketTip, type TicketTipHandle } from './FactoryTicketTip';
 import { FactoryLampTip, type LampTipHandle } from './FactoryLampTip';
 import { FactoryNeeds } from './FactoryNeeds';
+import { FactoryFloorRail } from './FactoryFloorRail';
+import { FactoryFloorPlate } from './FactoryFloorPlate';
+import { FactoryFloorEdit } from './FactoryFloorEdit';
+import { FactoryStack } from './FactoryStack';
+import { farPorts, floorHolding, floorViews, needsEverywhere, sameFar, stepFloor } from './floors';
+import { leadsAway, type FarPorts } from './teleport';
 import { FactoryPeek } from './FactoryPeek';
 import { FloatingExecutionPanel } from '../components/tickets/ExecutionModal';
 import { needsOf, stepNeed } from './needs';
@@ -195,8 +201,10 @@ function Floor() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   /* the skin chosen in Settings paints the floor, and the page around it when it has colours of its own */
-  const { skin, chrome, make: makeSkin, key: skinKey } = useFactorySkin(), skinRef = useRef(makeSkin);
+  const { skin, chrome, decor, make: makeSkin, key: skinKey } = useFactorySkin(), skinRef = useRef(makeSkin);
   skinRef.current = makeSkin;
+  /* how much room the view keeps round what is built when it frames the floor: the hall and its walls, when there are any */
+  const frameRoom = useRef(1.5); frameRoom.current = decor ? FRAME_HALL : 1.5;
   const chromeStyle = useMemo<CSSProperties | undefined>(() => (chrome ? { ...chrome.vars, fontFamily: chrome.font ?? undefined, colorScheme: chrome.light ? 'light' : 'dark' } as CSSProperties : undefined), [chrome]);
   const viewRef = useRef<FactoryView | null>(null);
   const [view, setView] = useState<FactoryView | null>(null);
@@ -218,13 +226,13 @@ function Floor() {
   const findRef = useRef<HTMLInputElement>(null);
   const jumpAt = useRef(0);
   const groupsRef = useRef(groups); groupsRef.current = groups;
-  /* the saved selections live with the floor: taken from the first snapshot, written back on each Shift+digit */
-  const groupsLoaded = useRef(false);
+  /* the saved selections live with the floor: taken from the first snapshot of each floor shown, written back on each Shift+digit */
+  const groupsOf = useRef<string | null>(null);
   useEffect(() => {
-    if (groupsLoaded.current || !snapshot) return;
-    groupsLoaded.current = true;
+    if (!snapshot || groupsOf.current === snapshot.floor.id) return;
+    groupsOf.current = snapshot.floor.id;
     const saved = snapshot.floor.settings.groups;
-    if (saved) setGroups(Array.from({ length: GROUPS }, (_, k) => saved[k] ?? null));
+    setGroups(Array.from({ length: GROUPS }, (_, k) => saved?.[k] ?? null));
   }, [snapshot]);
   const miniRef = useRef<HTMLCanvasElement>(null);
   const [openTicket, setOpenTicketRaw] = useState<string | null>(null);
@@ -247,6 +255,20 @@ function Floor() {
   const [archivedItem, setArchivedItem] = useState<string | null>(null);
   const [floorOpen, setFloorOpen] = useState(false);
   const [limitsOpen, setLimitsOpen] = useState(false);
+  /* the floors of the factory: every one at once over the floor shown (`FactoryStack`), and the settings of one (`FactoryFloorEdit`) */
+  const [stackOpen, setStackOpen] = useState(false);
+  const [floorEdit, setFloorEdit] = useState<string | null>(null);
+  const floorId = store.floorId, floorList = store.floors, floorStates = store.floorStates;
+  /* each floor with what it carries now, from the ground up; one floor is not listed anywhere: there is nothing to tell apart */
+  const floorsNow = useMemo(() => floorViews(floorList, floorStates, snapshot, layout), [floorList, floorStates, snapshot, layout]);
+  const several = floorsNow.length > 1, floorHere = floorsNow.find((f) => f.shown) ?? null;
+  /* what the other floors have to do with this one's teleporters: the same object as long as it says the same, so the view keeps its picture */
+  const farKept = useRef<FarPorts | null>(null);
+  const far = useMemo(() => {
+    if (!several) return (farKept.current = null);
+    const next = farPorts(floorsNow);
+    return farKept.current && sameFar(farKept.current, next) ? farKept.current : (farKept.current = next);
+  }, [several, floorsNow]);
   /* the console put away, to give the floor the whole page: kept in the browser like the toggles */
   const [hudHidden, setHudHidden] = useState(loadConsoleHidden);
   /* the filters, in a popup out of the Filters tab on the minimap; the floor stays live behind it */
@@ -275,10 +297,13 @@ function Floor() {
     const keep = new Set(found.map((t) => t.ticketId));
     return { dim: new Set(snapshot.tickets.filter((t) => !keep.has(t.ticketId)).map((t) => t.ticketId)), found: keep, named: keep.size <= NAMED_MAX ? keep : null };
   }, [found, snapshot]);
-  const live = useRef({ turned: false, shownDir: 0 as Dir, building, tool, dir, selection, lens: layer, marks, hover: null as string | null, hoverLamp: null as string | null, hoverLock: null as string | null, ghost: null as Ghost | null, areaGhost: null as ViewState['areaGhost'], drag: null as DragState | null, marquee: null as ViewState['marquee'], pick: null as ReadonlySet<string> | null, space: false, show, unset: null as ReadonlySet<string> | null });
+  const live = useRef({ far: null as FarPorts | null, floorColor: null as string | null, turned: false, shownDir: 0 as Dir, building, tool, dir, selection, lens: layer, marks, hover: null as string | null, hoverLamp: null as string | null, hoverLock: null as string | null, ghost: null as Ghost | null, areaGhost: null as ViewState['areaGhost'], drag: null as DragState | null, marquee: null as ViewState['marquee'], pick: null as ReadonlySet<string> | null, space: false, show, unset: null as ReadonlySet<string> | null });
   if (live.current.tool !== tool) live.current.turned = false;
+  live.current.far = far; live.current.floorColor = several ? floorHere?.color ?? null : null;
   live.current.building = building; live.current.tool = tool; live.current.dir = dir; live.current.selection = selection; live.current.lens = layer; live.current.marks = marks; live.current.show = show;
   const fitted = useRef(false);
+  /* where the view was on each floor it left: going back to a floor finds it as it was */
+  const cams = useRef(new Map<string, { x: number; y: number; z: number }>());
   useToastOffset(262);   // keep toasts clear of the console
   /* Enter: the line to talk to the assistant or a ticket; while it is open, the messages are in its log, not over the floor */
   const [talkOpen, setTalkOpen] = useState(false);
@@ -308,7 +333,14 @@ function Floor() {
      * every 600 ms whether or not anything changed.
      */
     const unsub = useFactoryStore.subscribe((s, was) => {
-      if (s.snapshot !== was.snapshot || s.layout !== was.layout || s.stats !== was.stats) { owed.current = true; hurry.current(); }
+      /* another floor is shown: the view of the one left is kept for when it is come back to; a floor seen for the first time is framed */
+      if (s.floorId !== was.floorId) {
+        const v = viewRef.current;
+        if (v && was.floorId) cams.current.set(was.floorId, { ...v.cam });
+        const kept = s.floorId ? cams.current.get(s.floorId) : undefined;
+        if (v && kept) { v.cam.x = kept.x; v.cam.y = kept.y; v.cam.z = kept.z; } else if (was.floorId) fitted.current = false;
+      }
+      if (s.snapshot !== was.snapshot || s.layout !== was.layout || s.stats !== was.stats || s.floors !== was.floors || s.floorStates !== was.floorStates) { owed.current = true; hurry.current(); }
     });
     return () => {
       for (const e of WAKE_EVENTS) window.removeEventListener(e, wake, { capture: true });
@@ -357,6 +389,7 @@ function Floor() {
       webhooks: s.snapshot.webhooks ?? null,
       githubIntakes: s.snapshot.githubIntakes ?? null,
       unset: l.unset,
+      far: l.far, floorColor: l.floorColor,
     };
   }, [boardName, modelOf, pickedSet]);
 
@@ -390,7 +423,7 @@ function Floor() {
       const dt = Math.min(MAX_STEP_S, Math.max(0, (ts - last) / 1000)); last = ts;
       const st = viewState();
       if (st) {
-        if (!fitted.current) { v.fit(st.layout, false); fitted.current = true; }
+        if (!fitted.current) { v.fit(st.layout, false, frameRoom.current); fitted.current = true; }
         v.draw(st, dt);
         /* a picture kept shows nothing new: the minimap, painted whole each time, is then given a second */
         if (ts - miniAt > (v.painted === 'kept' ? MINIMAP_KEPT_MS : MINIMAP_EVERY_MS) && miniRef.current) { miniAt = ts; v.minimap(miniRef.current, st); }
@@ -421,7 +454,7 @@ function Floor() {
     const m = target.machineId ? v.machine(target.machineId) : null;
     return !!m && (m.kind === 'zone' || m.kind === 'station' || m.kind === 'exit');
   };
-  const dropTarget = (v: FactoryView, wx: number, wy: number): Drop => dropAt(v, useFactoryStore.getState().snapshot?.tickets ?? [], wx, wy);
+  const dropTarget = (v: FactoryView, wx: number, wy: number): Drop => dropAt(v, useFactoryStore.getState().snapshot?.tickets ?? [], wx, wy, live.current.far);
 
   // ---------- pointer ----------
   const press = useRef<Press>(null);
@@ -702,7 +735,7 @@ function Floor() {
   /* messages over the floor while one looks at the floor; a window opened over it (a ticket, a machine, a list) gets
      Fleex's usual cards, which sit over it, and the lines come back once it is closed */
   const windowOpen = !!(transferOpen || deskForm || openItem || newItemAt || openTicket || openMachine || exitLog || archived || archivedItem
-    || floorOpen || limitsOpen || listOpen || planOpen || importing || importReport || confirmGive);
+    || floorOpen || limitsOpen || listOpen || planOpen || importing || importReport || confirmGive || stackOpen || floorEdit);
   useToastSkin(windowOpen ? null : talkOpen ? 'quiet' : 'floor', chromeStyle as Record<string, string | number> | undefined);
   const closeMachine = useCallback(() => setOpenMachine(null), []);
   /* from one machine's popup to another's (a station's arm): the floor's selection follows */
@@ -716,7 +749,7 @@ function Floor() {
   }, []);
   const transferTo = useCallback((ticketId: string) => { void useFactoryStore.getState().transfer(ticketId, {}); }, []);
 
-  const fit = useCallback(() => { const l = useFactoryStore.getState().layout; if (l && viewRef.current) viewRef.current.fit(l, live.current.building); }, []);
+  const fit = useCallback(() => { const l = useFactoryStore.getState().layout; if (l && viewRef.current) viewRef.current.fit(l, live.current.building, frameRoom.current); }, []);
   /** Centre the view on a ticket and select it. */
   const goTo = useCallback((ticketId: string) => {
     const v = viewRef.current, p = v?.ticketPos(ticketId);
@@ -724,8 +757,50 @@ function Floor() {
     setSelection({ ticket: ticketId });
   }, []);
   /* what waits for someone: listed top-left, and walked with the left and right arrows */
-  const needs = useMemo(() => (snapshot && layout ? needsOf(snapshot.tickets, layout.machines, snapshot.serverTime) : []), [snapshot, layout]);
-  const pickNeed = useCallback((ticketId: string) => { goTo(ticketId); setPeekOpen(true); }, [goTo]);
+  /* one list for the whole factory: what waits on another floor is listed with the floor it is on, and going to it goes there */
+  const needs = useMemo(() => (several ? needsEverywhere(floorsNow, layout?.machines) : snapshot && layout ? needsOf(snapshot.tickets, layout.machines, snapshot.serverTime) : []), [several, floorsNow, snapshot, layout]);
+  const pickNeed = useCallback((ticketId: string) => {
+    const s = useFactoryStore.getState();
+    /* on another floor: the page goes there, then to the ticket once that floor shows it (the link's way in) */
+    if (!s.snapshot?.tickets.some((t) => t.ticketId === ticketId)) { s.requestFocus(ticketId); return; }
+    goTo(ticketId); setPeekOpen(true);
+  }, [goTo]);
+  /* the floors: go to one (what is being built there is put down first), up, down, a new one */
+  const goToFloor = useCallback((id: string) => { setStackOpen(false); if (id !== useFactoryStore.getState().floorId) void useFactoryStore.getState().goToFloor(id); }, []);
+  const stepFloors = useCallback((dir: 1 | -1) => { const to = stepFloor(floorsNow, dir); if (to) goToFloor(to.id); }, [floorsNow, goToFloor]);
+  const newFloor = useCallback(async () => {
+    const made = await useFactoryStore.getState().createFloor();
+    if (!made) return;
+    toast.success(`${made.name} added`, { detail: 'It starts empty, with its own Inbound. Rename it and give it a colour in Floor › Edit' });
+    goToFloor(made.id);
+  }, [goToFloor]);
+  /* another floor is shown: nothing of the one left stays selected, in hand or open beside the floor */
+  const floorSeen = useRef(floorId);
+  useEffect(() => {
+    if (floorSeen.current === floorId) return;
+    const first = floorSeen.current === null;
+    floorSeen.current = floorId;
+    if (first) return;
+    setSelection(null); setPeekOpen(false); setTool('select'); setPath((p) => (p[0] === 'floors' ? p : [])); setFinder(NO_FINDER);
+    setOpenMachine(null); setExitLog(null); setArchived(null); setArchivedItem(null); setFloorOpen(false); setFiltersOpen(false);
+    live.current.hover = null; live.current.hoverLamp = null; live.current.hoverLock = null; live.current.ghost = null;
+  }, [floorId]);
+  /*
+   * the ticket selected left for another floor (a teleporter took it, or someone sent it): the page stays where it
+   * is, and offers to follow it. Not when the page itself changed floor: nothing is selected then.
+   */
+  const followFloor = useRef(floorId), followed = useRef('');
+  useEffect(() => {
+    if (followFloor.current !== floorId) { followFloor.current = floorId; return; }
+    const id = selection && 'ticket' in selection ? selection.ticket : null;
+    if (!id || !snapshot || snapshot.tickets.some((t) => t.ticketId === id)) return;
+    const there = floorHolding(floorsNow, id);
+    if (!there || followed.current === `${id}@${there.id}`) return;
+    followed.current = `${id}@${there.id}`;
+    const t = there.state?.tickets.find((q) => q.ticketId === id);
+    setSelection(null);
+    toast.info(`${t?.info ? `#${t.info.displayId}` : 'It'} went to ${there.name}`, { action: { label: 'Follow', onClick: () => useFactoryStore.getState().requestFocus(id) } });
+  }, [floorId, selection, snapshot, floorsNow]);
   /*
    * a link to a ticket on the floor (/factory?ticket=<id>, e.g. FleexBar through fleex://): once the floor is drawn,
    * go to it as a need is gone to. Its place is known after a frame or two; past half a second, select it anyway.
@@ -734,6 +809,10 @@ function Floor() {
   useEffect(() => {
     if (!focus || !snapshot || !view) return;
     if (!snapshot.tickets.some((t) => t.ticketId === focus)) {
+      /* it may be on another floor: the page goes there, and comes back here once that floor is shown */
+      if (floorList.length === 0) return;
+      const there = floorHolding(floorsNow, focus);
+      if (there) { setStackOpen(false); void useFactoryStore.getState().goToFloor(there.id); return; }
       useFactoryStore.getState().requestFocus(null);
       toast.info('That ticket is no longer on the floor');
       return;
@@ -746,7 +825,7 @@ function Floor() {
     };
     raf = requestAnimationFrame(attempt);
     return () => cancelAnimationFrame(raf);
-  }, [focus, snapshot, view, pickNeed]);
+  }, [focus, snapshot, view, pickNeed, floorList.length, floorsNow]);
   /* who the line talks to besides the assistant: the ticket selected, else the first ticket that needs you */
   /* a ticket as the line names it: its number and title, where it stands, the station it is at */
   const describeTicket = useCallback((ticketId: string): TalkTicket | null => {
@@ -905,6 +984,7 @@ function Floor() {
     building, tool, dir, mod: MOD, many: selMany.length, undoable: store.undoable > 0, redoable: store.redoable > 0, hasClip,
     ticket: selTicket ? { phase: selTicket.phase, released: selTicket.released, favorite: selTicket.info ? selTicket.info.favorite : null, outcomes: gate?.kind === 'station' ? gate.outcomes : [], canAside: canSetAside(selTicket, gate), ...(selTicket.item ? { item: { url: selTicket.item.url } } : {}) } : null,
     waiting: needs.length, speed: beltSpeed, group,
+    floors: { count: Math.max(1, floorsNow.length), up: !!stepFloor(floorsNow, 1), down: !!stepFloor(floorsNow, -1), others: floorsNow.filter((f) => !f.shown).map((f) => ({ id: f.id, label: f.name.length <= 10 ? f.name : `Floor ${f.n}`, name: f.name })) },
     machine: selMachine ? { kind: selMachine.kind, waiting: !!zoneNext, popup: hasPopup(selMachine), power: selMachine.kind === 'station' && RUNS.includes(selMachine.exec) ? (selMachine.off ? 'off' : 'on') : null, ...(selMachine.kind === 'scheduler' ? { runNow: schedRefusal } : {}) } : null,
     act: {
       build: () => { setBuilding(true); setSelection(null); },
@@ -960,6 +1040,16 @@ function Floor() {
       },
       floor: () => setFloorOpen(true),
       limits: () => setLimitsOpen(true),
+      floorsView: () => setStackOpen(true),
+      floorUp: () => stepFloors(1), floorDown: () => stepFloors(-1),
+      newFloor: () => void newFloor(),
+      editFloor: () => { if (floorId) setFloorEdit(floorId); },
+      sendTo: (to) => {
+        if (!selTicket) return;
+        const name = floorsNow.find((f) => f.id === to)?.name ?? 'the other floor', ref = selTicket.info ? `#${selTicket.info.displayId}` : 'It', id = selTicket.ticketId;
+        setSelection(null);
+        void store.sendToFloor(id, to).then((ok) => { if (ok) toast.info(`${ref} sent to ${name}`, { detail: 'It waits in that floor\'s Inbound', action: { label: 'Follow', onClick: () => useFactoryStore.getState().requestFocus(id) } }); });
+      },
       viewExit: () => { if (selMachine?.kind === 'exit') setExitLog({ machineId: selMachine.id }); },
       exits: () => setExitLog({ machineId: null }),
       archived: () => setArchived({ intakeId: null }),
@@ -968,11 +1058,13 @@ function Floor() {
       speed: () => { const l = useFactoryStore.getState().layout; if (l && beltSpeed) commit(setSpeed(l, new Set(selMany.length > 1 ? selMany : selMachine ? [selMachine.id] : []), beltSpeed === 'up')); },
       releaseNext: () => { if (zoneNext) void store.release(zoneNext.ticketId); },
     },
-  }), [building, tool, dir, selMany, selTicket, selMachine, gate, zoneNext, hasClip, store, paste, copy, commit, removeMachine, needs.length, stepWaiting, beltSpeed, group, selTickets, layout, downloadFloor, schedRefusal]);
+  }), [building, tool, dir, selMany, selTicket, selMachine, gate, zoneNext, hasClip, store, paste, copy, commit, removeMachine, needs.length, stepWaiting, beltSpeed, group, selTickets, layout, downloadFloor, schedRefusal, floorsNow, floorId, stepFloors, newFloor]);
   const card = useMemo(() => menuAt(root, path), [root, path]);
   /* a sub-menu belongs to what was on screen when it was opened: selecting something, or leaving build mode, closes it */
   const selKind = selection ? Object.keys(selection)[0] : '';
-  useEffect(() => { setPath([]); }, [building, selKind]);
+  /* but for the Floor menu opened from the floor's plate, which clears the selection to get to it */
+  const keepPath = useRef(false);
+  useEffect(() => { if (keepPath.current) { keepPath.current = false; return; } setPath([]); }, [building, selKind]);
   /* out of build mode an area is decor: it does not stay selected, alone or among others */
   useEffect(() => { if (!building && layout) { const next = outOfBuild(selection, layout.machines); if (next !== selection) setSelection(next); } }, [building, selection, layout]);
   /* where the card is, from the floor down: Factory › Build › Move */
@@ -1007,7 +1099,7 @@ function Floor() {
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
       /* a dialog is open (a ticket, a machine, the instructions editor…): the floor's keys are not for it */
-      if (transferOpen || deskForm || openItem || newItemAt || openTicket || openMachine || exitLog || archived || archivedItem || floorOpen || limitsOpen || talkOpen || document.querySelector('[data-overlay-top]')) return;
+      if (transferOpen || deskForm || openItem || newItemAt || openTicket || openMachine || exitLog || archived || archivedItem || floorOpen || limitsOpen || talkOpen || stackOpen || floorEdit || document.querySelector('[data-overlay-top]')) return;
       /* Tab opens the list of the tickets on the floor; in the list, Tab closes it */
       if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); setListOpen(true); return; }
       /* Ctrl/Cmd+Z takes back the last change to the floor, with Shift it puts it back: in build mode only */
@@ -1025,6 +1117,9 @@ function Floor() {
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.code === 'Space') { e.preventDefault(); live.current.space = true; if (canvasRef.current && !press.current) canvasRef.current.style.cursor = 'grab'; return; }
+      /* the floors: PgUp and PgDn go to the one above and the one under, O shows them all at once */
+      if (e.key === 'PageUp' || e.key === 'PageDown') { e.preventDefault(); stepFloors(e.key === 'PageUp' ? 1 : -1); return; }
+      if (e.code === 'KeyO' && several) { e.preventDefault(); setStackOpen(true); return; }
       /* N goes to the next ticket that waits for someone, Shift+N to the one before: the arrows only ever move the view */
       /* U puts the console away and brings it back, in any mode */
       if (e.code === 'KeyU') { e.preventDefault(); flipHud(); return; }
@@ -1052,7 +1147,7 @@ function Floor() {
     const onBlur = () => { live.current.space = false; };
     window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKeyUp); window.addEventListener('blur', onBlur);
     return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', onBlur); };
-  }, [card, runCommand, fit, selection, transferOpen, deskForm, openItem, newItemAt, openTicket, openMachine, exitLog, archived, archivedItem, building, floorOpen, limitsOpen, flipHud, onGroup, copy, paste, selTicket, selMachine, stepWaiting, talkOpen]);
+  }, [card, runCommand, fit, selection, transferOpen, deskForm, openItem, newItemAt, openTicket, openMachine, exitLog, archived, archivedItem, building, floorOpen, limitsOpen, flipHud, onGroup, copy, paste, selTicket, selMachine, stepWaiting, talkOpen, stackOpen, floorEdit, stepFloors, several]);
 
   /* another skin chosen while the page is open, or its decor switched: the floor is painted with it from the next frame */
   const skinShown = useRef(skinKey);
@@ -1083,7 +1178,9 @@ function Floor() {
           }} />}
           <FactoryTicketTip ref={tipRef} />
           <FactoryLampTip ref={lampTipRef} />
-          {!building && needs.length + unset.length > 0 && <FactoryNeeds needs={needs} unset={unset} selected={selTicket?.ticketId ?? selMachine?.id ?? null} onPick={pickNeed} onOpen={setOpenTicket} onPickMachine={(id) => (selMachine?.id === id ? setOpenMachine(id) : showMachine(id))} />}
+          {several && floorHere && !stackOpen && <FactoryFloorPlate floor={floorHere} count={floorsNow.length} low={halted || !!snapshot?.notice || !!snapshot?.github} onOpen={() => { if (live.current.selection) { keepPath.current = true; setSelection(null); } setTool('select'); setPath(['floors']); }} />}
+          {stackOpen && <FactoryStack floors={floorsNow} layout={layout} onGo={goToFloor} onEdit={(id) => { setStackOpen(false); setFloorEdit(id); }} onClose={() => setStackOpen(false)} />}
+          {!building && needs.length + unset.length > 0 && <FactoryNeeds needs={needs} unset={unset} shownFloor={floorId} selected={selTicket?.ticketId ?? selMachine?.id ?? null} onPick={pickNeed} onOpen={setOpenTicket} onPickMachine={(id) => (selMachine?.id === id ? setOpenMachine(id) : showMachine(id))} />}
           {peekFor.current && selTicket?.item && <FactoryItemPeek key={peekFor.current} hudHidden={hudHidden} itemId={peekFor.current} onOpen={() => setOpenItem(peekFor.current)} onClose={() => setPeekOpen(false)} />}
           {peekFor.current && !selTicket?.item && <FactoryPeek key={peekFor.current} hudHidden={hudHidden} ticketId={peekFor.current} onOpen={() => setOpenTicket(peekFor.current)} onClose={() => setPeekOpen(false)} onPopOut={(executionId, title) => setRunLog({ executionId, title })} />}
           {runLog && <FloatingExecutionPanel key={runLog.executionId} executionId={runLog.executionId} title={runLog.title} onClose={() => setRunLog(null)} />}
@@ -1125,6 +1222,8 @@ function Floor() {
       <FactoryConsole view={view} snapshot={snapshot} layout={layout} selection={selection} onSelect={setSelection} menu={card.menu} trail={trail} onRun={runCommand} groups={groups} onGroup={onGroup} miniRef={miniRef} lens={lens} onLens={setLens} onFit={fit} show={show} onShow={flipShow} hidden={hudHidden} building={building}
         tab={snapshot && <FiltersTab finder={finder} found={found} total={snapshot.tickets.length} open={filtersOpen} onToggle={() => setFiltersOpen((o) => !o)} tabRef={filters.refs.setReference} tabProps={filters.getReferenceProps()} />}
         strip={<ConsoleStrip halted={halted} onHalt={(on) => void store.halt(on)} hidden={hudHidden} onHide={flipHud} />}
+        far={far}
+        rail={several ? <FactoryFloorRail floors={floorsNow} lit={leadsAway(selMachine) ? selMachine.toFloor : null} onGo={goToFloor} onEdit={setFloorEdit} onStack={() => setStackOpen((o) => !o)} onNew={() => void newFloor()} /> : null}
         title={building ? 'Build' : 'Factory floor'}
         hint={toolHint ?? (building ? 'Pick a machine to place, or double-click one to set it up. Drag on empty floor to select several, Shift adds to the selection; then drag one of them to move them all. Space+drag, the arrow keys or the edges of the page move the view.' : 'Click to select, drag a ticket to move it, double-click a ticket or a machine to open it, drag on the floor to select several tickets, Shift adds to the selection. Space+drag, the arrow keys or the edges of the page move the view. Tab lists the tickets, hovering one shows what it is, / finds one.')} />
       {/* a ticket opened from a machine's window covers it: closing the ticket brings the window back */}
@@ -1135,6 +1234,7 @@ function Floor() {
       {archivedItem && <FactoryArchivedItemPopup itemId={archivedItem} onClose={() => setArchivedItem(null)} />}
       {floorOpen && <FactoryFloorPopup onClose={() => setFloorOpen(false)} onGoTo={showMachine} />}
       {limitsOpen && <FactoryLimitsPopup onClose={() => setLimitsOpen(false)} />}
+      {floorEdit && floorsNow.some((f) => f.id === floorEdit) && <FactoryFloorEdit floor={floorsNow.find((f) => f.id === floorEdit)!} floors={floorsNow} onClose={() => setFloorEdit(null)} />}
       {openTicket && <FactoryWorkbench ticketId={openTicket} needs={needs} tickets={snapshot?.tickets ?? []} onNavigate={openOn} onClose={closeTicket} />}
       {talkOpen && <FactoryTalk ticket={talkTicket} others={talkOthers} onClose={() => setTalkOpen(false)} onOpenTicket={(id) => { setTalkOpen(false); setOpenTicket(id); }}
         style={hudHidden ? { left: '50%', bottom: 44, width: 'min(640px, calc(100% - 32px))', transform: 'translateX(-50%)', position: 'fixed' } : { left: '50%', bottom: HUD.mid + 30, width: `min(640px, calc(100% - ${HUD.left + HUD.right + 32}px))`, transform: 'translateX(-50%)', position: 'fixed' }} />}

@@ -9,6 +9,9 @@ const ctx = (over: Partial<MenuContext> = {}): MenuContext => ({ building: false
 const labels = (m: Menu) => m.slots.map((c) => c?.label ?? null);
 const at = (m: Menu, i: number) => m.slots[i]?.label ?? null;
 
+/** A factory of three floors, seen from the middle one: a name that fits a tile, and one that does not. */
+const SEVERAL: NonNullable<MenuContext['floors']> = { count: 3, up: true, down: true, others: [{ id: 'default', label: 'Product', name: 'Product' }, { id: 'f-2', label: 'Floor 3', name: 'Release management' }] };
+
 /** Every menu a person can reach: out of build mode, in it, and with each kind of thing selected. */
 const everyMenu = (): [string, Menu][] => {
   const tools: Tool[] = ['select', 'belt', 'fastbelt', 'agent', 'zone', 'erase', 'paste'];
@@ -31,6 +34,9 @@ const everyMenu = (): [string, Menu][] => {
     ['fast belt, building', factoryMenu(ctx({ building: true, machine: { kind: 'belt', waiting: false, popup: false }, speed: 'down' }))],
   ];
   for (const tool of tools) out.push([`build with ${tool}`, factoryMenu(ctx({ building: true, tool }))]);
+  out.push(['floor of several', factoryMenu(ctx({ floors: SEVERAL }))]);
+  out.push(['ticket, several floors', factoryMenu(ctx({ floors: SEVERAL, ticket: { phase: 'zone', released: false, favorite: false, outcomes: [] } }))]);
+  out.push(['item, several floors', factoryMenu(ctx({ floors: SEVERAL, ticket: { phase: 'zone', released: false, favorite: null, outcomes: [], item: { url: null } } }))]);
   return out;
 };
 
@@ -50,7 +56,8 @@ describe('the command card', () => {
   it('is three levels deep at most: the floor, build, and what build opens', () => {
     for (const [name, m] of everyMenu()) expect([name, depth(m) + (name.startsWith('build') || name.includes('building') ? 1 : 0) <= 3]).toEqual([name, true]);
     expect(depth(factoryMenu(ctx({ building: true })))).toBe(2);
-    expect(depth(factoryMenu(ctx()))).toBe(1);
+    /* the floor opens one menu: Floor (and a ticket, in a factory of several floors, Send to) */
+    expect(depth(factoryMenu(ctx()))).toBe(2);
   });
 
   it('the commands that never move are where they are in every menu: Undo, Redo, Next and the last slot', () => {
@@ -70,7 +77,7 @@ describe('the command card', () => {
 
   it('with nothing selected: what the floor offers on the first row, and Build where Done will be', () => {
     const c = ctx(), root = factoryMenu(c);
-    expect(rows(root)).toEqual([['Intake', 'Tickets', 'Stats', 'Limits', 'New ticket'], [null, 'Archived', 'Exits', null, null], [null, null, null, 'Next', 'Build']]);
+    expect(rows(root)).toEqual([['Intake', 'Tickets', 'Stats', 'Limits', 'New ticket'], [null, 'Archived', 'Exits', null, 'Floor'], [null, null, null, 'Next', 'Build']]);
     expect(byKey(root, 'Tab')).toMatchObject({ id: 'tickets', label: 'Tickets' });
     /* under Stats: what left by every exit */
     root.slots[7]!.run!(); expect(c.act.exits).toHaveBeenCalled();
@@ -127,7 +134,7 @@ describe('the command card', () => {
 
   it('build sorts what can be placed into Move, Station, Place and Inbound', () => {
     const build = factoryMenu(ctx({ building: true }));
-    expect(rows(build)).toEqual([['Move', 'Station', 'Place', 'Inbound', null], ['Plan', 'Export', 'Import', null, null], [null, 'Undo', 'Redo', 'Erase', 'Done']]);
+    expect(rows(build)).toEqual([['Move', 'Station', 'Place', 'Inbound', null], ['Plan', 'Export', 'Import', null, 'Floor'], [null, 'Undo', 'Redo', 'Erase', 'Done']]);
     /* what goes on a line of belts is in Move: the Set gantry is there, next to the toll */
     expect(rows(menuAt(build, ['move']).menu)).toEqual([['Belt', 'Arm', 'Bridge', 'Teleporter', 'Set'], ['Fast belt', 'Fast arm', 'Toll', null, 'Face →'], [null, 'Undo', 'Redo', null, 'Previous']]);
     expect(rows(menuAt(build, ['station']).menu).slice(0, 2)).toEqual([['Agent', 'Skill', 'Panel', 'Script', 'Gate'], ['Qualify', 'Dispatch', null, null, null]]);
@@ -302,5 +309,53 @@ describe('several tickets selected together', () => {
   it('fit the grid like every other menu, and give way to build mode', () => {
     expect(problems(factoryMenu(ctx({ group })))).toEqual([]);
     expect(factoryMenu(ctx({ group, building: true })).title).toBe('Build');
+  });
+});
+
+describe('the floors of the factory', () => {
+  it('Floor is at the same place in and out of build mode, and opens the same five commands', () => {
+    for (const building of [false, true]) {
+      const root = factoryMenu(ctx({ building, floors: SEVERAL }));
+      expect(at(root, 9)).toBe('Floor');
+      expect(rows(menuAt(root, ['floors']).menu)).toEqual([['Floors', 'Go up', 'Go down', 'New floor', null], ['Edit', null, null, null, null], [null, null, null, null, 'Previous']]);
+      expect(menuAt(root, ['floors']).titles).toEqual([building ? 'Build' : 'Factory', 'Floor']);
+    }
+  });
+
+  it('each command does what it says; the way back leaves the menu', () => {
+    const c = ctx({ floors: SEVERAL }), floor = menuAt(factoryMenu(c), ['floors']).menu;
+    for (const [slot, name] of [[0, 'floorsView'], [1, 'floorUp'], [2, 'floorDown'], [3, 'newFloor'], [5, 'editFloor'], [BACK_SLOT, 'back']] as const) {
+      floor.slots[slot]!.run!();
+      expect(c.act[name]).toHaveBeenCalledTimes(1);
+    }
+    expect(floor.slots[FIT_SLOT]).toBeNull();
+  });
+
+  it('with one floor there is nowhere to go, but a floor can be added and this one named', () => {
+    const floor = menuAt(factoryMenu(ctx()), ['floors']).menu;
+    expect([0, 1, 2, 3, 5].map((i) => !!floor.slots[i]!.disabled)).toEqual([true, true, true, false, false]);
+    /* at the top floor there is none above; at the ground floor, none under */
+    const top = menuAt(factoryMenu(ctx({ floors: { ...SEVERAL, up: false } })), ['floors']).menu;
+    expect([top.slots[1]!.disabled, top.slots[1]!.title, top.slots[2]!.disabled]).toEqual([true, 'This is the top floor', false]);
+  });
+
+  it('a ticket or an item is sent to another floor from its own menu, in a factory that has several', () => {
+    const one = factoryMenu(ctx({ ticket: { phase: 'zone', released: false, favorite: false, outcomes: [] } }));
+    expect(at(one, 10)).toBeNull();
+    const c = ctx({ floors: SEVERAL, ticket: { phase: 'zone', released: false, favorite: false, outcomes: [] } }), root = factoryMenu(c);
+    expect(at(root, 10)).toBe('Send to');
+    const send = menuAt(root, ['send']).menu;
+    /* a name too long for a tile gives way to the floor's number; the title says it whole */
+    expect(rows(send)[0]).toEqual(['Product', 'Floor 3', null, null, null]);
+    expect(send.slots[1]!.title).toContain('Release management');
+    send.slots[1]!.run!();
+    expect(c.act.sendTo).toHaveBeenCalledWith('f-2');
+    const item = factoryMenu(ctx({ floors: SEVERAL, ticket: { phase: 'zone', released: false, favorite: null, outcomes: [], item: { url: null } } }));
+    expect(at(item, 10)).toBe('Send to');
+    /* twelve floors fit: the F key, Next and the way back keep their places */
+    const many = factoryMenu(ctx({ floors: { ...SEVERAL, others: Array.from({ length: 20 }, (_, i) => ({ id: `f-${i}`, label: `Floor ${i + 2}`, name: `Floor ${i + 2}` })) }, ticket: { phase: 'zone', released: false, favorite: false, outcomes: [] } }));
+    const all = menuAt(many, ['send']).menu;
+    expect(all.slots.filter((s) => s && s.id.startsWith('to-'))).toHaveLength(12);
+    expect([all.slots[FIT_SLOT], all.slots[NEXT_SLOT]?.id ?? null, all.slots[BACK_SLOT]!.label]).toEqual([null, null, 'Previous']);
   });
 });

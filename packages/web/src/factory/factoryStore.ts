@@ -1,14 +1,34 @@
 import { create } from 'zustand';
 import { useTicketStore } from '../stores/ticketStore';
 import { toast } from '../lib/toast';
-import { factoryApi, type PullResult } from './factoryApi';
-import type { FactoryLayout, FactoryPatch, FactorySettings, FactorySnapshot, FactoryStats, Target } from './types';
+import { FactoryApiError, factoryApi, setApiFloor, type PullResult } from './factoryApi';
+import type { FactoryFloorInfo, FactoryFloorSummary, FactoryLayout, FactoryPatch, FactorySettings, FactorySnapshot, FactoryStats, Target } from './types';
 
 interface FactoryState {
   /** False on a storage driver without Factory tables, or before the first status call. */
   supported: boolean;
   enabled: boolean;
   snapshot: FactorySnapshot | null;
+  /**
+   * The floor shown: a factory has one floor or several, and the page shows one at a time. Null until the first read
+   * (the server then answers with the home floor, or with the floor this browser showed last).
+   */
+  floorId: string | null;
+  /** Every floor of the factory, from the ground up: what the rail, the stack and the Floor menu list. */
+  floors: FactoryFloorSummary[];
+  /** Each floor as last read or patched, by id: what the page knows of the floors it does not show (the one shown is `snapshot`). */
+  floorStates: Record<string, FactorySnapshot>;
+  /** Read every floor again; not more often than every few seconds unless `force`. */
+  loadFloors: (force?: boolean) => Promise<void>;
+  /** Show another floor: what is held of it at once, then as the server has it. Undo starts afresh there. */
+  goToFloor: (id: string) => Promise<void>;
+  /** A new floor on top of the others; null when the server refused (it said why). */
+  createFloor: (name?: string) => Promise<FactoryFloorInfo | null>;
+  updateFloor: (id: string, patch: { name?: string; color?: string | null; position?: number }) => Promise<boolean>;
+  /** Remove a floor: how many tickets and items went to the home floor's Inbound, or null when refused. */
+  removeFloor: (id: string) => Promise<number | null>;
+  /** Send a ticket or an item to another floor's Inbound, by hand; false when the server refused (it said why). */
+  sendToFloor: (ticketId: string, floorId: string) => Promise<boolean>;
   /** When the snapshot arrived, on the page's own clock (`performance.now()`): what moves keeps moving from there. */
   receivedAt: number;
   /** The layout being edited: ahead of the server between a local edit and its save. */
@@ -97,11 +117,45 @@ let reading: Promise<void> | null = null;
 let committed: FactoryLayout | null = null;
 let past: FactoryLayout[] = [];
 let future: FactoryLayout[] = [];
+/** When every floor was last read, and the read owed once that is long enough ago: other floors are read every few seconds at most. */
+const FLOORS_EVERY_MS = 3000;
+let floorsAt = -Infinity;
+let floorsDue: ReturnType<typeof setTimeout> | null = null;
+/** The floor this browser showed last: a reload comes back to it. */
+const FLOOR_KEY = 'fleex.factory.floor';
+const lastFloor = (): string | null => { try { return localStorage.getItem(FLOOR_KEY); } catch { return null; } };
+const keepFloor = (id: string | null): void => { try { if (id) localStorage.setItem(FLOOR_KEY, id); else localStorage.removeItem(FLOOR_KEY); } catch { /* private mode */ } };
 /** Test hook: forget the history. */
-export function resetFactoryHistory(): void { feed = null; reading = null; lastPolled = ''; lastPolledAt = 0; committed = null; past = []; future = []; pendingLayoutSaves = 0; saving = Promise.resolve(); }
+export function resetFactoryHistory(): void {
+  feed = null; reading = null; lastPolled = ''; lastPolledAt = 0; committed = null; past = []; future = []; pendingLayoutSaves = 0; saving = Promise.resolve();
+  floorsAt = -Infinity; if (floorsDue) clearTimeout(floorsDue); floorsDue = null; setApiFloor(null); keepFloor(null);
+}
+
+/** A floor with a patch of its live feed applied: whole tickets replaced, added or taken off, the rest as the patch says. */
+export function patched(s: FactorySnapshot, p: FactoryPatch): FactorySnapshot {
+  const changed = new Map(p.tickets.map((t) => [t.ticketId, t])), gone = new Set(p.removed);
+  const tickets = s.tickets.filter((t) => !gone.has(t.ticketId)).map((t) => { const c = changed.get(t.ticketId); if (c) changed.delete(t.ticketId); return c ?? t; });
+  tickets.push(...changed.values());
+  return {
+    ...s, tickets, arms: p.arms, armSwing: p.armSwing, beltSpeed: p.beltSpeed, fastBelt: p.fastBelt,
+    runsLastHour: p.runsLastHour, running: p.running, serverTime: p.serverTime, epoch: p.epoch, seq: p.seq,
+    ...(p.floor ? { floor: p.floor } : {}), ...(p.notice !== undefined ? { notice: p.notice } : {}), ...(p.github !== undefined ? { github: p.github } : {}), ...(p.intakes ? { intakes: p.intakes } : {}), ...(p.schedulers ? { schedulers: p.schedulers } : {}), ...(p.webhooks ? { webhooks: p.webhooks } : {}), ...(p.githubIntakes ? { githubIntakes: p.githubIntakes } : {}),
+  };
+}
+/** Every ticket and item the factory holds, over all its floors: the one shown as it is now, the others as last known. */
+function managedOf(shown: FactorySnapshot | null, others: Record<string, FactorySnapshot>): Set<string> {
+  const out = new Set<string>();
+  for (const s of Object.values(others)) if (s.floor.id !== shown?.floor.id) for (const t of s.tickets) out.add(t.ticketId);
+  if (shown) for (const t of shown.tickets) out.add(t.ticketId);
+  return out;
+}
 
 export const useFactoryStore = create<FactoryState>((set, get) => {
   const apply = (snapshot: FactorySnapshot) => {
+    /* an answer about another floor (an action on a ticket of a floor that is not shown): not this page's floor to draw */
+    const shown = get().floorId;
+    if (shown && snapshot.floor.id !== shown) { void get().loadFloors(); return; }
+    if (!shown) { setApiFloor(snapshot.floor.id); set({ floorId: snapshot.floor.id }); }
     if (feed && snapshot.epoch === feed.epoch && (snapshot.seq ?? 0) < feed.seq) return;
     if (snapshot.epoch !== undefined) feed = { epoch: snapshot.epoch, seq: snapshot.seq ?? 0 };
     take(snapshot);
@@ -112,7 +166,7 @@ export const useFactoryStore = create<FactoryState>((set, get) => {
     if (pendingLayoutSaves === 0) committed = snapshot.floor.layout;
     return {
     snapshot, receivedAt: performance.now(), layout: pendingLayoutSaves > 0 && s.layout ? s.layout : snapshot.floor.layout,
-    managed: new Set(snapshot.tickets.map((t) => t.ticketId)),
+    managed: managedOf(snapshot, s.floorStates),
     };
   });
   const send = async (layout: FactoryLayout) => {
@@ -127,6 +181,62 @@ export const useFactoryStore = create<FactoryState>((set, get) => {
   return {
     supported: false, enabled: false, snapshot: null, receivedAt: 0, layout: null, managed: new Set<string>(), stats: null, statsDays: 7,
     focus: null,
+    floorId: null, floors: [], floorStates: {},
+    loadFloors: async (force = false) => {
+      const now = performance.now(), wait = FLOORS_EVERY_MS - (now - floorsAt);
+      if (!force && wait > 0) {
+        /* too soon: read once that is long enough ago, so that what asked is not left with an old picture */
+        floorsDue ??= setTimeout(() => { floorsDue = null; void get().loadFloors(true); }, wait);
+        return;
+      }
+      floorsAt = now;
+      if (floorsDue) { clearTimeout(floorsDue); floorsDue = null; }
+      try {
+        const { floors, states } = await factoryApi.floors(), floorStates = Object.fromEntries(states.map((st) => [st.floor.id, st]));
+        set((s) => ({ floors, floorStates, managed: managedOf(s.snapshot, floorStates) }));
+        /* the floor shown was removed (from another page): back to the home floor */
+        const shown = get().floorId, home = floors.find((f) => f.home) ?? floors[0];
+        if (shown && home && !floors.some((f) => f.id === shown)) await get().goToFloor(home.id);
+      } catch { /* next time */ }
+    },
+    goToFloor: async (id) => {
+      if (id === get().floorId) return;
+      /* what was changed on the floor being left is saved first: its saves name the floor they are for as they are sent */
+      await saving;
+      /* asked twice while the saves were awaited: the first one went there */
+      if (id === get().floorId) return;
+      const s = get(), left = s.snapshot, held = s.floorStates[id];
+      setApiFloor(id); keepFloor(id);
+      feed = null; reading = null; lastPolled = ''; committed = null; past = []; future = []; pendingLayoutSaves = 0;
+      set({
+        floorId: id, undoable: 0, redoable: 0, stats: null,
+        floorStates: left ? { ...s.floorStates, [left.floor.id]: left } : s.floorStates,
+        ...(held ? {} : { snapshot: null, layout: null }),
+      });
+      if (held) apply(held);
+      await get().refresh();
+      void get().loadStats();
+    },
+    createFloor: async (name) => {
+      try { const r = await factoryApi.createFloor(name ? { name } : {}); set({ floors: r.floors }); await get().loadFloors(true); return r.floor; } catch { return null; }
+    },
+    updateFloor: async (id, patch) => {
+      try { const r = await factoryApi.updateFloor(id, patch); set({ floors: r.floors }); void get().refresh(); void get().loadFloors(true); return true; } catch { return false; }
+    },
+    removeFloor: async (id) => {
+      try {
+        const r = await factoryApi.removeFloor(id);
+        set({ floors: r.floors });
+        const home = r.floors.find((f) => f.home) ?? r.floors[0];
+        if (get().floorId === id && home) await get().goToFloor(home.id);
+        await get().loadFloors(true);
+        return r.moved;
+      } catch { return null; }
+    },
+    sendToFloor: async (ticketId, floorId) => {
+      /* the answer is the floor it went to: this one is read again, and the others with it */
+      try { await factoryApi.sendToFloor(ticketId, floorId); await Promise.all([get().refresh(), get().loadFloors(true)]); return true; } catch { return false; }
+    },
     requestFocus: (ticketId) => set({ focus: ticketId }),
     loadStats: async (days) => {
       const span = days ?? get().statsDays;
@@ -141,27 +251,41 @@ export const useFactoryStore = create<FactoryState>((set, get) => {
       try { set({ managed: new Set((await factoryApi.managed()).ticketIds) }); } catch { /* keep what we had */ }
     },
     /* one read at a time: a burst of patches after a gap asks for the floor once */
-    refresh: () => reading ??= (async () => {
-      try {
-        const snapshot = await factoryApi.state(), key = pollKey(snapshot), now = performance.now();
-        if (key === lastPolled && pendingLayoutSaves === 0 && now - lastPolledAt < SAME_SNAPSHOT_KEPT_MS && get().snapshot) return;
-        lastPolled = key; lastPolledAt = now;
-        apply(snapshot);
-      } catch { /* next poll */ } finally { reading = null; }
-    })(),
+    refresh: () => {
+      if (reading) return reading;
+      /* before the first read: the floor this browser showed last, when it still exists */
+      if (!get().floorId && !get().snapshot) setApiFloor(lastFloor());
+      let mine: Promise<void> | null = null;
+      mine = (async () => {
+        try {
+          const snapshot = await factoryApi.state(), key = pollKey(snapshot), now = performance.now();
+          /* the page went to another floor while this was read */
+          if (reading !== mine) return;
+          if (key === lastPolled && pendingLayoutSaves === 0 && now - lastPolledAt < SAME_SNAPSHOT_KEPT_MS && get().snapshot) return;
+          lastPolled = key; lastPolledAt = now;
+          apply(snapshot);
+        } catch (err) {
+          /* the floor asked for is gone (removed, or another workspace's): the home floor then */
+          if (err instanceof FactoryApiError && err.status === 404 && reading === mine) { setApiFloor(null); keepFloor(null); set({ floorId: null }); }
+        } finally { if (reading === mine) reading = null; }
+      })();
+      reading = mine;
+      return mine;
+    },
     applyPatch: (p) => {
-      const s = get().snapshot;
+      const s = get().snapshot, shown = get().floorId;
+      /* another floor's: kept up to date beside the one shown, for the rail, the stack and the list of what needs someone */
+      if (p.floorId && shown && p.floorId !== shown) {
+        const o = get().floorStates[p.floorId];
+        if (!o || o.epoch !== p.epoch || p.seq > (o.seq ?? 0) + 1) { void get().loadFloors(); return; }
+        if (p.seq <= (o.seq ?? 0)) return;
+        set((st) => { const floorStates = { ...st.floorStates, [p.floorId!]: patched(o, p) }; return { floorStates, managed: managedOf(st.snapshot, floorStates) }; });
+        return;
+      }
       if (!s || !feed || p.epoch !== feed.epoch || p.seq > feed.seq + 1) { void get().refresh(); return; }
       if (p.seq <= feed.seq) return;
       feed = { epoch: p.epoch, seq: p.seq };
-      const changed = new Map(p.tickets.map((t) => [t.ticketId, t])), gone = new Set(p.removed);
-      const tickets = s.tickets.filter((t) => !gone.has(t.ticketId)).map((t) => { const c = changed.get(t.ticketId); if (c) changed.delete(t.ticketId); return c ?? t; });
-      tickets.push(...changed.values());
-      take({
-        ...s, tickets, arms: p.arms, armSwing: p.armSwing, beltSpeed: p.beltSpeed, fastBelt: p.fastBelt,
-        runsLastHour: p.runsLastHour, running: p.running, serverTime: p.serverTime, epoch: p.epoch, seq: p.seq,
-        ...(p.floor ? { floor: p.floor } : {}), ...(p.notice !== undefined ? { notice: p.notice } : {}), ...(p.github !== undefined ? { github: p.github } : {}), ...(p.intakes ? { intakes: p.intakes } : {}), ...(p.schedulers ? { schedulers: p.schedulers } : {}), ...(p.webhooks ? { webhooks: p.webhooks } : {}), ...(p.githubIntakes ? { githubIntakes: p.githubIntakes } : {}),
-      });
+      take(patched(s, p));
     },
     previewLayout: (layout) => set({ layout }),
     beginEdit: () => { pendingLayoutSaves++; },

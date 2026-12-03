@@ -64,14 +64,16 @@ export function flatYard(p: FlatDecorPaint, hall: Rect, floor: Rect): void {
 }
 
 /** The walls round the hall, and what is on them: windows, a door, the sign over what is built, a clock. */
-export function flatWalls(p: FlatDecorPaint, hall: Rect, built: Rect | null, sign: string): void {
+export function flatWalls(p: FlatDecorPaint, hall: Rect, built: Rect | null, sign: string, tint?: string | null): void {
   const { ctx, pal } = p, neon = p.style === 'neon';
   const ox = hall.x - WT, oy = hall.y - WT, ow = hall.w + 2 * WT, oh = hall.h + 2 * WT;
-  const wall = neon ? '#0b0a16' : pal.light ? mix(pal.text, pal.floor, 0.3) : mix(pal.text3, pal.floor, 0.35);
+  const plain = neon ? '#0b0a16' : pal.light ? mix(pal.text, pal.floor, 0.3) : mix(pal.text3, pal.floor, 0.35);
+  /* a floor of a factory that has several carries its colour on its walls: enough to tell it, not enough to shout */
+  const wall = tint && !neon ? mix(tint, plain, 0.45) : plain;
   ctx.fillStyle = wall;
   ctx.beginPath(); ctx.rect(ox, oy, ow, WT); ctx.rect(ox, hall.y + hall.h, ow, WT); ctx.rect(ox, hall.y, WT, hall.h); ctx.rect(hall.x + hall.w, hall.y, WT, hall.h); ctx.fill();
   if (neon) {
-    ctx.strokeStyle = TUBE.wall; ctx.lineWidth = 0.05;
+    ctx.strokeStyle = tint ?? TUBE.wall; ctx.lineWidth = 0.05;
     ctx.strokeRect(ox + 0.03, oy + 0.03, ow - 0.06, oh - 0.06); ctx.strokeRect(hall.x - 0.03, hall.y - 0.03, hall.w + 0.06, hall.h + 0.06);
   }
   const things = wallThings(hall, built);

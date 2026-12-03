@@ -1,6 +1,6 @@
 import { scriptSummary } from './script';
 import { opText } from './setOps';
-import { arrivalOf, portName } from './teleport';
+import { arrivalOf, destinationName, type FarPorts } from './teleport';
 import { useRef } from 'react';
 import { Button } from '../components/ui/Button';
 import { tintClasses, type TintHue } from '../lib/tints';
@@ -54,7 +54,7 @@ function machineIcon(m: MachineSpec): string {
   if (m.kind === 'station') return m.exec === 'human_gate' ? 'gate' : m.exec;
   return m.kind === 'zone' && m.inbound ? 'inbound' : m.kind;
 }
-function machineSub(m: MachineSpec, view: FactoryView, boardName: (id: string) => string): string {
+function machineSub(m: MachineSpec, view: FactoryView, boardName: (id: string) => string, far?: FarPorts | null): string {
   if (m.kind === 'belt' && m.toll) return `Toll · ${[...(m.set ?? []).map((o) => opText(o, boardName)), m.toll.when.length ? `rejects when ${m.toll.when.map((c) => longCondition(c, boardName)).join(', or ')}` : 'rejects nothing yet'].join(', ')}`;
   if (m.kind === 'belt' && m.set !== undefined) return `Set gantry · ${m.set.length ? m.set.map((o) => opText(o, boardName)).join(', ') : 'nothing set yet'}`;
   if (m.kind === 'belt') { const d = view.leadsTo(m); return `${m.fast ? 'Fast belt, twice as fast' : 'Belt'} · ${d ? `leads to ${d.name ?? d.kind}` : 'leads nowhere'}`; }
@@ -69,8 +69,8 @@ function machineSub(m: MachineSpec, view: FactoryView, boardName: (id: string) =
   if (m.kind === 'webhook') return `Webhook · tickets come in at /hooks/factory/${m.identifier}${m.off ? '; paused' : ''}`;
   if (m.kind === 'teleporter') {
     if (m.role === 'arrival') return 'Arrival · receives from its departures only, one ticket at a time; an arm takes it out';
-    const to = arrivalOf(m, (id) => view.machine(id));
-    return `Departure · ${to ? `sends its ticket to ${portName(to)}` : 'no destination: it keeps what it is given'}`;
+    const to = arrivalOf(m, (id) => view.machine(id), far);
+    return `Departure · ${to ? `sends its ticket to ${destinationName(m, to, far)}` : 'no destination: it keeps what it is given'}`;
   }
   if (m.kind === 'bridge') { const f = bridgeFlow((px, py) => view.at(px, py), m); return `Bridge · over ${flowLabel(f.over)}, under ${flowLabel(f.under)}`; }
   if (m.kind === 'area') return `Area · ${m.w} × ${m.h} tiles: drag its sides or corners to resize it, its name to move it`;
@@ -155,7 +155,7 @@ function Tile({ c, slotKey, onRun }: { c: Command; slotKey: string; onRun: (c: C
   );
 }
 
-export function FactoryConsole({ view, snapshot, layout, selection, onSelect, menu, trail, onRun, title, hint, groups, onGroup, miniRef, lens, onLens, onFit, show, onShow, hidden = false, tab, strip, building = false }: {
+export function FactoryConsole({ view, snapshot, layout, selection, onSelect, menu, trail, onRun, title, hint, groups, onGroup, miniRef, lens, onLens, onFit, show, onShow, hidden = false, tab, strip, rail, far, building = false }: {
   view: FactoryView | null; snapshot: FactorySnapshot | null; layout: FactoryLayout | null; selection: Selection; onSelect: (s: Selection) => void;
   /** The menu shown in the command card, the menus that lead to it, and what running one of its commands does. */
   menu: Menu; trail: string[]; onRun: (c: Command) => void;
@@ -167,6 +167,10 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
   hidden?: boolean;
   /** What stands on the minimap's top edge (the Filters tab), and over the command card (the stop, the switch that hides the console). */
   tab?: React.ReactNode; strip?: React.ReactNode;
+  /** The floors of the factory, piled beside the minimap (`FactoryFloorRail`); nothing for a factory of one floor. */
+  rail?: React.ReactNode;
+  /** What the other floors have to do with this one's teleporters: a departure that leads to one of them says so. */
+  far?: FarPorts | null;
   /** Build mode: with nothing selected, the portrait is the work site and not the factory. */
   building?: boolean;
 }) {
@@ -217,7 +221,9 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
     <div className="relative flex-shrink-0" style={{ height: HUD.mid }} aria-label="Factory console">
       <Side side="left">
         {/* one instrument: a screen, the four toggles as tabs on its top edge, the layers as a column on its right edge, the zoom in its corner */}
-        <div className="flex h-full flex-col">
+        <div className="flex h-full gap-1.5">
+        {rail}
+        <div className="flex h-full min-w-0 flex-1 flex-col">
           <div className="flex h-[22px] flex-none items-center gap-2" style={{ paddingRight: HUD.cut - 6 }}>
             <span className="h-1.5 w-1.5 flex-none rounded-full bg-[var(--theme-success)]" aria-hidden="true" /><Clock />
             <span className="ml-auto text-[10px] text-[var(--theme-text-faint)]">local time</span>
@@ -270,6 +276,7 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
             </div>
           </div>
         </div>
+        </div>
       </Side>
 
       {/* in the notch: the saved selections at their ten places */}
@@ -307,7 +314,7 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
             ) : machine && view ? (
               <>
                 <div className="flex-none truncate text-sm font-semibold text-[var(--theme-text-primary)]">{machine.name || (machine.kind === 'label' ? machine.text : machineKind(machine))}</div>
-                <div className="truncate text-xs text-[var(--theme-text-secondary)]">{machineSub(machine, view, (id) => boards.find((b) => b.id === id)?.name ?? 'a board')}</div>
+                <div className="truncate text-xs text-[var(--theme-text-secondary)]">{machineSub(machine, view, (id) => boards.find((b) => b.id === id)?.name ?? 'a board', far)}</div>
                 {(machine.kind === 'station' || machine.kind === 'zone') && (
                   <div className="flex flex-wrap gap-x-3" aria-label="Settings">
                     {machine.kind === 'station' && RUNS.includes(machine.exec) && <Stat label="switch" value={machine.off ? 'stopped' : 'running'} tone={machine.off ? 'danger' : 'success'} />}

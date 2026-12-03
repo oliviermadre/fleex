@@ -74,7 +74,7 @@ export interface BridgeSpec extends MachineBase { kind: 'bridge' }
  * A jump across the floor, on one tile. A departure takes one ticket and sends it to the arrival it is set to (`to`,
  * that arrival's id); an arrival holds one ticket, takes nothing from the floor, and an arm takes the ticket out.
  */
-export interface TeleporterSpec extends MachineBase { kind: 'teleporter'; role: 'departure' | 'arrival'; to?: string; /** One of `PALETTE`; without one, see `portColor`. */ color?: string }
+export interface TeleporterSpec extends MachineBase { kind: 'teleporter'; role: 'departure' | 'arrival'; to?: string; /** The floor its arrival stands on, when it is not this one. */ toFloor?: string; /** One of `PALETTE`; without one, see `portColor`. */ color?: string }
 /**
  * Where a ticket is born on the floor: the creation form opens on it, and the ticket it creates is handed over right
  * there. Nothing on the floor puts a ticket into a desk; an arm takes what it holds out at once. `defaults` prefill the form.
@@ -212,7 +212,16 @@ export interface FactorySettings {
   maxRunsPerHour: number; maxConcurrentRuns: number; /** The emergency stop is on: nothing moves, nothing runs. */ halted?: boolean;
   /** The saved selections (Shift+1…9, Shift+0), slot by slot: kept with the floor so a reload does not lose them. */
   groups?: Selection[];
+  /** The floor's colour (`#rrggbb`) and its place among the others, 1 for the ground floor. */
+  color?: string;
+  position?: number;
 }
+
+/** A floor of the factory as the rail, the stack and the Floor menu list it, from the ground up. */
+export interface FactoryFloorInfo { id: string; name: string; color: string; position: number; home: boolean }
+export interface FactoryFloorSummary extends FactoryFloorInfo { machines: number; tickets: number; items: number; running: number; needs: number }
+/** The colours a floor can be given: the same hues as an area's, so that the two never have to be told apart by colour alone. */
+export const FLOOR_COLORS: readonly string[] = ['#60a5fa', '#f59e0b', '#34d399', '#f472b6', '#a78bfa', '#f87171', '#22d3ee', '#a3e635'];
 
 export type TicketPhase = 'loose' | 'belt' | 'arm' | 'wait' | 'running' | 'review' | 'question' | 'failed' | 'aside' | 'out' | 'zone' | 'port';
 /** The three ways a ticket is set aside in its station: the agent asked, the run failed, or a human took it. It waits there to be put back. */
@@ -286,6 +295,8 @@ export interface FactorySnapshot {
  * under the same `epoch`, or a patch was missed and the floor is read again.
  */
 export interface FactoryPatch {
+  /** The floor it is about: a factory has several, each with its own feed. Absent from a server that knows one floor. */
+  floorId?: string;
   epoch: string;
   seq: number;
   tickets: FactoryTicket[];

@@ -14,6 +14,7 @@ let server: FactoryLayout;
 let slow: Promise<void> | undefined;
 
 vi.mock('./factoryApi', () => ({
+  setApiFloor: () => {}, FactoryApiError: class extends Error {},
   factoryApi: {
     state: async () => snap(server),
     setLayout: async (layout: FactoryLayout) => {

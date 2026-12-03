@@ -10,6 +10,7 @@ import type { LensLayer } from './lens';
 import { inRect, machineParts } from './machineArt';
 import { FloorScene, isBox, type Scene } from './scene';
 import { CHEVRON_PACE, FleexSkin } from './skins/fleex';
+import type { FarPorts } from './teleport';
 import { LAYERS, order, paintPieces, type Piece, type Skin, type Surface } from './skins/skin';
 import type { ArmSpec, FactoryLayout, FactoryTicket, IntakeState, SchedulerState, MachineSpec, StationSpec, WebhookState, GithubIntakeView } from './types';
 
@@ -87,6 +88,10 @@ export interface ViewState {
   exitDays?: number;
   /** Stations that are not set up (no persona, skill or panel, a script with nothing to run): outlined, with a "!". */
   unset?: ReadonlySet<string> | null;
+  /** What the other floors of the factory have to do with this one's teleporters (see `teleport.ts`). */
+  far?: FarPorts | null;
+  /** The colour of this floor, when the factory has several: the walls of the decor carry it. */
+  floorColor?: string | null;
 }
 /** What is under the pointer: a ticket, a machine, or the light of a machine (its switch). */
 export type Hit = { ticketId: string } | { machineId: string } | { lamp: string } | null;
@@ -104,6 +109,8 @@ export const FLOOR_MARGIN = 8;
 export const FLOOR_MIN_W = 300, FLOOR_MIN_H = 150;
 /** The smallest area the view frames around what is built, so that a lone Inbound is not seen from too close. */
 const FRAME_MIN_W = 40, FRAME_MIN_H = 24;
+/** The room kept round what is built when the view frames a floor that has walls: the hall, its walls and its sign. */
+export const FRAME_HALL = 6;
 /**
  * The floor: what is built plus the margin, never smaller than a starting floor. Given the shape of the view
  * (`aspect`, its width over its height), it is widened or heightened to that shape, so that seen whole it fills the
@@ -245,10 +252,13 @@ export class FactoryView {
   }
   /** Is the zoom resting where its skin lets it (always, for a skin without steps)? */
   get resting(): boolean { return !this.skin.steps || (this.glideTo == null && this.stepsHere().some((s) => Math.abs(s - this.cam.z) < 1e-6)); }
-  /** Frame what is built (at least a starting area round it: a lone Inbound fills it), or the whole floor when it is being edited. */
-  fit(layout: FactoryLayout, whole: boolean): void {
+  /**
+   * Frame what is built (at least a starting area round it: a lone Inbound fills it), or the whole floor when it is
+   * being edited. `room`: the tiles kept round what is built, more when walls stand there (`FRAME_HALL`).
+   */
+  fit(layout: FactoryLayout, whole: boolean, room = 1.5): void {
     this.resize();
-    const f = whole ? this.floorOf(layout) : around(layout, FRAME_MIN_W, FRAME_MIN_H), pad = whole || layout.machines.length <= 1 ? 0 : FLOOR_MARGIN - 1.5;
+    const f = whole ? this.floorOf(layout) : around(layout, FRAME_MIN_W, FRAME_MIN_H), pad = whole || layout.machines.length <= 1 ? 0 : FLOOR_MARGIN - Math.min(FLOOR_MARGIN, room);
     const x0 = f.x + pad, y0 = f.y + pad, x1 = f.x + f.w - pad, y1 = f.y + f.h - pad;
     const bw = x1 - x0, bh = y1 - y0;
     this.cam.z = clamp(Math.min(this.w / bw, this.h / bh), Z_MIN, 60);

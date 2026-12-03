@@ -17,7 +17,8 @@ const BAR: Record<Need['kind'], string> = {
 /**
  * The tickets that wait for someone, top-left over the floor, the way a party's frames sit over a game: what each
  * ticket is, where it stands and what it waits for, and for how long. Nothing else is listed here. A click selects
- * the ticket and shows its thread beside its machine; a second one opens it.
+ * the ticket and shows its thread beside its machine; a second one opens it. In a factory of several floors the list
+ * is the whole factory's: each card says which floor its ticket is on, and a click on one of another floor goes there.
  */
 /** A station that cannot run yet, and what it lacks ("no persona"). */
 export interface Unset { id: string; name: string; gap: string }
@@ -28,8 +29,10 @@ export interface Unset { id: string; name: string; gap: string }
  * those frames. Measured on a real floor with eight cards, that alone was half of what the page's process spent
  * (12 % of a core against 5 %), for a frosted look that hardly showed.
  */
-export function FactoryNeeds({ needs, unset = [], selected, onPick, onOpen, onPickMachine }: {
+export function FactoryNeeds({ needs, unset = [], selected, shownFloor, onPick, onOpen, onPickMachine }: {
   needs: Need[]; unset?: Unset[]; selected: string | null; onPick: (ticketId: string) => void; onOpen: (ticketId: string) => void;
+  /** The floor the page shows, in a factory of several: a need of another floor is named with its floor, and a click goes there. */
+  shownFloor?: string | null;
   /** A station that is not set up: select it, and open it on a second click. */
   onPickMachine?: (machineId: string) => void;
 }) {
@@ -45,7 +48,7 @@ export function FactoryNeeds({ needs, unset = [], selected, onPick, onOpen, onPi
           const t = n.ticket, info = t.info, on = selected === t.ticketId;
           return (
             <button
-              key={t.ticketId} type="button" onClick={() => onPick(t.ticketId)} onDoubleClick={() => onOpen(t.ticketId)}
+              key={t.ticketId} type="button" onClick={() => onPick(t.ticketId)} onDoubleClick={() => { if (!n.floor || n.floor.id === shownFloor) onOpen(t.ticketId); }}
               className={cn('relative grid grid-cols-[30px_minmax(0,1fr)] items-center gap-x-2 overflow-hidden rounded-lg border px-2 pb-[7px] pt-1.5 text-left',
                 'bg-[color-mix(in_srgb,var(--theme-bg-base)_94%,transparent)]', on ? 'border-[var(--theme-text-primary)]' : 'border-[var(--theme-border)] hover:border-[var(--theme-border-input)]')}>
               <span className="row-span-2"><TicketToken info={info ? { ...info, favorite: false } : null} size={26} /></span>
@@ -55,6 +58,9 @@ export function FactoryNeeds({ needs, unset = [], selected, onPick, onOpen, onPi
                 <ComplexityBadge complexity={complexityOf(info)} />
               </span>
               <span className="flex min-w-0 items-center gap-1 whitespace-nowrap text-[11px] text-[var(--theme-text-secondary)]">
+                {/* in a factory of several floors: the floor it is on, named when it is not the one shown */}
+                {n.floor && <span className="flex-none rounded px-1 font-mono text-[9.5px] font-bold leading-[14px] text-[var(--theme-bg-base)]" style={{ background: n.floor.color }} title={`Floor ${n.floor.n} · ${n.floor.name}`}>{n.floor.n}</span>}
+                {n.floor && n.floor.id !== shownFloor && <span className="max-w-[72px] flex-none truncate text-[var(--theme-text-primary)]">{n.floor.name} ›</span>}
                 <span className="truncate">{n.where}</span><span className={INK[n.kind]}>· {NEED_LABEL[n.kind]}</span>
                 <span className="ml-auto font-mono text-[10.5px] text-[var(--theme-text-muted)]">{span(n.waitMs)}</span>
               </span>
