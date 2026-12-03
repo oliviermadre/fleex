@@ -1,0 +1,909 @@
+<title>Factory multi-floor</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+  /* Layout: the app's own screen running live on the left, the seven questions as switches on its right (each one changes the screen at once), then the recommendations argued, what the code already has, and what is left open. A bar at the bottom keeps the picks. */
+  :root {
+    --bg: #f2f4f3; --surface: #ffffff; --ink: #15191a; --muted: #586264; --line: #d7dddc; --accent: #0f766e; --accent-soft: #d5f0ec; --on-accent: #ffffff; --warn: #a16207;
+    --display: 'Space Grotesk', 'Inter', system-ui, sans-serif; --body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg: #0c0e0e; --surface: #151818; --ink: #f0f3f2; --muted: #98a3a2; --line: #293030; --accent: #2dd4bf; --accent-soft: #10332f; --on-accent: #04211e; --warn: #facc15; color-scheme: dark } }
+  :root[data-theme="dark"] { --bg: #0c0e0e; --surface: #151818; --ink: #f0f3f2; --muted: #98a3a2; --line: #293030; --accent: #2dd4bf; --accent-soft: #10332f; --on-accent: #04211e; --warn: #facc15; color-scheme: dark }
+
+  body { background: var(--bg); color: var(--ink); font-family: var(--body); line-height: 1.5; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 28px 110px; }
+  .page { max-width: 1560px; margin-inline: auto; display: flex; flex-direction: column; gap: 44px; }
+  h1 { font-family: var(--display); font-size: 1.9rem; font-weight: 600; letter-spacing: -0.01em; margin: 0; text-wrap: balance; }
+  h2 { font-family: var(--display); font-size: 1.3rem; font-weight: 600; margin: 0; text-wrap: balance; }
+  h3 { font-family: var(--display); font-size: 1rem; font-weight: 600; margin: 0; }
+  p { margin: 0; }
+  [hidden] { display: none !important; }
+  header.top { display: flex; flex-direction: column; gap: 10px; }
+  .lede { color: var(--muted); max-width: 74ch; }
+  .lede b, .brief b { color: var(--ink); font-weight: 600; }
+  section { display: flex; flex-direction: column; gap: 16px; }
+  .brief { color: var(--muted); max-width: 78ch; font-size: 0.93rem; }
+  code { font-family: var(--mono); font-size: 0.84em; background: var(--accent-soft); border-radius: 4px; padding: 1px 5px; }
+  kbd { font-family: var(--mono); font-size: 0.78em; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; background: var(--surface); white-space: nowrap; }
+  button { font: inherit; cursor: pointer; }
+  button:focus-visible, input:focus-visible, select:focus-visible, .screen:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* ---------- the bench: screen + switches ---------- */
+  .bench { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
+  .screen-scroll { overflow-x: auto; min-width: 0; border-radius: 12px; }
+  .keys { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.8rem; color: var(--muted); margin-top: 10px; }
+  .knobs { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .knobs-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .knobs-head button { font-size: 0.78rem; font-weight: 500; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; }
+  .knobs-head button:hover { border-color: var(--muted); }
+  .q { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .q h3 { font-size: 0.9rem; display: flex; gap: 8px; align-items: baseline; }
+  .q h3 i { font-style: normal; font-family: var(--mono); font-size: 0.74rem; color: var(--accent); }
+  .q .opts { display: flex; flex-direction: column; gap: 4px; }
+  .q .opts button { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 6px; text-align: left; font-size: 0.83rem; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; }
+  .q .opts button:hover { border-color: var(--muted); }
+  .q .opts button b { font-family: var(--mono); font-size: 0.76rem; color: var(--accent); }
+  .q .opts button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .q .opts button[aria-pressed="true"] b { color: var(--on-accent); }
+  .reco { font-size: 0.62rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 1px 7px; white-space: nowrap; }
+  .q .opts button[aria-pressed="true"] .reco { background: color-mix(in srgb, var(--on-accent) 18%, transparent); color: var(--on-accent); }
+  .q .note { font-size: 0.8rem; color: var(--muted); min-height: 3.6em; }
+  .lastnote { display: none; font-size: 0.86rem; color: var(--muted); border-left: 3px solid var(--accent); padding-left: 10px; max-width: 90ch; }
+  @media (max-width: 1420px) { .bench { grid-template-columns: minmax(0, 1fr); } .knobs { order: -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); } .knobs-head, .lastnote { grid-column: 1 / -1; } .q .note { display: none; } .lastnote { display: block; } }
+
+  /* ---------- the app's own screen: one dark look, whatever the page's theme ---------- */
+  .screen { --s-bg: #18181b; --s-panel: #1c1c20; --s-panel2: #232328; --s-line: #34343b; --s-ink: #fafafa; --s-sub: #c4c4cc; --s-mute: #8b8b96; --s-warn: #f59e0b; --s-bad: #ef4444; --s-ok: #22c55e; --s-new: #2dd4bf;
+    position: relative; min-width: 940px; height: 720px; background: var(--s-bg); color: var(--s-ink); border: 1px solid #2a2a30; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; font-size: 12px; line-height: 1.35; color-scheme: dark; user-select: none; }
+  .tbar { flex: none; height: 28px; display: flex; align-items: center; gap: 7px; padding: 0 12px; background: #101013; border-bottom: 1px solid #26262c; color: var(--s-mute); font-size: 11.5px; }
+  .tbar i { width: 10px; height: 10px; border-radius: 50%; background: #3f3f46; }
+  .tbar b { color: var(--s-ink); font-weight: 600; margin-left: 8px; } .tbar b span { color: #a78bfa; }
+  .tbar .sp { margin-left: auto; font-family: var(--mono); font-size: 10.5px; }
+  .stage { position: relative; flex: 1 1 auto; min-height: 0; display: flex; }
+  .nav { flex: none; width: 40px; background: #121215; border-right: 1px solid #26262c; display: flex; flex-direction: column; align-items: center; gap: 12px; padding-top: 14px; }
+  .nav i { width: 18px; height: 18px; border-radius: 5px; background: #2a2a31; } .nav i.on { background: #a78bfa; }
+  .view { position: relative; flex: 1 1 auto; min-width: 0; overflow: hidden; }
+  .view canvas#cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: default; touch-action: none; }
+
+  .needs { position: absolute; left: 10px; top: 10px; width: 244px; max-height: calc(100% - 215px); display: flex; flex-direction: column; gap: 4px; overflow: hidden; pointer-events: none; z-index: 3; }
+  .needs h4, .grp { margin: 0; font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--s-sub); display: flex; align-items: center; gap: 8px; padding-left: 3px; text-shadow: 0 1px 2px var(--s-bg); }
+  .needs h4 span { font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--s-mute); }
+  .needs h4 kbd, .screen kbd { font-family: var(--mono); font-size: 9.5px; border: 1px solid #45454d; border-radius: 4px; padding: 0 4px; background: #101013; color: var(--s-sub); }
+  .grp { margin-top: 3px; color: var(--s-mute); }
+  .need { pointer-events: auto; position: relative; display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: center; gap: 0 8px; text-align: left; color: inherit; background: rgba(24, 24, 27, 0.94); border: 1px solid var(--s-line); border-radius: 8px; padding: 5px 8px 7px; overflow: hidden; }
+  .need:hover { border-color: #55555e; } .need.on { border-color: var(--s-ink); }
+  .need .tok { grid-row: span 2; }
+  .need b { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .need .w { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 10.5px; color: var(--s-sub); white-space: nowrap; }
+  .need .w .where { overflow: hidden; text-overflow: ellipsis; }
+  .need .w u { text-decoration: none; color: var(--s-warn); } .need.k-failed .w u { color: var(--s-bad); }
+  .need .w time { margin-left: auto; font-family: var(--mono); font-size: 10px; color: var(--s-mute); }
+  .need s { position: absolute; left: 0; bottom: 0; height: 2.5px; background: var(--s-warn); } .need.k-failed s { background: var(--s-bad); }
+  .need.dash { border-style: dashed; border-color: var(--s-warn); }
+  .need.dash .bang { grid-row: span 2; width: 20px; height: 20px; border-radius: 50%; background: var(--s-warn); color: #18181b; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+  .more { pointer-events: auto; font-size: 10.5px; color: var(--s-mute); padding: 2px 4px; text-shadow: 0 1px 2px var(--s-bg); background: none; border: 0; text-align: left; } .more:hover { color: var(--s-ink); }
+  .fchip { flex: none; display: inline-flex; align-items: center; gap: 4px; font-style: normal; font-family: var(--mono); font-size: 9.5px; font-weight: 700; color: var(--c, var(--s-sub)); border: 1px solid color-mix(in srgb, var(--c, #71717a) 55%, transparent); border-radius: 4px; padding: 0 4px; background: color-mix(in srgb, var(--c, #71717a) 12%, transparent); }
+  .tok { display: inline-block; width: 16px; height: 16px; background: var(--c, #60a5fa); border-radius: 4px; box-shadow: 0 0 0 1.5px #0b0b0d; justify-self: center; }
+  .tok.bug { border-radius: 50%; } .tok.chore { transform: rotate(45deg) scale(0.82); } .tok.spike { clip-path: polygon(50% 4%, 100% 96%, 0 96%); border-radius: 0; box-shadow: none; } .tok.mail { height: 12px; border-radius: 2px; }
+
+  .counters { position: absolute; right: 14px; top: 10px; display: flex; gap: 16px; font-family: var(--mono); font-size: 12px; font-weight: 700; z-index: 3; text-shadow: 0 1px 2px var(--s-bg); }
+  .counters span { display: flex; align-items: baseline; gap: 5px; } .counters small { font-weight: 500; font-size: 10px; color: var(--s-mute); } .counters .lab { font-family: var(--body); font-weight: 500; font-size: 10px; color: var(--s-mute); text-transform: uppercase; letter-spacing: 0.06em; } .counters .n { color: var(--s-warn); }
+
+  .banner { position: absolute; left: 50%; top: 15%; transform: translate(-50%, -50%); font-family: var(--display); font-weight: 600; font-size: 30px; letter-spacing: 0.04em; color: var(--c, #fafafa); opacity: 0; pointer-events: none; z-index: 2; text-shadow: 0 2px 16px #000; white-space: nowrap; }
+  .banner.go { animation: banner 1.1s ease-out; }
+  @keyframes banner { 0% { opacity: 0; transform: translate(-50%, -30%); } 18% { opacity: 0.95; transform: translate(-50%, -50%); } 70% { opacity: 0.9; } 100% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .banner.go { animation-duration: 0.01s; } }
+
+  .toasts { position: absolute; left: 280px; right: 310px; bottom: 186px; display: flex; flex-direction: column; align-items: center; gap: 2px; z-index: 4; pointer-events: none; }
+  .toast { pointer-events: auto; font-size: 12px; color: var(--s-ink); text-shadow: 0 1px 3px #000, 0 0 8px #000; display: flex; gap: 8px; align-items: center; max-width: 100%; }
+  .toast button { background: none; border: 0; color: var(--s-new); font-weight: 600; font-size: 12px; padding: 0; text-decoration: underline; }
+
+  .tabs { position: absolute; left: 0; right: 0; bottom: 154px; padding: 0 322px 0 222px; display: flex; gap: 3px; align-items: flex-end; z-index: 5; overflow: hidden; pointer-events: none; }
+  .tabs .fl { pointer-events: auto; }
+  .tabs .fl { flex: 0 0 auto; min-width: 0; border-radius: 7px 7px 0 0; border-bottom: 0; padding: 4px 8px; }
+  .tabs .fl span { max-width: 74px; }
+
+  .console { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: flex-end; z-index: 4; pointer-events: none; filter: drop-shadow(0 -6px 14px rgba(0, 0, 0, 0.55)); }
+  .console > * { pointer-events: auto; background: var(--s-panel); border-top: 2px solid #45454d; }
+  .mm { flex: none; height: 198px; display: flex; flex-direction: column; gap: 5px; padding: 7px 8px 8px; border-right: 1px solid var(--s-line); border-top-right-radius: 14px; }
+  .mm-top { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 11px; color: var(--s-sub); }
+  .mm-top .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--s-ok); }
+  .mm-top .tgl { margin-left: auto; display: flex; gap: 3px; } .mm-top .tgl i { width: 16px; height: 9px; border-radius: 3px 3px 0 0; background: #2f2f36; } .mm-top .tgl i.on { background: #facc15; }
+  .mm-body { flex: 1 1 auto; min-height: 0; display: flex; gap: 6px; }
+  .rail { width: 122px; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
+  .rail-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; scrollbar-width: thin; }
+  .fl { display: flex; align-items: center; gap: 5px; min-height: 17px; padding: 0 5px; color: var(--s-sub); background: #131316; border: 1px solid transparent; border-radius: 5px; font-size: 11px; text-align: left; position: relative; }
+  .fl:hover { border-color: #55555e; color: var(--s-ink); }
+  .fl.on { background: color-mix(in srgb, var(--c, #a1a1aa) 22%, #131316); border-color: var(--c, #a1a1aa); color: var(--s-ink); font-weight: 600; }
+  .fl.hint { border-color: var(--c, #a1a1aa); border-style: dashed; }
+  .fl.pulse { animation: pulse 0.9s ease-out; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 var(--c, #fff), inset 0 0 0 20px color-mix(in srgb, var(--c, #fff) 55%, transparent); } 100% { box-shadow: 0 0 0 7px transparent, inset 0 0 0 20px transparent; } }
+  .fl i { flex: none; width: 7px; height: 7px; border-radius: 2px; background: var(--c, #71717a); }
+  .fl em { flex: none; font-style: normal; font-family: var(--mono); font-size: 9.5px; color: var(--s-mute); width: 9px; }
+  .fl span { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fl small { flex: none; font-family: var(--mono); font-size: 9.5px; color: var(--s-mute); }
+  .fl strong { flex: none; font-family: var(--mono); font-size: 9.5px; font-weight: 700; color: #18181b; background: var(--s-warn); border-radius: 999px; min-width: 13px; text-align: center; padding: 0 3px; }
+  .fl strong.bad { background: var(--s-bad); color: #fff; }
+  .rail-foot { display: flex; gap: 2px; } .rail-foot button { flex: 1; height: 16px; font-size: 10.5px; color: var(--s-mute); background: transparent; border: 1px dashed #45454d; border-radius: 5px; padding: 0; } .rail-foot button:hover { color: var(--s-ink); border-color: var(--s-sub); }
+  .map { position: relative; width: 164px; border: 1px solid #45454d; border-radius: 4px; background: #101013; overflow: hidden; }
+  .map canvas { width: 100%; height: 100%; display: block; }
+  .map .lbl { position: absolute; left: 5px; top: 3px; font-family: var(--mono); font-size: 9.5px; font-weight: 700; color: var(--c, #fafafa); text-shadow: 0 1px 2px #000; }
+  .map .zoom { position: absolute; right: 3px; bottom: 3px; display: flex; gap: 2px; } .map .zoom button, .floorsbtn { height: 17px; min-width: 17px; font-size: 11px; line-height: 1; color: var(--s-sub); background: #232328; border: 1px solid #45454d; border-radius: 4px; padding: 0 4px; } .map .zoom button:hover, .floorsbtn:hover { color: var(--s-ink); border-color: var(--s-sub); }
+  .floorsbtn { position: absolute; left: 3px; bottom: 3px; display: flex; align-items: center; gap: 5px; font-size: 10px; }
+  .layers { width: 16px; display: flex; flex-direction: column; gap: 3px; } .layers i { flex: 1; border-radius: 3px; background: #2a2a31; } .layers i.on { background: #facc15; }
+  .mid { flex: 1 1 auto; min-width: 0; height: 132px; padding: 10px 14px; display: flex; flex-direction: column; gap: 4px; font-family: var(--mono); font-size: 11px; color: var(--s-sub); overflow: hidden; }
+  .mid h5 { margin: 0; font-size: 13px; font-weight: 700; color: var(--s-ink); display: flex; align-items: center; gap: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mid p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .mid .warn { color: var(--s-warn); } .mid .bad { color: var(--s-bad); } .mid .dim { color: var(--s-mute); }
+  .card { flex: none; width: 300px; height: 198px; padding: 6px 8px 8px; border-left: 1px solid var(--s-line); border-top-left-radius: 14px; display: flex; flex-direction: column; gap: 5px; }
+  .card h6 { margin: 0; text-align: center; font-family: var(--mono); font-size: 10px; letter-spacing: 0.16em; color: var(--s-sub); }
+  .grid5 { flex: 1; display: grid; grid-template-columns: repeat(5, 1fr); grid-template-rows: repeat(3, 1fr); gap: 4px; }
+  .cmd { position: relative; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 10px; line-height: 1.15; color: var(--s-ink); background: #2a2a31; border: 1px solid #3c3c44; border-radius: 6px; padding: 2px; }
+  .cmd:hover { border-color: var(--s-sub); } .cmd.void { background: transparent; border-style: dashed; border-color: #2c2c32; pointer-events: none; }
+  .cmd.asis { color: var(--s-mute); background: #202025; } .cmd.new { border-color: color-mix(in srgb, var(--s-new) 60%, transparent); }
+  .cmd.new::after { content: ""; position: absolute; right: 3px; top: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--s-new); }
+  .cmd.ok { border-color: var(--s-ok); color: #86efac; } .cmd.ko { border-color: var(--s-bad); color: #fca5a5; }
+  .cmd kbd { position: absolute; left: 3px; top: 2px; border: 0; background: none; padding: 0; font-size: 8.5px; color: var(--s-mute); }
+  .cmd i { width: 7px; height: 7px; border-radius: 2px; background: var(--c); margin-right: 4px; flex: none; }
+
+  .pop-back { position: absolute; inset: 0; background: rgba(8, 8, 10, 0.45); z-index: 6; display: flex; align-items: center; justify-content: center; }
+  .pop { width: 380px; max-width: calc(100% - 32px); background: rgba(31, 31, 35, 0.96); border: 1px solid #45454d; border-radius: 12px; display: flex; flex-direction: column; font-size: 12px; box-shadow: 0 20px 60px #000; }
+  .pop-bar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid #2f2f35; font-weight: 600; font-size: 13px; }
+  .pop-bar .kind { margin-left: auto; font-family: var(--mono); font-size: 10px; letter-spacing: 0.06em; color: var(--s-mute); }
+  .pop-bar button, .pop .row button, .pop-foot button { color: var(--s-ink); background: transparent; border: 1px solid #45454d; border-radius: 6px; padding: 4px 9px; font-size: 11.5px; }
+  .pop-bar button:hover, .pop .row button:hover, .pop-foot button:hover { border-color: var(--s-sub); }
+  .pop .row button[aria-pressed="true"] { background: var(--s-ink); border-color: var(--s-ink); color: #18181b; }
+  .pop button:disabled { opacity: 0.4; cursor: default; }
+  .pop-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 11px; }
+  .pop label, .pop .lab { display: flex; flex-direction: column; gap: 4px; font-size: 10.5px; font-weight: 500; color: var(--s-mute); }
+  .pop input { font: inherit; font-size: 13px; color: var(--s-ink); background: #131316; border: 1px solid #45454d; border-radius: 6px; padding: 6px 8px; min-width: 0; user-select: text; }
+  .pop .row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .pop .row .sw { width: 22px; height: 22px; border-radius: 6px; padding: 0; border: 2px solid transparent; background: var(--c); } .pop .row .sw[aria-pressed="true"] { border-color: #fff; background: var(--c); }
+  .pop .facts { font-family: var(--mono); font-size: 10.5px; color: var(--s-sub); }
+  .pop .danger { border: 1px solid color-mix(in srgb, var(--s-bad) 60%, transparent); border-radius: 8px; padding: 9px 10px; display: flex; flex-direction: column; gap: 7px; color: var(--s-sub); }
+  .pop .danger b { color: #fca5a5; } .pop .danger ul { margin: 0; padding-left: 16px; }
+  .pop-foot { display: flex; gap: 6px; padding: 10px 14px; border-top: 1px solid #2f2f35; } .pop-foot .del { margin-left: auto; border-color: color-mix(in srgb, var(--s-bad) 60%, transparent); color: #fca5a5; }
+
+  /* ---------- below the bench ---------- */
+  .cut { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 14px; }
+  .cut > div { border-left: 3px solid var(--accent); padding-left: 12px; font-size: 0.9rem; display: flex; flex-direction: column; gap: 4px; }
+  .cut > div p { color: var(--muted); }
+  .recos { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 14px; }
+  .r { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0; font-size: 0.89rem; }
+  .r h3 { display: flex; gap: 8px; align-items: baseline; } .r h3 i { font-style: normal; font-family: var(--mono); font-size: 0.76rem; color: var(--accent); }
+  .r .pick { font-weight: 600; } .r p.why, .r li { color: var(--muted); } .r p.why b, .r li b { color: var(--ink); font-weight: 600; }
+  .r ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+  .two { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 440px), 1fr)); gap: 14px; }
+  .two ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 0.89rem; color: var(--muted); } .two li b { color: var(--ink); font-weight: 600; }
+  .picks { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: color-mix(in srgb, var(--surface) 94%, transparent); border-top: 1px solid var(--line); padding-top: 10px; padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  .picks > div { max-width: 1560px; margin-inline: auto; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .picks output { flex: 1 1 280px; min-width: 0; font-family: var(--mono); font-size: 0.8rem; } .picks output b { color: var(--accent); }
+  .picks button { font-size: 0.86rem; font-weight: 500; color: var(--on-accent); background: var(--accent); border: 1px solid var(--accent); border-radius: 8px; padding: 6px 12px; }
+</style>
+
+<div class="page">
+  <header class="top">
+    <h1>Factory multi-floor : ranger les flux sans les perdre de vue</h1>
+    <p class="lede">Le besoin : une factory qui se charge entre product, dev, QA, release, routines, expérimentations et support TMA. L'écran ci-dessous est la Factory en wireframe, avec <b>sept floors qui tournent en même temps</b>. Chaque question du panneau change l'écran tout de suite : essaie les variantes, puis copie tes choix en bas de page.</p>
+    <p class="lede">Ma position en une phrase : <b>un floor est un atelier, pas un étage</b>. Rien n'est « au-dessus » de rien, donc pas de gaine ni d'ordre imposé : un rail pour passer de l'un à l'autre, le téléporteur existant pour qu'un ticket change de floor, et une seule liste « needs you » pour toute la factory.</p>
+  </header>
+
+  <section aria-labelledby="h-proto">
+    <h2 id="h-proto">Le proto</h2>
+    <div class="bench">
+      <div>
+        <div class="screen-scroll">
+          <div class="screen" id="screen" tabindex="0" aria-label="Factory, maquette interactive">
+            <div class="tbar"><i></i><i></i><i></i><b>⚡ fleex<span>.factory</span></b><span>workspace : default</span><span class="sp">⌘K command palette</span></div>
+            <div class="stage">
+              <div class="nav" aria-hidden="true"><i></i><i></i><i></i><i></i><i class="on"></i><i></i><i></i></div>
+              <div class="view" id="view">
+                <canvas id="cv"></canvas>
+                <div class="banner" id="banner"></div>
+                <div class="needs" id="needs" aria-label="Needs you"></div>
+                <div class="counters" id="counters"></div>
+                <div class="toasts" id="toasts"></div>
+                <div class="tabs" id="tabs" hidden></div>
+                <div class="console">
+                  <div class="mm">
+                    <div class="mm-top"><span class="dot"></span><span id="mmclock">10:44:43</span><span class="tgl" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></span></div>
+                    <div class="mm-body">
+                      <div class="rail" id="rail"></div>
+                      <div class="map"><canvas id="mini" width="328" height="270"></canvas><span class="lbl" id="maplbl"></span>
+                        <button class="floorsbtn" id="floorsbtn" data-act="stack" hidden></button>
+                        <span class="zoom"><button data-act="zoom" data-arg="-1" title="Zoom out">−</button><button data-act="zoom" data-arg="1" title="Zoom in">+</button><button data-act="fit" title="Fit (F)">⤢</button></span></div>
+                      <div class="layers" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i><i></i></div>
+                    </div>
+                  </div>
+                  <div class="mid" id="mid"></div>
+                  <div class="card"><h6 id="cardhead">FACTORY</h6><div class="grid5" id="card"></div></div>
+                </div>
+                <div class="pop-back" id="popback" hidden></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="keys"><span><kbd>PgUp</kbd> <kbd>PgDn</kbd> floor précédent / suivant</span><span><kbd>O</kbd> pile de plans</span><span><kbd>N</kbd> prochain ticket qui attend</span><span><kbd>F</kbd> cadrer</span><span>glisser pour déplacer la vue, clic sur un ticket ou une machine</span><span>double-clic sur un floor du rail : ses réglages</span></div>
+      </div>
+      <aside class="knobs" id="knobs" aria-label="Les questions"></aside>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-cut">
+    <h2 id="h-cut">Avant de trancher : où couper</h2>
+    <p class="brief">Un floor règle la surcharge parce qu'il <b>cache</b> ce qui ne te concerne pas à l'instant. C'est aussi son coût : une liaison entre deux floors, tu n'en vois jamais les deux bouts à la fois. D'où une règle simple pour découper ta factory.</p>
+    <div class="cut">
+      <div><b>Coupe là où peu de tickets traversent.</b><p>Routines, Lab et Support TMA vivent leur vie : ce sont des floors évidents. Ils n'envoient presque rien ailleurs.</p></div>
+      <div><b>Ce qui s'échange beaucoup reste ensemble.</b><p>Dev → QA → Release avec ses retours « ko » : un seul floor « Delivery » découpé en <i>areas</i> (elles existent déjà) se lit mieux que trois floors reliés par six téléporteurs.</p></div>
+      <div><b>Je partirais sur quatre ou cinq floors.</b><p>Product, Delivery, Support TMA, Routines, Lab. Le proto en montre sept pour éprouver le rail et les liaisons à ton échelle.</p></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-recos">
+    <h2 id="h-recos">Mes recommandations, question par question</h2>
+    <div class="recos">
+      <div class="r"><h3><i>1</i>Créer, modifier, supprimer, naviguer</h3>
+        <p class="pick">Un rail de floors dans le bloc de la minimap, et la pile de plans sur O.</p>
+        <ul>
+          <li><b>Naviguer.</b> Clic sur le rail, <kbd>PgUp</kbd> / <kbd>PgDn</kbd> (libres aujourd'hui ; les chiffres sont pris par les sélections sauvegardées). Pas d'onglets en haut : la Factory n'a plus de barre au-dessus du plancher.</li>
+          <li><b>Créer.</b> Le « + » du rail : vide (Inbound seul), copie d'un floor, ou import d'un fichier de floor (l'export existe déjà).</li>
+          <li><b>Migrer l'existant.</b> En build mode, « Move to floor… » sur une sélection de machines. C'est le geste qui vide ta factory actuelle ; couper / coller entre floors fait pareil à la main.</li>
+          <li><b>Modifier.</b> Le popup du floor : nom, couleur, position dans le rail.</li>
+          <li><b>Supprimer.</b> Demande où vont ses tickets (Inbound d'un autre floor, ou rendus à Fleex), archive le floor plutôt que de le détruire, et laisse les départs qui y menaient en « no destination », un état qui existe déjà.</li>
+        </ul></div>
+      <div class="r"><h3><i>2</i>Dimension commune</h3>
+        <p class="pick">Non. Chaque floor grandit seul, comme aujourd'hui.</p>
+        <p class="why">Le floor est « ce qui est construit, plus une marge ». Une emprise commune fait dicter la taille de tous par le plus chargé, et ajoute du vide à traverser sur Routines ou Lab. Elle ne sert qu'à une chose : aligner une gaine. Passe l'option B dans le proto et ouvre la pile de plans pour voir le vide.</p></div>
+      <div class="r"><h3><i>3</i>Ancrage commun (ascenseur à la même case)</h3>
+        <p class="pick">Non plus. Je garde l'idée du repère, pas celle de la gaine.</p>
+        <p class="why">Une gaine suppose qu'« au-dessus » veut dire quelque chose. Tes flux sont côte à côte : Support n'est pas au-dessus de Dev. Dans le proto, l'option B montre le prix : <b>un floor sur deux se lit de droite à gauche</b> pour rejoindre la gaine, la case est réservée même là où elle ne sert pas, et la déplacer la déplace partout.</p>
+        <p class="why">Le repère stable vient d'ailleurs : <b>la couleur du floor</b> sur chaque départ qui y mène et sur le rail, et une caméra mémorisée par floor.</p></div>
+      <div class="r"><h3><i>4</i>Comment un ticket change de floor</h3>
+        <p class="pick">Par le téléporteur actuel, dont la destination devient « floor › arrivée ».</p>
+        <ul>
+          <li><b>Aucune nouvelle machine.</b> Mêmes règles : un ticket à la fois, plusieurs départs vers une arrivée, « waits · arrival busy ». Un saut n'est toujours pas un run.</li>
+          <li><b>Plusieurs floors d'un coup : oui</b>, puisqu'il n'y a pas d'ordre. Support → Dev est direct.</li>
+          <li><b>Pourquoi pas l'ascenseur.</b> « Rien n'est routé d'avance » : une cabine qui dessert plusieurs floors doit savoir où le ticket descend. Soit chaque porte a sa destination, et c'est un téléporteur avec un temps de trajet et un goulot partagé ; soit le ticket porte sa destination, ce que la Factory refuse partout ailleurs.</li>
+          <li><b>Pourquoi pas l'escalier.</b> L'ordre des floors devient du câblage : réordonner le rail casse des liaisons.</li>
+          <li><b>À la main</b> reste possible en plus : « Send to » sur un ticket, qui atterrit dans l'Inbound du floor (il y en a déjà un par floor).</li>
+          <li><b>Le lire sur le plancher.</b> Un pad inter-floor a un double cadre à la couleur du floor d'en face, son nom dessous, et le rail pulse à cette couleur quand un ticket traverse.</li>
+        </ul></div>
+      <div class="r"><h3><i>5</i>Nommer un floor</h3>
+        <p class="pick">Un nom libre et une couleur. Le numéro n'est que sa position dans le rail.</p>
+        <p class="why">« Floor » est déjà le mot de l'app. Le numéro change quand on réordonne, donc il ne doit identifier rien : ni dans les textes (« Dev › Build », pas « F2 › Build »), ni en ligne de commande, où un identifiant stable tiré du nom suffit (<code>--floor dev</code>). La couleur vient des seize de la palette existante.</p></div>
+      <div class="r"><h3><i>6</i>Suivi, notifications, needs you</h3>
+        <p class="pick">Une seule liste pour toute la factory ; chaque carte dit son floor.</p>
+        <ul>
+          <li><b>N</b> va au prochain ticket qui attend, même sur un autre floor : c'est le seul cas où la vue change de floor sur une touche.</li>
+          <li><b>Le rail</b> porte un compteur par floor, rouge quand un run a échoué.</li>
+          <li><b>Les messages</b> d'un autre floor arrivent comme les autres, précédés de son nom, avec un lien pour y aller.</li>
+          <li><b>Tab, Exits, Stats, la recherche « / »</b> gagnent le choix « This floor · All floors ».</li>
+          <li><b>Hors de la Factory</b> (contexte du ticket dans Work, téléphone) : « Factory · Dev › Build ».</li>
+          <li><b>Les limites de runs et l'arrêt d'urgence</b> restent ceux de la factory entière : c'est un garde-fou de coût, pas un réglage d'atelier.</li>
+        </ul></div>
+      <div class="r"><h3><i>7</i>Quand le ticket sélectionné part ailleurs</h3>
+        <p class="pick">La vue reste où elle est ; un message propose « Follow ».</p>
+        <p class="why">Être emmené sur un autre floor sans l'avoir demandé fait perdre le fil de ce qu'on regardait. Sélectionne un ticket qui approche d'un départ et compare les deux options.</p></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-code">
+    <h2 id="h-code">Ce que le code a déjà, et ce qui manque</h2>
+    <div class="two">
+      <div><h3>Déjà là</h3><ul>
+        <li><b>Le schéma est multi-floor.</b> <code>factory_floors</code> a une ligne par floor ; <code>factory_tickets</code> et <code>factory_runs</code> portent <code>floor_id</code> ; chaque méthode du store prend un <code>floorId</code>.</li>
+        <li><b>Un Inbound par floor</b>, créé à la demande : le point de chute d'un ticket envoyé à la main existe.</li>
+        <li><b>Des floors archivés</b> : une refonte de layout garde l'ancien sous <code>default@v…</code>. Supprimer en archivant suit la même voie.</li>
+        <li><b>L'export / import d'un floor</b>, avec les téléporteurs qui restent appairés.</li>
+        <li><b>Les états du téléporteur</b> (« no destination », « waits · arrival busy ») couvrent déjà les cas d'une liaison cassée.</li>
+      </ul></div>
+      <div><h3>À construire</h3><ul>
+        <li><b>L'engine ne tient qu'un floor</b> (<code>DEFAULT_FLOOR_ID</code>) et le snapshot n'en expose qu'un : c'est le gros du travail côté serveur.</li>
+        <li><b>La destination d'un départ</b> est l'id d'une arrivée « du floor » : elle doit pouvoir désigner une arrivée d'un autre floor.</li>
+        <li><b><code>needsOf</code></b> lit les tickets et machines d'un floor : il faut la version factory, et le nom du floor dans « where ».</li>
+        <li><b>Les limites et l'arrêt d'urgence</b> sont dans les réglages du floor : à remonter d'un niveau si on les veut globaux.</li>
+        <li><b>La page</b> lit un floor toutes les 600 ms : il lui faut en plus un résumé léger des autres (tickets, needs) pour le rail.</li>
+      </ul></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-open">
+    <h2 id="h-open">Ce que j'ai supposé, et ce qui reste ouvert</h2>
+    <div class="two">
+      <div><h3>Supposé</h3><ul>
+        <li>Tous les floors tournent en permanence, qu'on les regarde ou non.</li>
+        <li>Un ticket est sur un seul floor à la fois.</li>
+        <li>Les sélections sauvegardées (Shift + chiffre) retiennent leur floor et y ramènent.</li>
+        <li>Dans la démo, les gates et les questions se règlent seules après une trentaine de secondes, pour que le plancher continue de bouger.</li>
+      </ul></div>
+      <div><h3>Ouvert</h3><ul>
+        <li><b>Un interrupteur par floor ?</b> Mettre « Lab » en pause sans arrêter le reste serait utile ; l'arrêt d'urgence resterait global.</li>
+        <li><b>Des limites par floor en plus des globales ?</b> Par exemple plafonner Lab à 5 runs par heure.</li>
+        <li><b>Les intakes d'une même source sur plusieurs floors</b> : ils sont servis dans un ordre, qui devient un ordre entre floors.</li>
+        <li><b>Le téléphone</b> : la liste Tickets groupée par floor, et un sélecteur de floor sur la carte.</li>
+        <li><b>Le décor</b> : l'enseigne du hall peut porter le nom du floor, ce qui règle « où suis-je » sans rien ajouter.</li>
+      </ul></div>
+    </div>
+  </section>
+</div>
+
+<div class="picks"><div><output id="picks" aria-live="polite"></output><button id="copy">Copier mes choix</button></div></div>
+
+<script>
+(() => {
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const rnd = (a, b) => a + Math.random() * (b - a), pick = (a) => a[Math.floor(Math.random() * a.length)];
+const SANS = "Inter, system-ui, sans-serif", MONO = "'JetBrains Mono', ui-monospace, monospace";
+const EXEC = { agent: { c: '#a78bfa', w: 'AGENT' }, skill: { c: '#38bdf8', w: 'SKILL' }, panel: { c: '#fb923c', w: 'PANEL' }, script: { c: '#a3e635', w: 'SCRIPT' }, gate: { c: '#facc15', w: 'GATE' } };
+const TYPES = { feat: '#60a5fa', bug: '#f87171', chore: '#4ade80', spike: '#facc15', mail: '#fb923c' };
+const SWATCH = ['#f472b6', '#a78bfa', '#22d3ee', '#4ade80', '#fb923c', '#facc15', '#94a3b8', '#60a5fa', '#2dd4bf', '#fb7185'];
+const SRC = { desk: { c: '#22c55e', w: 'NEW TICKET' }, intake: { c: '#fb923c', w: 'INTAKE · GMAIL' }, sched: { c: '#facc15', w: 'SCHEDULER' } };
+
+// ---------- the questions ----------
+const RECO = { nav: 'A', dim: 'A', anchor: 'A', transit: 'A', name: 'C', needs: 'A', follow: 'A' };
+const opt = { ...RECO };
+const QS = [
+  { key: 'nav', short: 'Nav', title: 'Naviguer entre les floors', opts: [
+    ['A', 'Rail dans le bloc minimap', 'Les floors s\'empilent à gauche de la carte : un seul instrument dit où on est et ce qui attend ailleurs. Le « + » en crée un, un double-clic ouvre ses réglages.'],
+    ['B', 'Onglets sur la console', 'Comme les feuilles d\'un tableur. Lisible jusqu\'à cinq ou six floors, puis ça déborde ; et ils prennent la place des sélections sauvegardées, dans l\'encoche.'],
+    ['C', 'Pile de plans seule', 'Rien de permanent : on ouvre la pile (O) pour changer de floor. Sobre, mais on ne voit plus ce qui attend ailleurs sans l\'ouvrir.']] },
+  { key: 'dim', short: 'Dimension', title: 'Une dimension commune ?', opts: [
+    ['A', 'Libre, chaque floor grandit seul', 'Comme aujourd\'hui : un floor, c\'est ce qui est construit plus une marge. Routines et Lab restent petits. Ouvre la pile (O) pour comparer les tailles.'],
+    ['B', 'Emprise commune', 'Tous les floors prennent le cadre du plus grand. Regarde Routines ou Lab : du vide à traverser, et le floor le plus chargé dicte la taille de tous.']] },
+  { key: 'anchor', short: 'Ancrage', title: 'Un ancrage commun ?', opts: [
+    ['A', 'Aucun : départs et arrivées libres', 'Chaque floor se lit de gauche à droite, avec ses entrées et sorties où ça l\'arrange. La caméra est mémorisée par floor.'],
+    ['B', 'Gaine commune, même case partout', 'Deux gaines aux mêmes coordonnées sur tous les floors. Les lignes se plient vers elles : Dev et Release se lisent de droite à gauche, et la case est réservée même là où elle ne sert pas. (Reconstruit les floors.)']] },
+  { key: 'transit', short: 'Passage', title: 'Comment un ticket change de floor', opts: [
+    ['A', 'Téléporteur, étendu aux floors', 'Le départ existant, dont la destination devient « floor › arrivée ». Saut direct, quel que soit l\'écart. Sélectionne un pad : le floor d\'en face s\'allume sur le rail, et Follow y va.'],
+    ['B', 'Ascenseur', 'Une cabine, un ticket à la fois, un temps de trajet par floor. Avec la gaine commune (question 3, B), tous les flux partagent la même cabine : la file se forme devant les portes.'],
+    ['C', 'Escalier', 'Vers le floor voisin seulement. Support → Dev est cassé (trois floors d\'écart) et sa ligne se bloque. Réordonne les floors dans leurs réglages : tu câbles ou tu casses.'],
+    ['D', 'À la main seulement', 'Les floors sont étanches. Les tickets attendent devant la sortie que tu les envoies, et la liste « needs you » se remplit : tu deviens l\'ascenseur.']] },
+  { key: 'name', short: 'Nom', title: 'Nommer un floor', opts: [
+    ['A', 'Un numéro', '« F2 › Build » : court, mais il faut retenir ce qu\'est F2, et le numéro change si on réordonne.'],
+    ['B', 'Un nom libre', '« Dev › Build » : se lit sans légende. Sans couleur ni position, le rail est une liste de mots.'],
+    ['C', 'Nom, couleur, numéro de position', 'Le nom identifie, la couleur se retrouve sur les départs qui y mènent, le numéro n\'est qu\'une position dans le rail.']] },
+  { key: 'needs', short: 'Needs', title: 'Needs you en multi-floor', opts: [
+    ['A', 'Une liste pour toute la factory', 'Ce qui t\'attend ne dépend pas du floor affiché. Chaque carte dit son floor ; un clic ou N y va.'],
+    ['B', 'Par floor', 'La liste ne montre que le floor affiché. Les autres n\'ont que leur compteur sur le rail : plus calme, mais on peut oublier un floor.'],
+    ['C', 'Globale, groupée par floor', 'Tout est là, rangé par floor : on perd l\'ordre « le plus ancien d\'abord » qui fait la valeur de la liste.']] },
+  { key: 'follow', short: 'Suivi', title: 'Le ticket sélectionné change de floor', opts: [
+    ['A', 'Rester, proposer « Follow »', 'La vue ne bouge pas. Un message dit où il est parti, avec un lien pour le suivre.'],
+    ['B', 'Suivre automatiquement', 'La vue saute sur le floor d\'arrivée avec le ticket. Agréable pour en suivre un, déroutant quand on surveillait autre chose.']] },
+];
+
+// ---------- the floors, as lines of machines ----------
+const XW = 2, XE = 31, ROW = 5;
+let defs = [
+  { id: 'product', name: 'Product', color: '#f472b6', lines: [{ items: [
+    { k: 'desk', name: 'New idea', every: 9, types: ['feat', 'feat', 'spike'], titles: ['Itinerary sharing by link', 'Quote PDF v2', 'Multi-currency totals', 'Supplier rate import', 'Traveller room list', 'Agency onboarding checklist'] },
+    { k: 'st', exec: 'agent', name: 'Qualify', sub: 'analyst' },
+    { k: 'st', exec: 'agent', name: 'Spec', sub: 'product-owner', branch: { out: 'unsure', p: 0.2, item: { k: 'zone', name: 'To clarify', needsYou: true } } },
+    { k: 'gate', name: 'Go / No-go' }, { k: 'out', to: 'dev' }] }] },
+  { id: 'dev', name: 'Dev', color: '#a78bfa', flip: true, lines: [{ items: [
+    { k: 'in' }, { k: 'st', exec: 'agent', name: 'Build', sub: 'builder' },
+    { k: 'st', exec: 'script', name: 'Tests', sub: 'default "test"', branch: { out: 'ko', p: 0.22, item: { k: 'zone', name: 'Rework' } } },
+    { k: 'st', exec: 'skill', name: 'Review', sub: 'pr-review' }, { k: 'out', to: 'qa' }] }] },
+  { id: 'qa', name: 'QA', color: '#22d3ee', lines: [{ items: [
+    { k: 'in' }, { k: 'st', exec: 'agent', name: 'QA plan', sub: 'qa-engineer' }, { k: 'st', exec: 'panel', name: 'Exploratory', sub: 'testers' },
+    { k: 'gate', name: 'QA sign-off', branch: { out: 'reject', p: 0.2, item: { k: 'zone', name: 'Rejected' } } }, { k: 'out', to: 'release' }] }] },
+  { id: 'release', name: 'Release', color: '#4ade80', flip: true, lines: [{ items: [
+    { k: 'in' }, { k: 'st', exec: 'skill', name: 'Changelog', sub: 'release-notes' }, { k: 'gate', name: 'Ship?' },
+    { k: 'st', exec: 'script', name: 'Deploy', sub: '"deploy"' }, { k: 'exit', name: 'Shipped', count: 12 }] }] },
+  { id: 'support', name: 'Support TMA', color: '#fb923c', lines: [{ items: [
+    { k: 'intake', name: 'support@', every: 11, types: ['mail'], titles: ['Re: invoice total is wrong', 'Cannot export quote', 'Login loop on SSO', 'Missing supplier in search', 'PDF cut on page 2', 'Dates shift by one day'] },
+    { k: 'st', exec: 'agent', name: 'Triage', sub: 'support', branch: { out: 'noise', p: 0.3, item: { k: 'exit', name: 'Closed', count: 31 } } },
+    { k: 'st', exec: 'agent', name: 'Diagnose', sub: 'tma', branch: { out: 'known', p: 0.3, item: { k: 'zone', name: 'Reply by hand', needsYou: true } } },
+    { k: 'st', exec: 'skill', name: 'Bug brief', sub: 'bug-report' }, { k: 'out', to: 'dev' }] }] },
+  { id: 'routines', name: 'Routines', color: '#facc15', lines: [
+    { items: [{ k: 'sched', name: 'Every Monday', every: 16, types: ['chore'], titles: ['Weekly dependency bump', 'Weekly digest'] }, { k: 'st', exec: 'script', name: 'Dep bump', sub: '"bump"' }, { k: 'st', exec: 'agent', name: 'Digest', sub: 'writer' }, { k: 'exit', name: 'Done', count: 8 }] },
+    { items: [{ k: 'sched', name: 'Nightly', every: 19, types: ['chore'], titles: ['Stale PR sweep', 'Flaky test report'] }, { k: 'st', exec: 'skill', name: 'Stale PRs', sub: 'pr-sweep' }, { k: 'exit', name: 'Done', count: 23 }] }] },
+  { id: 'lab', name: 'Lab', color: '#94a3b8', lines: [{ items: [
+    { k: 'desk', name: 'Experiment', every: 15, types: ['spike'], titles: ['Try voice briefing', 'Panel on pricing copy', 'Spike: vector search', 'Auto-triage by embedding'] },
+    { k: 'st', exec: 'panel', name: 'Debate', sub: 'architects' }, { k: 'st', exec: 'agent', name: 'Prototype', sub: '', unset: true }, { k: 'zone', name: 'Parked' }] }] },
+];
+let M = {}, GRID = {}, FL = {}, CAB = {}, tickets = [], fx = [], pulses = {}, clock = 0, seq = 811, uid = 0, shipped = 16;
+const defOf = (id) => defs.find((d) => d.id === id), idx = (id) => defs.findIndex((d) => d.id === id);
+const anchored = () => opt.anchor === 'B';
+const wOf = (it) => (it.k === 'in' || it.k === 'out' ? 1 : it.k === 'st' || it.k === 'gate' || it.k === 'zone' ? 4 : 3);
+
+function add(f, m) {
+  m.id = f.id + ':' + f.n++; m.floor = f.id; M[m.id] = m; f.machines.push(m);
+  if (m.k !== 'resv' && m.k !== 'area') for (let x = m.x; x < m.x + m.w; x++) for (let y = m.y; y < m.y + m.h; y++) GRID[f.id][x + ',' + y] = m;
+  return m;
+}
+function big(f, it, x, y) {
+  if (it.k === 'st' || it.k === 'gate') return add(f, { k: 'st', exec: it.k === 'gate' ? 'gate' : it.exec, x, y, w: 4, h: 3, name: it.name, sub: it.sub || '', cap: it.k === 'gate' ? 3 : 2, unset: !!it.unset, branch: it.branch ? it.branch.out : null, bp: it.branch ? it.branch.p : 0 });
+  if (it.k === 'exit') return add(f, { k: 'exit', x, y, w: 3, h: 3, name: it.name, count: it.count || 0, flash: -9 });
+  if (it.k === 'zone') return add(f, { k: 'zone', x, y, w: 4, h: 3, name: it.name, needsYou: !!it.needsYou });
+  return add(f, { k: 'src', src: it.k, x, y, w: 3, h: 3, name: it.name, every: it.every || 10, next: rnd(0, it.every || 10), types: it.types, titles: it.titles });
+}
+function buildFloor(d) {
+  const f = (FL[d.id] = { id: d.id, machines: [], n: 0 }); GRID[d.id] = {};
+  const flip = anchored() && !!d.flip, L = XE - XW + 1, dx = flip ? -1 : 1;
+  const mapx = (u, w) => (flip ? XE - u - (w - 1) : XW + u);
+  d.lines.forEach((line, li) => {
+    const y = ROW + li * 11, items = line.items, last = items[items.length - 1];
+    let u = items[0].k === 'in' ? 0 : 2;
+    const gaps = Array(Math.max(0, items.length - 1)).fill(2);
+    if (last.k === 'out') { const need = items.slice(0, -1).reduce((s, it) => s + wOf(it) + 1, 0); let free = L - 1 - u - need; gaps.fill(Math.floor(free / gaps.length)); for (let i = 0; i < free % gaps.length; i++) gaps[i]++; }
+    items.forEach((it, i) => {
+      const w = wOf(it), x = mapx(u, w);
+      const m = it.k === 'in' ? add(f, { k: 'in', x, y, w: 1, h: 1 }) : it.k === 'out' ? add(f, { k: 'out', x, y, w: 1, h: 1, to: it.to, state: 'ok' }) : big(f, it, x, y - 1);
+      u += w;
+      if (i < items.length - 1) { add(f, { k: 'arm', x: mapx(u, 1), y, w: 1, h: 1, dx, dy: 0, from: m.id, filter: null, st: 'idle', sw: 0 }); u++; for (let g = 0; g < gaps[i]; g++) { add(f, { k: 'belt', x: mapx(u, 1), y, w: 1, h: 1, dx, dy: 0 }); u++; } }
+      if (it.branch) { const bx = x + 1; add(f, { k: 'arm', x: bx, y: y + 2, w: 1, h: 1, dx: 0, dy: 1, from: m.id, filter: it.branch.out, st: 'idle', sw: 0 }); add(f, { k: 'belt', x: bx, y: y + 3, w: 1, h: 1, dx: 0, dy: 1 }); big(f, it.branch.item, bx - 1, y + 4); }
+    });
+  });
+  if (anchored()) for (const x of [XW, XE]) if (!GRID[d.id][x + ',' + ROW]) add(f, { k: 'resv', x, y: ROW, w: 1, h: 1 });
+  const ms = f.machines; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const m of ms) { x0 = Math.min(x0, m.x); y0 = Math.min(y0, m.y); x1 = Math.max(x1, m.x + m.w); y1 = Math.max(y1, m.y + m.h); }
+  f.bounds = { x0: x0 - 2, y0: y0 - 3, x1: x1 + 2, y1: y1 + 2 };
+}
+function build() { M = {}; GRID = {}; FL = {}; CAB = {}; tickets = []; fx = []; for (const d of defs) buildFloor(d); }
+const union = () => { const b = { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 }; for (const d of defs) { const o = FL[d.id].bounds; b.x0 = Math.min(b.x0, o.x0); b.y0 = Math.min(b.y0, o.y0); b.x1 = Math.max(b.x1, o.x1); b.y1 = Math.max(b.y1, o.y1); } return b; };
+const boundsOf = (id) => (opt.dim === 'B' ? union() : FL[id].bounds);
+const at = (floor, x, y) => GRID[floor] && GRID[floor][x + ',' + y];
+const occ = (id) => tickets.filter((t) => t.at === id);
+const destOf = (o) => { const f = FL[o.to]; return f ? f.machines.find((m) => m.k === 'in') || null : null; };
+const outsTo = (inn) => Object.values(M).filter((m) => m.k === 'out' && m.to === inn.floor);
+
+// ---------- the simulation ----------
+const load = (m) => tickets.filter((t) => t.at === m.id && (t.phase === 'run' || t.phase === 'out' || t.phase === 'review' || t.phase === 'wait')).length;
+function accepts(m) {
+  if (!m) return false;
+  if (m.k === 'belt') return !tickets.some((t) => t.at === m.id);
+  if (m.k === 'st') return load(m) < m.cap;
+  if (m.k === 'zone' || m.k === 'exit') return true;
+  if (m.k === 'out') return occ(m.id).length < (opt.transit === 'D' ? 3 : 1);
+  return false;
+}
+function enter(m, t) {
+  t.at = m.id; t.since = clock; t.outcome = m.k === 'st' ? null : t.outcome;
+  if (m.k === 'belt') { t.phase = 'belt'; t.p = 0; }
+  else if (m.k === 'st') { if (m.unset) t.phase = 'wait'; else if (m.exec === 'gate') { t.phase = 'review'; t.due = clock + rnd(26, 44); } else { t.phase = 'run'; t.rem = t.len = rnd(3.5, 7); } }
+  else if (m.k === 'zone') { t.phase = 'zone'; t.due = clock + rnd(45, 70); }
+  else if (m.k === 'out') t.phase = 'port';
+  else if (m.k === 'exit') { m.count++; m.flash = clock; if (m.name === 'Shipped') shipped++; gone(t); }
+}
+function gone(t) { tickets = tickets.filter((o) => o !== t); if (sel && sel.type === 'ticket' && sel.id === t.id) sel = null; }
+function conclude(m, t) { t.phase = 'out'; t.since = clock; t.outcome = m.branch && Math.random() < m.bp ? m.branch : m.exec === 'gate' ? 'approve' : 'ok'; }
+function decide(t, outcome) { const m = M[t.at]; if (outcome === 'reject' && m.branch !== 'reject') { toast(`#${t.n} given back to Fleex`); gone(t); return; } t.phase = 'out'; t.since = clock; t.outcome = outcome; }
+function rerun(t) { t.phase = 'run'; t.since = clock; t.rem = t.len = rnd(3, 6); }
+function wants(a, t) { if (a.filter) return t.outcome === a.filter; return !Object.values(FL[a.floor].machines).some((s) => s.k === 'arm' && s.from === a.from && s.filter === t.outcome); }
+function arrive(t, o, inn) {
+  fx.push({ floor: o.floor, x: o.x + 0.5, y: o.y + 0.5, t0: clock, c: defOf(inn.floor).color }, { floor: inn.floor, x: inn.x + 0.5, y: inn.y + 0.5, t0: clock, c: defOf(inn.floor).color });
+  t.floor = inn.floor; t.at = inn.id; t.phase = 'port'; t.since = clock; pulses[inn.floor] = performance.now();
+  if (sel && sel.type === 'ticket' && sel.id === t.id && !warm) { if (opt.follow === 'B') { goFloor(inn.floor, { x: inn.x + 0.5, y: inn.y + 0.5 }); } else if (cur !== inn.floor) toast(`#${t.n} went to ${label(inn.floor)}`, 'Follow', () => { goFloor(inn.floor, { x: inn.x + 0.5, y: inn.y + 0.5 }); sel = { type: 'ticket', id: t.id }; }); }
+}
+function tick(dt) {
+  clock += dt;
+  for (const m of Object.values(M)) {
+    if (m.k === 'src') { m.next -= dt; if (m.next <= 0) { m.next = m.every * rnd(0.8, 1.3); if (occ(m.id).length < 2 && tickets.length < 64) tickets.push({ id: 't' + uid++, n: ++seq, title: pick(m.titles), type: pick(m.types), floor: m.floor, at: m.id, phase: 'out', outcome: 'ok', since: clock }); } }
+    else if (m.k === 'zone') { const ts = occ(m.id); for (const t of ts) if (clock > t.due || ts.length > 5) { gone(t); break; } }
+    else if (m.k === 'arm') {
+      const tgt = at(m.floor, m.x + m.dx, m.y + m.dy);
+      if (m.st === 'idle') { const src = M[m.from], t = occ(src.id).filter((t) => (src.k === 'in' ? t.phase === 'port' : t.phase === 'out') && clock - t.since > 0.6 && wants(m, t)).sort((a, b) => a.since - b.since)[0]; if (t && accepts(tgt)) { t.phase = 'arm'; t.at = m.id; m.tk = t; m.st = 'go'; m.sw = 0; } }
+      else if (m.st === 'go') { m.sw = Math.min(1, m.sw + dt / 0.75); if (m.sw >= 1 && accepts(tgt)) { enter(tgt, m.tk); m.tk = null; m.st = 'back'; } }
+      else { m.sw -= dt / 0.55; if (m.sw <= 0) { m.sw = 0; m.st = 'idle'; } }
+    }
+  }
+  for (const t of [...tickets]) {
+    const m = M[t.at]; if (!m) continue;
+    if (t.phase === 'belt') { t.p = Math.min(1, t.p + dt * 1.7); if (t.p >= 1) { const nx = at(m.floor, m.x + m.dx, m.y + m.dy); if (accepts(nx)) enter(nx, t); } }
+    else if (t.phase === 'run') { t.rem -= dt; if (t.rem <= 0) { const r = Math.random(); if (m.exec === 'agent' && r < 0.1) { t.phase = 'question'; t.since = clock; t.due = clock + rnd(28, 48); note(t, 'asks a question'); } else if (r > 0.955) { t.phase = 'failed'; t.since = clock; t.due = clock + rnd(34, 50); note(t, 'run failed'); } else conclude(m, t); } }
+    else if (t.phase === 'review' && clock > t.due) conclude(m, t);
+    else if ((t.phase === 'question' || t.phase === 'failed') && clock > t.due) rerun(t);
+  }
+  transit(dt);
+  fx = fx.filter((e) => clock - e.t0 < 0.9);
+}
+function transit(dt) {
+  const mode = opt.transit, outs = Object.values(M).filter((m) => m.k === 'out');
+  for (const o of outs) {
+    const inn = destOf(o), t = occ(o.id).find((t) => t.phase === 'port');
+    if (!inn) { o.state = 'nodest'; continue; }
+    if (mode === 'C' && Math.abs(idx(o.floor) - idx(inn.floor)) !== 1) { o.state = 'nostairs'; continue; }
+    o.state = 'ok';
+    if (mode === 'D') { if (t) o.state = 'hand'; continue; }
+    if (mode === 'B' || !t) continue;
+    if (clock - t.since > (mode === 'C' ? 1.5 : 0.9)) { if (occ(inn.id).length === 0) arrive(t, o, inn); else o.state = 'waiting'; }
+  }
+  if (mode !== 'B') return;
+  const groups = {};
+  for (const o of outs) if (destOf(o)) (groups[cabKey(o)] ||= []).push(o);
+  for (const key in groups) {
+    const c = (CAB[key] ||= { key, pos: idx(groups[key][0].floor), st: 'idle', tk: null });
+    if (c.st === 'idle') { const o = groups[key].map((o) => ({ o, t: occ(o.id).find((t) => t.phase === 'port' && clock - t.since > 0.6) })).filter((q) => q.t).sort((a, b) => a.t.since - b.t.since)[0]; if (o) { c.job = o.o; c.target = idx(o.o.floor); c.st = 'pick'; } continue; }
+    const d = c.target - c.pos, step = 1.25 * dt;
+    if (Math.abs(d) > step) { c.pos += Math.sign(d) * step; continue; }
+    c.pos = c.target;
+    if (c.st === 'pick') { const t = occ(c.job.id).find((t) => t.phase === 'port'), inn = destOf(c.job); if (!t || !inn) c.st = 'idle'; else { t.phase = 'lift'; t.at = 'cab:' + key; c.tk = t; c.inn = inn; c.from = c.job; c.target = idx(inn.floor); c.st = 'drop'; } }
+    else if (occ(c.inn.id).length === 0) { arrive(c.tk, c.from, c.inn); c.tk = null; c.st = 'idle'; }
+  }
+}
+const cabKey = (m) => (anchored() ? 'S' + m.x : m.k === 'out' ? m.id : null);
+const cabOf = (m) => { if (anchored()) return CAB['S' + m.x]; if (m.k === 'out') return CAB[m.id]; return outsTo(m).map((o) => CAB[o.id]).find((c) => c && c.st === 'drop') || null; };
+
+// ---------- names, needs ----------
+const label = (id) => { const d = defOf(id); return !d ? '?' : opt.name === 'A' ? 'F' + (idx(id) + 1) : d.name; };
+const colorOf = (id) => (opt.name === 'A' || opt.name === 'B' ? '#a1a1aa' : defOf(id) ? defOf(id).color : '#a1a1aa');
+const chip = (id) => `<em class="fchip" style="--c:${colorOf(id)}">${opt.name === 'C' ? idx(id) + 1 + ' ' : ''}${esc(label(id))}</em>`;
+const mname = (m) => (!m ? 'Lift' : m.k === 'belt' ? 'On a belt' : m.k === 'arm' ? 'In an arm' : m.k === 'out' ? `Departure → ${label(m.to)}` : m.k === 'in' ? 'Arrival' : m.name);
+const NEED = { decision: 'decision', question: 'question', failed: 'run failed', zone: 'waiting for you', hand: 'send it by hand' };
+function needKind(t) { const m = M[t.at]; return t.phase === 'review' ? 'decision' : t.phase === 'question' ? 'question' : t.phase === 'failed' ? 'failed' : t.phase === 'zone' && m && m.needsYou ? 'zone' : t.phase === 'port' && m && m.k === 'out' && opt.transit === 'D' ? 'hand' : null; }
+const needsAll = () => tickets.map((t) => ({ t, kind: needKind(t), wait: clock - t.since })).filter((n) => n.kind).sort((a, b) => b.wait - a.wait);
+function problems() { const out = []; for (const m of Object.values(M)) { if (m.k === 'st' && m.unset) out.push({ m, text: 'not set up', gap: 'no persona' }); if (m.k === 'out' && m.state === 'nodest') out.push({ m, text: 'no destination', gap: 'its floor is gone' }); if (m.k === 'out' && m.state === 'nostairs') out.push({ m, text: 'no stairs', gap: `${label(m.to)} is ${Math.abs(idx(m.floor) - idx(m.to))} floors away` }); } return out; }
+const span = (s) => { const m = Math.round(s * 9 / 60); return m < 1 ? '<1m' : m < 60 ? m + 'm' : Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0'); };
+let lastNote = 0;
+function note(t, what) { if (warm || t.floor === cur || performance.now() - lastNote < 9000) return; lastNote = performance.now(); const f = t.floor, id = t.id; toast(`${label(f)} · #${t.n} ${what}`, 'Go', () => focusTicket(id)); }
+
+// ---------- view state ----------
+let cur = 'dev', sel = null, stack = false, warm = false, cams = {}, shared = null, menu = 'root', hoverFloor = null, slide = null;
+const cv = $('#cv'), view = $('#view'), ctx = cv.getContext('2d');
+let W = 800, H = 600, dpr = 1, V = { cx: 0, cy: 0, z: 22 };
+const PAD = { l: 262, r: 16, t: 40, b: 226 };
+function fit(id) { const b = boundsOf(id), w = b.x1 - b.x0, h = b.y1 - b.y0; const z = Math.max(9, Math.min(30, (W - PAD.l - PAD.r) / w, (H - PAD.t - PAD.b) / h)); return { z, cx: (b.x0 + b.x1) / 2 - (PAD.l - PAD.r) / 2 / z, cy: (b.y0 + b.y1) / 2 - (PAD.t - PAD.b) / 2 / z }; }
+const cam = () => (anchored() ? (shared ||= fit(cur)) : (cams[cur] ||= fit(cur)));
+function refit() { cams = {}; shared = null; }
+function goFloor(id, focus) {
+  if (!FL[id]) return; const from = idx(cur), to = idx(id);
+  if (id !== cur) { cur = id; sel = null; menu = 'root'; slide = { t0: performance.now(), dir: Math.sign(to - from) || 1 }; const b = $('#banner'); b.textContent = (opt.name === 'B' ? '' : to + 1 + ' · ') + (opt.name === 'A' ? 'FLOOR' : defOf(id).name.toUpperCase()); b.style.setProperty('--c', colorOf(id)); b.classList.remove('go'); void b.offsetWidth; b.classList.add('go'); }
+  stack = false;
+  if (focus && !anchored()) { const c = cam(); c.cx = focus.x - (PAD.l - PAD.r) / 2 / c.z; c.cy = focus.y - (PAD.t - PAD.b) / 2 / c.z; const f = fit(id); if (Math.abs(c.cx - f.cx) < 9 && Math.abs(c.cy - f.cy) < 7) Object.assign(c, { cx: f.cx, cy: f.cy }); }
+  hud(true);
+}
+function focusTicket(id) { const t = tickets.find((t) => t.id === id); if (!t) return; if (t.phase !== 'lift') { const p = tpos(t); goFloor(t.floor, p); } sel = { type: 'ticket', id }; menu = 'root'; hud(true); }
+function step(dir) { const i = idx(cur); goFloor(defs[(i + dir + defs.length) % defs.length].id); }
+function nextNeed(dir) { const list = needsAll(); if (!list.length) return; const i = list.findIndex((n) => sel && sel.type === 'ticket' && n.t.id === sel.id); focusTicket(list[i < 0 ? 0 : (i + dir + list.length) % list.length].t.id); }
+
+// ---------- drawing ----------
+const X = (x) => (x - V.cx) * V.z + W / 2, Y = (y) => (y - V.cy) * V.z + H / 2 + V.oy;
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(X(x), Y(y), w * V.z, h * V.z, r * V.z); }
+function txt(s, x, y, size, color, o = {}) { const px = size * V.z; if (px < 5.5) return; ctx.font = `${o.w || 600} ${px}px ${o.mono ? MONO : SANS}`; ctx.fillStyle = color; ctx.textAlign = o.a || 'left'; ctx.textBaseline = o.b || 'middle'; ctx.fillText(s, X(x), Y(y)); }
+function hatch(x, y, w, h, color, gap = 0.28) { ctx.save(); rr(x, y, w, h, 0.08); ctx.clip(); ctx.strokeStyle = color; ctx.lineWidth = Math.max(1, V.z * 0.07); ctx.beginPath(); for (let i = -h; i < w; i += gap) { ctx.moveTo(X(x + i), Y(y + h)); ctx.lineTo(X(x + i + h), Y(y)); } ctx.stroke(); ctx.restore(); }
+function token(px, py, r, t) {
+  ctx.fillStyle = TYPES[t.type] || '#60a5fa'; ctx.strokeStyle = '#0b0b0d'; ctx.lineWidth = 1.5; ctx.beginPath();
+  if (t.type === 'bug') ctx.arc(px, py, r, 0, 7);
+  else if (t.type === 'chore') { ctx.moveTo(px, py - r * 1.2); ctx.lineTo(px + r * 1.2, py); ctx.lineTo(px, py + r * 1.2); ctx.lineTo(px - r * 1.2, py); ctx.closePath(); }
+  else if (t.type === 'spike') { ctx.moveTo(px, py - r * 1.15); ctx.lineTo(px + r * 1.15, py + r); ctx.lineTo(px - r * 1.15, py + r); ctx.closePath(); }
+  else if (t.type === 'mail') ctx.roundRect(px - r * 1.2, py - r * 0.8, r * 2.4, r * 1.6, 2);
+  else ctx.roundRect(px - r, py - r, 2 * r, 2 * r, r * 0.35);
+  ctx.fill(); ctx.stroke();
+  const k = needKind(t);
+  if (k) { ctx.strokeStyle = k === 'failed' ? '#ef4444' : '#f59e0b'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(px, py, r * 1.65, 0, 7); ctx.stroke(); if (r > 4) { ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.arc(px + r * 1.3, py - r * 1.3, r * 0.75, 0, 7); ctx.fill(); ctx.fillStyle = '#18181b'; ctx.font = `700 ${r * 1.1}px ${MONO}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(k === 'failed' ? '!' : k === 'decision' ? '✓' : '?', px + r * 1.3, py - r * 1.25); } }
+  else if (t.phase === 'run') { ctx.strokeStyle = '#fafafa'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(px, py, r * 1.65, -1.57, -1.57 + 6.283 * (1 - t.rem / t.len)); ctx.stroke(); }
+  if (sel && sel.type === 'ticket' && sel.id === t.id) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.arc(px, py, r * 2.3, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+}
+const armCup = (a) => { const a0 = Math.atan2(-a.dy, -a.dx), ang = a0 + Math.PI * a.sw * (a.dx < 0 || a.dy > 0 ? -1 : 1); return { x: a.x + 0.5 + Math.cos(ang), y: a.y + 0.5 + Math.sin(ang) }; };
+function tpos(t) {
+  const m = M[t.at]; if (!m) return { x: 0, y: 0 };
+  if (m.k === 'belt') return { x: m.x + 0.5 + m.dx * (t.p - 0.5), y: m.y + 0.5 + m.dy * (t.p - 0.5) };
+  if (m.k === 'arm') return armCup(m);
+  const same = (ph) => tickets.filter((o) => o.at === m.id && ph.includes(o.phase));
+  if (m.k === 'st') {
+    if (t.phase === 'out') { const a = FL[m.floor].machines.find((a) => a.k === 'arm' && a.from === m.id && wants(a, t)); if (a) return { x: a.x - a.dx + 0.5, y: a.y - a.dy + 0.5 }; }
+    if (t.phase === 'question' || t.phase === 'failed') { const i = same(['question', 'failed']).indexOf(t); return { x: m.x + 1.2 + i * 0.75, y: m.y + 2.56 }; }
+    const i = same(['run', 'review', 'wait', 'out']).indexOf(t), sw = (m.w - 0.5) / m.cap; return { x: m.x + 0.25 + sw * (i + 0.5), y: m.y + 1.78 };
+  }
+  const i = occ(m.id).indexOf(t);
+  if (m.k === 'src') return { x: m.x + 0.9 + i * 1.1, y: m.y + 2.2 };
+  if (m.k === 'zone') return { x: m.x + 0.7 + (i % 4) * 0.85, y: m.y + 1.25 + Math.floor(i / 4) * 0.8 };
+  return { x: m.x + 0.5 + i * 0.22, y: m.y + 0.5 - i * 0.22 };
+}
+function drawMachine(m, t) {
+  const z = V.z, lw = Math.max(1.5, z * 0.08), on = sel && sel.type === 'machine' && sel.id === m.id;
+  if (m.k === 'belt') {
+    ctx.fillStyle = '#26262b'; ctx.fillRect(X(m.x) - 0.5, Y(m.y) + z * 0.1, z + 1, z * 0.8);
+    if (m.dy) { ctx.fillStyle = '#26262b'; ctx.fillRect(X(m.x) + z * 0.1, Y(m.y) - 0.5, z * 0.8, z + 1); }
+    ctx.strokeStyle = '#6b6b76'; ctx.lineWidth = Math.max(1, z * 0.07); ctx.beginPath(); const ph = (t * 0.9) % 0.5;
+    for (let k = 0; k < 2; k++) { const o = ph + k * 0.5, cx = m.x + 0.5 + m.dx * (o - 0.5), cy = m.y + 0.5 + m.dy * (o - 0.5), s = 0.14; ctx.moveTo(X(cx - m.dx * s - m.dy * s * 1.3), Y(cy - m.dy * s - m.dx * s * 1.3)); ctx.lineTo(X(cx + m.dx * s), Y(cy + m.dy * s)); ctx.lineTo(X(cx - m.dx * s + m.dy * s * 1.3), Y(cy - m.dy * s + m.dx * s * 1.3)); }
+    ctx.stroke();
+  } else if (m.k === 'arm') {
+    const col = m.filter ? (m.filter === 'ko' || m.filter === 'reject' ? '#ef4444' : '#f59e0b') : '#a1a1aa', c = armCup(m);
+    ctx.fillStyle = 'rgba(161,161,170,0.18)'; ctx.beginPath(); const hx = m.x + 0.5 + m.dx * 0.42, hy = m.y + 0.5 + m.dy * 0.42; ctx.moveTo(X(hx), Y(hy)); ctx.lineTo(X(m.x + 0.5 - m.dx * 0.3 - m.dy * 0.3), Y(m.y + 0.5 - m.dy * 0.3 - m.dx * 0.3)); ctx.lineTo(X(m.x + 0.5 - m.dx * 0.3 + m.dy * 0.3), Y(m.y + 0.5 - m.dy * 0.3 + m.dx * 0.3)); ctx.fill();
+    ctx.strokeStyle = col; ctx.lineWidth = Math.max(2, z * 0.16); ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(X(m.x + 0.5), Y(m.y + 0.5)); ctx.lineTo(X(c.x), Y(c.y)); ctx.stroke(); ctx.lineCap = 'butt';
+    ctx.fillStyle = '#18181b'; ctx.lineWidth = lw; for (const [px, py, r] of [[m.x + 0.5, m.y + 0.5, 0.26], [c.x, c.y, 0.2]]) { ctx.beginPath(); ctx.arc(X(px), Y(py), r * z, 0, 7); ctx.fill(); ctx.stroke(); }
+    const sib = FL[m.floor].machines.some((s) => s.k === 'arm' && s.from === m.from && s !== m);
+    if (m.filter || sib) { const s = m.filter || 'else', tx = m.x + 0.5 + (m.dy ? 0.55 : 0), ty = m.y + 0.5 + (m.dy ? 0 : -0.72); const px = 0.26 * z; if (px >= 6) { ctx.font = `700 ${px}px ${MONO}`; const w = ctx.measureText(s).width + 8; ctx.fillStyle = '#101013'; ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.beginPath(); ctx.roundRect(X(tx) - (m.dy ? 0 : w / 2), Y(ty) - px * 0.75, w, px * 1.5, 3); ctx.fill(); ctx.stroke(); ctx.fillStyle = col; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(s, X(tx) - (m.dy ? 0 : w / 2) + 4, Y(ty)); } }
+  } else if (m.k === 'st') {
+    const e = EXEC[m.exec], ts = occ(m.id), ask = ts.some((q) => q.phase === 'question' || q.phase === 'review'), bad = ts.some((q) => q.phase === 'failed'), busy = ts.some((q) => q.phase === 'run');
+    if ((ask || bad || busy) && !m.unset) { const g = ctx.createRadialGradient(X(m.x + 2), Y(m.y + 1.5), z, X(m.x + 2), Y(m.y + 1.5), z * 4.4); g.addColorStop(0, bad ? 'rgba(239,68,68,0.20)' : ask ? 'rgba(245,158,11,0.20)' : 'rgba(34,197,94,0.12)'); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.fillRect(X(m.x - 2.5), Y(m.y - 3), z * 9, z * 9); }
+    rr(m.x + 0.06, m.y + 0.06, m.w - 0.12, m.h - 0.12, 0.34); ctx.fillStyle = '#232327'; ctx.fill(); ctx.strokeStyle = m.unset ? '#f59e0b' : e.c; ctx.lineWidth = m.exec === 'gate' ? lw * 1.5 : lw; if (m.exec === 'gate' || m.unset) ctx.setLineDash([z * 0.3, z * 0.2]); ctx.stroke(); ctx.setLineDash([]);
+    rr(m.x + 0.28, m.y + 0.26, 0.78, 0.78, 0.18); ctx.fillStyle = e.c; ctx.fill();
+    txt(e.w, m.x + 1.24, m.y + 0.42, 0.24, e.c, { mono: true, w: 700 }); txt(m.name, m.x + 1.24, m.y + 0.84, 0.42, '#fafafa');
+    if (m.unset) txt('!', m.x + m.w - 0.52, m.y + 0.64, 0.62, '#f59e0b', { a: 'center', w: 700 });
+    else { rr(m.x + m.w - 0.7, m.y + 0.24, 0.38, 0.88, 0.1); ctx.fillStyle = '#0d0d0f'; ctx.fill(); const lamp = bad ? 0 : ask ? 1 : 2; for (let i = 0; i < 3; i++) { ctx.fillStyle = i === lamp ? ['#ef4444', '#f59e0b', '#22c55e'][i] : '#2a2a30'; ctx.beginPath(); ctx.arc(X(m.x + m.w - 0.51), Y(m.y + 0.42 + i * 0.26), z * 0.09, 0, 7); ctx.fill(); } }
+    const sw = (m.w - 0.5) / m.cap; for (let i = 0; i < m.cap; i++) { rr(m.x + 0.25 + sw * i + 0.04, m.y + 1.28, sw - 0.08, 1.0, 0.14); ctx.fillStyle = '#18181b'; ctx.fill(); }
+    hatch(m.x + 0.29, m.y + 2.38, 0.5, 0.36, '#facc15', 0.16); txt(m.exec === 'gate' ? 'TO DECIDE' : m.unset ? 'NOT SET UP' : 'SET ASIDE', m.x + m.w - 0.3, m.y + 2.56, 0.17, m.unset ? '#f59e0b' : '#71717a', { mono: true, a: 'right' });
+    if (m.sub && !m.branch) txt(m.sub, m.x + m.w / 2, m.y + m.h + 0.3, 0.22, '#8b8b96', { mono: true, a: 'center' });
+  } else if (m.k === 'zone') {
+    const c = m.needsYou ? '#f59e0b' : '#a1a1aa'; rr(m.x + 0.08, m.y + 0.08, m.w - 0.16, m.h - 0.16, 0.06); ctx.fillStyle = m.needsYou ? 'rgba(245,158,11,0.07)' : 'rgba(161,161,170,0.06)'; ctx.fill(); ctx.strokeStyle = c; ctx.lineWidth = Math.max(1, z * 0.05); ctx.setLineDash([z * 0.28, z * 0.2]); ctx.stroke(); ctx.setLineDash([]);
+    txt(m.name.toUpperCase(), m.x + 0.3, m.y + 0.42, 0.24, c, { mono: true, w: 700 }); txt(String(occ(m.id).length).padStart(2, '0'), m.x + 0.3, m.y + m.h - 0.5, 0.8, 'rgba(161,161,170,0.25)', { mono: true, w: 700 });
+  } else if (m.k === 'src') {
+    const s = SRC[m.src]; rr(m.x + 0.08, m.y + 0.08, m.w - 0.16, m.h - 0.16, 0.2); ctx.fillStyle = '#1d1f1d'; ctx.fill(); ctx.strokeStyle = s.c; ctx.lineWidth = lw; ctx.stroke();
+    ctx.fillStyle = s.c; ctx.beginPath(); ctx.arc(X(m.x + 0.62), Y(m.y + 0.62), z * 0.3, 0, 7); ctx.fill(); txt(m.src === 'desk' ? '+' : m.src === 'sched' ? '◷' : '✉', m.x + 0.62, m.y + 0.64, 0.4, '#18181b', { a: 'center', w: 700 });
+    txt(s.w, m.x + 1.08, m.y + 0.44, 0.19, s.c, { mono: true, w: 700 }); txt(m.name, m.x + 1.08, m.y + 0.82, 0.32, '#fafafa');
+  } else if (m.k === 'exit') {
+    const glow = Math.max(0, 1 - (clock - m.flash) / 0.9); rr(m.x + 0.1, m.y + 0.1, m.w - 0.2, m.h - 0.2, 0.2); ctx.fillStyle = `rgba(34,197,94,${0.07 + glow * 0.25})`; ctx.fill(); ctx.strokeStyle = '#22c55e'; ctx.lineWidth = lw; ctx.stroke();
+    txt(m.name.toUpperCase(), m.x + 0.32, m.y + 0.42, 0.22, '#22c55e', { mono: true, w: 700 }); txt(String(m.count), m.x + m.w / 2, m.y + 1.6, 0.8, '#86efac', { mono: true, a: 'center', w: 700 }); txt('handed back', m.x + m.w / 2, m.y + 2.5, 0.19, '#5f8f6f', { mono: true, a: 'center' });
+  } else if (m.k === 'resv') {
+    hatch(m.x + 0.08, m.y + 0.08, 0.84, 0.84, '#3f3f46'); rr(m.x + 0.08, m.y + 0.08, 0.84, 0.84, 0.08); ctx.strokeStyle = '#52525b'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([]);
+    txt('SHAFT ' + (m.x === XW ? 'W' : 'E'), m.x + 0.5, m.y + 1.25, 0.2, '#71717a', { mono: true, a: 'center', w: 700 }); txt('reserved', m.x + 0.5, m.y + 1.55, 0.18, '#52525b', { mono: true, a: 'center' });
+  } else if (m.k === 'in' || m.k === 'out') drawPort(m, t, on);
+  if (on && m.k !== 'in' && m.k !== 'out') { rr(m.x - 0.1, m.y - 0.1, m.w + 0.2, m.h + 0.2, 0.3); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]); }
+}
+function drawPort(m, t, on) {
+  const z = V.z, mode = opt.transit, out = m.k === 'out', bad = out && (m.state === 'nodest' || m.state === 'nostairs');
+  const col = bad ? '#ef4444' : out ? colorOf(m.to) : colorOf(m.floor), col2 = col === '#a1a1aa' && !bad ? '#22d3ee' : col, cx = m.x + 0.5, cy = m.y + 0.5, lw = Math.max(1.5, z * 0.08);
+  ctx.strokeStyle = col2; ctx.lineWidth = lw;
+  if (mode === 'A') {
+    rr(m.x - 0.06, m.y - 0.06, 1.12, 1.12, 0.22); ctx.fillStyle = '#16181b'; ctx.fill(); ctx.stroke(); rr(m.x + 0.1, m.y + 0.1, 0.8, 0.8, 0.14); ctx.lineWidth = 1; ctx.stroke();
+    ctx.lineWidth = lw; ctx.setLineDash(m.state === 'waiting' ? [3, 3] : []); if (m.state === 'waiting') ctx.strokeStyle = '#f59e0b'; ctx.beginPath(); ctx.arc(X(cx), Y(cy), z * 0.27, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = col2; const ph = (t * 1.2) % 1; for (let k = 0; k < 4; k++) { const a = k * 1.5708, r = out ? 0.47 - ph * 0.1 : 0.37 + ph * 0.1, s = 0.07, d = out ? -1 : 1; ctx.beginPath(); ctx.moveTo(X(cx + Math.cos(a) * (r + s * d)), Y(cy + Math.sin(a) * (r + s * d))); ctx.lineTo(X(cx + Math.cos(a) * r - Math.sin(a) * s), Y(cy + Math.sin(a) * r + Math.cos(a) * s)); ctx.lineTo(X(cx + Math.cos(a) * r + Math.sin(a) * s), Y(cy + Math.sin(a) * r - Math.cos(a) * s)); ctx.fill(); }
+  } else if (mode === 'B') {
+    const c = cabOf(m), here = c && Math.abs(c.pos - idx(m.floor)) < 0.06, gap = here ? 0.2 : 0.02;
+    rr(m.x - 0.08, m.y - 0.3, 1.16, 1.4, 0.1); ctx.fillStyle = '#16181b'; ctx.fill(); ctx.stroke();
+    ctx.fillStyle = here ? '#3a3a42' : '#2a2a30'; ctx.fillRect(X(m.x + 0.06), Y(m.y + 0.04), z * (0.44 - gap), z * 0.9); ctx.fillRect(X(m.x + 0.5 + gap), Y(m.y + 0.04), z * (0.44 - gap), z * 0.9);
+    const lbl = c ? (here ? '●' : (c.target > c.pos ? '▼' : c.target < c.pos ? '▲' : '·') + (Math.round(c.pos) + 1)) : '·'; txt(lbl, cx, m.y - 0.14, 0.2, here ? '#22c55e' : '#f59e0b', { mono: true, a: 'center', w: 700 });
+  } else if (mode === 'C') {
+    rr(m.x - 0.06, m.y - 0.06, 1.12, 1.12, 0.1); ctx.fillStyle = '#16181b'; ctx.fill(); ctx.stroke(); ctx.lineWidth = Math.max(1, z * 0.06); ctx.beginPath(); for (let k = 0; k < 4; k++) { ctx.moveTo(X(m.x + 0.12 + k * 0.2), Y(m.y + 0.86 - k * 0.2)); ctx.lineTo(X(m.x + 0.32 + k * 0.2), Y(m.y + 0.86 - k * 0.2)); ctx.lineTo(X(m.x + 0.32 + k * 0.2), Y(m.y + 0.66 - k * 0.2)); } ctx.stroke();
+  } else { hatch(m.x - 0.06, m.y - 0.06, 1.12, 1.12, out ? '#5b4a1c' : '#3f3f46'); rr(m.x - 0.06, m.y - 0.06, 1.12, 1.12, 0.1); ctx.setLineDash([4, 3]); ctx.strokeStyle = out ? '#f59e0b' : '#a1a1aa'; ctx.stroke(); ctx.setLineDash([]); }
+  const noun = mode === 'A' ? '' : mode === 'B' ? 'LIFT ' + (anchored() ? (m.x === XW ? 'W ' : 'E ') : '') : mode === 'C' ? 'STAIRS ' : 'BY HAND ';
+  const line1 = out ? `${noun}→ ${label(m.to)}` : `${noun}← ${[...new Set(outsTo(m).map((o) => label(o.floor)))].join(', ') || 'nothing'}`;
+  const line2 = out ? (m.state === 'nodest' ? 'no destination' : m.state === 'nostairs' ? 'no stairs: not next door' : m.state === 'waiting' ? 'waits · arrival busy' : m.state === 'hand' ? 'waits for you' : 'arrival') : `${outsTo(m).length} departure${outsTo(m).length === 1 ? '' : 's'}`;
+  const px = Math.max(9, 0.27 * z); if (px >= 6) { ctx.font = `700 ${px}px ${MONO}`; const w = ctx.measureText(line1).width + 10, bx = X(cx) - w / 2, by = Y(m.y + 1.32); ctx.fillStyle = '#101013'; ctx.strokeStyle = col2; ctx.lineWidth = 1; ctx.beginPath(); ctx.roundRect(bx, by, w, px * 1.6, 3); ctx.fill(); ctx.stroke(); ctx.fillStyle = col2; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(line1, X(cx), by + px * 0.82); txt(line2, cx, m.y + 1.32 + 0.7, 0.22, bad ? '#ef4444' : '#8b8b96', { mono: true, a: 'center', w: 500 }); }
+  if (on) { rr(m.x - 0.2, m.y - 0.2, 1.4, 1.4, 0.3); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]); }
+}
+const ORDER = { resv: 0, belt: 1, zone: 2, src: 3, exit: 3, st: 4, in: 5, out: 5, arm: 6 };
+function drawFloor(t) {
+  const f = FL[cur], d = defOf(cur), b = boundsOf(cur), own = f.bounds, z = V.z;
+  ctx.fillStyle = '#0f0f11'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#18181b'; ctx.fillRect(X(b.x0), Y(b.y0), (b.x1 - b.x0) * z, (b.y1 - b.y0) * z);
+  ctx.fillStyle = '#303036'; for (let x = Math.ceil(b.x0); x <= b.x1; x++) for (let y = Math.ceil(b.y0); y <= b.y1; y++) ctx.fillRect(X(x) - 1, Y(y) - 1, 2, 2);
+  ctx.strokeStyle = opt.dim === 'B' ? '#63636e' : '#2c2c32'; ctx.lineWidth = opt.dim === 'B' ? 2 : 1; ctx.strokeRect(X(b.x0), Y(b.y0), (b.x1 - b.x0) * z, (b.y1 - b.y0) * z);
+  if (opt.dim === 'B') { ctx.setLineDash([6, 5]); ctx.strokeStyle = '#3f3f46'; ctx.lineWidth = 1; ctx.strokeRect(X(own.x0), Y(own.y0), (own.x1 - own.x0) * z, (own.y1 - own.y0) * z); ctx.setLineDash([]); if (own.y1 < b.y1 - 3) txt('empty: the footprint is the largest floor\'s', (b.x0 + b.x1) / 2, (own.y1 + b.y1) / 2, 0.36, '#52525b', { a: 'center', w: 500 }); }
+  txt(`${b.x1 - b.x0} × ${b.y1 - b.y0}${opt.dim === 'B' ? ' · common footprint' : ' · what is built + margin'}`, b.x1 - 0.3, b.y1 - 0.4, 0.24, '#52525b', { mono: true, a: 'right', w: 500 });
+  const sign = opt.name === 'A' ? 'FLOOR ' + (idx(cur) + 1) : d.name.toUpperCase(); txt(sign, own.x0 + 1.9, own.y0 + 1.25, 0.82, 'rgba(161,161,170,0.55)', { w: 700 }); if (opt.name === 'C') { ctx.fillStyle = d.color; ctx.fillRect(X(own.x0 + 1.9), Y(own.y0 + 1.9), z * 2.6, Math.max(2, z * 0.1)); }
+  for (const m of [...f.machines].sort((a, c) => ORDER[a.k] - ORDER[c.k])) drawMachine(m, t);
+  const r = Math.max(3.5, z * 0.22);
+  for (const tk of tickets) if (tk.floor === cur && tk.phase !== 'lift') { const p = tpos(tk), grow = tk.phase === 'port' ? Math.min(1, (clock - tk.since) / 0.35 + 0.3) : 1; token(X(p.x), Y(p.y), r * grow, tk); if (z >= 19 && (tk.phase === 'run' || needKind(tk) || (sel && sel.id === tk.id))) { ctx.font = `700 ${Math.max(7, z * 0.2)}px ${MONO}`; ctx.fillStyle = '#e4e4e7'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText(tk.n, X(p.x), Y(p.y) + r * 1.9); } }
+  for (const e of fx) if (e.floor === cur) { const k = (clock - e.t0) / 0.9; ctx.strokeStyle = e.c; ctx.globalAlpha = 1 - k; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(X(e.x), Y(e.y), z * (0.4 + k * 1.3), 0, 7); ctx.stroke(); ctx.globalAlpha = 1; }
+}
+// the stack of plans: every floor as a plate, in shared coordinates, with the links between them
+let SP = null;
+function stackGeom() {
+  const U = union(), uw = U.x1 - U.x0, uh = U.y1 - U.y0, k = 0.42, v = 0.3, off = [0]; let last = 0;
+  defs.forEach((d, i) => { const b = boundsOf(d.id), h = (b.y1 - U.y0) * v; last = off[i] + h; off.push(off[i] + Math.max(2.7, h * 0.86)); });
+  const availW = W - 300 - 150, availH = H - 64 - 228, s = Math.min(availW / (uw + uh * k), availH / last, 15);
+  return (SP = { U, s, k, v, off, ox: 290 + (availW - (uw + uh * k) * s) / 2, oy: 52 + (availH - last * s) / 2 });
+}
+const sp = (i, x, y) => ({ x: SP.ox + (x - SP.U.x0) * SP.s + (SP.U.y1 - y) * SP.k * SP.s, y: SP.oy + SP.off[Math.max(0, Math.min(defs.length - 1, i))] * SP.s + (y - SP.U.y0) * SP.v * SP.s });
+function plate(i, b) { const a = sp(i, b.x0, b.y0), c = sp(i, b.x1, b.y0), d = sp(i, b.x1, b.y1), e = sp(i, b.x0, b.y1); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(c.x, c.y); ctx.lineTo(d.x, d.y); ctx.lineTo(e.x, e.y); ctx.closePath(); }
+function drawStack() {
+  ctx.fillStyle = '#0f0f11'; ctx.fillRect(0, 0, W, H); stackGeom(); const all = needsAll();
+  ctx.font = `600 11px ${SANS}`; ctx.fillStyle = '#8b8b96'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText('THE STACK OF PLANS · click a floor to enter it · shared coordinates, so an aligned link is a vertical line', 290, 26);
+  for (let i = defs.length - 1; i >= 0; i--) {
+    const d = defs[i], f = FL[d.id], b = boundsOf(d.id), hot = hoverFloor === d.id, c = defOf(d.id).color;
+    plate(i, b); ctx.fillStyle = d.id === cur ? 'rgba(52,52,60,0.92)' : 'rgba(30,30,34,0.9)'; ctx.fill(); ctx.strokeStyle = hot || d.id === cur ? (opt.name === 'C' ? c : '#fafafa') : '#45454d'; ctx.lineWidth = hot ? 2 : 1; ctx.stroke();
+    if (opt.dim === 'B') { plate(i, f.bounds); ctx.setLineDash([4, 4]); ctx.strokeStyle = '#52525b'; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]); }
+    for (const m of f.machines) { if (m.k === 'arm') continue; const col = m.k === 'belt' ? '#52525b' : m.k === 'st' ? (m.unset ? '#f59e0b' : EXEC[m.exec].c) : m.k === 'src' ? SRC[m.src].c : m.k === 'exit' ? '#22c55e' : m.k === 'zone' ? '#a1a1aa' : m.k === 'resv' ? '#3f3f46' : m.k === 'out' ? colorOf(m.to) === '#a1a1aa' ? '#22d3ee' : colorOf(m.to) : '#e4e4e7'; plate(i, { x0: m.x + 0.1, y0: m.y + 0.1, x1: m.x + m.w - 0.1, y1: m.y + m.h - 0.1 }); ctx.fillStyle = col; ctx.globalAlpha = m.k === 'zone' ? 0.35 : m.k === 'belt' ? 0.8 : 1; ctx.fill(); ctx.globalAlpha = 1; }
+    for (const t of tickets) if (t.floor === d.id && t.phase !== 'lift') { const p = tpos(t), q = sp(i, p.x, p.y); ctx.fillStyle = needKind(t) ? '#f59e0b' : '#fafafa'; ctx.beginPath(); ctx.arc(q.x, q.y, needKind(t) ? 2.6 : 1.6, 0, 7); ctx.fill(); }
+  }
+  for (let i = 0; i < defs.length; i++) {
+    const d = defs[i], b = boundsOf(d.id), hot = hoverFloor === d.id, c = d.color;
+    const l = sp(i, b.x0, (b.y0 + b.y1) / 2), nn = all.filter((n) => n.t.floor === d.id).length, tn = tickets.filter((t) => t.floor === d.id).length;
+    ctx.textAlign = 'right'; ctx.font = `600 13px ${SANS}`; ctx.fillStyle = d.id === cur || hot ? '#fafafa' : '#c4c4cc'; ctx.fillText(opt.name === 'A' ? 'Floor ' + (i + 1) : d.name, l.x - 14, l.y - 2);
+    ctx.font = `500 10px ${MONO}`; ctx.fillStyle = '#8b8b96'; ctx.fillText(`${opt.name === 'B' ? '' : i + 1 + ' · '}${tn} tickets`, l.x - 14, l.y + 13);
+    if (opt.name === 'C') { ctx.fillStyle = c; ctx.fillRect(l.x - 9, l.y - 9, 3, 26); }
+    if (nn) { const r = sp(i, b.x1, (b.y0 + b.y1) / 2); ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.roundRect(r.x + 12, r.y - 9, 74, 18, 9); ctx.fill(); ctx.fillStyle = '#18181b'; ctx.font = `700 10px ${MONO}`; ctx.textAlign = 'center'; ctx.fillText(`${nn} need${nn === 1 ? 's' : ''} you`, r.x + 49, r.y); }
+  }
+  for (const o of Object.values(M)) if (o.k === 'out') { const inn = destOf(o); if (!inn) continue; const a = sp(idx(o.floor), o.x + 0.5, o.y + 0.5), b = sp(idx(inn.floor), inn.x + 0.5, inn.y + 0.5), bad = o.state === 'nostairs', col = bad ? '#ef4444' : colorOf(inn.floor) === '#a1a1aa' ? '#22d3ee' : colorOf(inn.floor);
+    ctx.strokeStyle = col; ctx.lineWidth = 1.6; ctx.setLineDash(bad ? [3, 4] : opt.transit === 'D' ? [1, 5] : []); ctx.beginPath(); ctx.moveTo(a.x, a.y); if (Math.abs(a.x - b.x) < 4) ctx.lineTo(b.x, b.y); else { const dy = (b.y - a.y) * 0.6; ctx.bezierCurveTo(a.x, a.y + dy, b.x, b.y - dy, b.x, b.y); } ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = col; for (const q of [a, b]) { ctx.beginPath(); ctx.arc(q.x, q.y, 3.4, 0, 7); ctx.fill(); }
+    for (const e of fx) if (e.floor === inn.floor && Math.abs(e.x - inn.x - 0.5) < 0.1) { ctx.globalAlpha = 1 - (clock - e.t0) / 0.9; ctx.beginPath(); ctx.arc(b.x, b.y, 9, 0, 7); ctx.fill(); ctx.globalAlpha = 1; } }
+  if (opt.transit === 'B') for (const c of Object.values(CAB)) { const o = c.st === 'drop' ? c.from : c.job; if (!o) continue; const i0 = Math.floor(c.pos), fr = c.pos - i0, p0 = sp(i0, o.x + 0.5, o.y + 0.5), p1 = sp(Math.min(defs.length - 1, i0 + 1), o.x + 0.5, o.y + 0.5); const x = p0.x + (p1.x - p0.x) * fr, y = p0.y + (p1.y - p0.y) * fr; ctx.fillStyle = c.tk ? '#fafafa' : '#18181b'; ctx.strokeStyle = '#fafafa'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.roundRect(x - 5, y - 6, 10, 12, 2); ctx.fill(); ctx.stroke(); }
+}
+const mini = $('#mini'), mx = mini.getContext('2d');
+function drawMini() {
+  const b = boundsOf(cur), w = mini.width, h = mini.height, s = Math.min(w / (b.x1 - b.x0), h / (b.y1 - b.y0)) * 0.94, ox = (w - (b.x1 - b.x0) * s) / 2, oy = (h - (b.y1 - b.y0) * s) / 2;
+  mx.fillStyle = '#101013'; mx.fillRect(0, 0, w, h); mx.fillStyle = '#1b1b1f'; mx.fillRect(ox, oy, (b.x1 - b.x0) * s, (b.y1 - b.y0) * s);
+  for (const m of FL[cur].machines) { if (m.k === 'arm' || m.k === 'resv') continue; mx.fillStyle = m.k === 'belt' ? '#52525b' : m.k === 'st' ? EXEC[m.exec].c : m.k === 'src' ? SRC[m.src].c : m.k === 'exit' ? '#22c55e' : m.k === 'zone' ? '#63636e' : '#22d3ee'; mx.fillRect(ox + (m.x - b.x0) * s, oy + (m.y - b.y0) * s, Math.max(2, m.w * s - 1), Math.max(2, m.h * s - 1)); }
+  if (!stack) { const c = cam(), vw = W / c.z, vh = H / c.z; mx.strokeStyle = '#fafafa'; mx.lineWidth = 2; mx.strokeRect(ox + (c.cx - vw / 2 - b.x0) * s, oy + (c.cy - vh / 2 - b.y0) * s, vw * s, vh * s); }
+}
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now; tick(dt);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (stack) drawStack(); else { const c = cam(); V = { ...c, oy: 0 }; if (slide) { const k = (now - slide.t0) / 260; if (k >= 1 || reduce) slide = null; else { V.oy = (1 - k) * (1 - k) * 46 * slide.dir; } } drawFloor(now / 1000); if (slide) { ctx.fillStyle = `rgba(15,15,17,${0.6 * (1 - (now - slide.t0) / 260)})`; ctx.fillRect(0, 0, W, H); } }
+  if (now - lastHud > 330) { hud(); drawMini(); lastHud = now; }
+  requestAnimationFrame(frame);
+}
+let last = performance.now(), lastHud = 0; const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function resize() { const r = view.getBoundingClientRect(); W = r.width; H = r.height; dpr = Math.min(2, window.devicePixelRatio || 1); cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); refit(); }
+
+// ---------- the HUD ----------
+const put = (node, html) => { if (node._h !== html) { node.innerHTML = html; node._h = html; } };
+function floorBtn(d, i, list) {
+  const nn = list.filter((n) => n.t.floor === d.id), bad = nn.some((n) => n.kind === 'failed'), tn = tickets.filter((t) => t.floor === d.id).length;
+  const hint = sel && sel.type === 'machine' && M[sel.id] && ((M[sel.id].k === 'out' && M[sel.id].to === d.id) || (M[sel.id].k === 'in' && outsTo(M[sel.id]).some((o) => o.floor === d.id)));
+  const pulse = pulses[d.id] && performance.now() - pulses[d.id] < 900;
+  return `<button class="fl${d.id === cur ? ' on' : ''}${hint ? ' hint' : ''}${pulse ? ' pulse' : ''}" style="--c:${colorOf(d.id)}" data-floor="${d.id}" title="${esc(d.name)} · ${tn} tickets${nn.length ? ' · ' + nn.length + ' need you' : ''} · double-click: settings">${opt.name === 'C' ? '<i></i>' : ''}${opt.name === 'C' ? `<em>${i + 1}</em>` : ''}<span>${opt.name === 'A' ? 'Floor ' + (i + 1) : esc(d.name)}</span>${nn.length ? `<strong class="${bad ? 'bad' : ''}">${nn.length}</strong>` : `<small>${tn}</small>`}</button>`;
+}
+function hud(force) {
+  const list = needsAll(), probs = problems(), here = list.filter((n) => n.t.floor === cur), d = defOf(cur);
+  // needs
+  const card = (n) => `<button class="need k-${n.kind}${sel && sel.id === n.t.id ? ' on' : ''}" data-ticket="${n.t.id}"><span class="tok ${n.t.type}" style="--c:${TYPES[n.t.type]}"></span><b>${esc(n.t.title)}</b><span class="w">${opt.needs === 'A' ? chip(n.t.floor) : ''}<span class="where">${esc(mname(M[n.t.at]))}</span><u>· ${NEED[n.kind]}</u><time>${span(n.wait)}</time></span><s style="width:${Math.max(6, Math.min(100, n.wait * 1.6))}%"></s></button>`;
+  const pcard = (p) => `<button class="need dash" data-machine="${p.m.id}"><span class="bang">!</span><b>${esc(mname(p.m))}</b><span class="w">${opt.needs !== 'B' ? chip(p.m.floor) : ''}<u>${p.text}</u><span class="where">· ${esc(p.gap)}</span></span></button>`;
+  const shown = opt.needs === 'B' ? here : list, pshown = opt.needs === 'B' ? probs.filter((p) => p.m.floor === cur) : probs, MAX = 8;
+  let h = `<h4>Needs you · ${shown.length + pshown.length}${opt.needs === 'B' ? ' <span>on this floor</span>' : ''} <span><kbd>N</kbd> next</span></h4>`;
+  if (opt.needs === 'C') { let left = MAX; for (const f of defs) { const g = list.filter((n) => n.t.floor === f.id), gp = probs.filter((p) => p.m.floor === f.id); if (!g.length && !gp.length || left <= 0) continue; h += `<div class="grp">${chip(f.id)} ${g.length + gp.length}</div>` + g.slice(0, Math.min(3, left)).map(card).join('') + (g.length < 3 ? gp.slice(0, 1).map(pcard).join('') : ''); left -= Math.min(3, g.length) + 1; } }
+  else { h += shown.slice(0, MAX - Math.min(2, pshown.length)).map(card).join('') + pshown.slice(0, 2).map(pcard).join(''); const more = shown.length + pshown.length - MAX; if (more > 0) h += `<span class="more">+ ${more} more (Tab lists them all)</span>`; }
+  if (opt.needs === 'B') { const other = list.length - here.length; if (other > 0) h += `<button class="more" data-act="next">+ ${other} on other floors: see the rail, or press N</button>`; }
+  put($('#needs'), h);
+  // counters
+  const run = tickets.filter((t) => t.phase === 'run').length, th = tickets.filter((t) => t.floor === cur).length;
+  put($('#counters'), `<span title="Tickets on every floor, and on this one"><span class="lab">tickets</span>${tickets.length}<small>${th} here</small></span><span title="Runs in progress on every floor, against the factory's limit"><span class="lab">runs</span>${run}<small>/10</small></span><span class="n" title="What waits for you on every floor"><span class="lab">needs you</span>${list.length + probs.length}</span>`);
+  // switcher
+  const btns = defs.map((f, i) => floorBtn(f, i, list)).join('');
+  put($('#rail'), opt.nav === 'A' ? `<div class="rail-list">${btns}</div><div class="rail-foot"><button data-act="new" title="New floor">+ floor</button><button data-act="stack" title="The stack of plans (O)">stack</button></div>` : '');
+  $('#rail').hidden = opt.nav !== 'A'; $('#tabs').hidden = opt.nav !== 'B';
+  put($('#tabs'), opt.nav === 'B' ? btns + '<button class="fl" data-act="new" title="New floor">+</button>' : '');
+  const fb = $('#floorsbtn'); fb.hidden = opt.nav !== 'C'; const elsewhere = list.length - here.length; put(fb, `Floors <kbd>O</kbd>${elsewhere ? ` <strong style="color:#f59e0b">${elsewhere}</strong>` : ''}`);
+  const ml = $('#maplbl'); ml.style.setProperty('--c', colorOf(cur)); put(ml, stack ? 'STACK' : esc((opt.name === 'B' ? '' : idx(cur) + 1 + ' · ') + (opt.name === 'A' ? 'FLOOR' : d.name.toUpperCase())));
+  // selection
+  let mid = '', cmds = Array(15).fill(null), head = 'FACTORY';
+  const C = (i, l, act, cls = '', key = '', arg = '') => { cmds[i] = { l, act, cls, key, arg }; };
+  const t = sel && sel.type === 'ticket' ? tickets.find((q) => q.id === sel.id) : null, m = sel && sel.type === 'machine' ? M[sel.id] : null;
+  if (menu === 'send' && t) {
+    head = 'SEND TO'; mid = `<h5>Send #${t.n} to another floor</h5><p>It lands in that floor's Inbound, as a ticket handed over by hand does.</p><p class="dim">On the page: the same as dragging the ticket onto a floor of the rail.</p>`;
+    defs.filter((f) => f.id !== t.floor).slice(0, 13).forEach((f, i) => C(i, `<i style="--c:${colorOf(f.id)}"></i>${esc(label(f.id))}`, 'sendto', 'new', '', f.id)); C(14, 'Back', 'back', '', 'Esc');
+  } else if (t) {
+    const k = needKind(t), mm = M[t.at]; head = 'TICKET';
+    mid = `<h5><span class="tok ${t.type}" style="--c:${TYPES[t.type]}"></span>#${t.n} ${esc(t.title)}</h5><p>${chip(t.floor)} ${esc(mname(mm))}</p><p class="${k === 'failed' ? 'bad' : k ? 'warn' : ''}">${k === 'decision' ? 'Waiting for your decision' : k === 'question' ? 'Asked you a question' : k === 'failed' ? 'The run failed' : k === 'zone' ? 'Kept there · waiting for you' : k === 'hand' ? `Waits to be sent to ${esc(label(mm.to))}: nothing crosses by itself` : t.phase === 'run' ? 'Running' : t.phase === 'lift' ? 'In the lift' : t.phase === 'port' ? (mm.k === 'out' ? `About to leave for ${esc(label(mm.to))}` : 'Just arrived') : t.phase === 'wait' ? 'Waits: the station is not set up' : t.phase === 'out' ? `Done as ${t.outcome}, waiting to be taken` : 'On its way'}</p>`;
+    if (k === 'decision') { C(0, 'Approve', 'approve', 'ok'); C(1, 'Reject', 'reject', 'ko'); } else if (k === 'question') C(0, 'Answer', 'rerun', 'ok'); else if (k === 'failed') C(0, 'Run again', 'rerun', 'ok'); else if (k === 'hand') C(0, `Send to ${esc(label(mm.to))}`, 'handsend', 'ok new');
+    C(4, 'Send to ›', 'sendmenu', 'new'); C(5, 'Open', '', 'asis'); C(6, 'Star', '', 'asis'); C(7, 'Give back', '', 'asis'); C(8, 'Fit', 'fit', '', 'F'); C(13, 'Next', 'next', '', 'N'); C(14, 'Back', 'clear', '', 'Esc');
+  } else if (m) {
+    head = m.k === 'in' || m.k === 'out' ? 'LINK' : m.k.toUpperCase();
+    if (m.k === 'out') { const inn = destOf(m); mid = `<h5>Departure → ${esc(label(m.to))}</h5><p>${chip(m.floor)} leads to ${chip(m.to)} › Arrival</p><p class="${m.state === 'nodest' || m.state === 'nostairs' ? 'bad' : 'dim'}">${m.state === 'nodest' ? 'No destination: it keeps what it is given' : m.state === 'nostairs' ? 'Stairs only reach the next floor: this one is ' + Math.abs(idx(m.floor) - idx(m.to)) + ' floors away' : 'Its floor is lit on the rail. Follow goes to the other end.'}</p>`; if (inn) C(0, 'Follow', 'follow', 'new', '', inn.id); }
+    else if (m.k === 'in') { const os = outsTo(m); mid = `<h5>Arrival</h5><p>${chip(m.floor)} receives from ${os.map((o) => chip(o.floor)).join(' ') || 'nothing'}</p><p class="dim">${os.length} departure${os.length === 1 ? '' : 's'} lead${os.length === 1 ? 's' : ''} here. Each one's floor is lit on the rail.</p>`; os.slice(0, 4).forEach((o, i) => C(i, `<i style="--c:${colorOf(o.floor)}"></i>${esc(label(o.floor))}`, 'follow', 'new', '', o.id)); }
+    else { const ts = occ(m.id); mid = `<h5>${esc(m.name || m.k)}</h5><p>${chip(m.floor)} ${m.k === 'st' ? EXEC[m.exec].w.toLowerCase() + (m.sub ? ' · ' + esc(m.sub) : '') : m.k}</p><p class="${m.unset ? 'warn' : 'dim'}">${m.unset ? 'Not set up (no persona): it takes tickets in and starts nothing' : ts.length + ' ticket' + (ts.length === 1 ? '' : 's') + ' in it'}</p>`; }
+    C(5, 'Edit', '', 'asis'); C(8, 'Fit', 'fit', '', 'F'); C(13, 'Next', 'next', '', 'N'); C(14, 'Back', 'clear', '', 'Esc');
+  } else {
+    mid = stack ? `<h5>The stack of plans</h5><p>${defs.length} floors · ${tickets.length} tickets · ${list.length} need you</p><p class="dim">Click a floor to enter it. Links between floors are drawn in the colour of where they lead.</p>`
+      : `<h5>Factory floor · ${chip(cur)}</h5><p>${th} tickets here, ${tickets.length} in the factory · ${here.length} need you here, ${list.length} in all</p><p class="dim">last 7 days · shipped ${shipped} · lead time 7h 24m · runs 349 · failed 8 · cost $119</p>`;
+    C(0, 'Tickets', '', 'asis'); C(1, 'Stats', '', 'asis'); C(2, 'Limits', '', 'asis'); C(3, 'Exits', '', 'asis'); C(4, 'New', '', 'asis');
+    C(5, 'Floors', 'stack', 'new', 'O'); C(6, 'Floor ▲', 'up', 'new', 'PgUp'); C(7, 'Floor ▼', 'down', 'new', 'PgDn'); C(8, 'Fit', 'fit', '', 'F'); C(9, 'Floor…', 'settings', 'new');
+    C(10, 'New floor', 'new', 'new'); C(13, 'Next', 'next', '', 'N'); C(14, 'Build', '', 'asis');
+  }
+  put($('#mid'), mid); put($('#cardhead'), head);
+  put($('#card'), cmds.map((c) => (c ? `<button class="cmd ${c.cls}" data-act="${c.act}" data-arg="${c.arg}" ${c.act ? '' : 'title="As today" tabindex="-1"'}>${c.key ? `<kbd>${c.key}</kbd>` : ''}${c.l}</button>` : '<span class="cmd void"></span>')).join(''));
+  const dte = new Date(); put($('#mmclock'), dte.toTimeString().slice(0, 8));
+}
+let toasts = [];
+function toast(text, actLabel, fn) { if (warm) return; const id = uid++; toasts.push({ id, text, actLabel, fn }); toasts = toasts.slice(-3); renderToasts(); setTimeout(() => { toasts = toasts.filter((q) => q.id !== id); renderToasts(); }, actLabel ? 8000 : 4500); }
+function renderToasts() { $('#toasts').innerHTML = toasts.map((q) => `<div class="toast">${esc(q.text)}${q.actLabel ? `<button data-toast="${q.id}">${esc(q.actLabel)}</button>` : ''}</div>`).join(''); }
+
+// ---------- floor settings: create, rename, colour, order, delete ----------
+let pop = null;
+function openSettings(id, fresh) { pop = { id, fresh: !!fresh, confirm: false }; renderPop(); }
+function renderPop() {
+  const back = $('#popback'); if (!pop || !defOf(pop.id)) { back.hidden = true; back.innerHTML = ''; pop = null; return; }
+  const d = defOf(pop.id), i = idx(d.id), tn = tickets.filter((t) => t.floor === d.id).length, links = Object.values(M).filter((m) => m.k === 'out' && m.to === d.id && m.floor !== d.id);
+  back.hidden = false;
+  back.innerHTML = `<div class="pop" role="dialog" aria-label="Floor settings"><div class="pop-bar"><span style="width:10px;height:10px;border-radius:3px;background:${d.color}"></span>${pop.fresh ? 'New floor' : 'Floor settings'}<span class="kind">FLOOR ${i + 1} OF ${defs.length}</span><button data-pop="close">Done</button></div>
+  <div class="pop-body">
+    ${pop.fresh ? `<div class="lab">Start from<div class="row"><button data-pop="from" data-arg="empty" aria-pressed="${pop.from !== 'copy'}">Empty (Inbound only)</button><button data-pop="from" data-arg="copy" aria-pressed="${pop.from === 'copy'}">Copy of ${esc(defOf(pop.src || cur) ? defOf(pop.src || cur).name : '')}</button><button disabled title="The floor file the build mode already exports">Import a floor file…</button></div></div>` : ''}
+    <label>Name<input id="floor-name" value="${esc(d.name)}" maxlength="24" autocomplete="off"></label>
+    <div class="lab">Colour<div class="row">${SWATCH.map((c) => `<button class="sw" style="--c:${c}" data-pop="color" data-arg="${c}" aria-pressed="${d.color === c}" aria-label="${c}"></button>`).join('')}</div></div>
+    <div class="lab">Position in the rail<div class="row"><button data-pop="move" data-arg="-1" ${i === 0 ? 'disabled' : ''}>▲ Earlier</button><button data-pop="move" data-arg="1" ${i === defs.length - 1 ? 'disabled' : ''}>▼ Later</button><span class="facts">${i + 1} of ${defs.length} · a position, not an identity</span></div></div>
+    <p class="facts">${tn} ticket${tn === 1 ? '' : 's'} on it · ${links.length} departure${links.length === 1 ? '' : 's'} from other floors lead${links.length === 1 ? 's' : ''} here</p>
+    ${pop.confirm ? `<div class="danger"><b>Delete “${esc(d.name)}”?</b><ul><li>${tn} ticket${tn === 1 ? ' goes' : 's go'} back to Fleex (in the app: or to another floor's Inbound).</li><li>${links.length ? links.length + ' departure' + (links.length === 1 ? '' : 's') + ' on ' + [...new Set(links.map((l) => esc(defOf(l.floor).name)))].join(', ') + ' will say “no destination” and keep what they are given.' : 'No other floor leads here.'}</li><li>The floor is archived, not destroyed.</li></ul><div class="row"><button data-pop="delete">Delete the floor</button><button data-pop="cancel">Keep it</button></div></div>` : ''}
+  </div>
+  <div class="pop-foot"><button data-pop="dup">Duplicate</button><button class="del" data-pop="ask" ${defs.length < 2 ? 'disabled' : ''}>Delete…</button></div></div>`;
+  if (pop.fresh && !pop.focused) { const inp = $('#floor-name'); inp.focus(); inp.select(); pop.focused = true; }
+}
+function newFloor(copyOf) {
+  const src = copyOf && defOf(copyOf), id = 'f' + uid++, color = SWATCH.find((c) => !defs.some((d) => d.color === c)) || SWATCH[7];
+  const d = src ? { ...JSON.parse(JSON.stringify(src)), id, name: src.name + ' copy', color } : { id, name: 'Floor ' + (defs.length + 1), color, lines: [{ items: [{ k: 'zone', name: 'Inbound' }] }] };
+  defs.push(d); buildFloor(d); delete cams[id]; return d;
+}
+function removeFloor(id) {
+  const i = idx(id), d = defs[i], keep = { d, i, tk: tickets.filter((t) => t.floor === id) };
+  tickets = tickets.filter((t) => t.floor !== id && !(t.phase === 'lift')); for (const m of FL[id].machines) delete M[m.id]; delete FL[id]; delete GRID[id]; CAB = {}; defs.splice(i, 1);
+  if (cur === id) { cur = defs[Math.min(i, defs.length - 1)].id; sel = null; } pop = null; renderPop(); refit(); hud(true);
+  toast(`“${d.name}” deleted and archived`, 'Undo', () => { defs.splice(keep.i, 0, keep.d); buildFloor(keep.d); refit(); goFloor(keep.d.id); });
+}
+$('#popback').addEventListener('click', (e) => {
+  if (e.target === e.currentTarget) { pop = null; renderPop(); return; }
+  const b = e.target.closest('[data-pop]'); if (!b || !pop) return; const a = b.dataset.pop, arg = b.dataset.arg, d = defOf(pop.id);
+  if (a === 'close') pop = null; else if (a === 'color') d.color = arg; else if (a === 'ask') pop.confirm = true; else if (a === 'cancel') pop.confirm = false;
+  else if (a === 'move') { const i = idx(d.id), j = i + +arg; [defs[i], defs[j]] = [defs[j], defs[i]]; CAB = {}; for (const t of tickets) if (t.phase === 'lift') gone(t); }
+  else if (a === 'dup') { const n = newFloor(d.id); pop = null; goFloor(n.id); openSettings(n.id); toast(`“${d.name}” duplicated, without its tickets`); return; }
+  else if (a === 'from') { const src = pop.src || cur, old = pop.id, i = idx(old); for (const m of FL[old].machines) delete M[m.id]; delete FL[old]; defs.splice(i, 1); const n = newFloor(arg === 'copy' ? src : null); pop = { id: n.id, fresh: true, from: arg, src, focused: true }; cur = n.id; refit(); }
+  else if (a === 'delete') { removeFloor(d.id); return; }
+  renderPop(); hud(true);
+});
+$('#popback').addEventListener('input', (e) => { if (e.target.id === 'floor-name' && pop) { defOf(pop.id).name = e.target.value || 'Floor'; hud(true); } });
+$('#popback').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter' || e.key === 'Escape') { pop = null; renderPop(); $('#screen').focus(); } });
+
+// ---------- actions ----------
+function act(a, arg) {
+  const t = sel && sel.type === 'ticket' ? tickets.find((q) => q.id === sel.id) : null;
+  if (a === 'stack') { stack = !stack; sel = null; menu = 'root'; }
+  else if (a === 'up') step(-1); else if (a === 'down') step(1);
+  else if (a === 'fit') { if (anchored()) shared = null; else delete cams[cur]; stack = false; }
+  else if (a === 'zoom') { const c = cam(); c.z = Math.max(8, Math.min(44, c.z * (+arg > 0 ? 1.25 : 0.8))); }
+  else if (a === 'next') nextNeed(1);
+  else if (a === 'clear' || a === 'back') { if (menu !== 'root') menu = 'root'; else sel = null; }
+  else if (a === 'settings') openSettings(cur);
+  else if (a === 'new') { const src = cur, d = newFloor(); goFloor(d.id); openSettings(d.id, true); pop.src = src; renderPop(); }
+  else if (a === 'approve' && t) { decide(t, 'approve'); nextAfter(); } else if (a === 'reject' && t) { decide(t, 'reject'); nextAfter(); }
+  else if (a === 'rerun' && t) { rerun(t); }
+  else if (a === 'sendmenu') menu = 'send';
+  else if ((a === 'sendto' || a === 'handsend') && t) {
+    const dest = a === 'handsend' ? M[t.at].to : arg, f = FL[dest], inn = f && (f.machines.find((m) => m.k === 'in') || f.machines.find((m) => m.k === 'src') || f.machines.find((m) => m.k === 'zone'));
+    if (!inn) toast('That floor has nowhere to land yet');
+    else if (inn.k === 'in' && occ(inn.id).length) toast(`${label(dest)}'s arrival is busy: try again in a moment`);
+    else { const from = M[t.at] || { floor: t.floor, x: 0, y: 0 }; if (inn.k === 'in') arrive(t, from, inn); else { t.floor = dest; t.at = inn.id; t.phase = inn.k === 'zone' ? 'zone' : 'out'; t.outcome = 'ok'; t.since = clock; t.due = clock + 60; pulses[dest] = performance.now(); } menu = 'root'; if (cur !== dest) { sel = null; toast(`#${t.n} sent to ${label(dest)}`, 'Follow', () => focusTicket(t.id)); } }
+  }
+  else if (a === 'follow') { const m = M[arg]; if (m) { goFloor(m.floor, { x: m.x + 0.5, y: m.y + 0.5 }); sel = { type: 'machine', id: m.id }; } }
+  hud(true);
+}
+function nextAfter() { sel = null; }
+$('#screen').addEventListener('click', (e) => {
+  const tb = e.target.closest('[data-toast]'); if (tb) { const q = toasts.find((q) => q.id === +tb.dataset.toast); toasts = toasts.filter((x) => x !== q); renderToasts(); if (q) q.fn(); hud(true); return; }
+  const f = e.target.closest('[data-floor]'); if (f) { goFloor(f.dataset.floor); return; }
+  const n = e.target.closest('[data-ticket]'); if (n) { focusTicket(n.dataset.ticket); return; }
+  const pm = e.target.closest('[data-machine]'); if (pm) { const m = M[pm.dataset.machine]; goFloor(m.floor, { x: m.x + m.w / 2, y: m.y + m.h / 2 }); sel = { type: 'machine', id: m.id }; hud(true); return; }
+  const b = e.target.closest('[data-act]'); if (b && b.dataset.act) act(b.dataset.act, b.dataset.arg);
+});
+$('#screen').addEventListener('dblclick', (e) => { const f = e.target.closest('[data-floor]'); if (f) openSettings(f.dataset.floor); });
+// the floor itself: drag moves the view, a click selects
+let drag = null;
+const local = (e) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+function plateAt(p) { if (!SP) return null; for (let i = 0; i < defs.length; i++) { const b = boundsOf(defs[i].id), wy = SP.U.y0 + (p.y - SP.oy - SP.off[i] * SP.s) / (SP.v * SP.s), wx = SP.U.x0 + (p.x - SP.ox - (SP.U.y1 - wy) * SP.k * SP.s) / SP.s; if (wx >= b.x0 && wx <= b.x1 && wy >= b.y0 && wy <= b.y1) return defs[i].id; } return null; }
+cv.addEventListener('pointerdown', (e) => { drag = { ...local(e), moved: false, cx: cam().cx, cy: cam().cy }; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointermove', (e) => {
+  const p = local(e);
+  if (stack) { const h = plateAt(p); if (h !== hoverFloor) hoverFloor = h; cv.style.cursor = h ? 'pointer' : 'default'; return; }
+  if (drag) { const dx = p.x - drag.x, dy = p.y - drag.y; if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true; if (drag.moved) { const c = cam(); c.cx = drag.cx - dx / c.z; c.cy = drag.cy - dy / c.z; cv.style.cursor = 'grabbing'; } return; }
+  cv.style.cursor = hit(p) ? 'pointer' : 'default';
+});
+function hit(p) {
+  const c = cam(), wx = (p.x - W / 2) / c.z + c.cx, wy = (p.y - H / 2) / c.z + c.cy; let best = null, bd = 0.6;
+  for (const t of tickets) if (t.floor === cur && t.phase !== 'lift') { const q = tpos(t), d = Math.hypot(q.x - wx, q.y - wy); if (d < bd) { bd = d; best = { type: 'ticket', id: t.id }; } }
+  if (best) return best;
+  const m = at(cur, Math.floor(wx), Math.floor(wy)); return m && m.k !== 'belt' && m.k !== 'arm' ? { type: 'machine', id: m.id } : null;
+}
+cv.addEventListener('pointerup', (e) => { const d = drag; drag = null; cv.style.cursor = 'default'; if (!d || d.moved) return; const p = local(e); if (stack) { const h = plateAt(p); if (h) goFloor(h); return; } sel = hit(p); menu = 'root'; hud(true); });
+let hot = false; const screen = $('#screen');
+screen.addEventListener('pointerenter', () => (hot = true)); screen.addEventListener('pointerleave', () => (hot = false));
+document.addEventListener('keydown', (e) => {
+  if (!(hot || screen.contains(document.activeElement)) || e.metaKey || e.ctrlKey || e.altKey || (e.target instanceof HTMLInputElement)) return;
+  const k = e.key;
+  if (k === 'PageUp') act('up'); else if (k === 'PageDown') act('down'); else if (k === 'o' || k === 'O') act('stack'); else if (k === 'f' || k === 'F') act('fit'); else if (k === 'n' || k === 'N') nextNeed(e.shiftKey ? -1 : 1); else if (k === 'Escape') { if (stack) act('stack'); else act('clear'); } else return;
+  e.preventDefault();
+});
+
+// ---------- the switches ----------
+let lastQ = null;
+function renderKnobs(key) {
+  if (key) lastQ = key; const lq = QS.find((q) => q.key === lastQ), ln = lq ? `<b>${lq.title} · ${opt[lq.key]}.</b> ` + lq.opts.find((o) => o[0] === opt[lq.key])[2] : 'Chaque bouton change l\'écran tout de suite. Ce que l\'option choisie implique s\'affiche ici.';
+  $('#knobs').innerHTML = `<div class="knobs-head"><h3>Les questions</h3><button id="reset">Revenir à mes recos</button></div><p class="lastnote">${ln}</p>` + QS.map((q, i) => { const cur = q.opts.find((o) => o[0] === opt[q.key]); return `<div class="q"><h3><i>${i + 1}</i>${q.title}</h3><div class="opts">${q.opts.map((o) => `<button data-q="${q.key}" data-o="${o[0]}" aria-pressed="${opt[q.key] === o[0]}"><b>${o[0]}</b><span>${o[1]}</span>${RECO[q.key] === o[0] ? '<span class="reco">ma reco</span>' : ''}</button>`).join('')}</div><p class="note">${cur[2]}</p></div>`; }).join('');
+  $('#picks').innerHTML = QS.map((q) => `${q.short} <b>${opt[q.key]}</b>`).join(' · ');
+}
+function setOpt(key, val) {
+  if (opt[key] === val) return; opt[key] = val;
+  if (key === 'anchor') { build(); prewarm(); sel = null; refit(); toast(val === 'B' ? 'Floors rebuilt around two shafts' : 'Floors rebuilt, each on its own'); }
+  if (key === 'transit') { CAB = {}; for (const t of [...tickets]) if (t.phase === 'lift') gone(t); if (val === 'C' || val === 'D') { const s = defOf('support') ? 'support' : cur; if (val === 'C' && cur !== s) toast('Stairs: Support TMA → Dev is broken', 'Go', () => goFloor(s)); } }
+  if (key === 'dim') refit();
+  if (key === 'nav' && val === 'C') toast('No switcher on screen: press O, or the Floors button on the minimap');
+  renderKnobs(key); hud(true);
+}
+$('#knobs').addEventListener('click', (e) => { if (e.target.closest('#reset')) { for (const k in RECO) setOpt(k, RECO[k]); return; } const b = e.target.closest('[data-q]'); if (b) setOpt(b.dataset.q, b.dataset.o); });
+$('#copy').addEventListener('click', async () => { const text = 'Factory multi-floor, mes choix : ' + QS.map((q) => `${q.short} ${opt[q.key]} (${q.opts.find((o) => o[0] === opt[q.key])[1]})`).join(' ; '); const b = $('#copy'); try { await navigator.clipboard.writeText(text); b.textContent = 'Copié'; } catch { const o = $('#picks'); const r = document.createRange(); r.selectNodeContents(o); const s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = 'Sélectionné : Ctrl+C'; } setTimeout(() => (b.textContent = 'Copier mes choix'), 1800); });
+
+function prewarm() { warm = true; for (let i = 0; i < 900; i++) tick(0.1); warm = false; }
+build(); prewarm(); renderKnobs(); resize(); hud(true);
+new ResizeObserver(resize).observe(view);
+requestAnimationFrame(frame);
+})();
+</script>
