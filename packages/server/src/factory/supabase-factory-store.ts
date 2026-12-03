@@ -1,7 +1,7 @@
 import type { SupabaseConnection } from '../infrastructure/adapters/supabase/connection.js';
 import type { FactoryStorePort, SchedulerStorePort } from './factory-store.port.js';
-import type { FactoryFloorRow, FactoryItemRow, FactoryLayout, FactoryRunRow, FactorySettings, FactoryTicketRow, FactoryTicketState, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow } from './types.js';
-import { callFromRow, callToRow, itemFromRow, itemToRow, keyFromRow, keyToRow, pullFromRow, pullToRow, runFromRow, statFromRow, schedulerRunFromRow, schedulerRunToRow, schedulerStateFromRow, schedulerStateToRow, type IntakePullDbRow, type ItemDbRow, type WebhookCallDbRow, type WebhookKeyDbRow, type WebhookStatDbRow, type SchedulerRunDbRow, type SchedulerStateDbRow, githubStateFromRow, githubStateToRow, githubLogFromRow, githubLogToRow, githubStatFromRow, githubClaimFromRow, type GithubStateDbRow, type GithubLogDbRow, type GithubStatDbRow, type GithubClaimDbRow } from './sqlite-factory-store.js';
+import type { RunMachineRow, FactoryFloorRow, FactoryItemRow, FactoryLayout, FactoryRunRow, FactorySettings, FactoryTicketRow, FactoryTicketState, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow } from './types.js';
+import { callFromRow, callToRow, itemFromRow, itemToRow, keyFromRow, keyToRow, pullFromRow, pullToRow, runFromRow, statFromRow, schedulerRunFromRow, schedulerRunToRow, schedulerStateFromRow, schedulerStateToRow, type IntakePullDbRow, type ItemDbRow, type WebhookCallDbRow, type WebhookKeyDbRow, type WebhookStatDbRow, type SchedulerRunDbRow, type SchedulerStateDbRow, githubStateFromRow, githubStateToRow, githubLogFromRow, githubLogToRow, githubStatFromRow, githubClaimFromRow, groupRunMachines, MACHINE_STATE_TABLES, RUN_TABLES, type RunMachineDbRow, type GithubStateDbRow, type GithubLogDbRow, type GithubStatDbRow, type GithubClaimDbRow } from './sqlite-factory-store.js';
 import type { GithubClaimRow, GithubLogRow, GithubStateRow, GithubStatRow, GithubStorePort } from './github-store.port.js';
 import type { WebhookCallRow, WebhookKeyRow, WebhookStatRow, WebhookStorePort } from './webhook-store.port.js';
 
@@ -194,6 +194,53 @@ export class SupabaseFactoryStore implements FactoryStorePort, SchedulerStorePor
     const items = await this.conn.client.from('factory_item_runs').update({ status: 'interrupted', finished_at: nowIso }).eq('status', 'running').select('*');
     if (items.error) this.fail('interruptRunningRuns', items.error.message);
     return [...(data as RunRow[]), ...(items.data as RunRow[])].map(runFromRow);
+  }
+
+  async rehomeMachines(floorId: string, machineIds: string[]): Promise<number> {
+    let moved = 0;
+    /* in batches: the ids travel in the address of the request */
+    for (let i = 0; i < machineIds.length; i += 50) {
+      const ids = machineIds.slice(i, i + 50);
+      for (const table of RUN_TABLES) {
+        const { data, error } = await this.conn.client.from(table).update({ floor_id: floorId }).in('machine_id', ids).neq('floor_id', floorId).select('id');
+        if (error) this.fail('rehomeMachines', error.message);
+        moved += (data as unknown[]).length;
+      }
+      for (const table of MACHINE_STATE_TABLES) {
+        const { error } = await this.conn.client.from(table).update({ floor_id: floorId }).in('machine_id', ids).neq('floor_id', floorId);
+        if (error) this.fail('rehomeMachines', error.message);
+      }
+      const { error } = await this.conn.client.from('factory_items').update({ floor_id: floorId }).in('machine_id', ids).neq('floor_id', floorId).eq('archived_reason', 'exit');
+      if (error) this.fail('rehomeMachines', error.message);
+    }
+    return moved;
+  }
+
+  async listRunMachines(): Promise<RunMachineRow[]> {
+    const rows: RunMachineDbRow[] = [];
+    for (const table of RUN_TABLES) {
+      const columns = table === 'factory_scheduler_runs' ? 'floor_id, machine_id, started_at' : 'floor_id, machine_id, machine_name, executor, started_at';
+      /* paged: PostgREST caps a read at 1000 rows, silently */
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await this.conn.client.from(table).select(columns).order('started_at').order('id').range(from, from + 999);
+        if (error) this.fail('listRunMachines', error.message);
+        rows.push(...(data as unknown as RunMachineDbRow[]));
+        if ((data as unknown[]).length < 1000) break;
+      }
+    }
+    return groupRunMachines(rows);
+  }
+
+  async moveMachineRuns(fromMachineId: string, toMachineId: string, toFloorId: string): Promise<number> {
+    let moved = 0;
+    for (const table of RUN_TABLES) {
+      const { data, error } = await this.conn.client.from(table).update({ machine_id: toMachineId, floor_id: toFloorId }).eq('machine_id', fromMachineId).select('id');
+      if (error) this.fail('moveMachineRuns', error.message);
+      moved += (data as unknown[]).length;
+    }
+    const { error } = await this.conn.client.from('factory_items').update({ machine_id: toMachineId, floor_id: toFloorId }).eq('machine_id', fromMachineId).eq('archived_reason', 'exit');
+    if (error) this.fail('moveMachineRuns', error.message);
+    return moved;
   }
 
   async listSchedulerStates(floorId: string): Promise<SchedulerStateRow[]> {

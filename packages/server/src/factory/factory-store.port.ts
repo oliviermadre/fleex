@@ -1,4 +1,4 @@
-import type { FactoryFloorRow, FactoryItemRow, FactoryRunRow, FactoryTicketRow, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow } from './types.js';
+import type { RunMachineRow, FactoryFloorRow, FactoryItemRow, FactoryRunRow, FactoryTicketRow, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow } from './types.js';
 
 export interface FactoryStorePort {
   getFloor(id: string): Promise<FactoryFloorRow | null>;
@@ -50,6 +50,17 @@ export interface FactoryStorePort {
   countRunsSince(floorId: string, sinceIso: string): Promise<number>;
   /** After a restart no run is in flight any more: flag the ones left `running`, a ticket's or an item's. Returns their rows. */
   interruptRunningRuns(nowIso: string): Promise<FactoryRunRow[]>;
+
+  /**
+   * These machines now stand on this floor: what was written of them on another one follows (their runs, the items
+   * that left by them, a Scheduler's state, a webhook's key, a GitHub Intake's state). An id names one machine in the
+   * whole factory, so its history is told on the floor it stands on. Returns how many runs changed floor.
+   */
+  rehomeMachines(floorId: string, machineIds: string[]): Promise<number>;
+  /** Every machine that ever ran, floor by floor, as its runs remember it: what a repair of orphan runs reads. */
+  listRunMachines(): Promise<RunMachineRow[]>;
+  /** Give the runs of a machine that is gone (and the items that left by it) to another one, on its floor. Returns how many runs moved. */
+  moveMachineRuns(fromMachineId: string, toMachineId: string, toFloorId: string): Promise<number>;
 }
 
 /** Where the Factory's Schedulers keep their state and history (`scheduler.ts`): both factory stores implement it. */

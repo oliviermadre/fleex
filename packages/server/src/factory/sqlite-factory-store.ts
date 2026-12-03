@@ -2,7 +2,7 @@ import type { SqliteConnection } from '../infrastructure/adapters/sqlite/connect
 import type { FactoryStorePort, SchedulerStorePort } from './factory-store.port.js';
 import type { WebhookCallRow, WebhookKeyRow, WebhookStatRow, WebhookStorePort } from './webhook-store.port.js';
 import type { GithubClaimRow, GithubLogKind, GithubLogRow, GithubStateRow, GithubStatRow, GithubStorePort } from './github-store.port.js';
-import type { FactoryFloorRow, FactoryItemRow, FactoryRunRow, FactoryTicketRow, ItemSource, RunExecutor, FactoryRunStatus, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow, SchedulerOutcome, SchedulerTrigger } from './types.js';
+import type { RunMachineRow, FactoryFloorRow, FactoryItemRow, FactoryRunRow, FactoryTicketRow, ItemSource, RunExecutor, FactoryRunStatus, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow, SchedulerOutcome, SchedulerTrigger } from './types.js';
 
 interface FloorRow { id: string; name: string; layout: string; settings: string; created_at: string; updated_at: string }
 interface TicketRow { ticket_id: string; floor_id: string; machine_id: string | null; state: string; created_at: string; updated_at: string }
@@ -289,6 +289,33 @@ export class SqliteFactoryStore implements FactoryStorePort, SchedulerStorePort,
     return rows.map(runFromRow).map((r) => ({ ...r, status: 'interrupted' as const, finishedAt: nowIso }));
   }
 
+  async rehomeMachines(floorId: string, machineIds: string[]): Promise<number> {
+    let moved = 0;
+    for (let i = 0; i < machineIds.length; i += 200) {
+      const ids = machineIds.slice(i, i + 200), marks = ids.map(() => '?').join(', ');
+      for (const table of RUN_TABLES) moved += (this.conn.db.prepare(`UPDATE ${table} SET floor_id = ? WHERE machine_id IN (${marks}) AND floor_id <> ? RETURNING id`).all(floorId, ...ids, floorId) as unknown[]).length;
+      for (const table of MACHINE_STATE_TABLES) this.conn.db.prepare(`UPDATE ${table} SET floor_id = ? WHERE machine_id IN (${marks}) AND floor_id <> ?`).run(floorId, ...ids, floorId);
+      this.conn.db.prepare(`UPDATE factory_items SET floor_id = ? WHERE machine_id IN (${marks}) AND floor_id <> ? AND archived_reason = 'exit'`).run(floorId, ...ids, floorId);
+    }
+    return moved;
+  }
+
+  async listRunMachines(): Promise<RunMachineRow[]> {
+    const read = (sql: string) => this.conn.db.prepare(sql).all() as RunMachineDbRow[];
+    return groupRunMachines([
+      ...read('SELECT floor_id, machine_id, machine_name, executor, started_at FROM factory_runs'),
+      ...read('SELECT floor_id, machine_id, machine_name, executor, started_at FROM factory_item_runs'),
+      ...read('SELECT floor_id, machine_id, started_at FROM factory_scheduler_runs'),
+    ]);
+  }
+
+  async moveMachineRuns(fromMachineId: string, toMachineId: string, toFloorId: string): Promise<number> {
+    let moved = 0;
+    for (const table of RUN_TABLES) moved += (this.conn.db.prepare(`UPDATE ${table} SET machine_id = ?, floor_id = ? WHERE machine_id = ? RETURNING id`).all(toMachineId, toFloorId, fromMachineId) as unknown[]).length;
+    this.conn.db.prepare("UPDATE factory_items SET machine_id = ?, floor_id = ? WHERE machine_id = ? AND archived_reason = 'exit'").run(toMachineId, toFloorId, fromMachineId);
+    return moved;
+  }
+
   async listSchedulerStates(floorId: string): Promise<SchedulerStateRow[]> {
     return (this.conn.db.prepare('SELECT * FROM factory_scheduler_states WHERE floor_id = ?').all(floorId) as SchedulerStateDbRow[]).map(schedulerStateFromRow);
   }
@@ -483,4 +510,26 @@ export class SqliteFactoryStore implements FactoryStorePort, SchedulerStorePort,
   async releaseGithubClaim(issueKey: string): Promise<void> {
     this.conn.db.prepare('DELETE FROM factory_github_claims WHERE issue_key = ?').run(issueKey);
   }
+}
+
+/** Where a machine's visits are written: a ticket's, an item's, a Scheduler's. Each row names its floor and its machine. */
+export const RUN_TABLES = ['factory_runs', 'factory_item_runs', 'factory_scheduler_runs'] as const;
+/** What a machine keeps outside the layout, one row a machine, with the floor it stands on. */
+export const MACHINE_STATE_TABLES = ['factory_scheduler_states', 'factory_webhook_keys', 'factory_github_state'] as const;
+
+/** A run as `listRunMachines` reads it; a Scheduler's has neither name nor executor. */
+export interface RunMachineDbRow { floor_id: string; machine_id: string; machine_name?: string | null; executor?: string | null; started_at: string }
+
+/** One line per floor and machine, from their runs: how many, from when to when, and the name the latest one carries. */
+export function groupRunMachines(rows: RunMachineDbRow[]): RunMachineRow[] {
+  const out = new Map<string, RunMachineRow>();
+  for (const r of rows) {
+    const key = `${r.floor_id}\u0000${r.machine_id}`, at = new Date(r.started_at).toISOString();
+    const g = out.get(key);
+    if (!g) { out.set(key, { floorId: r.floor_id, machineId: r.machine_id, machineName: r.machine_name ?? '', executor: r.executor ?? 'scheduler', runs: 1, firstAt: at, lastAt: at }); continue; }
+    g.runs++;
+    if (at < g.firstAt) g.firstAt = at;
+    if (at >= g.lastAt) { g.lastAt = at; g.machineName = r.machine_name ?? ''; g.executor = r.executor ?? 'scheduler'; }
+  }
+  return [...out.values()];
 }

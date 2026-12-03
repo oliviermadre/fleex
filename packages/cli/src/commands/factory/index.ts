@@ -20,6 +20,7 @@ const def: CommandDef = {
   ${DIM('$')} fleex factory machine power Builder off    ${DIM('# a station takes tickets in but starts nothing')}
   ${DIM('$')} fleex factory floor list                   ${DIM('# the floors of the factory, from the ground up')}
   ${DIM('$')} fleex factory ticket move 42 --floor QA    ${DIM('# send it to another floor: it lands in its Inbound')}
+  ${DIM('$')} fleex factory reattach                     ${DIM('# runs whose machine is gone: where they would go (--apply writes)')}
   ${DIM('$')} fleex factory halt                         ${DIM('# the emergency stop; `resume` lifts it')}
   ${DIM('$')} fleex factory layout export > floor.json
 

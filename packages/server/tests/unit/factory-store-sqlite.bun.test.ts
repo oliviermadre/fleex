@@ -240,4 +240,36 @@ describe('Scheduler state and history (migration 052)', () => {
     expect((await store.listSchedulerRuns('pm', 1))[0]).toMatchObject({ id: 'b', outcome: 'failed', reason: 'restart' });
     expect((await store.listSchedulerRuns('pm', 10, '2026-11-29T11:00:00.000Z')).map((r) => r.id)).toEqual(['a']);
   });
+  it('makes the history of a machine follow it to another floor, and gives the runs of one that is gone to another', async () => {
+    await store.saveFloor({ id: 'up', name: 'Upper', layout: { w: 20, h: 10, machines: [] }, settings: { ...DEFAULT_SETTINGS }, createdAt: NOW, updatedAt: NOW });
+    const srun = (id: string, machineId: string) => ({ id, floorId: 'default', machineId, trigger: 'run_now' as const, outcome: 'ticket' as const, dueAt: null, startedAt: NOW, finishedAt: NOW, ticketId: null, reason: null, executionId: null, deliverableId: null });
+    await store.saveRun(runRow('r1', { machineId: 'dev', machineName: 'Dev', startedAt: '2026-11-10T10:00:00.000Z' }));
+    await store.saveRun(runRow('r2', { machineId: 'dev', machineName: 'Dev v2', startedAt: '2026-11-12T10:00:00.000Z' }));
+    await store.saveRun(runRow('r3', { machineId: 'qa', machineName: 'QA' }));
+    await store.saveSchedulerRun(srun('s1', 'pm'));
+    await store.saveSchedulerStatus({ machineId: 'pm', floorId: 'default', nextRunAt: null, consecutiveFailures: 0, pausedAt: null, pausedReason: null, updatedAt: NOW });
+    await store.saveWebhookKey({ machineId: 'hook', floorId: 'default', keyHash: 'h', keyPrefix: 'p', createdAt: NOW, lastUsedAt: null });
+
+    const told = (await store.listRunMachines()).sort((a, b) => a.machineId.localeCompare(b.machineId));
+    expect(told).toEqual([
+      { floorId: 'default', machineId: 'dev', machineName: 'Dev v2', executor: 'agent', runs: 2, firstAt: '2026-11-10T10:00:00.000Z', lastAt: '2026-11-12T10:00:00.000Z' },
+      { floorId: 'default', machineId: 'pm', machineName: '', executor: 'scheduler', runs: 1, firstAt: NOW, lastAt: NOW },
+      { floorId: 'default', machineId: 'qa', machineName: 'QA', executor: 'agent', runs: 1, firstAt: NOW, lastAt: NOW },
+    ]);
+
+    /* dev, pm and hook now stand on the upper floor: three runs follow, qa's stays */
+    expect(await store.rehomeMachines('up', ['dev', 'pm', 'hook'])).toBe(3);
+    expect((await store.listRunsSince('up', '2026-11-01T00:00:00.000Z')).map((r) => r.id)).toEqual(['r1', 'r2']);
+    expect((await store.listRunsSince('default', '2026-11-01T00:00:00.000Z')).map((r) => r.id)).toEqual(['r3']);
+    expect((await store.listSchedulerRunsSince('up', '2026-11-01T00:00:00.000Z')).map((r) => r.id)).toEqual(['s1']);
+    expect((await store.listSchedulerStates('up')).map((r) => r.machineId)).toEqual(['pm']);
+    expect((await store.listWebhookKeys('up')).map((r) => r.machineId)).toEqual(['hook']);
+    /* asked again, nothing moves */
+    expect(await store.rehomeMachines('up', ['dev', 'pm', 'hook'])).toBe(0);
+
+    /* qa was removed and built again as qa2, upstairs */
+    expect(await store.moveMachineRuns('qa', 'qa2', 'up')).toBe(1);
+    expect((await store.listRecentRuns('up', 10, 'qa2')).map((r) => r.id)).toEqual(['r3']);
+    expect(await store.listRunsSince('default', '2026-11-01T00:00:00.000Z')).toEqual([]);
+  });
 });

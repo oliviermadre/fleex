@@ -151,6 +151,9 @@ export class WebhookService {
     return this.loading;
   }
 
+  /** Read the keys again: a webhook that came from another floor brought its own. */
+  reload(): Promise<void> { this.loading = null; return this.load(); }
+
   /** What the snapshot says of a webhook. */
   state(machineId: string): WebhookState {
     const since = hourOf(this.now() - DAY_MS + HOUR_MS);

@@ -3,6 +3,8 @@ import { FactoryEngine, FactoryError, normaliseLayout, type FactoryPeers, type O
 import { createFactoryModule, type FactoryModule } from '../../src/factory/factory.module.js';
 import type { FactoryStorePort } from '../../src/factory/factory-store.port.js';
 import type { FactoryFloorRow, FactoryItemRow, FactoryLayout, FactoryRunRow, FactoryTicketRow, MachineSpec } from '../../src/factory/types.js';
+import { groupRunMachines } from '../../src/factory/sqlite-factory-store.js';
+import { planRunRepair, type RepairMachine } from '../../src/factory/run-repair.js';
 import { EventBus } from '../../src/application/event-bus.js';
 
 /** A store that keeps floors apart, as the real ones do: a ticket and an item are one floor's. */
@@ -26,8 +28,12 @@ function memoryStore() {
     saveRun: async (r: FactoryRunRow) => { runs.set(r.id, structuredClone(r)); },
     listRunsByTicket: async () => [], listRecentRuns: async () => [], listRunsSince: async () => [], countRunsSince: async () => 0,
     interruptRunningRuns: async () => [],
+    /* as the real ones: a run is told on the floor its machine stands on */
+    rehomeMachines: async (floorId: string, ids: string[]) => { let n = 0; for (const r of runs.values()) if (ids.includes(r.machineId) && r.floorId !== floorId) { r.floorId = floorId; n++; } return n; },
+    moveMachineRuns: async (from: string, to: string, floorId: string) => { let n = 0; for (const r of runs.values()) if (r.machineId === from) { r.machineId = to; r.floorId = floorId; n++; } return n; },
+    listRunMachines: async () => groupRunMachines([...runs.values()].map((r) => ({ floor_id: r.floorId, machine_id: r.machineId, machine_name: r.machineName, executor: r.executor, started_at: r.startedAt }))),
   };
-  return { store: store as unknown as FactoryStorePort, floors, tickets, items };
+  return { store: store as unknown as FactoryStorePort, floors, tickets, items, runs };
 }
 
 const zone = (id: string, x: number, y: number, extra: Record<string, unknown> = {}): MachineSpec => ({ id, kind: 'zone', x, y, w: 2, h: 2, name: id, status: '', release: 'manual', ...extra } as MachineSpec);
@@ -255,5 +261,81 @@ describe('FactoryModule: the floors of a factory', () => {
     const patches = factory.patches();
     expect(patches.map((p) => p.floorId)).toEqual([lab.id]);
     expect(patches[0]!.tickets.map((t) => t.ticketId)).toEqual(['t1']);
+  });
+  describe('a machine keeps its runs', () => {
+    const station = (id: string, name: string): MachineSpec => ({ id, kind: 'station', x: 10, y: 10, w: 5, h: 4, name, exec: 'agent', ref: 'builder', outcomes: ['ok'], cap: 8 } as MachineSpec);
+    const ran = (id: string, machineId: string, machineName: string, startedAt: string, floorId = 'default'): FactoryRunRow =>
+      ({ id, ticketId: 't1', floorId, machineId, machineName, executor: 'agent', status: 'completed', outcome: 'ok', executionId: null, error: null, startedAt, finishedAt: startedAt });
+    const withMachine = (floorId: string, m: MachineSpec) => { const e = factory.floor(floorId).engine; return e.setLayout({ ...e.layout(), machines: [...e.layout().machines, m] }); };
+    const without = (floorId: string, id: string) => { const e = factory.floor(floorId).engine; return e.setLayout({ ...e.layout(), machines: e.layout().machines.filter((m) => m.id !== id) }); };
+
+    it('cut from a floor and put down on another under its id, its runs are told there', async () => {
+      const lab = await factory.createFloor({ name: 'Lab' });
+      await withMachine('default', station('dev', 'Dev'));
+      await mem.store.saveRun(ran('r1', 'dev', 'Dev', '2026-11-10T10:00:00.000Z'));
+      /* still on the home floor: the lab cannot take its id */
+      await expect(withMachine(lab.id, station('dev', 'Dev'))).rejects.toThrow(/another floor/);
+      await without('default', 'dev');
+      await withMachine(lab.id, station('dev', 'Dev'));
+      expect(mem.runs.get('r1')).toMatchObject({ machineId: 'dev', floorId: lab.id });
+    });
+
+    it('built again under a new id, its runs are given to it by name: a dry run first, then for good', async () => {
+      const lab = await factory.createFloor({ name: 'Lab' });
+      await mem.store.saveRun(ran('r1', 'old-dev', 'Dev', '2026-11-10T10:00:00.000Z'));
+      await mem.store.saveRun(ran('r2', 'old-qa', 'QA', '2026-11-10T11:00:00.000Z'));
+      await withMachine(lab.id, station('new-dev', 'dev '));
+      const dry = await factory.reattachRuns();
+      expect(dry).toMatchObject({ applied: false, moved: 0 });
+      expect(dry.moves.map((m) => [m.from.machineId, m.from.floor, m.to.id, m.to.floor, m.why])).toEqual([['old-dev', 'Factory', 'new-dev', 'Lab', 'name']]);
+      expect(dry.left.map((l) => [l.from.machineId, l.reason])).toEqual([['old-qa', 'no machine of this name on any floor']]);
+      expect(mem.runs.get('r1')).toMatchObject({ machineId: 'old-dev', floorId: 'default' });
+
+      const done = await factory.reattachRuns({ apply: true, map: { 'old-qa': 'new-dev' } });
+      expect(done).toMatchObject({ applied: true, moved: 2, left: [] });
+      expect([...mem.runs.values()].map((r) => [r.machineId, r.floorId])).toEqual([['new-dev', lab.id], ['new-dev', lab.id]]);
+      expect(await factory.reattachRuns()).toMatchObject({ moves: [], left: [] });
+    });
+  });
+});
+
+describe('planRunRepair', () => {
+  const row = (machineId: string, machineName: string, over: Partial<{ floorId: string; executor: string; firstAt: string; lastAt: string }> = {}) =>
+    ({ floorId: 'default', machineId, machineName, executor: 'agent', runs: 3, firstAt: '2026-11-01T00:00:00.000Z', lastAt: '2026-11-10T00:00:00.000Z', ...over });
+  const on = (id: string, name: string, over: Partial<RepairMachine> = {}): RepairMachine => ({ id, floorId: 'up', floor: 'Upper', name, kind: 'station', exec: 'agent', ...over });
+  const floors = new Map([['default', 'Ground'], ['up', 'Upper']]);
+
+  it('leaves alone a machine that stands where its runs say, and brings to its floor one that left it', () => {
+    const plan = planRunRepair([row('a', 'A', { floorId: 'up' }), row('b', 'B')], [on('a', 'A'), on('b', 'B')], floors);
+    expect(plan.moves.map((m) => [m.from.machineId, m.to.id, m.why])).toEqual([['b', 'b', 'floor']]);
+    expect(plan.left).toEqual([]);
+  });
+
+  it('does not guess between several machines of one name, unless one alone runs the same way', () => {
+    const two = planRunRepair([row('old', 'Dev')], [on('d1', 'Dev'), on('d2', 'Dev')], floors);
+    expect(two.moves).toEqual([]);
+    expect(two.left[0]).toMatchObject({ reason: '2 machines of this name', candidates: [{ id: 'd1' }, { id: 'd2' }] });
+    const told = planRunRepair([row('old', 'Dev')], [on('d1', 'Dev'), on('d2', 'Dev', { exec: 'human_gate' })], floors);
+    expect(told.moves.map((m) => m.to.id)).toEqual(['d1']);
+  });
+
+  it('keeps kinds apart, and does not merge two machines that ran at the same time', () => {
+    const plan = planRunRepair(
+      [row('old-exit', 'Done', { executor: 'exit' }), row('old', 'Dev'), row('dev', 'Dev', { floorId: 'up', firstAt: '2026-11-05T00:00:00.000Z' }), row('old-pm', '', { executor: 'scheduler' })],
+      [on('done', 'Done'), on('dev', 'Dev'), on('pm', 'PM', { kind: 'scheduler', exec: undefined })], floors,
+    );
+    expect(plan.moves).toEqual([]);
+    expect(Object.fromEntries(plan.left.map((l) => [l.from.machineId, l.reason]))).toEqual({
+      'old-exit': 'no machine of this name on any floor',
+      old: 'the machine of this name already ran while this one still did',
+      'old-pm': "a Scheduler's runs do not keep its name",
+    });
+    expect(plan.left.find((l) => l.from.machineId === 'old-pm')!.candidates.map((c) => c.id)).toEqual(['pm']);
+  });
+
+  it('follows what it is told by id, and says when that machine is on no floor', () => {
+    const plan = planRunRepair([row('x', 'Whatever'), row('y', 'Other')], [on('d1', 'Dev')], floors, { x: 'd1', y: 'gone' });
+    expect(plan.moves.map((m) => [m.from.machineId, m.to.id, m.why])).toEqual([['x', 'd1', 'map']]);
+    expect(plan.left.map((l) => l.reason)).toEqual(['no machine gone on any floor']);
   });
 });

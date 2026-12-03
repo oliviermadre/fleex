@@ -187,6 +187,8 @@ export interface FactoryEngineDeps {
   webhookState?(machineId: string): WebhookState;
   /** Where a GitHub Intake stands (`GithubIntakeService.view`). Without it the snapshot has no `githubIntakes`. */
   githubView?(machineId: string): GithubIntakeView;
+  /** Runs written on another floor now belong to this one: machines came here with their history (`setLayout`). */
+  adopted?(machineIds: string[]): void;
   /** The floor this engine runs: the home floor (`default`) when it is not said. */
   floorId?: string;
   /** What a floor that does not exist yet is created with: its name, and the settings it starts from. */
@@ -355,6 +357,9 @@ export function freeIdentifier(base: string, taken: ReadonlySet<string>): string
   if (!taken.has(base)) return base;
   for (let n = 2; ; n++) if (!taken.has(`${base}-${n}`)) return `${base}-${n}`;
 }
+
+/** The machines something is written of outside the layout: runs, what left by them, a state, a key. */
+const KEEPS_HISTORY: ReadonlySet<string> = new Set(['station', 'exit', 'scheduler', 'webhook', 'github']);
 
 /** Reject a layout that cannot be built: out of bounds, overlapping, or with malformed machines. Returns it normalised. */
 export function normaliseLayout(input: FactoryLayout, among?: { floorId: string; others: OtherFloors }): FactoryLayout {
@@ -672,6 +677,7 @@ export class FactoryEngine {
   async setLayout(input: FactoryLayout): Promise<void> {
     const layout = normaliseLayout(input, this.deps.factory ? { floorId: this.floor.id, others: this.deps.factory.others(this.floor.id) } : undefined);
     const schedulersBefore = new Set(this.machines.filter((m) => m.spec.kind === 'scheduler').map((m) => m.spec.id));
+    const before = new Set(this.floor.layout.machines.map((m) => m.id));
     this.floor = { ...this.floor, layout, updatedAt: new Date(this.now()).toISOString() };
     this.build(layout);
     const toInbound: Ticket[] = [];
@@ -684,6 +690,7 @@ export class FactoryEngine {
       this.attach(t);
     }
     await this.deps.store.saveFloor(this.floor);
+    await this.adopt(layout.machines.filter((m) => !before.has(m.id) && KEEPS_HISTORY.has(m.kind)).map((m) => m.id));
     if (toInbound.length) {
       /* in two steps: `this.byId` is rebuilt while the Inbound zone is created */
       const inboundId = await this.ensureInbound();
@@ -691,6 +698,18 @@ export class FactoryEngine {
       for (const t of toInbound) { t.machineId = null; this.accept(inbound, t); t.s.outcome = ''; }
     }
     await this.flush();
+  }
+
+  /**
+   * Machines new to this floor may come from another one (cut there, put down here, with their ids): what was written
+   * of them there follows, so that a station keeps its runs, its costs and its times wherever it stands. A floor that
+   * is alone has nowhere to take from. The layout is saved either way: a history that could not follow is said, and
+   * `fleex factory reattach` brings it back.
+   */
+  private async adopt(machineIds: string[]): Promise<void> {
+    if (!machineIds.length || !this.deps.factory) return;
+    try { if (await this.deps.store.rehomeMachines(this.floor.id, machineIds)) this.deps.adopted?.(machineIds); }
+    catch (err) { this.deps.logger.warn('Factory: the history of machines new to a floor could not follow them', { floorId: this.floor.id, error: String(err) }); }
   }
 
   async setSettings(patch: Partial<FactorySettings>): Promise<void> {

@@ -242,7 +242,11 @@ export function machinesIn(layout: FactoryLayout, x0: number, y0: number, x1: nu
 }
 
 /** Machines lifted off the floor to be put down elsewhere: positions are relative to the group's top-left corner. */
-export interface Clip { w: number; h: number; machines: MachineSpec[] }
+export interface Clip {
+  w: number; h: number; machines: MachineSpec[];
+  /** Cut, not copied, and not put down yet: these are the machines themselves, on their way to another place. */
+  cut?: boolean;
+}
 
 /** Copy machines, settings included, tickets not. Null when none of the ids is on the floor. */
 export function copyOf(layout: FactoryLayout, ids: ReadonlySet<string>): Clip | null {
@@ -270,14 +274,25 @@ export function areasFit(layout: FactoryLayout, areas: readonly MachineSpec[], i
   return areas.every((a, i) => fits(a, [...others, ...areas.slice(0, i)], 'nest'));
 }
 
+/** Whether a clip is put down as the machines it was cut from, ids kept: a cut not put down yet, none of whose machines is back on this floor (an undo). */
+export const movesMachines = (layout: FactoryLayout, clip: Clip): boolean => {
+  if (!clip.cut) return false;
+  const here = new Set(layout.machines.map((m) => m.id));
+  return !clip.machines.some((m) => here.has(m.id));
+};
+
 /**
- * Put a clip down centred on a tile, all or none. The copies get new ids (returned, to select them);
- * belts under where they land give way; a copied Inbound zone is an ordinary zone, since a floor has one.
+ * Put a clip down centred on a tile, all or none. Copies get new ids (returned, to select them); what was cut is put
+ * down as itself the first time, with its ids, on this floor or another: a station is the same station where it
+ * stands, and its runs, its costs and its times stay its own (the server tells them by id). Belts under where they
+ * land give way; a pasted Inbound zone is an ordinary zone where the floor already has one.
  */
 export function pasteAt(layout: FactoryLayout, clip: Clip, x: number, y: number): { layout: FactoryLayout; ids: string[] } | null {
   if (!canPaste(layout, clip, x, y)) return null;
-  const ids = new Map<string, string>();
-  const copies = relink(clipAt(clip, x, y).map((m) => { const id = newId(); ids.set(m.id, id); return { ...structuredClone(m), id, ...(m.kind === 'zone' ? { inbound: false } : {}) } as MachineSpec; }), ids);
+  const ids = new Map<string, string>(), same = movesMachines(layout, clip);
+  /* the Inbound zone cut and put down where there is none stays the Inbound zone */
+  const hasInbound = layout.machines.some((m) => m.kind === 'zone' && m.inbound);
+  const copies = relink(clipAt(clip, x, y).map((m) => { const id = same ? m.id : newId(); ids.set(m.id, id); return { ...structuredClone(m), id, ...(m.kind === 'zone' && !(same && !hasInbound) ? { inbound: false } : {}) } as MachineSpec; }), ids);
   /* a webhook's identifier is its address: a copy gets the next free one (and an imported one says which it had) */
   const taken = identifiersOf(layout.machines);
   for (const m of copies) if (m.kind === 'webhook') {
