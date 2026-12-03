@@ -13,6 +13,7 @@ class MemoryStore implements FactoryStorePort, SchedulerStorePort {
   runs = new Map<string, SchedulerRunRow>();
   async getFloor(id: string) { return structuredClone(this.floors.get(id) ?? null); }
   async saveFloor(f: FactoryFloorRow) { this.floors.set(f.id, structuredClone(f)); }
+  async listFloors() { return [...this.floors.values()].map((f) => structuredClone(f)); }
   async listTickets() { return [...this.tickets.values()].map((t) => structuredClone(t)); }
   async saveTicket(t: FactoryTicketRow) { this.tickets.set(t.ticketId, structuredClone(t)); }
   async removeTicket(id: string) { this.tickets.delete(id); }
