@@ -104,7 +104,7 @@ export function FactoryStack({ floors, layout, onGo, onEdit, onClose }: {
     let last = -Infinity;
     return shownIn.map((f, i) => {
       const b = boxes[i]!;
-      if (opt.mode === 'mosaic') { const p = project(geom, i, geom.U.x0, geom.U.y0); return { f, i, left: p.x, top: p.y - 24, pile: false }; }
+      if (opt.mode === 'mosaic') { const p = project(geom, i, b.x0, b.y0); return { f, i, left: p.x, top: p.y - 36, pile: false }; }
       const p = project(geom, i, b.x0, (b.y0 + b.y1) / 2), top = Math.max(p.y, last + 34); last = top;
       return { f, i, left: Math.max(8, Math.min(p.x - 14, NAMES_W + 60)), top, pile: true };
     });
@@ -112,7 +112,7 @@ export function FactoryStack({ floors, layout, onGo, onEdit, onClose }: {
   const tight = opt.spread < 0.95, wide = opt.spread > 1.05;
   const seg = (on: boolean) => cn('px-2.5 py-1 text-xs font-medium', on ? 'bg-[var(--theme-text-primary)] text-[var(--theme-bg-base)]' : 'text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]');
   return (
-    <div ref={wrap} className="absolute inset-0 z-[20] overflow-hidden bg-[color-mix(in_srgb,var(--theme-bg-base)_96%,transparent)]" role="dialog" aria-label="Every floor of the factory">
+    <div ref={wrap} className="absolute inset-0 z-[30] overflow-hidden bg-[color-mix(in_srgb,var(--theme-bg-base)_96%,transparent)]" role="dialog" aria-label="Every floor of the factory">
       <canvas ref={canvas} className="absolute inset-0 h-full w-full cursor-pointer"
         onPointerMove={(e) => { const i = under(e); if (i !== hot) setHot(i); }} onPointerLeave={() => setHot(null)}
         onClick={(e) => { const i = under(e); if (i != null) onGo(shownIn[i]!.id); }} />

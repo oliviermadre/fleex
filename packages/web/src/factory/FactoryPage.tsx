@@ -984,7 +984,7 @@ function Floor() {
     building, tool, dir, mod: MOD, many: selMany.length, undoable: store.undoable > 0, redoable: store.redoable > 0, hasClip,
     ticket: selTicket ? { phase: selTicket.phase, released: selTicket.released, favorite: selTicket.info ? selTicket.info.favorite : null, outcomes: gate?.kind === 'station' ? gate.outcomes : [], canAside: canSetAside(selTicket, gate), ...(selTicket.item ? { item: { url: selTicket.item.url } } : {}) } : null,
     waiting: needs.length, speed: beltSpeed, group,
-    floors: { count: Math.max(1, floorsNow.length), up: !!stepFloor(floorsNow, 1), down: !!stepFloor(floorsNow, -1), others: floorsNow.filter((f) => !f.shown).map((f) => ({ id: f.id, label: f.name.length <= 10 ? f.name : `Floor ${f.n}`, name: f.name })) },
+    floors: { count: Math.max(1, floorsNow.length), up: !!stepFloor(floorsNow, 1), down: !!stepFloor(floorsNow, -1), others: floorsNow.filter((f) => !f.shown).map((f) => ({ id: f.id, label: f.name.length <= 18 ? f.name : `${f.name.slice(0, 17).trimEnd()}…`, name: f.name })) },
     machine: selMachine ? { kind: selMachine.kind, waiting: !!zoneNext, popup: hasPopup(selMachine), power: selMachine.kind === 'station' && RUNS.includes(selMachine.exec) ? (selMachine.off ? 'off' : 'on') : null, ...(selMachine.kind === 'scheduler' ? { runNow: schedRefusal } : {}) } : null,
     act: {
       build: () => { setBuilding(true); setSelection(null); },
@@ -1158,7 +1158,7 @@ function Floor() {
   const toolHint = building && tool !== 'select' ? TOOLS.find((t) => t[0] === tool)?.[3] : null;
   return (
     <FactorySkinContext.Provider value={skinCtx}>
-    <div ref={rootRef} className="factory-page flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--theme-bg-base)]" data-skin={skin.id} style={chromeStyle}>
+    <div ref={rootRef} className="factory-page relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--theme-bg-base)]" data-skin={skin.id} style={chromeStyle}>
       <style>{EDGE_CSS}</style>
       <div className="flex min-h-0 flex-1">
         <div className="relative min-w-0 flex-1">
@@ -1179,7 +1179,6 @@ function Floor() {
           <FactoryTicketTip ref={tipRef} />
           <FactoryLampTip ref={lampTipRef} />
           {several && floorHere && !stackOpen && <FactoryFloorPlate floor={floorHere} count={floorsNow.length} low={halted || !!snapshot?.notice || !!snapshot?.github} onOpen={() => { if (live.current.selection) { keepPath.current = true; setSelection(null); } setTool('select'); setPath(['floors']); }} />}
-          {stackOpen && <FactoryStack floors={floorsNow} layout={layout} onGo={goToFloor} onEdit={(id) => { setStackOpen(false); setFloorEdit(id); }} onClose={() => setStackOpen(false)} />}
           {!building && needs.length + unset.length > 0 && <FactoryNeeds needs={needs} unset={unset} shownFloor={floorId} selected={selTicket?.ticketId ?? selMachine?.id ?? null} onPick={pickNeed} onOpen={setOpenTicket} onPickMachine={(id) => (selMachine?.id === id ? setOpenMachine(id) : showMachine(id))} />}
           {peekFor.current && selTicket?.item && <FactoryItemPeek key={peekFor.current} hudHidden={hudHidden} itemId={peekFor.current} onOpen={() => setOpenItem(peekFor.current)} onClose={() => setPeekOpen(false)} />}
           {peekFor.current && !selTicket?.item && <FactoryPeek key={peekFor.current} hudHidden={hudHidden} ticketId={peekFor.current} onOpen={() => setOpenTicket(peekFor.current)} onClose={() => setPeekOpen(false)} onPopOut={(executionId, title) => setRunLog({ executionId, title })} />}
@@ -1234,6 +1233,8 @@ function Floor() {
       {archivedItem && <FactoryArchivedItemPopup itemId={archivedItem} onClose={() => setArchivedItem(null)} />}
       {floorOpen && <FactoryFloorPopup onClose={() => setFloorOpen(false)} onGoTo={showMachine} />}
       {limitsOpen && <FactoryLimitsPopup onClose={() => setLimitsOpen(false)} />}
+      {/* every floor at once covers the page, console included: it is another way to look at the factory, not a layer of this floor */}
+      {stackOpen && <FactoryStack floors={floorsNow} layout={layout} onGo={goToFloor} onEdit={(id) => { setStackOpen(false); setFloorEdit(id); }} onClose={() => setStackOpen(false)} />}
       {floorEdit && floorsNow.some((f) => f.id === floorEdit) && <FactoryFloorEdit floor={floorsNow.find((f) => f.id === floorEdit)!} floors={floorsNow} onClose={() => setFloorEdit(null)} />}
       {openTicket && <FactoryWorkbench ticketId={openTicket} needs={needs} tickets={snapshot?.tickets ?? []} onNavigate={openOn} onClose={closeTicket} />}
       {talkOpen && <FactoryTalk ticket={talkTicket} others={talkOthers} onClose={() => setTalkOpen(false)} onOpenTicket={(id) => { setTalkOpen(false); setOpenTicket(id); }}

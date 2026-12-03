@@ -22,6 +22,7 @@ const TALK = zOf('FactoryTalk.tsx', /aria-label="Talk"/);
 const PEEK = zOf('FactoryPeek.tsx', /style=\{peekDock\(/);
 const ITEM_PEEK = zOf('FactoryItemPeek.tsx', /style=\{peekDock\(/);
 const HUD = 10; // FactoryConsole, tooltips and banners: z-10
+const STACK = zOf('FactoryStack.tsx', /aria-label="Every floor of the factory"/);
 
 describe('floor layers', () => {
   it('the small ticket popup covers the chat, and stays under the HUD', () => {
@@ -32,5 +33,9 @@ describe('floor layers', () => {
   it('the small item popup covers the chat, and stays under the HUD', () => {
     expect(ITEM_PEEK).toBeGreaterThan(TALK);
     expect(ITEM_PEEK).toBeLessThan(HUD);
+  });
+
+  it('every floor at once covers the floor and its HUD: it is another way to look at the factory', () => {
+    expect(STACK).toBeGreaterThan(HUD);
   });
 });
