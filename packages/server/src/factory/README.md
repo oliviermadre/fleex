@@ -683,6 +683,67 @@ what the command said, is kept on the run (its `error`), and shows in the statio
 command in progress is not stopped when its ticket is set aside or when the emergency stop is pressed (its result is
 ignored, but it runs to its end); and the output of a command that succeeded is not kept.
 
+## Floors
+
+A factory has one floor or several (`MAX_FLOORS`, 24): one line of work per floor (product, dev, QA, release,
+routines…) instead of all of them side by side on one. The concept was settled on a mock-up first
+(`docs/factory/multi-floor.html`).
+
+**What a floor is.** Each floor has its own layout, its own Inbound zone, its own tickets and items, and grows on its
+own: nothing lines floors up, and a machine's place means nothing on another floor. A floor has a name, a colour and
+a place counted from the ground (1). The factory starts with the **home floor** (id `default`): it is the floor an
+address written before floors means, where the tickets of a removed floor go, and it cannot be removed.
+
+**On the server.** One `FactoryEngine` per floor, each wrapped in a `FactoryFloor` (its engine, its loop, its state);
+`FactoryModule` is the hub that opens them, tells each what the others hold (`FactoryPeers`: a ticket is on one floor
+only, a machine id and a webhook identifier are unique across the factory) and carries what is the factory's rather
+than a floor's:
+
+- the two run limits and the **emergency stop** hold for the whole factory (set on every floor at once; the runs
+  counted against the limits are every floor's);
+- a floor is a row of `factory_floors`, as before. No migration: its colour, its place and `archivedAt` (a removed
+  floor is kept, archived) live in the row's `settings` JSON; a new floor's id is `f-<8 hex>`.
+
+**The routes.** Every `/api/factory/*` route takes `?floor=<id>` (an unknown floor is a 404). What a request acts on
+says its floor first: the floor that holds its ticket or item, the floor its machine stands on; then the floor named;
+then the home floor. The lists (`/overview`, `/needs`, `/tickets`, `/machines`, `/runs`) cover every floor when none
+is named, and each row says its floor (`floorId`, `floor`); `/state`, `/layout`, `/stats`, `/exits/log` and what adds
+to a floor mean the home floor then.
+
+- `GET /floors`: every floor from the ground up, with what stands on each in a few numbers.
+- `GET /floors/state`: every floor as the page draws it (what the rail, the stack and the list of needs read).
+- `POST /floors` (`name`, `color`: both optional): a new floor on top.
+- `PATCH /floors/:id` (`name`, `color`, `position`: 1 is the ground floor).
+- `DELETE /floors/:id`: refused for the home floor and while a run is in flight on it; its tickets and items go to
+  the home floor's Inbound.
+- `POST /tickets/:id/send` (`{ floorId }`): a ticket or an item to another floor's Inbound, by hand.
+
+The live feed (`factory:patch`) is per floor: a patch carries `floorId`. The page applies it to the floor shown, or
+to its copy of another floor (`floorStates`), which keeps the rail, the stack and the list of needs up to date.
+
+**From one floor to another.** By a teleporter: a departure's `toFloor` names the floor its arrival (`to`) stands on,
+and the ticket lands in that arrival as it would on its own floor (see Teleporters). Or by hand: "Send to" on a
+ticket's card, `fleex factory ticket move <ref> --floor <floor>`. Nothing else crosses: a belt, an arm and an area
+are of one floor.
+
+**On the page** (`packages/web/src/factory/`). With one floor nothing changes. With several:
+
+- a **rail** in the minimap's block (`FactoryFloorRail.tsx`): the floors top-down, each with its number in its colour
+  and a dot when something on it waits for someone; a click goes there, a double click edits, `+` adds one;
+- a **plate** at the top, in the middle (`FactoryFloorPlate.tsx`): the number, the name and one line of what stands
+  on the floor shown. The name is not written on the floor itself;
+- the floor's colour on the **walls of the decor** (`flatWalls`), not on the floor: areas keep their colours;
+- a **Floor** level in the command card (`factoryMenu.ts`): Floors (the stack), Go up, Go down, New floor, Edit;
+  Page Up and Page Down change floor, `O` opens the stack;
+- the **stack** (`FactoryStack.tsx`, `stackView.ts`): every floor at once, as a pile or as a mosaic (a toggle), with
+  the spacing of the pile adjustable; a click goes to a floor;
+- **Needs you** lists the whole factory, each line with its floor; picking one of another floor goes there;
+- a ticket that leaves for another floor is not followed: a toast offers **Follow**;
+- the camera and the saved selections are kept per floor; the floor shown is remembered (`fleex.factory.floor`).
+
+`floors.ts` holds what is decided about floors with no drawing in it (the list, the next floor up or down, where a
+ticket is, the far ends of teleporters), `teleport.ts` what a teleporter says of another floor (`FarPorts`).
+
 ## The emergency stop
 
 One button, always in the page's header: **Emergency stop**. It is `halted` in the floor's settings
@@ -696,7 +757,7 @@ still) and a red notice says so. **Restart the floor** lifts it: everything carr
 tickets whose run was cut are run again.
 
 It is not a pause to work in: there is no stepping, and no way to stop one line only (a station's own switch does
-that).
+that). In a factory of several floors it stops them all: there is one switch, not one per floor.
 
 ## Teleporters
 
@@ -731,6 +792,13 @@ points into an arrival carries a no-entry sign, and in build mode says "NO ENTRY
 They are placed from Build › Move › Teleporter, as a departure; the popup sets the name, the role, the destination
 (among the arrivals of the floor) and the colour, and an arrival's popup lists the departures that lead to it. Copied
 with its arrival, a departure leads to the copy; copied alone, to the arrival it led to.
+
+An arrival can stand on **another floor** (`toFloor` on the departure, next to `to`): the popup lists the arrivals of
+the other floors under those of this one, as "Floor › Arrival", and offers to go there. Nothing is drawn across
+floors: the departure's plate names the floor, the arrival's counts the departures that lead to it from elsewhere, and
+the stack draws the link. Departures of several floors can share an arrival: each floor sends the ticket that has
+waited longest in its own departures as soon as the arrival is free. A departure whose floor of arrival was removed
+has no destination again.
 
 ## Messages on the floor, and Enter to talk
 
@@ -838,7 +906,8 @@ the floor). Everything else a command does goes through the routes the page alre
 
 | | |
 |---|---|
-| `status`, `enable`, `disable` | the floor at a glance; the workspace's switch (`factoryEnabled`) |
+| `status`, `enable`, `disable` | the factory at a glance, each floor in a line; the workspace's switch (`factoryEnabled`) |
+| `floor list\|create\|edit\|remove` | the floors: add one on top, rename, repaint or reorder one (`--position`, `--up`, `--down`), remove one |
 | `needs` | what waits for someone, with what to type for each |
 | `halt`, `resume`, `limits` | the emergency stop; the two run limits |
 | `stats`, `runs`, `exits` | what the floor did, its latest runs, what left by the exits |
@@ -854,9 +923,17 @@ command that acts on a ticket answers with where it stands now, so what to do ne
 is one line of JSON, and never the snapshot. `machine remove` and `layout import` ask first (`-f` skips it).
 `layout export` prints and writes no file: it is also a tool an agent calls, and a shell redirects.
 
+A floor is named by its number from the ground (`2`), its name, its id or the start of it. `status`, `needs`, `stats`,
+`runs`, `exits`, `ticket list` and `machine list` cover every floor (a FLOOR column appears when the rows are of
+several) and take `--floor` to keep to one. `machine add`, `layout export` and `layout import` are about the home
+floor unless `--floor` names another. `ticket send --floor` hands a ticket over onto that floor's Inbound;
+`ticket move --floor` sends one that is already in the factory to another floor (alone it lands in Inbound; with
+`--to` or `--x`/`--y` it is then put there, and `--to` a machine of another floor changes floor by itself). `floor
+remove` asks first, like `machine remove`.
+
 **The MCP** (`packages/mcp`): the tools are made from the CLI's command tree, so the group is one more name in
 `DEFAULT_INCLUDE` (`generator.ts`) and each command is a tool, `fleex_factory_<command>`; readings are announced
-read-only, `machine remove` and `layout import` destructive.
+read-only, `machine remove`, `floor remove` and `layout import` destructive.
 
 Not there: drawing a floor (placing by hand is the page's job; a plan from a workflow is made in the page), the
 saved selections, and a floor from another instance, which the page's Import matches by name where `layout import`

@@ -84,6 +84,7 @@ export const SPEC_NOTES = `  --spec takes the machine's settings as the layout h
     github      "project": {"ownerType":"org","owner":"ODYS-TRAVEL","number":3,"title":"SaaS"} · "filter": "track:\"Support / TMA\" -priority:P4"
                 · "defaults": {"boardId":"…"} · "everySec": 60|300|900|1800|3600 · "off": true. Started from the page (Save and start).
     teleporter  "role": "departure|arrival" · "to": "<arrival id>" · "color": "#rrggbb"
+                · "toFloor": "<floor id>" when the arrival stands on another floor (\`fleex factory floor list\`)
     label       "text": "Rework line" · area  "color": "#rrggbb", "label": "tl|tr|bl|br|above|below"
 `;
 

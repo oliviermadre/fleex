@@ -2,7 +2,7 @@ import type { CommandDef } from '../../../core/types.ts';
 import { c, info, present } from '../../../core/colors.ts';
 import { apiGet } from '../../../core/api.ts';
 import { renderTable, trunc } from '../../../core/agentic.ts';
-import { enc, fx, parseInteger, resolveMachine, since } from '../_shared.ts';
+import { enc, floorFlag, floorOf, fx, onFloor, parseInteger, resolveMachine, since } from '../_shared.ts';
 
 export interface RunRow {
   id: string; ticketId: string; machineId: string; machineName: string; executor: string; status: string; outcome: string | null;
@@ -24,15 +24,17 @@ const def: CommandDef = {
   workspaceAware: true,
   name: 'runs',
   access: 'read',
-  description: 'The latest station runs of the floor, or of one machine — status, outcome, what failed',
+  description: 'The latest station runs of the factory, of one floor (--floor) or of one machine — status, outcome, what failed',
   setup(cmd) {
     cmd.option('--machine <machine>', 'Only the runs of this machine (name, id or id prefix)');
     cmd.option('--limit <n>', 'How many runs (1 to 200, default 20)');
+    floorFlag(cmd, 'Only the runs of this floor');
   },
-  action: async (opts: { machine?: string; limit?: string }) => {
+  action: async (opts: { machine?: string; limit?: string; floor?: string }) => {
     const limit = opts.limit !== undefined ? parseInteger(opts.limit, '--limit') : 20;
-    const machineId = opts.machine !== undefined ? (await resolveMachine(opts.machine)).id : null;
-    const runs = await apiGet<RunRow[]>(fx(`/runs?limit=${limit}${machineId ? `&machineId=${enc(machineId)}` : ''}`));
+    const floorId = await floorOf(opts);
+    const machineId = opts.machine !== undefined ? (await resolveMachine(opts.machine, undefined, floorId)).id : null;
+    const runs = await apiGet<RunRow[]>(fx(onFloor(`/runs?limit=${limit}${machineId ? `&machineId=${enc(machineId)}` : ''}`, floorId)));
     present(runs, () => {
       if (runs.length === 0) { info('No run yet.'); return; }
       renderRuns(runs);

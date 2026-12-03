@@ -7,12 +7,17 @@
  * the whole layout, thousands of belt tiles, which no command and no tool call should print.
  */
 import { c, die, err, ok, present } from '../../core/colors.ts';
+import type { Command } from 'commander';
 import { apiBase, apiCall, apiGet } from '../../core/api.ts';
 import { matchById } from '../../core/match.ts';
 import { trunc } from '../../core/agentic.ts';
 
 export const fx = (path: string): string => `${apiBase()}/api/factory${path}`;
 export const enc = encodeURIComponent;
+/** A route about one floor of the factory (`?floor=<id>`), or as it is when no floor is named. */
+export const onFloor = (path: string, floorId?: string | null): string => (floorId ? `${path}${path.includes('?') ? '&' : '?'}floor=${enc(floorId)}` : path);
+/** The floor a factory starts with, and the one a route means when none is named and it has to be one. */
+export const HOME_FLOOR = 'default';
 
 export type NeedKind = 'decision' | 'question' | 'failed' | 'aside' | 'floor' | 'zone';
 
@@ -24,6 +29,8 @@ export interface FloorToken {
   machineId: string | null; where: string; phase: string; state: string;
   outcome: string; released: boolean; note: string; since: string; handedAt: string;
   need: NeedKind | null; actions: string[]; outcomes: string[];
+  /** The floor it stands on, by id and by name. Absent from a server older than floors. */
+  floorId?: string; floor?: string;
 }
 export interface Need { token: FloorToken; kind: NeedKind; label: string; waitMs: number }
 
@@ -33,11 +40,21 @@ export interface FloorMachine {
   exec?: string; ref?: string; off?: boolean; gap?: string | null; dir?: string;
   source?: string; dropped?: number; pulledAt?: string | null; pullError?: string | null;
   holds: number; needs: number;
+  floorId?: string; floor?: string;
 }
 export interface MachineDetail extends FloorMachine { spec: Record<string, unknown>; tokens: FloorToken[] }
 
-export const fetchTokens = (): Promise<FloorToken[]> => apiGet<FloorToken[]>(fx('/tickets'));
-export const fetchMachines = (): Promise<FloorMachine[]> => apiGet<FloorMachine[]>(fx('/machines'));
+/** A floor of the factory, as `/api/factory/floors` gives it: `position` counts from the ground floor, 1. */
+export interface FactoryFloor {
+  id: string; name: string; color: string; position: number; home: boolean;
+  machines: number; tickets: number; items: number; running: number; needs: number;
+}
+
+/** Every ticket and item of the factory, or of one floor. */
+export const fetchTokens = (floorId?: string | null): Promise<FloorToken[]> => apiGet<FloorToken[]>(fx(onFloor('/tickets', floorId)));
+/** Every machine of the factory, or of one floor. */
+export const fetchMachines = (floorId?: string | null): Promise<FloorMachine[]> => apiGet<FloorMachine[]>(fx(onFloor('/machines', floorId)));
+export const fetchFloors = async (): Promise<FactoryFloor[]> => (await apiGet<{ floors: FactoryFloor[] }>(fx('/floors'))).floors;
 export const fetchToken = (id: string): Promise<FloorToken> => apiGet<FloorToken>(fx(`/tickets/${enc(id)}`));
 export const fetchMachine = (id: string): Promise<MachineDetail> => apiGet<MachineDetail>(fx(`/machines/${enc(id)}`));
 
@@ -97,9 +114,59 @@ export function pickMachine(machines: readonly FloorMachine[], ref: string, kind
   process.exit(1);
 }
 
-export async function resolveMachine(ref: string, kinds?: readonly string[]): Promise<FloorMachine> {
-  return pickMachine(await fetchMachines(), ref, kinds);
+export async function resolveMachine(ref: string, kinds?: readonly string[], floorId?: string | null): Promise<FloorMachine> {
+  return pickMachine(await fetchMachines(floorId), ref, kinds);
 }
+
+const floorLine = (f: FactoryFloor): string => `  ${String(f.position).padStart(2)}  ${f.name}  ${c.dim(f.id)}\n`;
+
+/**
+ * Find a floor from what was typed: its number counted from the ground (`2`), its id or the start of it, or its name
+ * (case does not matter). A number is always a position: a floor named "2" is found by its id.
+ */
+export function pickFloor(floors: readonly FactoryFloor[], ref: string): FactoryFloor {
+  const needle = ref.trim();
+  if (!needle) die('A floor is required.');
+  let matches: FactoryFloor[] = [];
+  if (/^\d+$/.test(needle)) matches = floors.filter((f) => f.position === Number(needle));
+  else {
+    const byId = matchById(floors, needle);
+    if (byId.kind === 'found') return byId.item;
+    matches = floors.filter((f) => f.name.toLowerCase() === needle.toLowerCase());
+    if (!matches.length) matches = floors.filter((f) => f.name.toLowerCase().startsWith(needle.toLowerCase()));
+    if (!matches.length && byId.kind === 'ambiguous') matches = byId.matches;
+  }
+  if (matches.length === 1) return matches[0]!;
+  if (!matches.length) die(`No floor of the factory matches "${ref}". Run \`fleex factory floor list\` to see them.`);
+  err(`"${ref}" matches several floors — use a number or an id:`);
+  for (const f of matches) process.stderr.write(floorLine(f));
+  process.exit(1);
+}
+
+export async function resolveFloor(ref: string): Promise<FactoryFloor> {
+  return pickFloor(await fetchFloors(), ref);
+}
+
+/** The `--floor` every command about one floor takes. */
+export function floorFlag(cmd: Command, what: string): void {
+  cmd.option('--floor <floor>', `${what} (its number from the ground, its name, its id or the start of it — \`fleex factory floor list\`)`);
+}
+/** The id of the floor `--floor` names; undefined when the option was not given. */
+export async function floorOf(opts: { floor?: string }): Promise<string | undefined> {
+  return opts.floor !== undefined ? (await resolveFloor(opts.floor)).id : undefined;
+}
+/**
+ * Read something a route gives one floor at a time (`/stats`, `/exits/log`) for what was asked: the floor `--floor`
+ * names, else every floor of the factory. A factory of one floor is read as before floors, with no floor named.
+ */
+export async function perFloor<T>(opts: { floor?: string }, read: (floorId?: string) => Promise<T>): Promise<{ floor: FactoryFloor | null; value: T }[]> {
+  if (opts.floor !== undefined) { const floor = await resolveFloor(opts.floor); return [{ floor, value: await read(floor.id) }]; }
+  const floors = await fetchFloors().catch(() => [] as FactoryFloor[]);
+  if (floors.length < 2) return [{ floor: null, value: await read() }];
+  return Promise.all(floors.map(async (floor) => ({ floor, value: await read(floor.id) })));
+}
+/** True when these rows are of several floors: a table then says which, in a column of its own. */
+export const spansFloors = (rows: readonly { floorId?: string }[]): boolean => new Set(rows.map((r) => r.floorId ?? '')).size > 1;
 
 export const DIRS = ['east', 'south', 'west', 'north'] as const;
 /** A direction as the layout holds it (0 east, 1 south, 2 west, 3 north), from a word, its first letter or the number. */
@@ -125,9 +192,9 @@ export function parseObject(input: string, option: string): Record<string, unkno
 }
 
 /** Where to put a ticket, from `--to <machine>` or `--x`/`--y`; undefined when neither was given. */
-export async function resolveTarget(opts: { to?: string; x?: string; y?: string }): Promise<{ machineId: string } | { x: number; y: number } | undefined> {
+export async function resolveTarget(opts: { to?: string; x?: string; y?: string }, floorId?: string | null): Promise<{ machineId: string; floorId?: string } | { x: number; y: number } | undefined> {
   if (opts.to !== undefined && (opts.x !== undefined || opts.y !== undefined)) die('--to is exclusive with --x/--y.');
-  if (opts.to !== undefined) return { machineId: (await resolveMachine(opts.to)).id };
+  if (opts.to !== undefined) { const m = await resolveMachine(opts.to, undefined, floorId); return { machineId: m.id, ...(m.floorId ? { floorId: m.floorId } : {}) }; }
   if (opts.x === undefined && opts.y === undefined) return undefined;
   if (opts.x === undefined || opts.y === undefined) die('A tile needs both --x and --y.');
   return { x: parseInteger(opts.x, '--x'), y: parseInteger(opts.y, '--y') };
@@ -150,7 +217,7 @@ export function printToken(t: FloorToken): void {
   w('id', t.id);
   if (t.kind === 'item') w('from', `${t.source ?? ''}${t.author ? ` · ${t.author}` : ''}`);
   else w('ticket', [t.status, t.type, t.priority].filter(Boolean).join(' · ') || '-');
-  w('where', `${t.where}${t.machineId ? c.dim(`  (${t.machineId.slice(0, 8)})`) : ''}`);
+  w('where', `${t.where}${t.machineId ? c.dim(`  (${t.machineId.slice(0, 8)})`) : ''}${t.floor ? c.dim(`  floor: ${t.floor}`) : ''}`);
   w('state', `${t.state}${c.dim(`  for ${since(t.since)}`)}`);
   if (t.note && t.note !== t.state) w('note', trunc(t.note.replace(/\s+/g, ' '), 200));
   if (t.need) w('waits for', c.yellow(t.need === 'zone' ? 'you (a zone of work done by hand)' : t.need === 'floor' ? 'a machine to be put on' : t.need === 'aside' ? 'being put back' : t.need === 'failed' ? 'a look at its failed run' : `a ${t.need}`));
@@ -175,8 +242,9 @@ export async function actOn(ref: string, act: (t: FloorToken) => Promise<unknown
   present(after, () => { ok(`${done}: ${refOf(after)}`); printToken(after); });
 }
 
-/** The rows of a table of tickets and items. */
-export function tokenRows(tokens: readonly FloorToken[]): string[][] {
-  return tokens.map((t) => [refOf(t), trunc(t.title, 44), trunc(t.where, 22), trunc(t.state, 40), since(t.since), t.need ? c.yellow(t.need) : '-']);
+/** The rows of a table of tickets and items; with `floors`, each says which floor it stands on (`tokenHeaders`). */
+export function tokenRows(tokens: readonly FloorToken[], floors = false): string[][] {
+  return tokens.map((t) => [refOf(t), trunc(t.title, 44), ...(floors ? [trunc(t.floor ?? '-', 16)] : []), trunc(t.where, 22), trunc(t.state, 40), since(t.since), t.need ? c.yellow(t.need) : '-']);
 }
 export const TOKEN_HEADERS = ['REF', 'TITLE', 'WHERE', 'STATE', 'FOR', 'WAITS FOR'];
+export const tokenHeaders = (floors = false): string[] => (floors ? ['REF', 'TITLE', 'FLOOR', 'WHERE', 'STATE', 'FOR', 'WAITS FOR'] : TOKEN_HEADERS);

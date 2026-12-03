@@ -145,8 +145,8 @@ export function factoryRoutes(factory: FactoryModule | null) {
     });
     /** One ticket or item of the floor: where it stands, what it waits for, what can be done with it. */
     app.get<{ Params: { ticketId: string } }>('/api/factory/tickets/:ticketId', async (request, reply) => {
-      const found = token((await ready(request)).engine.snapshot(), request.params.ticketId);
-      return found ?? reply.code(404).send({ error: 'NOT_FOUND', message: 'This ticket is not on the factory floor' });
+      const f = await ready(request), found = token(f.engine.snapshot(), request.params.ticketId);
+      return (found && of(f, [found])[0]) ?? reply.code(404).send({ error: 'NOT_FOUND', message: 'This ticket is not on the factory floor' });
     });
     /** The layout alone, as `PUT /api/factory/layout` takes it back: what an export is made of. */
     app.get('/api/factory/layout', async (request, reply) => { try { return { layout: (await ready(request)).engine.snapshot().floor.layout }; } catch (err) { return refused(reply, err); } });
@@ -157,8 +157,8 @@ export function factoryRoutes(factory: FactoryModule | null) {
     });
     /** One machine: its settings as the layout holds them (`spec`) and what stands on it. */
     app.get<{ Params: { machineId: string } }>('/api/factory/machines/:machineId', async (request, reply) => {
-      const found = machine((await ready(request)).engine.snapshot(), request.params.machineId);
-      return found ?? reply.code(404).send({ error: 'NOT_FOUND', message: 'No such machine on the floor' });
+      const f = await ready(request), found = machine(f.engine.snapshot(), request.params.machineId);
+      return (found && of(f, [found])[0]) ?? reply.code(404).send({ error: 'NOT_FOUND', message: 'No such machine on the floor' });
     });
     /*
      * One machine at a time, where the page saves the whole layout: read and written in one go on the server, so a
@@ -172,7 +172,7 @@ export function factoryRoutes(factory: FactoryModule | null) {
         const { layout, ids } = withMachines(f.engine.snapshot().floor.layout, Array.isArray(body?.machines) ? body.machines : body);
         await f.engine.setLayout(layout);
         const after = f.engine.snapshot();
-        return { machines: ids.map((id) => machine(after, id)).filter((m) => m !== null) };
+        return { machines: of(f, ids.map((id) => machine(after, id)).filter((m) => m !== null)) };
       } catch (err) { return refused(reply, err); }
     });
     /** Change a machine's settings: what the body names replaces what it had, a null takes a setting off. */
@@ -180,7 +180,8 @@ export function factoryRoutes(factory: FactoryModule | null) {
       const f = await ready(request);
       try {
         await f.engine.setLayout(withMachinePatched(f.engine.snapshot().floor.layout, request.params.machineId, request.body));
-        return machine(f.engine.snapshot(), request.params.machineId);
+        const after = machine(f.engine.snapshot(), request.params.machineId);
+        return after && of(f, [after])[0];
       } catch (err) { return refused(reply, err); }
     });
     /** Remove a machine. What stood on it is left on the floor where it stood. */

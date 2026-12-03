@@ -13,6 +13,7 @@ const def: CommandDef = {
   ${DIM("$")} fleex factory ticket list --needs          ${DIM("# only those that wait for someone")}
   ${DIM("$")} fleex factory ticket send 42               ${DIM("# hand #42 over: it lands in Inbound")}
   ${DIM("$")} fleex factory ticket send 42 --to Triage   ${DIM("# or straight onto a machine")}
+  ${DIM("$")} fleex factory ticket move 42 --floor QA    ${DIM("# to another floor: it lands in its Inbound")}
   ${DIM("$")} fleex factory ticket show 42               ${DIM("# where it stands, what it waits for, what can be done")}
   ${DIM("$")} fleex factory ticket release 42            ${DIM("# let it leave its zone")}
   ${DIM("$")} fleex factory ticket decide 42 approved --reason "ship it"
