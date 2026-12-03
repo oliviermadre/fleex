@@ -29,6 +29,8 @@ const SNAP = 0.0005, SLIDE = 0.03;
 const FADE_S = 0.75;
 /** A ticket seen leaving is in the stats computed this long after it: its run is written just after the snapshot. */
 const COUNTED_MS = 3000;
+/** How long what left by an exit of another floor is kept while that floor is not shown: its own stats come when it is. */
+const ELSEWHERE_MS = 600_000;
 /** How long a ticket put down on an exit by hand is waited for: past it, the move failed and the ticket stayed. */
 const HANDED_MS = 15_000;
 /** Seconds a ticket is drawn jumping from a departure to its arrival. The engine moves it at once; this is for the eye. */
@@ -325,7 +327,8 @@ export class FloorScene {
     if (st.exitsAt !== this.countsAt) {
       this.countsAt = st.exitsAt;
       const until = st.exitsAt ? Date.parse(st.exitsAt) : NaN;
-      if (!Number.isNaN(until)) this.passed = this.passed.filter((p) => p.at + COUNTED_MS >= until);
+      /* the stats are those of the floor shown: they say nothing of what left by an exit of another floor */
+      if (!Number.isNaN(until)) this.passed = this.passed.filter((p) => p.at + (this.byId.has(p.exit) ? COUNTED_MS : ELSEWHERE_MS) >= until);
     }
     for (const id of this.shown.keys()) if (!live.has(id)) { this.left(id, st); this.shown.delete(id); }
     for (const id of this.lastOn.keys()) if (!live.has(id)) { this.lastOn.delete(id); this.quayFor.delete(id); }

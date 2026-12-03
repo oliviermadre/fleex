@@ -63,6 +63,18 @@ describe('the scene', () => {
     expect(count(sc.build(state(L, [], { exits: { x: 4 }, exitsAt: '2026-12-02T10:01:30Z' }), 1 / 60))).toBe(4);
   });
 
+  it('keeps what left by an exit while another floor is shown: that floor\'s stats say nothing of it', () => {
+    const sc = new FloorScene(), L = layout(belt('b', 3, 1), exitBox), other = layout({ ...exitBox, id: 'y' }), count = (S: ReturnType<FloorScene['build']>, id: string) => (S.boxes.find((b) => b.kind === 'exit' && b.m.id === id) as ExitView).count;
+    const here = { exits: { x: 4 }, exitsAt: '2026-12-02T10:00:00Z' };
+    sc.build(state(L, [ticket('t', 'b', 'belt', { p: 0.9 })], { ...here, now: '2026-12-02T10:00:30Z' }), 1 / 60);
+    expect(count(sc.build(state(L, [], { ...here, now: '2026-12-02T10:00:31Z' }), 1 / 60), 'x')).toBe(5);
+    /* another floor, with stats of its own computed after the ticket left: nothing of it there */
+    expect(count(sc.build(state(other, [], { exits: { y: 2 }, exitsAt: '2026-12-02T10:01:30Z' }), 1 / 60), 'y')).toBe(2);
+    /* back, with stats from the cache, computed before it left: still counted on top; then fresh ones hold it */
+    expect(count(sc.build(state(L, [], here), 1 / 60), 'x')).toBe(5);
+    expect(count(sc.build(state(L, [], { exits: { x: 5 }, exitsAt: '2026-12-02T10:02:00Z' }), 1 / 60), 'x')).toBe(5);
+  });
+
   it('forgets a hand that put a ticket down on an exit once the ticket is taken back otherwise', () => {
     const sc = new FloorScene(), L = layout(agent, { ...exitBox, x: 8 }), exits = { x: 4 };
     sc.build(state(L, [ticket('t', 's', 'wait')], { exits }), 1 / 60);
