@@ -220,8 +220,6 @@ export interface FactorySettings {
 /** A floor of the factory as the rail, the stack and the Floor menu list it, from the ground up. */
 export interface FactoryFloorInfo { id: string; name: string; color: string; position: number; home: boolean }
 export interface FactoryFloorSummary extends FactoryFloorInfo { machines: number; tickets: number; items: number; running: number; needs: number }
-/** The colours a floor can be given: the same hues as an area's, so that the two never have to be told apart by colour alone. */
-export const FLOOR_COLORS: readonly string[] = ['#60a5fa', '#f59e0b', '#34d399', '#f472b6', '#a78bfa', '#f87171', '#22d3ee', '#a3e635'];
 
 export type TicketPhase = 'loose' | 'belt' | 'arm' | 'wait' | 'running' | 'review' | 'question' | 'failed' | 'aside' | 'out' | 'zone' | 'port';
 /** The three ways a ticket is set aside in its station: the agent asked, the run failed, or a human took it. It waits there to be put back. */
@@ -386,8 +384,7 @@ export function canSetAside(t: { phase: TicketPhase }, machine: MachineSpec | nu
 /** What is selected on the floor: one machine, several (build mode), a ticket, or several tickets (a frame dragged out of build mode). */
 export type Selection = { machine: string } | { machines: string[] } | { ticket: string } | { tickets: string[] } | null;
 
-/** Colours a label can take on the floor. */
-/** The colours a machine can be given by hand: sixteen, each bright enough to read on the floor of a dark or a light theme. */
+/** The sixteen colours offered first wherever a colour is picked in the factory (floor, area, label, arm, teleporter), each bright enough to read on a dark or a light theme; `FactoryColourPicker` adds the full wheel after them. */
 export const PALETTE: readonly { name: string; hex: string }[] = [
   { name: 'Grey', hex: '#a1a1aa' }, { name: 'White', hex: '#f4f4f5' }, { name: 'Red', hex: '#ef4444' }, { name: 'Rose', hex: '#fb7185' },
   { name: 'Orange', hex: '#fb923c' }, { name: 'Amber', hex: '#f59e0b' }, { name: 'Yellow', hex: '#facc15' }, { name: 'Lime', hex: '#a3e635' },

@@ -30,7 +30,8 @@ import { COMMON_FIELDS, opsFor, PULLED_SOURCES, SOURCE_FIELDS, type SourceField 
 import { FactoryMailSetup, useMailStatus } from './FactoryMailSetup';
 import { toast } from '../lib/toast';
 import { sizesOf } from './layoutOps';
-import { canSetAside, exitStatus, LABEL_COLORS, needsHuman, PALETTE, SET_ASIDE, type AreaLabel, type ArmSpec, type BeltSpec, type DeskSpec, type IntakeSpec, type ItemFields, type ItemRule, type FactoryTicket, type MachineSpec, type StationSpec, type TeleporterSpec, type ZoneSpec } from './types';
+import { FactoryColourPicker } from './FactoryColourPicker';
+import { canSetAside, exitStatus, LABEL_COLORS, needsHuman, SET_ASIDE, type AreaLabel, type ArmSpec, type BeltSpec, type DeskSpec, type IntakeSpec, type ItemFields, type ItemRule, type FactoryTicket, type MachineSpec, type StationSpec, type TeleporterSpec, type ZoneSpec } from './types';
 
 export const STATUS_OPTIONS = [{ value: '', label: 'none' }, ...(['backlog', 'todo', 'doing', 'reviewing'] as TicketStatus[]).map((s) => ({ value: s, label: s }))];
 export const PHASE: Record<FactoryTicket['phase'], string> = {
@@ -74,32 +75,18 @@ const Head = ({ children, right }: { children: React.ReactNode; right?: React.Re
 const Hint = ({ children }: { children: React.ReactNode }) => <p className="text-xs text-[var(--theme-text-muted)]">{children}</p>;
 
 /**
- * The colour of a machine that can be given one (an arm, a teleporter): its own unless one of the sixteen is picked.
- * `own` is what "Automatic" gives it, `ownTitle` says why.
+ * The colour of a machine that can be given one (an arm, a teleporter): its own unless one is picked, from the sixteen
+ * or the full wheel. `own` is what "Automatic" gives it, `ownTitle` says why.
  */
-function ColourPicker({ label, value, own, ownTitle, hint, onChange }: { label: string; value: string | undefined; own: string; ownTitle: string; hint: string; onChange: (color: string | undefined) => void }) {
-  const auto = !value, ring = (on: boolean) => (on ? 'border-[var(--theme-text-primary)]' : 'border-transparent');
-  return (
-    <div className="flex flex-col gap-1">
-      <span className="text-xs font-medium text-[var(--theme-text-secondary)]">Colour</span>
-      <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label={label}>
-        <button type="button" role="radio" aria-checked={auto} title={ownTitle} onClick={() => onChange(undefined)}
-          className={cn('flex h-6 items-center gap-1.5 rounded-full border-2 bg-[var(--theme-bg-overlay)] px-2 text-[11px] text-[var(--theme-text-secondary)]', ring(auto))}>
-          <span aria-hidden className="h-2.5 w-2.5 rounded-full" style={{ background: own }} />
-          Automatic
-        </button>
-        {PALETTE.map((c) => (
-          <button key={c.hex} type="button" role="radio" aria-checked={value === c.hex} aria-label={c.name} title={c.name} onClick={() => onChange(c.hex)}
-            className={cn('h-6 w-6 rounded-full border-2', ring(value === c.hex))} style={{ background: c.hex }} />
-        ))}
-      </div>
-      <Hint>{hint}</Hint>
-    </div>
-  );
-}
+const ColourPicker = ({ label, value, own, ownTitle, hint, onChange }: { label: string; value: string | undefined; own: string; ownTitle: string; hint: string; onChange: (color: string | undefined) => void }) => (
+  <div className="flex flex-col gap-1">
+    <FactoryColourPicker label={label} value={value} auto={{ own, title: ownTitle }} onChange={onChange} />
+    <Hint>{hint}</Hint>
+  </div>
+);
 /**
- * The colour of an arm. Left to itself it is grey, and amber once it has a condition; one of the sixteen can be
- * picked instead, to tell at a glance the arm that takes what failed from the one that takes what passed.
+ * The colour of an arm. Left to itself it is grey, and amber once it has a condition; one of the sixteen, or any
+ * colour of the wheel, can be picked instead, to tell at a glance the arm that takes what failed from the one that takes what passed.
  */
 const ArmColour = ({ arm, onChange }: { arm: ArmSpec; onChange: (color: string | undefined) => void }) => (
   <ColourPicker label="Arm colour" value={arm.color} own={isConditional(arm) ? 'var(--theme-warning)' : 'var(--theme-text-secondary)'} ownTitle="Grey, and amber once the arm has a condition"
@@ -483,29 +470,13 @@ function Settings({ m, view, onPatch, onSelect, onNewItem }: { m: MachineSpec; v
       {m.kind === 'label' && (
         <>
           <CommitInput id="f-text" label="Text" value={m.text} onCommit={(v) => onPatch({ text: v || 'Zone' })} />
-          <div className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-[var(--theme-text-secondary)]">Colour</span>
-            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Label colour">
-              {LABEL_COLORS.map((c) => (
-                <button key={c} type="button" role="radio" aria-checked={(m.color ?? LABEL_COLORS[0]) === c} aria-label={`Colour ${c}`} onClick={() => onPatch({ color: c })}
-                  className={cn('h-6 w-6 rounded-full border-2', (m.color ?? LABEL_COLORS[0]) === c ? 'border-[var(--theme-text-primary)]' : 'border-transparent')} style={{ background: c }} />
-              ))}
-            </div>
-          </div>
+          <FactoryColourPicker label="Label colour" value={m.color ?? LABEL_COLORS[0]} onChange={(color) => onPatch({ color: color ?? LABEL_COLORS[0] })} />
         </>
       )}
       {m.kind === 'area' && (
         <>
           <CommitInput id="f-area-name" label="Name" value={m.name} onCommit={(v) => onPatch({ name: v.trim() || 'Area' })} />
-          <div className="flex flex-col gap-1">
-            <span className="text-xs font-medium text-[var(--theme-text-secondary)]">Colour</span>
-            <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Area colour">
-              {PALETTE.map((c) => (
-                <button key={c.hex} type="button" role="radio" aria-checked={m.color === c.hex} aria-label={c.name} title={c.name} onClick={() => onPatch({ color: c.hex })}
-                  className={cn('h-6 w-6 rounded-full border-2', m.color === c.hex ? 'border-[var(--theme-text-primary)]' : 'border-transparent')} style={{ background: c.hex }} />
-              ))}
-            </div>
-          </div>
+          <FactoryColourPicker label="Area colour" value={m.color} onChange={(color) => color && onPatch({ color })} />
           <Select id="f-area-label" label="Name written" value={m.label ?? 'bl'} onChange={(e) => onPatch({ label: e.target.value as AreaLabel })} options={AREA_LABEL_OPTIONS} />
           <Hint>{m.w} × {m.h} tiles. A part of the floor with a name: machines stand on it, nothing runs on it, and nothing links it to them. In build mode, drag its sides or corners to resize it and its name to move it; out of build mode it is decor.</Hint>
         </>

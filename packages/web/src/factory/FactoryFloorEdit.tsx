@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import { Button } from '../components/ui/Button';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
-import { cn } from '../lib/cn';
 import { toast } from '../lib/toast';
 import { useFactoryStore } from './factoryStore';
 import { floorLine, type FloorView } from './floors';
 import { CommitInput } from './FactoryMachinePopup';
 import { FactoryPopup } from './FactoryPopup';
-import { FLOOR_COLORS } from './types';
+import { FactoryColourPicker } from './FactoryColourPicker';
 
 const Hint = ({ children }: { children: React.ReactNode }) => <p className="text-xs text-[var(--theme-text-muted)]">{children}</p>;
 const Label = ({ children }: { children: React.ReactNode }) => <span className="text-xs font-medium text-[var(--theme-text-secondary)]">{children}</span>;
@@ -37,13 +36,7 @@ export function FactoryFloorEdit({ floor, floors, onClose }: { floor: FloorView;
       <div className="flex flex-col gap-4 overflow-y-auto p-4">
         <CommitInput id="floor-name" label="Name" value={floor.name} placeholder={`Floor ${floor.n}`} onCommit={(v) => { const name = v.trim().slice(0, 40); if (name) void updateFloor(floor.id, { name }); }} />
         <div className="flex flex-col gap-1">
-          <Label>Colour</Label>
-          <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Floor colour">
-            {FLOOR_COLORS.map((c) => (
-              <button key={c} type="button" role="radio" aria-checked={floor.color === c} aria-label={c} onClick={() => void updateFloor(floor.id, { color: c })}
-                className={cn('h-6 w-6 rounded-full border-2', floor.color === c ? 'border-[var(--theme-text-primary)]' : 'border-transparent')} style={{ background: c }} />
-            ))}
-          </div>
+          <FactoryColourPicker label="Floor colour" value={floor.color} onChange={(color) => color && void updateFloor(floor.id, { color })} />
           <Hint>On its plate, on the rail beside the minimap, and on the walls of its decor. The floor itself keeps its colour: areas are told apart on it.</Hint>
         </div>
         <div className="flex flex-col gap-1">

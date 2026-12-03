@@ -171,10 +171,10 @@ describe('<FactoryMachinePopup/>', () => {
     expect(on.onPatch).toHaveBeenLastCalledWith('parked', { needsYou: true });
   });
 
-  it('gives an arm a colour: its own unless one of the sixteen is picked', () => {
+  it('gives an arm a colour: its own unless one of the sixteen, or any colour of the wheel, is picked', () => {
     seed([]);
     const on = open('a1'), colours = screen.getByRole('radiogroup', { name: 'Arm colour' });
-    expect(within(colours).getAllByRole('radio')).toHaveLength(17);          // automatic, and the palette
+    expect(within(colours).getAllByRole('radio')).toHaveLength(18);          // automatic, the palette, and the wheel
     expect(within(colours).getByRole('radio', { name: /Automatic/ }).getAttribute('aria-checked')).toBe('true');
     fireEvent.click(within(colours).getByRole('radio', { name: 'Red' }));
     expect(on.onPatch).toHaveBeenLastCalledWith('a1', { color: '#ef4444' });
@@ -186,6 +186,16 @@ describe('<FactoryMachinePopup/>', () => {
     expect(within(picked).getByRole('radio', { name: /Automatic/ }).getAttribute('aria-checked')).toBe('false');
     fireEvent.click(within(picked).getByRole('radio', { name: /Automatic/ }));
     expect(again.onPatch).toHaveBeenLastCalledWith('a1', { color: undefined });
+    cleanup();
+    /* any colour from the wheel: saved when the wheel closes, and shown selected on its own swatch */
+    seed([], [dev, { ...arm, color: '#123abc' } as MachineSpec]);
+    const wheel = open('a1'), custom = screen.getByRole('radiogroup', { name: 'Arm colour' });
+    expect(within(custom).getByRole('radio', { name: 'Any colour' }).getAttribute('aria-checked')).toBe('true');
+    const input = custom.querySelector('input[type="color"]') as HTMLInputElement;
+    fireEvent.input(input, { target: { value: '#ABCDEF' } });
+    expect(wheel.onPatch).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: '#ABCDEF' } });
+    expect(wheel.onPatch).toHaveBeenLastCalledWith('a1', { color: '#abcdef' });
   });
 
   it('sets up an intake in two parts: what every intake has, then rules on its source\'s own fields only', () => {
