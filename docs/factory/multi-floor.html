@@ -199,8 +199,8 @@
 <div class="page">
   <header class="top">
     <h1>Factory multi-floor : ranger les flux sans les perdre de vue</h1>
-    <p class="lede">Le besoin : une factory qui se charge entre product, dev, QA, release, routines, expérimentations et support TMA. <b>Tour 3.</b> Tes choix des deux premiers tours sont actés : rail de floors, téléporteur étendu aux floors, une seule liste « needs you », plaque de titre en haut au centre.</p>
-    <p class="lede">Ce tour applique tes quatre précisions : <b>les deux modes de la vue Stack avec une bascule</b>, <b>la vraie taille d'un floor</b> (300 × 150 tuiles au moins), <b>le nom retiré du plancher</b>, et <b>le repère couleur repensé</b> pour ne pas concurrencer les areas. Cette dernière question est la seule rouverte ; elle est dans le panneau, avec l'interrupteur du décor.</p>
+    <p class="lede">Le besoin : une factory qui se charge entre product, dev, QA, release, routines, expérimentations et support TMA. <b>Décidé en trois tours.</b> Les dix choix sont actés, et le proto les montre tels quels.</p>
+    <p class="lede">Les options écartées restent dans le panneau, repliées, pour comparer. Un seul point de vocabulaire est encore ouvert : « Go up / Go down » ou « Move up / Move down » dans le menu Floor.</p>
   </header>
 
   <section aria-labelledby="h-proto">
@@ -246,42 +246,28 @@
     </div>
   </section>
 
-  <section aria-labelledby="h-r3">
-    <h2 id="h-r3">Tour 3 : ce que tes précisions changent</h2>
-    <div class="recos">
-      <div class="r"><h3><i>10</i>Le repère couleur, sans concurrencer les areas</h3>
-        <p class="pick">L'interface porte toujours la couleur. Avec le décor, les murs du hall la portent aussi. Le plancher reste neutre.</p>
-        <ul>
-          <li><b>Tu as raison sur la teinte.</b> Dans Fleex, une area est un aplat à 7 % de sa couleur, bordé, avec son nom en capitales dans un coin. Un plancher teinté à 8 % est la même chose en plus grand. L'option D la garde pour comparer : va sur Dev, l'area « Build » s'y détache mal.</li>
-          <li><b>Toujours</b> : la plaque de titre, le bord haut de la console et le cadre de la minimap. Rien sur le plancher.</li>
-          <li><b>Avec le décor</b> : les murs du hall prennent la couleur du floor. Un mur est une structure, il ne se lit pas comme une area, et il entoure ce qui est construit, donc il est dans le champ.</li>
-          <li><b>Sans le décor</b> : l'interface seule. C'est cohérent avec le choix d'un plancher nu.</li>
-          <li><b>Deux points à régler si tu prends B ou C.</b> Le décor est un réglage par skin et par utilisateur, pas par floor : ça reste vrai, seul ce qu'il affiche dépend du floor. Et <kbd>F</kbd> cadre ce qui est construit avec 1,5 tuile de marge, alors que les murs sont à 4 tuiles : ils sortent souvent du champ. Ici, <kbd>F</kbd> cadre le hall.</li>
-        </ul></div>
-      <div class="r"><h3><i>✓</i>Le nom écrit sur le plancher : retiré</h3>
-        <p class="pick">Tu as raison, c'était un doublon. Le titre du floor est la plaque, et elle seule.</p>
-        <p class="why">Ce nom souligné était un reste du tour 1 que je n'avais pas mis en option. En plus de doubler la plaque, il ressemblait à un nom d'area.</p>
-        <p class="why">Il reste un cas voisin, que je te laisse trancher : avec le décor, l'enseigne au-dessus de ce qui est construit dit « FLEEX FACTORY » sur tous les floors. L'option C lui fait dire le nom du floor. Je ne la recommande pas, pour la raison que tu donnes : ce serait un second endroit.</p></div>
-      <div class="r"><h3><i>✓</i>La vraie taille d'un floor</h3>
-        <p class="pick">Fait : un floor fait au moins 300 × 150 tuiles et la vue n'en sort jamais, comme dans Fleex.</p>
-        <ul>
-          <li><b>Le plancher remplit l'écran.</b> Plus de petit rectangle posé sur du noir. Le bouton − de la minimap dézoome jusqu'au floor entier.</li>
-          <li><b><kbd>F</kbd> cadre ce qui est construit</b>, pas le floor.</li>
-          <li><b>Le bord du floor est loin</b> de ce qui est construit. Le liseré que j'y avais posé au tour 2 ne se verrait jamais : retiré.</li>
-          <li><b>« Dimension libre »</b> veut dire en pratique : tous à 300 × 150 tant qu'aucun ne dépasse. Ton choix A tient, sans rien à coder.</li>
-        </ul></div>
-      <div class="r"><h3><i>✓</i>Vue Stack : les deux modes, une bascule</h3>
-        <p class="pick">Fait : « Pile » et « Mosaic » sont deux boutons dans la barre de la vue.</p>
-        <p class="why">Une plaque montre <b>ce qui est construit</b>, pas le floor entier. À 300 × 150 tuiles minimum, sept floors entiers seraient sept rectangles identiques avec un point au milieu. C'est aussi ce qui fait varier la taille des plaques.</p>
-        <p class="why">L'écartement (− + Auto) ne concerne que la pile. Les areas apparaissent en aplat sur les plaques.</p></div>
-      <div class="r"><h3><i>?</i>Encore ouvert : « Go up / Go down »</h3>
-        <p class="pick">Le menu Floor contient Floors, Go up, Go down, New floor, Edit.</p>
-        <p class="why">Tu avais écrit « Move up / Move down ». J'ai gardé « Go » : « Move » est déjà un sous-menu de Build et se lirait comme « réordonner le floor », qui est dans Edit. Dis-moi si tu préfères tes mots.</p></div>
+  <section aria-labelledby="h-done">
+    <h2 id="h-done">Ce qui est décidé</h2>
+    <div class="two">
+      <div><h3>Organiser et passer d'un floor à l'autre</h3><ul>
+        <li><b>Naviguer.</b> Un rail de floors dans le bloc minimap, <kbd>PgUp</kbd> / <kbd>PgDn</kbd>, et un niveau « Floor » dans la carte de commandes : Floors, Go up, Go down, New floor, Edit.</li>
+        <li><b>Nommer.</b> Un nom et une couleur. Le numéro n'est qu'une position dans le rail, il change quand on réordonne.</li>
+        <li><b>Dimension.</b> Libre : chaque floor grandit seul, à partir du minimum de 300 × 150 tuiles.</li>
+        <li><b>Ancrage.</b> Aucun : départs et arrivées se posent où l'on veut.</li>
+        <li><b>Passage d'un ticket.</b> Le téléporteur, dont la destination devient « floor › arrivée ». Il saute autant de floors qu'on veut, puisqu'il n'y a pas d'étages à traverser.</li>
+      </ul></div>
+      <div><h3>Se repérer et suivre</h3><ul>
+        <li><b>Titre.</b> Une plaque en haut au centre : numéro, nom, couleur, tickets et « needs you » du floor. Rien d'écrit sur le plancher.</li>
+        <li><b>Repère couleur.</b> La plaque, le bord haut de la console et le cadre de la minimap, toujours. Avec le décor, les murs du hall aussi. Le plancher reste neutre pour laisser la teinte aux areas ; l'enseigne ne change pas.</li>
+        <li><b>Vue Stack.</b> Deux modes, « Pile » et « Mosaic », avec une bascule. Une plaque montre ce qui est construit. Dans la pile : écartement réglable, floor pointé qui passe devant.</li>
+        <li><b>Needs you.</b> Une seule liste pour toute la factory, chaque ticket avec son floor. <kbd>N</kbd> change de floor s'il le faut.</li>
+        <li><b>Suivi.</b> La vue reste où elle est quand un ticket change de floor ; un toast propose « Follow ».</li>
+      </ul></div>
     </div>
   </section>
 
   <section aria-labelledby="h-cut">
-    <h2 id="h-cut">Avant de trancher : où couper</h2>
+    <h2 id="h-cut">Où couper ta factory en floors</h2>
     <p class="brief">Un floor règle la surcharge parce qu'il <b>cache</b> ce qui ne te concerne pas à l'instant. C'est aussi son coût : une liaison entre deux floors, tu n'en vois jamais les deux bouts à la fois. D'où une règle simple pour découper ta factory.</p>
     <div class="cut">
       <div><b>Coupe là où peu de tickets traversent.</b><p>Routines, Lab et Support TMA vivent leur vie : ce sont des floors évidents. Ils n'envoient presque rien ailleurs.</p></div>
@@ -291,8 +277,8 @@
   </section>
 
   <section aria-labelledby="h-recos">
-    <h2 id="h-recos">Tranché au tour 1</h2>
-    <p class="brief">Tu as suivi les sept recommandations. Elles restent ici pour mémoire, avec leurs raisons. Au tour 2 se sont ajoutés la plaque de titre et le menu Floor.</p>
+    <h2 id="h-recos">Les raisons, question par question</h2>
+    <p class="brief">Tu as suivi les sept recommandations. Elles restent ici pour mémoire, avec leurs raisons. Les tours 2 et 3 ont ajouté la plaque de titre, le menu Floor, les deux modes de la vue Stack et le repère couleur.</p>
     <div class="recos">
       <div class="r"><h3><i>1</i>Créer, modifier, supprimer, naviguer</h3>
         <p class="pick">Un rail de floors dans le bloc de la minimap, et la pile de plans sur O.</p>
@@ -305,7 +291,7 @@
         </ul></div>
       <div class="r"><h3><i>2</i>Dimension commune</h3>
         <p class="pick">Non. Chaque floor grandit seul, comme aujourd'hui.</p>
-        <p class="why">Le floor est « ce qui est construit, plus une marge ». Une emprise commune fait dicter la taille de tous par le plus chargé, et ajoute du vide à traverser sur Routines ou Lab. Elle ne sert qu'à une chose : aligner une gaine. Passe l'option B dans le proto et ouvre la pile de plans pour voir le vide.</p></div>
+        <p class="why">Le floor est « ce qui est construit, plus une marge », jamais moins de 300 × 150 tuiles. Une emprise commune fait dicter la taille de tous par le plus chargé, et ajoute du vide à traverser sur Routines ou Lab. Elle ne sert qu'à une chose : aligner une gaine. Passe l'option B dans le proto et ouvre la pile de plans pour voir le vide.</p></div>
       <div class="r"><h3><i>3</i>Ancrage commun (ascenseur à la même case)</h3>
         <p class="pick">Non plus. Je garde l'idée du repère, pas celle de la gaine.</p>
         <p class="why">Une gaine suppose qu'« au-dessus » veut dire quelque chose. Tes flux sont côte à côte : Support n'est pas au-dessus de Dev. Dans le proto, l'option B montre le prix : <b>un floor sur deux se lit de droite à gauche</b> pour rejoindre la gaine, la case est réservée même là où elle ne sert pas, et la déplacer la déplace partout.</p>
@@ -355,6 +341,9 @@
         <li><b><code>needsOf</code></b> lit les tickets et machines d'un floor : il faut la version factory, et le nom du floor dans « where ».</li>
         <li><b>Les limites et l'arrêt d'urgence</b> sont dans les réglages du floor : à remonter d'un niveau si on les veut globaux.</li>
         <li><b>La page</b> lit un floor toutes les 600 ms : il lui faut en plus un résumé léger des autres (tickets, needs) pour le rail.</li>
+        <li><b>Couleur et position d'un floor</b> : <code>factory_floors</code> a déjà <code>name</code>, pas ces deux-là. Dans <code>settings</code>, ou par une nouvelle migration.</li>
+        <li><b>L'interface</b> : le rail, la plaque de titre, le niveau « Floor » de la carte de commandes, la vue Stack et ses deux modes.</li>
+        <li><b>Le décor</b> : des murs à la couleur du floor. <kbd>F</kbd> cadre aujourd'hui ce qui est construit avec 1,5 tuile de marge, et les murs sont à 4 tuiles : il faudra cadrer le hall quand le décor est allumé.</li>
       </ul></div>
     </div>
   </section>
@@ -373,7 +362,8 @@
         <li><b>Des limites par floor en plus des globales ?</b> Par exemple plafonner Lab à 5 runs par heure.</li>
         <li><b>Les intakes d'une même source sur plusieurs floors</b> : ils sont servis dans un ordre, qui devient un ordre entre floors.</li>
         <li><b>Le téléphone</b> : la liste Tickets groupée par floor, et un sélecteur de floor sur la carte.</li>
-        <li><b>Le décor</b> : l'enseigne du hall peut porter le nom du floor, ce qui règle « où suis-je » sans rien ajouter.</li>
+        <li><b>« Go up / Go down » ou « Move up / Move down »</b> dans le menu Floor. J'ai gardé « Go » : « Move » est déjà un sous-menu de Build et se lirait comme « réordonner ».</li>
+        <li><b>La vue Stack au-delà d'une dizaine de floors</b>, le thème clair et le skin Neon : pas éprouvés sur cette maquette.</li>
       </ul></div>
     </div>
   </section>
@@ -402,7 +392,7 @@ const QS = [
     ['A', 'Plaque en haut, au centre', 'Numéro, nom, couleur, et ce que le floor porte. Elle reste là dans la pile, et un clic ouvre le menu Floor.'],
     ['B', 'Dans la barre de titre', '« fleex.factory › Dev ». Ne prend rien au plancher, mais hors du regard, et la barre de titre n\'existe que dans l\'app desktop.'],
     ['C', 'Minimap seule', 'Comme au tour 1 : le nom dans le coin de la minimap et sur le rail. Il faut aller le chercher en bas à gauche.']] },
-  { key: 'mark', round: 3, short: 'Repère', title: 'Le repère couleur, sans concurrencer les areas', opts: [
+  { key: 'mark', short: 'Repère', title: 'Le repère couleur, sans concurrencer les areas', opts: [
     ['A', 'Interface seule', 'La plaque de titre, le bord haut de la console et le cadre de la minimap prennent la couleur du floor. Rien sur le plancher ; l\'enseigne du décor dit « FLEEX FACTORY », comme aujourd\'hui.'],
     ['B', 'Interface et murs du décor', 'En plus : les murs du hall prennent la couleur du floor. Un mur est une structure, il ne se lit pas comme une area. L\'enseigne ne change pas. Sans décor, identique à A.'],
     ['C', 'Interface, murs et enseigne', 'En plus : l\'enseigne au-dessus de ce qui est construit dit le nom du floor au lieu de « FLEEX FACTORY ». C\'est un second endroit où le nom est écrit. Sans décor, identique à A.'],
@@ -1047,13 +1037,14 @@ document.addEventListener('keydown', (e) => {
 // ---------- the switches ----------
 let lastQ = null, settledOpen = false;
 const lab = (q) => q.opts.find((o) => o[0] === opt[q.key]);
-const qCard = (q, n) => `<div class="q"><h3><i>${n}</i>${q.title}</h3><div class="opts">${q.opts.map((o) => `<button data-q="${q.key}" data-o="${o[0]}" aria-pressed="${opt[q.key] === o[0]}">${q.setting ? '' : `<b>${o[0]}</b>`}<span>${o[1]}</span>${RECO[q.key] === o[0] ? '<span class="reco">ma reco</span>' : ''}</button>`).join('')}</div><p class="note">${lab(q)[2]}</p></div>`;
+const qCard = (q, n) => `<div class="q"><h3><i>${n}</i>${q.title}</h3><div class="opts">${q.opts.map((o) => `<button data-q="${q.key}" data-o="${o[0]}" aria-pressed="${opt[q.key] === o[0]}">${q.setting ? '' : `<b>${o[0]}</b>`}<span>${o[1]}</span>${RECO[q.key] === o[0] ? '<span class="reco">acté</span>' : ''}</button>`).join('')}</div><p class="note">${lab(q)[2]}</p></div>`;
 function renderKnobs(key) {
-  if (key) lastQ = key; const lq = QS.find((q) => q.key === lastQ), ln = lq ? `<b>${lq.title} · ${lq.setting ? lab(lq)[1] : opt[lq.key]}.</b> ` + lab(lq)[2] : 'Chaque bouton change l\'écran tout de suite. Ce que l\'option choisie implique s\'affiche ici.';
-  const now = QS.filter((q) => q.round === 3), done = QS.filter((q) => q.round !== 3), was = `Stack : les deux · Titre <b>${opt.title}</b> · tour 1 : ` + done.slice(1).map((q) => `<b>${opt[q.key]}</b>`).join(' ');
-  $('#knobs').innerHTML = `<div class="knobs-head"><h3>À trancher ce tour-ci</h3><button id="reset">Revenir à mes recos</button></div><p class="lastnote">${ln}</p>` + now.map((q) => qCard(q, q.setting ? '⚙' : 10)).join('')
-    + `<details class="settled"${settledOpen ? ' open' : ''}><summary>Déjà tranché · ${was} <span>· rouvrir pour comparer</span></summary><div class="settled-body">${done.map((q, i) => qCard(q, i ? i : 9)).join('')}</div></details>`;
-  $('#picks').innerHTML = now.map((q) => `${q.short} <b>${q.setting ? lab(q)[1] : opt[q.key]}</b>`).join(' · ') + ' · ' + was;
+  if (key) lastQ = key; const lq = QS.find((q) => q.key === lastQ), ln = lq ? `<b>${lq.title} · ${lq.setting ? lab(lq)[1] : opt[lq.key]}.</b> ` + lab(lq)[2] : 'Le proto montre les choix actés. Rouvre « Les choix » pour comparer avec une option écartée ; ce qu\'elle implique s\'affiche ici.';
+  const now = QS.filter((q) => q.setting), done = QS.filter((q) => !q.setting), r1 = done.filter((q) => q.key !== 'title' && q.key !== 'mark');
+  const was = `Stack : les deux · Titre <b>${opt.title}</b> · Repère <b>${opt.mark}</b> · tour 1 : ` + r1.map((q) => `<b>${opt[q.key]}</b>`).join(' ');
+  $('#knobs').innerHTML = `<div class="knobs-head"><h3>Tout est tranché</h3><button id="reset">Revenir aux choix actés</button></div><p class="lastnote">${ln}</p>` + now.map((q) => qCard(q, '⚙')).join('')
+    + `<details class="settled"${settledOpen ? ' open' : ''}><summary>Les choix · ${was} <span>· rouvrir pour comparer</span></summary><div class="settled-body">${[...done.filter((q) => q.key === 'title' || q.key === 'mark').map((q) => qCard(q, q.key === 'title' ? 9 : 10)), ...r1.map((q, i) => qCard(q, i + 1))].join('')}</div></details>`;
+  $('#picks').innerHTML = was + ' · ' + now.map((q) => `${q.short} <b>${lab(q)[1]}</b>`).join(' · ');
 }
 $('#knobs').addEventListener('toggle', (e) => { if (e.target.classList && e.target.classList.contains('settled')) settledOpen = e.target.open; }, true);
 function setOpt(key, val) {
@@ -1064,7 +1055,7 @@ function setOpt(key, val) {
   if (key === 'nav' && val === 'C') toast('No switcher on screen: press O, or the Floors button on the minimap');
   renderKnobs(key); hud(true);
 }
-$('#knobs').addEventListener('click', (e) => { if (e.target.closest('#reset')) { for (const k in RECO) setOpt(k, RECO[k]); return; } const b = e.target.closest('[data-q]'); if (b) setOpt(b.dataset.q, b.dataset.o); });
+$('#knobs').addEventListener('click', (e) => { if (e.target.closest('#reset')) { for (const k in RECO) setOpt(k, RECO[k]); setOpt('decor', 'on'); return; } const b = e.target.closest('[data-q]'); if (b) setOpt(b.dataset.q, b.dataset.o); });
 $('#copy').addEventListener('click', async () => { const text = 'Factory multi-floor, mes choix : ' + QS.map((q) => (q.setting ? `${q.short} : ${lab(q)[1]}` : `${q.short} ${opt[q.key]} (${lab(q)[1]})`)).join(' ; ') + ' ; Stack : les deux modes, avec une bascule'; const b = $('#copy'); try { await navigator.clipboard.writeText(text); b.textContent = 'Copié'; } catch { const o = $('#picks'); const r = document.createRange(); r.selectNodeContents(o); const s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = 'Sélectionné : Ctrl+C'; } setTimeout(() => (b.textContent = 'Copier mes choix'), 1800); });
 
 function prewarm() { warm = true; for (let i = 0; i < 900; i++) tick(0.1); warm = false; }
