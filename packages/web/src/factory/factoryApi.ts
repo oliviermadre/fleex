@@ -3,7 +3,7 @@ import { toast } from '../lib/toast';
 import type { ItemSource } from './items';
 import type { ItemFields } from './types';
 import type { GithubIntakeView, GithubLogRow, GithubProject, SchedulerRun, SchedulerSchedule, WebhookCalls } from './types';
-import type { ArchivedItem, ExitLog, FactoryLayout, FactoryRun, FactorySettings, FactorySnapshot, FactoryStats, Target } from './types';
+import type { ArchivedItem, ExitLog, FactoryFloorInfo, FactoryFloorSummary, FactoryLayout, FactoryRun, FactorySettings, FactorySnapshot, FactoryStats, Target } from './types';
 
 /** What the server answered when it refused: its message, and what else it said (`code`, `command`, `login`…). */
 export class FactoryApiError extends Error {
@@ -11,8 +11,18 @@ export class FactoryApiError extends Error {
   get code(): string | undefined { return typeof this.body['code'] === 'string' ? this.body['code'] : undefined; }
 }
 
+/**
+ * The floor every call is about: the one the page shows. Null means the home floor (what the server takes an address
+ * that names no floor for). A call about a ticket, an item or a machine of another floor still reaches it: the server
+ * goes by what the call acts on first.
+ */
+let floor: string | null = null;
+export const setApiFloor = (id: string | null): void => { floor = id; };
+export const apiFloor = (): string | null => floor;
+const onFloor = (path: string, id: string | null = floor): string => (id && !path.startsWith('/floors') && !path.startsWith('/status') && !path.startsWith('/managed') ? `${path}${path.includes('?') ? '&' : '?'}floor=${encodeURIComponent(id)}` : path);
+
 async function call<T>(path: string, init?: RequestInit, quiet = false): Promise<T> {
-  const res = await fetch(`${API_URL}/factory${path}`, { ...init, headers: init?.body ? { 'Content-Type': 'application/json' } : undefined });
+  const res = await fetch(`${API_URL}/factory${onFloor(path)}`, { ...init, headers: init?.body ? { 'Content-Type': 'application/json' } : undefined });
   if (!res.ok) {
     let message = res.statusText, body: Record<string, unknown> = {};
     try { body = ((await res.json()) as Record<string, unknown>) ?? {}; if (typeof body['message'] === 'string') message = body['message']; } catch { /* not JSON */ }
@@ -30,6 +40,13 @@ const post = <T,>(path: string, body?: unknown) => call<T>(path, { method: 'POST
 
 export const factoryApi = {
   status: () => call<{ supported: boolean; enabled: boolean }>('/status', undefined, true),
+  /** Every floor from the ground up, and each one as the page draws it. */
+  floors: () => call<{ floors: FactoryFloorSummary[]; states: FactorySnapshot[] }>('/floors/state', undefined, true),
+  createFloor: (input: { name?: string; color?: string }) => post<{ floor: FactoryFloorInfo; floors: FactoryFloorSummary[] }>('/floors', input),
+  updateFloor: (id: string, patch: { name?: string; color?: string | null; position?: number }) => call<{ floor: FactoryFloorInfo; floors: FactoryFloorSummary[] }>(`/floors/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+  removeFloor: (id: string) => call<{ removed: string; moved: number; floors: FactoryFloorSummary[] }>(`/floors/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  /** Send a ticket or an item to another floor's Inbound, by hand. */
+  sendToFloor: (ticketId: string, floorId: string) => post<FactorySnapshot>(`/tickets/${encodeURIComponent(ticketId)}/send`, { floorId }),
   state: () => call<FactorySnapshot>('/state', undefined, true),
   managed: () => call<{ ticketIds: string[] }>('/managed', undefined, true),
   ackNotice: () => post<FactorySnapshot>('/notice/ack'),

@@ -4,7 +4,7 @@
  * an intake or an arrival. An exit says what it sets the ticket to: done, or cancelled. The page asks while a ticket is dragged; the phone asks when the floor is touched with a
  * ticket in hand (`mobile/MobileFactoryMap.tsx`).
  */
-import { arrivalOf, portDrop } from './teleport';
+import { arrivalOf, portDrop, type FarPorts } from './teleport';
 import { exitStatus, type FactoryTicket, type MachineSpec, type Target } from './types';
 
 const ARROW = ['→', '↓', '←', '↑'];
@@ -18,7 +18,7 @@ export interface FloorReader {
 /** `can`: it may be put there; `ok`: and it will go on from there by itself (the bare floor may, and will not). */
 export interface Drop { target: Target; ok: boolean; can: boolean; text: string }
 
-export function dropAt(v: FloorReader, tickets: readonly FactoryTicket[], wx: number, wy: number): Drop {
+export function dropAt(v: FloorReader, tickets: readonly FactoryTicket[], wx: number, wy: number, far?: FarPorts | null): Drop {
   const tx = Math.floor(wx), ty = Math.floor(wy), m = v.at(tx, ty);
   if (!m) return { target: { x: tx, y: ty }, ok: false, can: true, text: 'On the floor: it will not move by itself' };
   if (m.kind === 'arm' || m.kind === 'label') return { target: {}, ok: false, can: false, text: 'Not on an arm' };
@@ -29,7 +29,7 @@ export function dropAt(v: FloorReader, tickets: readonly FactoryTicket[], wx: nu
   if (m.kind === 'intake') return { target: {}, ok: false, can: false, text: 'Not in an intake: items come to it from their source' };
   if (m.kind === 'teleporter') {
     /* as for an arm: a departure takes one ticket, an arrival none */
-    const held = tickets.some((t) => t.machineId === m.id), drop = portDrop(m, held, arrivalOf(m, (id) => v.machine(id)));
+    const held = tickets.some((t) => t.machineId === m.id), drop = portDrop(m, held, arrivalOf(m, (id) => v.machine(id), far), far);
     return { target: drop.ok ? { machineId: m.id } : {}, ok: drop.ok, can: drop.ok, text: drop.text };
   }
   const dest = m.kind === 'belt' ? v.leadsTo(m) : null;

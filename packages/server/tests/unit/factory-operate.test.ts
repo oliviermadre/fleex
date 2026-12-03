@@ -19,6 +19,7 @@ function memoryStore(): FactoryStorePort {
   return {
     getFloor: async (id) => floors.get(id) ?? null,
     saveFloor: async (f) => { floors.set(f.id, structuredClone(f)); },
+    listFloors: async () => [...floors.values()],
     listTickets: async () => [...tickets.values()],
     saveTicket: async (t) => { tickets.set(t.ticketId, structuredClone(t)); },
     removeTicket: async (id) => { tickets.delete(id); },

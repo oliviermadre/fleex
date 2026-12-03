@@ -232,6 +232,28 @@ export function overview(s: FactorySnapshot): FloorOverview {
   };
 }
 
+/**
+ * A factory of several floors at a glance: the same answer, added up over its floors (the limits and the emergency
+ * stop are the factory's, and the runs counted against them already are every floor's), with each floor in a line.
+ */
+export function overviewOf(snapshots: FactorySnapshot[]): FloorOverview & { floors: { id: string; name: string; tickets: number; items: number; needs: number; machines: number }[] } {
+  const each = snapshots.map(overview), first = each[0]!;
+  const needsByKind: Partial<Record<NeedKind, number>> = {}, machines: Record<string, number> = {};
+  for (const o of each) {
+    for (const [k, n] of Object.entries(o.needsByKind)) needsByKind[k as NeedKind] = (needsByKind[k as NeedKind] ?? 0) + (n ?? 0);
+    for (const [k, n] of Object.entries(o.machines)) machines[k] = (machines[k] ?? 0) + n;
+  }
+  const sum = (pick: (o: FloorOverview) => number) => each.reduce((n, o) => n + pick(o), 0);
+  return {
+    ...first,
+    halted: each.some((o) => o.halted),
+    tickets: sum((o) => o.tickets), items: sum((o) => o.items), needs: sum((o) => o.needs), needsByKind, machines,
+    idleStations: each.flatMap((o) => o.idleStations.map((s) => ({ ...s, name: `${o.floor.name} › ${s.name}` }))),
+    notice: each.find((o) => o.notice)?.notice ?? null,
+    floors: each.map((o) => ({ id: o.floor.id, name: o.floor.name, tickets: o.tickets, items: o.items, needs: o.needs, machines: Object.values(o.machines).reduce((a, b) => a + b, 0) })),
+  };
+}
+
 // ---------- one machine at a time ----------
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);

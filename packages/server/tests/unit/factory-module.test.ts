@@ -15,6 +15,7 @@ function memoryStore(): FactoryStorePort {
   return {
     getFloor: async (id) => floors.get(id) ?? null,
     saveFloor: async (f) => { floors.set(f.id, structuredClone(f)); },
+    listFloors: async () => [...floors.values()],
     listTickets: async () => [...tickets.values()],
     saveTicket: async (t) => { tickets.set(t.ticketId, structuredClone(t)); },
     removeTicket: async (id) => { tickets.delete(id); },
@@ -196,7 +197,7 @@ describe('FactoryModule: a script station on an item', () => {
     const station = { id: 's', kind: 'station', x: 0, y: 0, w: 5, h: 4, name: 'Archiver', exec: 'script', outcomes: ['ok', 'ko'], cap: 2,
       script: { lines: [{ target: 'workspace', kind: 'command', value: 'gog gmail archive "$FLEEX_ITEM_KEY"' }, { target: 'org/api', kind: 'command', value: 'make test' }], missing: 'ignore', onFail: 'all' } };
     const item = { id: 'i1', floorId: 'default', source: 'gmail', sourceKey: '1a20cdcfb877b396', title: 'Re: devis', author: 'Ana', excerpt: '', url: null, tags: [], fields: { labels: ['INBOX'] }, messages: 1, lastActivityAt: '', intakeId: null, machineId: null, state: null, archivedAt: null, archivedReason: null, createdAt: '', updatedAt: '' };
-    const res = await (m as unknown as { runScript: (s: unknown, id: string, i: unknown) => Promise<{ outcome: string; reply?: string }> }).runScript(station, 'i1', item);
+    const res = await (m as unknown as { home: { runScript: (s: unknown, id: string, i: unknown) => Promise<{ outcome: string; reply?: string }> } }).home.runScript(station, 'i1', item);
     expect(res.outcome).toBe('ok');
     expect(ran[0]).toEqual({ command: "mkdir -p '/ws/factory-item-i1'", cwd: '/' });
     expect(ran).toHaveLength(2);                                                 // the repository line has nothing to run for
@@ -230,7 +231,7 @@ describe('FactoryModule: the links of a ticket, and its pull requests read on Gi
       logger: { warn: () => {}, info: () => {} }, github: gh as never,
     })!;
   });
-  const readPrs = (refs: string[], detail: string[] = []) => (mod as unknown as { readPrs(r: string[], d: string[]): Promise<Map<string, unknown>> }).readPrs(refs, detail);
+  const readPrs = (refs: string[], detail: string[] = []) => (mod as unknown as { home: { readPrs(r: string[], d: string[]): Promise<Map<string, unknown>> } }).home.readPrs(refs, detail);   // a floor reads GitHub; the home floor here
 
   it('gives the floor the pull requests of a ticket (lowercase, once each) and how many issues and Slack messages it links', async () => {
     await mod.ensureReady(); await mod.engine.transfer('a');

@@ -121,6 +121,11 @@ export class SqliteFactoryStore implements FactoryStorePort, SchedulerStorePort,
     return r ? { id: r.id, name: r.name, layout: JSON.parse(r.layout), settings: JSON.parse(r.settings), createdAt: r.created_at, updatedAt: r.updated_at } : null;
   }
 
+  async listFloors(): Promise<FactoryFloorRow[]> {
+    const rows = this.conn.db.prepare('SELECT * FROM factory_floors ORDER BY created_at ASC, id ASC').all() as FloorRow[];
+    return rows.map((r) => ({ id: r.id, name: r.name, layout: JSON.parse(r.layout), settings: JSON.parse(r.settings), createdAt: r.created_at, updatedAt: r.updated_at }));
+  }
+
   async saveFloor(f: FactoryFloorRow): Promise<void> {
     this.conn.db.prepare(`
       INSERT INTO factory_floors (id, name, layout, settings, created_at, updated_at)
@@ -163,7 +168,7 @@ export class SqliteFactoryStore implements FactoryStorePort, SchedulerStorePort,
     this.conn.db.prepare(`
       INSERT INTO factory_items (id, floor_id, source, source_key, title, author, excerpt, url, tags, fields, messages, last_activity_at, intake_id, machine_id, state, archived_at, archived_reason, created_at, updated_at)
       VALUES (@id, @floor_id, @source, @source_key, @title, @author, @excerpt, @url, @tags, @fields, @messages, @last_activity_at, @intake_id, @machine_id, @state, @archived_at, @archived_reason, @created_at, @updated_at)
-      ON CONFLICT(id) DO UPDATE SET title = excluded.title, author = excluded.author, excerpt = excluded.excerpt, url = excluded.url, tags = excluded.tags, fields = excluded.fields,
+      ON CONFLICT(id) DO UPDATE SET floor_id = excluded.floor_id, title = excluded.title, author = excluded.author, excerpt = excluded.excerpt, url = excluded.url, tags = excluded.tags, fields = excluded.fields,
         messages = excluded.messages, last_activity_at = excluded.last_activity_at, intake_id = excluded.intake_id, machine_id = excluded.machine_id,
         state = excluded.state, archived_at = excluded.archived_at, archived_reason = excluded.archived_reason, updated_at = excluded.updated_at
     `).run(itemToRow(i, (v) => JSON.stringify(v)) as unknown as Record<string, unknown>);

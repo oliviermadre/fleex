@@ -3,6 +3,8 @@ import type { FactoryFloorRow, FactoryItemRow, FactoryRunRow, FactoryTicketRow, 
 export interface FactoryStorePort {
   getFloor(id: string): Promise<FactoryFloorRow | null>;
   saveFloor(floor: FactoryFloorRow): Promise<void>;
+  /** Every floor row, the oldest first: the floors of the factory, and what was kept of older layouts (`<id>@v…`). */
+  listFloors(): Promise<FactoryFloorRow[]>;
 
   listTickets(floorId: string): Promise<FactoryTicketRow[]>;
   saveTicket(row: FactoryTicketRow): Promise<void>;

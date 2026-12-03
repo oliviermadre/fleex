@@ -24,7 +24,8 @@ import { AgentStepExecutor } from '../application/services/step-executors/agent-
 import { SkillStepExecutor } from '../application/services/step-executors/skill-step-executor.js';
 import { PanelStepExecutor } from '../application/services/step-executors/panel-step-executor.js';
 import type { FactoryStorePort } from './factory-store.port.js';
-import { FactoryEngine, type FactorySnapshot } from './engine.js';
+import { FactoryEngine, FactoryError, type FactoryPeers, type FactorySnapshot, type OtherFloors } from './engine.js';
+import { needs } from './operate.js';
 import { FactoryFeed, type FactoryPatch } from './factory-feed.js';
 import { StationRunner } from './station-runner.js';
 import { IntakePuller } from './intake-puller.js';
@@ -33,7 +34,8 @@ import { runScript, normaliseScript, type ScriptContext, type Shell } from './sc
 import { buildTicketWorkspaceId } from '@fleex/shared';
 import { basename } from 'node:path';
 import { computeStats, type ExecutionCost, type FactoryStats } from './stats.js';
-import type { ExitLog, FactoryItemRow, FactoryTicketInfo, StationSpec } from './types.js';
+import { DEFAULT_FLOOR_ID, FLOOR_COLORS, type ExitLog, type FactoryFloorInfo, type FactoryFloorRow, type FactoryFloorSummary, type FactoryItemRow, type FactorySettings, type FactoryTicketInfo, type StationSpec } from './types.js';
+import { randomUUID } from 'node:crypto';
 import type { PrRead } from './engine.js';
 import type { PrCiDetail, PrCiSummary } from '@fleex/shared';
 import { parsePRRef, type ParsedPRRef } from '../domain/services/pr-ref.js';
@@ -94,17 +96,29 @@ export interface FactoryModuleDeps {
   saveFile?(file: DownloadedFile): Promise<{ id: string }>;
 }
 
+/** Where a floor stands in its factory: which one it is, and what it asks of the whole. */
+interface FloorSeat {
+  floorId: string;
+  /** What it is created with when it does not exist yet. */
+  fresh?: { name: string; settings?: Partial<FactorySettings> };
+  peers: FactoryPeers;
+  enabled(): boolean;
+  /** The whole factory loaded: what a webhook waits for before it answers. */
+  ready(): Promise<void>;
+}
+
+/** How many floors a factory may have: a rail, a stack and a list of them stay readable. */
+export const MAX_FLOORS = 24;
+
 /**
- * The experimental Factory, as one object the rest of the server can hold or
- * not. Everything about it lives in `src/factory` and in the `factory_*` tables;
- * with the flag off it reads nothing, writes nothing and starts nothing.
+ * One floor of the factory, running: its engine, and what serves it (the live feed, the pulls of its intakes, its
+ * Schedulers, its webhooks, its GitHub Intakes). A floor knows nothing of the others but what `FloorSeat` gives it.
  */
-export class FactoryModule {
+export class FactoryFloor {
   readonly engine: FactoryEngine;
   readonly store: FactoryStorePort;
   private initPromise: Promise<void> | null = null;
-  private loaded = false;
-  private retryAt = 0;
+  loaded = false;
   private readonly feed = new FactoryFeed();
   readonly puller: IntakePuller;
   /** The Schedulers' clock and runs; null when this server cannot create their tickets. */
@@ -159,7 +173,7 @@ export class FactoryModule {
   }
   private statsCache = new Map<number, { at: number; value: Promise<FactoryStats> }>();
 
-  constructor(private readonly deps: FactoryModuleDeps & { store: FactoryStorePort }) {
+  constructor(private readonly deps: FactoryModuleDeps & { store: FactoryStorePort }, private readonly seat: FloorSeat) {
     const runner = new StationRunner({
       executors: {
         agent: new AgentStepExecutor(deps.executeAgent, deps.config),
@@ -172,6 +186,7 @@ export class FactoryModule {
     this.store = deps.store;
     this.engine = new FactoryEngine({
       store: deps.store, runner, logger: deps.logger,
+      floorId: seat.floorId, ...(seat.fresh ? { fresh: seat.fresh } : {}), factory: seat.peers,
       loadTicket: async (ticketId): Promise<FactoryTicketInfo | null> => {
         const entity = await deps.ticketStore.getTicketById(ticketId);
         if (!entity) return null;
@@ -233,7 +248,7 @@ export class FactoryModule {
     const createTicket = deps.createTicket;
     this.webhooks = deps.webhookStore && createTicket ? new WebhookService({
       store: deps.webhookStore, logger: deps.logger,
-      enabled: () => this.enabled(), loaded: () => this.loaded, ready: () => this.ensureReady(),
+      enabled: () => this.enabled(), loaded: () => this.loaded, ready: () => seat.ready(),
       floor: () => { const f = this.engine.snapshot().floor; return { id: f.id, layout: f.layout }; },
       boardExists: async (boardId) => !!(await deps.ticketStore.getBoardById(boardId)),
       ticketNumber: async (ticketId) => (await deps.ticketStore.getTicketById(ticketId))?.toDTO().displayId ?? null,
@@ -307,10 +322,16 @@ export class FactoryModule {
       },
     }) : null;
     if (this.scheduler) { const s = this.scheduler; this.engine.schedulerViews = () => s.views() as unknown as Record<string, unknown>; }
-    this.listen();
   }
 
-  enabled(): boolean { return isFactoryEnabled(this.deps.config.get()); }
+  private enabled(): boolean { return this.seat.enabled(); }
+  get id(): string { return this.seat.floorId; }
+
+  /** Load the floor and what serves it. Once: a load that failed is tried again by whoever asks next. */
+  init(): Promise<void> {
+    if (!this.initPromise) this.initPromise = this.engine.init().then(() => this.scheduler?.init()).then(() => this.webhooks?.load()).then(() => this.githubIntakes?.load()).then(() => { this.loaded = true; }, (err) => { this.initPromise = null; throw err; });
+    return this.initPromise;
+  }
 
   private readonly prCache = new Map<string, { read: PrRead; at: number; detail: boolean }>();
   /**
@@ -347,42 +368,6 @@ export class FactoryModule {
     return out;
   }
 
-  /**
-   * What a person writes in a ticket's thread reaches the floor: launching an agent, a skill or a panel sets the ticket
-   * aside; a plain reply to a station's question gives the ticket back to that station.
-   */
-  private listen(): void {
-    this.deps.eventBus.on('comment.posted', async (e) => {
-      const event = e as CommentPostedEvent;
-      if (event.authorType !== 'user' || !this.managedTicketIds()?.has(event.ticketId)) return;
-      if (event.createdMentions.some((m) => LAUNCHES.includes(m.targetType))) await this.engine.launchedByHand(event.ticketId);
-      else await this.engine.answered(event.ticketId);
-    });
-    for (const type of TICKET_EVENTS) {
-      this.deps.eventBus.on(type, async (e) => {
-        const ticketId = (e as { ticketId?: string }).ticketId;
-        if (ticketId && this.managedTicketIds()?.has(ticketId)) await this.engine.ticketChanged(ticketId);
-      });
-    }
-  }
-
-  /** A skill or a panel was launched on a ticket without a comment (its own button): same as launching it from the thread. */
-  async launchedByHand(ticketId: string): Promise<void> {
-    if (!this.managedTicketIds()?.has(ticketId)) return;
-    await this.engine.launchedByHand(ticketId).catch((err) => this.deps.logger.warn('Factory: could not set a ticket aside', { ticketId, error: String(err) }));
-  }
-
-  /** Why a workflow cannot start on this ticket, or null when it can: a ticket on the floor is already being routed. */
-  refusesWorkflow(ticketId: string): string | null {
-    return this.managedTicketIds()?.has(ticketId) ? 'This ticket is on the factory floor, where the machines decide what runs on it. Give it back from the floor to run a workflow on it.' : null;
-  }
-
-  /** Loads the floor on first use, so a workspace that never enables the Factory never queries its tables. */
-  ensureReady(): Promise<void> {
-    if (!this.initPromise) this.initPromise = this.engine.init().then(() => this.scheduler?.init()).then(() => this.webhooks?.load()).then(() => this.githubIntakes?.load()).then(() => { this.loaded = true; }, (err) => { this.initPromise = null; throw err; });
-    return this.initPromise;
-  }
-
   /** The floor as the routes give it: a snapshot, and the last live patch it already holds (see `FactoryFeed`). */
   state(): FactorySnapshot & { epoch: string; seq: number } {
     return { ...this.engine.snapshot(), epoch: this.feed.epoch, seq: this.feed.seq };
@@ -391,11 +376,6 @@ export class FactoryModule {
   /** What changed on the floor since the last patch, for the pages watching it live; null when off, not loaded or unchanged. */
   patch(): FactoryPatch | null {
     return this.enabled() && this.loaded ? this.feed.diff(this.engine.snapshot()) : null;
-  }
-
-  /** Tickets the rest of Fleex should leave alone, or null when the Factory is off or not loaded yet. */
-  managedTicketIds(): Set<string> | null {
-    return this.enabled() && this.initPromise ? this.engine.managedIds() : null;
   }
 
   /**
@@ -468,20 +448,310 @@ export class FactoryModule {
     return { machineId, days: span, since, exits: [...exits.values()], tickets, items };
   }
 
-  start(): void {
-    this.engine.start(() => {
-      if (!this.enabled()) return false;
-      if (!this.initPromise && Date.now() >= this.retryAt) {
-        void this.ensureReady().catch((err) => { this.retryAt = Date.now() + INIT_RETRY_MS; this.deps.logger.warn('Factory: could not load the floor', { error: String(err) }); });
-      }
-      return true;
-    });
+  /** Start what serves the floor; the engine's own clock is started by the factory (the home floor's is what loads it). */
+  startServices(): void {
     this.puller.start(() => this.enabled() && this.loaded);
     this.scheduler?.start(() => this.enabled() && this.loaded);
     this.githubIntakes?.start(() => this.enabled() && this.loaded);
   }
 
   stop(): Promise<void> { this.puller.stop(); this.scheduler?.stop(); this.githubIntakes?.stop(); return this.engine.stop(); }
+}
+
+/** A row of `factory_floors` that is a floor of the factory: not what was kept of an older layout, not a removed floor. */
+const isFloorRow = (r: FactoryFloorRow): boolean => !r.id.includes('@v') && !r.settings?.archivedAt;
+
+/**
+ * The experimental Factory, as one object the rest of the server can hold or
+ * not. Everything about it lives in `src/factory` and in the `factory_*` tables;
+ * with the flag off it reads nothing, writes nothing and starts nothing.
+ *
+ * A factory is one floor or several. The home floor (`default`) always exists and is what an address that names no
+ * floor means; the others are created, renamed, reordered and removed from the page. Each runs on its own
+ * (`FactoryFloor`); what they share is here: the limits and the emergency stop, the tickets that travel between them,
+ * and the rule that an id names one machine in the whole factory.
+ */
+export class FactoryModule {
+  readonly store: FactoryStorePort;
+  private readonly floors = new Map<string, FactoryFloor>();
+  private readonly home: FactoryFloor;
+  private initPromise: Promise<void> | null = null;
+  private loaded = false;
+  private retryAt = 0;
+  private started = false;
+  private interruptedRuns: Promise<ReadonlySet<string>> | null = null;
+  private readonly peers: FactoryPeers;
+
+  constructor(private readonly deps: FactoryModuleDeps & { store: FactoryStorePort }) {
+    this.store = deps.store;
+    this.peers = {
+      engine: (floorId) => { const f = this.floors.get(floorId); return f?.loaded ? f.engine : null; },
+      holder: (ticketId) => this.holderOf(ticketId)?.engine ?? null,
+      itemHolder: (source, key) => { for (const f of this.floors.values()) if (f.loaded && f.engine.holdsItem(source, key)) return f.engine; return null; },
+      others: (floorId) => this.othersOf(floorId),
+      running: () => { let n = 0; for (const f of this.floors.values()) n += f.engine.ownRunning(); return n; },
+      runsLastHour: () => { let n = 0; for (const f of this.floors.values()) n += f.engine.ownRunsLastHour(); return n; },
+      interrupted: (nowIso) => (this.interruptedRuns ??= this.store.interruptRunningRuns(nowIso).then((rows) => new Set(rows.map((r) => r.id)))),
+    };
+    this.home = this.open(DEFAULT_FLOOR_ID);
+    this.listen();
+  }
+
+  private open(floorId: string, fresh?: FloorSeat['fresh']): FactoryFloor {
+    const floor = new FactoryFloor(this.deps, { floorId, ...(fresh ? { fresh } : {}), peers: this.peers, enabled: () => this.enabled(), ready: () => this.ensureReady() });
+    this.floors.set(floorId, floor);
+    return floor;
+  }
+
+  enabled(): boolean { return isFactoryEnabled(this.deps.config.get()); }
+
+  /* what an address that names no floor means: the home floor's, as when the factory had one floor */
+  get engine(): FactoryEngine { return this.home.engine; }
+  get puller(): IntakePuller { return this.home.puller; }
+  get scheduler(): SchedulerService | null { return this.home.scheduler; }
+  get mail(): MailSourcePort | null { return this.home.mail; }
+  get webhooks(): WebhookService | null { return this.home.webhooks; }
+  get githubIntakes(): GithubIntakeService | null { return this.home.githubIntakes; }
+  state(): FactorySnapshot & { epoch: string; seq: number } { return this.home.state(); }
+  stats(days: number): Promise<FactoryStats> { return this.home.stats(days); }
+  exitLog(machineId: string | null, days: number): Promise<ExitLog> { return this.home.exitLog(machineId, days); }
+
+  // ---------- which floor ----------
+
+  /** A floor by its id; the home floor when none is named. Throws on an id that names no floor. */
+  floor(id?: string | null): FactoryFloor {
+    if (!id) return this.home;
+    const f = this.floors.get(id);
+    if (!f || !f.loaded) throw new FactoryError(`No floor "${id}" in this factory`);
+    return f;
+  }
+  hasFloor(id: string): boolean { return this.floors.get(id)?.loaded === true; }
+  /** The floor that holds this ticket or item now, or null. */
+  holderOf(ticketId: string): FactoryFloor | null {
+    for (const f of this.floors.values()) if (f.loaded && f.engine.isManaged(ticketId)) return f;
+    return null;
+  }
+  /** The floor this machine stands on, or null. */
+  floorOfMachine(machineId: string): FactoryFloor | null {
+    for (const f of this.floors.values()) if (f.loaded && f.engine.layout().machines.some((m) => m.id === machineId)) return f;
+    return null;
+  }
+  /** The floor of an item: where it stands, or where it was archived when that floor still exists. */
+  async floorOfItem(itemId: string): Promise<FactoryFloor | null> {
+    const live = this.holderOf(itemId);
+    if (live) return live;
+    const stored = await this.store.getItem(itemId).catch(() => null);
+    const f = stored ? this.floors.get(stored.floorId) : undefined;
+    return f?.loaded ? f : null;
+  }
+  /** The floor whose webhook answers at this identifier, or null: an identifier is one address for the whole factory. */
+  floorOfWebhook(identifier: string): FactoryFloor | null {
+    for (const f of this.ordered()) if (f.engine.layout().machines.some((m) => m.kind === 'webhook' && m.identifier === identifier)) return f;
+    return null;
+  }
+
+  private othersOf(floorId: string): OtherFloors {
+    const machineIds = new Set<string>(), webhooks = new Set<string>(), arrivals = new Map<string, Set<string>>();
+    for (const f of this.floors.values()) {
+      if (f.id === floorId || !f.loaded) continue;
+      const here = new Set<string>();
+      for (const m of f.engine.layout().machines) {
+        machineIds.add(m.id);
+        if (m.kind === 'webhook' && m.identifier) webhooks.add(m.identifier);
+        if (m.kind === 'teleporter' && m.role === 'arrival') here.add(m.id);
+      }
+      arrivals.set(f.id, here);
+    }
+    return { machineIds, webhooks, arrivals };
+  }
+
+  // ---------- the floors ----------
+
+  /** The floors, from the ground up. */
+  private ordered(): FactoryFloor[] {
+    const pos = (f: FactoryFloor) => f.engine.identity().settings.position ?? (f === this.home ? 1 : Infinity);
+    return [...this.floors.values()].filter((f) => f.loaded).sort((a, b) => pos(a) - pos(b) || (a === this.home ? -1 : b === this.home ? 1 : a.id.localeCompare(b.id)));
+  }
+  private infoOf(f: FactoryFloor, index: number): FactoryFloorInfo {
+    const { id, name, settings } = f.engine.identity();
+    return { id, name, color: settings.color ?? FLOOR_COLORS[0]!, position: index + 1, home: f === this.home };
+  }
+  /** Every floor, from the ground up, with what stands on each in a few numbers. */
+  listFloors(): FactoryFloorSummary[] {
+    return this.ordered().map((f, i) => {
+      const snap = f.engine.snapshot();
+      let items = 0, running = 0;
+      for (const t of snap.tickets) { if (t.item) items++; if (t.phase === 'running') running++; }
+      return { ...this.infoOf(f, i), machines: snap.floor.layout.machines.length, tickets: snap.tickets.length - items, items, running, needs: needs(snap).length };
+    });
+  }
+  /** Every floor as the page draws it: its snapshot, and where its live feed stands. */
+  states(): (FactorySnapshot & { epoch: string; seq: number })[] { return this.ordered().map((f) => f.state()); }
+
+  /** Give every floor its place from the ground up, in this order, and save those whose place changed. */
+  private async renumber(order: FactoryFloor[]): Promise<void> {
+    for (const [i, f] of order.entries()) if (f.engine.identity().settings.position !== i + 1) await f.engine.setIdentity({ position: i + 1 });
+  }
+
+  /** A new floor, on top of the others: empty but for its Inbound, under the factory's limits (and its emergency stop). */
+  async createFloor(input: { name?: unknown; color?: unknown } = {}): Promise<FactoryFloorInfo> {
+    const floors = this.ordered();
+    if (floors.length >= MAX_FLOORS) throw new FactoryError(`A factory has ${MAX_FLOORS} floors at most`);
+    const name = (typeof input.name === 'string' ? input.name.trim().slice(0, 40) : '') || `Floor ${floors.length + 1}`;
+    if (input.color != null && (typeof input.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(input.color))) throw new FactoryError('A floor colour is written #rrggbb');
+    const used = new Set(floors.map((f, i) => this.infoOf(f, i).color));
+    const color = typeof input.color === 'string' ? input.color.toLowerCase() : FLOOR_COLORS.find((c) => !used.has(c)) ?? FLOOR_COLORS[floors.length % FLOOR_COLORS.length]!;
+    const { maxRunsPerHour, maxConcurrentRuns, halted } = this.home.engine.identity().settings;
+    await this.renumber(floors);
+    const floor = this.open(`f-${randomUUID().slice(0, 8)}`, { name, settings: { maxRunsPerHour, maxConcurrentRuns, ...(halted ? { halted } : {}), color, position: floors.length + 1 } });
+    try { await floor.init(); } catch (err) { this.floors.delete(floor.id); throw err; }
+    if (this.started) this.run(floor);
+    return this.infoOf(floor, floors.length);
+  }
+
+  /** Rename a floor, repaint it, or move it among the others (`position` from the ground up, 1 first). */
+  async updateFloor(id: string, patch: { name?: unknown; color?: unknown; position?: unknown }): Promise<FactoryFloorInfo> {
+    const floor = this.floor(id);
+    await floor.engine.setIdentity({
+      ...(patch.name !== undefined ? { name: String(patch.name) } : {}),
+      ...(patch.color !== undefined ? { color: patch.color === null ? null : String(patch.color) } : {}),
+    });
+    if (patch.position !== undefined) {
+      const to = Math.floor(Number(patch.position));
+      if (!Number.isFinite(to)) throw new FactoryError('A floor position is a number, 1 for the ground floor');
+      const order = this.ordered().filter((f) => f !== floor);
+      order.splice(Math.max(0, Math.min(order.length, to - 1)), 0, floor);
+      await this.renumber(order);
+    }
+    const order = this.ordered();
+    return this.infoOf(floor, order.indexOf(floor));
+  }
+
+  /**
+   * Remove a floor. What stood on it goes to the home floor's Inbound; its layout and its runs are kept (the row is
+   * marked, not deleted); what leads to it from the other floors leads nowhere from now on. Refused for the home
+   * floor, and while a run is in flight there.
+   */
+  async removeFloor(id: string): Promise<{ removed: string; moved: number }> {
+    const floor = this.floor(id);
+    if (floor === this.home) throw new FactoryError('The home floor cannot be removed: it is where tickets come back to');
+    const moved = await floor.engine.moveAllTo(this.home.engine);
+    await floor.stop();
+    await floor.engine.setIdentity({ archivedAt: new Date().toISOString() });
+    this.floors.delete(id);
+    /* the departures that led there: checked again against the floors that remain */
+    for (const f of this.ordered()) {
+      const layout = f.engine.layout();
+      if (layout.machines.some((m) => m.kind === 'teleporter' && m.toFloor === id)) await f.engine.setLayout(layout);
+    }
+    await this.renumber(this.ordered());
+    return { removed: id, moved };
+  }
+
+  /** The limits are the factory's: set on one floor, they are every floor's. The saved selections are the floor's own. */
+  async setSettings(floorId: string | null | undefined, patch: Partial<FactorySettings>): Promise<void> {
+    const target = this.floor(floorId), { maxRunsPerHour, maxConcurrentRuns, groups } = patch ?? {};
+    for (const f of this.ordered()) {
+      await f.engine.setSettings({ ...(maxRunsPerHour != null ? { maxRunsPerHour } : {}), ...(maxConcurrentRuns != null ? { maxConcurrentRuns } : {}), ...(f === target && groups !== undefined ? { groups } : {}) });
+    }
+  }
+  /** The emergency stop is the factory's: every floor stops, and every floor starts again. */
+  async setHalted(on: boolean): Promise<void> { for (const f of this.ordered()) await f.engine.setHalted(on); }
+
+  /** Send a ticket or an item to another floor's Inbound, by hand. */
+  async sendToFloor(ticketId: string, floorId: string): Promise<void> {
+    const from = this.holderOf(ticketId);
+    if (!from) throw new FactoryError('This ticket is not on the factory floor');
+    await from.engine.sendTo(ticketId, this.floor(floorId).engine);
+  }
+
+  // ---------- what the rest of Fleex tells the factory ----------
+
+  /**
+   * What a person writes in a ticket's thread reaches the floor: launching an agent, a skill or a panel sets the ticket
+   * aside; a plain reply to a station's question gives the ticket back to that station.
+   */
+  private listen(): void {
+    this.deps.eventBus.on('comment.posted', async (e) => {
+      const event = e as CommentPostedEvent;
+      if (event.authorType !== 'user' || !this.managedTicketIds()?.has(event.ticketId)) return;
+      const engine = this.holderOf(event.ticketId)?.engine ?? this.home.engine;
+      if (event.createdMentions.some((m) => LAUNCHES.includes(m.targetType))) await engine.launchedByHand(event.ticketId);
+      else await engine.answered(event.ticketId);
+    });
+    for (const type of TICKET_EVENTS) {
+      this.deps.eventBus.on(type, async (e) => {
+        const ticketId = (e as { ticketId?: string }).ticketId;
+        if (ticketId && this.managedTicketIds()?.has(ticketId)) await (this.holderOf(ticketId)?.engine ?? this.home.engine).ticketChanged(ticketId);
+      });
+    }
+  }
+
+  /** A skill or a panel was launched on a ticket without a comment (its own button): same as launching it from the thread. */
+  async launchedByHand(ticketId: string): Promise<void> {
+    if (!this.managedTicketIds()?.has(ticketId)) return;
+    await (this.holderOf(ticketId)?.engine ?? this.home.engine).launchedByHand(ticketId).catch((err) => this.deps.logger.warn('Factory: could not set a ticket aside', { ticketId, error: String(err) }));
+  }
+
+  /** Why a workflow cannot start on this ticket, or null when it can: a ticket on the floor is already being routed. */
+  refusesWorkflow(ticketId: string): string | null {
+    return this.managedTicketIds()?.has(ticketId) ? 'This ticket is on the factory floor, where the machines decide what runs on it. Give it back from the floor to run a workflow on it.' : null;
+  }
+
+  /**
+   * Loads the factory on first use, so a workspace that never enables it never queries its tables: the home floor
+   * first (created when it never was), then the other floors the store knows.
+   */
+  ensureReady(): Promise<void> {
+    if (!this.initPromise) this.initPromise = this.load().then(() => { this.loaded = true; }, (err) => { this.initPromise = null; throw err; });
+    return this.initPromise;
+  }
+  private async load(): Promise<void> {
+    await this.home.init();
+    for (const row of await this.store.listFloors()) {
+      if (!isFloorRow(row) || row.id === DEFAULT_FLOOR_ID) continue;
+      const floor = this.floors.get(row.id) ?? this.open(row.id);
+      try { await floor.init(); } catch (err) { this.floors.delete(row.id); throw err; }
+      if (this.started) this.run(floor);
+    }
+  }
+
+  /** What changed on each floor since its last patch, for the pages watching live; empty when off, not loaded or unchanged. */
+  patches(): FactoryPatch[] {
+    if (!this.enabled() || !this.loaded) return [];
+    const out: FactoryPatch[] = [];
+    for (const f of this.floors.values()) { const p = f.patch(); if (p) out.push(p); }
+    return out;
+  }
+  /** The home floor's patch alone: what a caller that knows one floor asks for. */
+  patch(): FactoryPatch | null { return this.enabled() && this.loaded ? this.home.patch() : null; }
+
+  /** Tickets the rest of Fleex should leave alone, or null when the Factory is off or not loaded yet. */
+  managedTicketIds(): Set<string> | null {
+    if (!this.enabled() || !this.initPromise) return null;
+    const out = new Set<string>();
+    for (const f of this.floors.values()) for (const id of f.engine.managedIds()) out.add(id);
+    return out;
+  }
+
+  private run(floor: FactoryFloor): void {
+    if (floor !== this.home) floor.engine.start(() => this.enabled() && this.loaded);
+    floor.startServices();
+  }
+
+  start(): void {
+    this.started = true;
+    this.home.engine.start(() => {
+      if (!this.enabled()) return false;
+      if (!this.initPromise && Date.now() >= this.retryAt) {
+        void this.ensureReady().catch((err) => { this.retryAt = Date.now() + INIT_RETRY_MS; this.deps.logger.warn('Factory: could not load the floor', { error: String(err) }); });
+      }
+      return true;
+    });
+    for (const f of this.floors.values()) this.run(f);
+  }
+
+  async stop(): Promise<void> { this.started = false; await Promise.all([...this.floors.values()].map((f) => f.stop())); }
 }
 
 function isSchedulerStore(store: unknown): store is SchedulerStorePort {

@@ -188,10 +188,11 @@ export function unifiedWsPlugin(container: Container, fileWatcher: JsonlFileWatc
       for (const c of clients.values()) if (c.subscribedFactory && c.socket.readyState === 1) { watching = true; break; }
       if (!watching) return;
       try {
-        const patch = factory.patch();
-        if (!patch) return;
-        const payload = JSON.stringify({ channel: 'factory' as WsChannel, type: 'factory:patch', data: patch });
-        for (const c of clients.values()) if (c.subscribedFactory && c.socket.readyState === 1) c.socket.send(payload);
+        /* one patch per floor that changed: each says which floor it is about */
+        for (const patch of factory.patches()) {
+          const payload = JSON.stringify({ channel: 'factory' as WsChannel, type: 'factory:patch', data: patch });
+          for (const c of clients.values()) if (c.subscribedFactory && c.socket.readyState === 1) c.socket.send(payload);
+        }
       } catch (err) {
         container.logger.warn('Factory push failed', { error: err instanceof Error ? err.message : String(err) });
       }

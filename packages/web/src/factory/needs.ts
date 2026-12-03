@@ -7,7 +7,7 @@ import { portName } from './teleport';
 import { QUESTION_OUTCOME, type FactoryTicket, type MachineSpec } from './types';
 
 export type NeedKind = 'decision' | 'question' | 'failed' | 'aside' | 'floor' | 'zone';
-export interface Need { ticket: FactoryTicket; kind: NeedKind; where: string; waitMs: number }
+export interface Need { ticket: FactoryTicket; kind: NeedKind; where: string; waitMs: number; /** The floor it is on, in a factory that has several (`floors.ts`). */ floor?: { id: string; name: string; color: string; n: number } }
 export const NEED_LABEL: Record<NeedKind, string> = { decision: 'decision', question: 'question', failed: 'run failed', aside: 'set aside by you', floor: 'on the floor', zone: 'waiting for you' };
 
 export function needKind(t: FactoryTicket): NeedKind | null {

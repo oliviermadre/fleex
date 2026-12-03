@@ -8,7 +8,7 @@ import { FactoryPopup } from './FactoryPopup';
  * figures.
  */
 export function RunLimits({ idPrefix }: { idPrefix: string }) {
-  const snapshot = useFactoryStore((s) => s.snapshot), setSettings = useFactoryStore((s) => s.setSettings);
+  const snapshot = useFactoryStore((s) => s.snapshot), setSettings = useFactoryStore((s) => s.setSettings), several = useFactoryStore((s) => s.floors.length > 1);
   if (!snapshot) return null;
   const s = snapshot.floor.settings;
   return (
@@ -18,6 +18,7 @@ export function RunLimits({ idPrefix }: { idPrefix: string }) {
         <CommitInput id={`${idPrefix}-conc`} label="Runs in flight at once" value={String(s.maxConcurrentRuns)} onCommit={(v) => void setSettings({ maxConcurrentRuns: Number(v) })} />
       </div>
       <p className="font-mono text-xs text-[var(--theme-text-secondary)]">{snapshot.runsLastHour} of {s.maxRunsPerHour} started this hour · {snapshot.running} of {s.maxConcurrentRuns} in flight</p>
+      {several && <p className="text-xs text-[var(--theme-text-muted)]">These limits hold for the whole factory: the runs of all its floors are counted together.</p>}
       <p className="text-xs text-[var(--theme-text-muted)]">On top of the global agent concurrency. Past the hourly limit, tickets wait in their station; past the other, a station starts nothing more until a run ends. 0 runs per hour starts nothing.</p>
     </div>
   );

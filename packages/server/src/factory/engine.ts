@@ -11,7 +11,7 @@ import { acceptsOutcome, conditionsOf, evaluateAll, evaluateAny, isConditional, 
 import {
   AREA_LABELS, DEFAULT_FLOOR_ID, DEFAULT_SETTINGS, DX, DY, GROUP_SLOTS, ITEM_SOURCES, RUNS, SET_ASIDE,
   type AreaLabel, type ArmSpec, type BeltSpec, type ItemFields, type ItemRule, type FactoryFloorRow, type FactoryGroup, type FactoryItemInfo, type FactoryItemRow, type FactoryLayout, type FactoryRunRow, type FactorySettings,
-  type FactoryTicketInfo, type FactoryTicketState, type GithubSnapshot, type PrSnapshot, type ArmCondition, type IntakeSpec, type IntakePullRow, type ItemBody, type ItemInput, type ItemReading, type MachineSpec, type SchedulerSpec, type WebhookSpec, type WebhookState, type GithubIntakeSpec, type GithubIntakeView, GITHUB_EVERY, type StationSpec, type ZoneSpec,
+  type FactoryTicketInfo, type FactoryTicketState, type GithubSnapshot, type PrSnapshot, type ArmCondition, type IntakeSpec, type IntakePullRow, type ItemBody, type ItemInput, type ItemReading, type MachineSpec, type SchedulerSpec, type TeleporterSpec, type WebhookSpec, type WebhookState, type GithubIntakeSpec, type GithubIntakeView, GITHUB_EVERY, type StationSpec, type ZoneSpec,
 } from './types.js';
 
 /** Tiles per second on a belt. */
@@ -187,6 +187,39 @@ export interface FactoryEngineDeps {
   webhookState?(machineId: string): WebhookState;
   /** Where a GitHub Intake stands (`GithubIntakeService.view`). Without it the snapshot has no `githubIntakes`. */
   githubView?(machineId: string): GithubIntakeView;
+  /** The floor this engine runs: the home floor (`default`) when it is not said. */
+  floorId?: string;
+  /** What a floor that does not exist yet is created with: its name, and the settings it starts from. */
+  fresh?: { name: string; settings?: Partial<FactorySettings> };
+  /** The other floors of the factory, when it has several (`FactoryModule`). Without it the floor is alone. */
+  factory?: FactoryPeers;
+}
+
+/** What a layout must not take from the other floors of the factory, and what it may lead to there. */
+export interface OtherFloors {
+  /** The ids of their machines: an id names one machine in the whole factory. */
+  machineIds: ReadonlySet<string>;
+  /** The identifiers of their webhooks: an identifier is an address, the same for every floor. */
+  webhooks: ReadonlySet<string>;
+  /** Their arrivals, floor by floor: where a departure of this floor may lead. */
+  arrivals: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+/** What a floor asks of the factory it is one floor of. */
+export interface FactoryPeers {
+  /** Another floor, running; null when there is none by this id. */
+  engine(floorId: string): FactoryEngine | null;
+  /** The floor that holds this ticket or item now, or null. */
+  holder(ticketId: string): FactoryEngine | null;
+  /** The floor that holds the item of this conversation now, or null. */
+  itemHolder(source: string, key: string): FactoryEngine | null;
+  /** What the floors other than this one already use. */
+  others(floorId: string): OtherFloors;
+  /** Runs in flight, and runs started this last hour, over every floor: the limits are the factory's, not a floor's. */
+  running(): number;
+  runsLastHour(): number;
+  /** The runs a previous process left `running`, flagged once for every floor. */
+  interrupted(nowIso: string): Promise<ReadonlySet<string>>;
 }
 
 /**
@@ -324,7 +357,7 @@ export function freeIdentifier(base: string, taken: ReadonlySet<string>): string
 }
 
 /** Reject a layout that cannot be built: out of bounds, overlapping, or with malformed machines. Returns it normalised. */
-export function normaliseLayout(input: FactoryLayout): FactoryLayout {
+export function normaliseLayout(input: FactoryLayout, among?: { floorId: string; others: OtherFloors }): FactoryLayout {
   if (!Array.isArray(input?.machines)) throw new FactoryError('layout.machines must be an array');
   if (input.machines.length > 20_000) throw new FactoryError('too many machines');
   const taken = new Set<string>(), ids = new Set<string>(), machines: MachineSpec[] = [];
@@ -332,6 +365,7 @@ export function normaliseLayout(input: FactoryLayout): FactoryLayout {
   for (const raw of input.machines) {
     const m = { ...raw } as MachineSpec;
     if (!m || typeof m.id !== 'string' || !m.id || ids.has(m.id)) throw new FactoryError('every machine needs a unique id');
+    if (among?.others.machineIds.has(m.id)) throw new FactoryError(`machine ${m.id} already stands on another floor: an id names one machine in the whole factory`);
     ids.add(m.id);
     m.x = Math.floor(m.x); m.y = Math.floor(m.y);
     if (!Number.isFinite(m.x) || !Number.isFinite(m.y) || Math.abs(m.x) > 100_000 || Math.abs(m.y) > 100_000) throw new FactoryError(`machine ${m.id} has no usable position`);
@@ -362,6 +396,8 @@ export function normaliseLayout(input: FactoryLayout): FactoryLayout {
       if (typeof m.color === 'string' && /^#[0-9a-f]{6}$/i.test(m.color)) m.color = m.color.toLowerCase(); else delete m.color;
       /* only a departure leads somewhere; where to is checked once every machine is known */
       if (m.role !== 'departure' || typeof m.to !== 'string' || !m.to) delete m.to;
+      /* another floor is named only by a departure that leads somewhere, and never this floor itself */
+      if (!m.to || typeof m.toFloor !== 'string' || !m.toFloor || m.toFloor === among?.floorId) delete m.toFloor;
     }
     else if (m.kind === 'station') {
       /* a status station is two tiles a side; the others are machines the page draws with places, a tray and a bay: 5 by 4 unless said otherwise */
@@ -461,12 +497,21 @@ export function normaliseLayout(input: FactoryLayout): FactoryLayout {
   const hooks = machines.filter((m): m is WebhookSpec => m.kind === 'webhook'), used = new Set<string>();
   for (const m of hooks) if (m.identifier) {
     if (used.has(m.identifier)) throw new FactoryError(`Another webhook on this floor already uses "${m.identifier}".`);
+    if (among?.others.webhooks.has(m.identifier)) throw new FactoryError(`A webhook on another floor already uses "${m.identifier}".`);
     used.add(m.identifier);
   }
-  for (const m of hooks) if (!m.identifier) { m.identifier = freeIdentifier(slugify(m.name || 'webhook'), used); used.add(m.identifier); }
-  /* a departure leads to an arrival of this floor, or nowhere: it then keeps what it is given, and the page says so */
+  for (const m of hooks) if (!m.identifier) { m.identifier = freeIdentifier(slugify(m.name || 'webhook'), among ? new Set([...used, ...among.others.webhooks]) : used); used.add(m.identifier); }
+  /*
+   * a departure leads to an arrival of this floor, to one of another floor, or nowhere: it then keeps what it is
+   * given, and the page says so. Where the other floors are not known (a layout checked on its own), what it says of
+   * another floor is kept as it is.
+   */
   const arrivals = new Set(machines.filter((m) => m.kind === 'teleporter' && m.role === 'arrival').map((m) => m.id));
-  for (const m of machines) if (m.kind === 'teleporter' && m.to && !arrivals.has(m.to)) delete m.to;
+  for (const m of machines) {
+    if (m.kind !== 'teleporter' || !m.to) continue;
+    if (m.toFloor) { if (among && !among.others.arrivals.get(m.toFloor)?.has(m.to)) { delete m.to; delete m.toFloor; } }
+    else if (!arrivals.has(m.to)) delete m.to;
+  }
   /* the floor has no edge: `w` and `h` only record how far what is built extends */
   return { version: LAYOUT_VERSION, w: machines.length ? x1 - x0 : 0, h: machines.length ? y1 - y0 : 0, machines };
 }
@@ -515,6 +560,8 @@ export class FactoryEngine {
   private ghError: { error: string; at: string } | null = null;
 
   constructor(private readonly deps: FactoryEngineDeps) {
+    if (deps.floorId) this.floor = { ...this.floor, id: deps.floorId };
+    if (deps.fresh) this.floor = { ...this.floor, name: deps.fresh.name, settings: { ...DEFAULT_SETTINGS, ...deps.fresh.settings } };
     this.now = deps.now ?? (() => Date.now());
     this.armSwing = deps.timing?.armSwing ?? ARM_SWING;
     this.restMs = deps.timing?.stationRestMs ?? STATION_REST_MS;
@@ -526,7 +573,7 @@ export class FactoryEngine {
   /** Load the floor and its tickets. Runs left `running` by a previous process are flagged, their tickets wait for a human. */
   async init(): Promise<void> {
     const nowIso = new Date(this.now()).toISOString();
-    const existing = await this.deps.store.getFloor(DEFAULT_FLOOR_ID);
+    const existing = await this.deps.store.getFloor(this.floor.id);
     let startedOver = false;
     if (existing) {
       this.floor = { ...existing, settings: { ...DEFAULT_SETTINGS, ...existing.settings } };
@@ -534,7 +581,7 @@ export class FactoryEngine {
       if (layout && layout !== existing.layout) { this.floor = { ...this.floor, layout, updatedAt: nowIso }; await this.deps.store.saveFloor(this.floor); }
       else if (!layout) {
         /* it cannot be carried over: keep it as it was under another id, and start from an empty floor */
-        await this.deps.store.saveFloor({ ...existing, id: `${DEFAULT_FLOOR_ID}@v${from}-${this.now()}`, name: `${existing.name} (layout v${from})`, updatedAt: nowIso });
+        await this.deps.store.saveFloor({ ...existing, id: `${this.floor.id}@v${from}-${this.now()}`, name: `${existing.name} (layout v${from})`, updatedAt: nowIso });
         this.floor = { ...this.floor, layout: freshLayout(), updatedAt: nowIso };
         await this.deps.store.saveFloor(this.floor);
         startedOver = true;
@@ -543,7 +590,8 @@ export class FactoryEngine {
       }
     } else { this.floor = { ...this.floor, createdAt: nowIso, updatedAt: nowIso }; await this.deps.store.saveFloor(this.floor); }
     this.build(this.floor.layout);
-    const interrupted = new Set((await this.deps.store.interruptRunningRuns(nowIso)).map((r) => r.id));
+    /* flagged once for the whole factory when it has several floors: the store knows no floor there */
+    const interrupted = this.deps.factory ? await this.deps.factory.interrupted(nowIso) : new Set((await this.deps.store.interruptRunningRuns(nowIso)).map((r) => r.id));
     for (const row of await this.deps.store.listTickets(this.floor.id)) {
       const t: Ticket = { ticketId: row.ticketId, machineId: row.machineId, s: row.state, createdAt: row.createdAt, info: null };
       if (t.s.phase === 'running') { t.s.phase = 'failed'; t.s.note = interrupted.has(t.s.runId ?? '') ? 'Run interrupted by a server restart' : 'Run interrupted'; this.dirty.add(t.ticketId); }
@@ -622,7 +670,7 @@ export class FactoryEngine {
    * waiting on a Scheduler's dock: they were never routed, so they go to Inbound (RG-20).
    */
   async setLayout(input: FactoryLayout): Promise<void> {
-    const layout = normaliseLayout(input);
+    const layout = normaliseLayout(input, this.deps.factory ? { floorId: this.floor.id, others: this.deps.factory.others(this.floor.id) } : undefined);
     const schedulersBefore = new Set(this.machines.filter((m) => m.spec.kind === 'scheduler').map((m) => m.spec.id));
     this.floor = { ...this.floor, layout, updatedAt: new Date(this.now()).toISOString() };
     this.build(layout);
@@ -651,6 +699,28 @@ export class FactoryEngine {
     if (patch.maxConcurrentRuns != null) s.maxConcurrentRuns = Math.max(1, Math.min(50, Math.floor(patch.maxConcurrentRuns)));
     if (patch.groups !== undefined) s.groups = cleanGroups(patch.groups);
     this.floor = { ...this.floor, settings: s, updatedAt: new Date(this.now()).toISOString() };
+    await this.deps.store.saveFloor(this.floor);
+  }
+
+  /**
+   * What tells a floor from the others: its name, its colour, where it stands among them. `archivedAt` is set by the
+   * factory when the floor is removed (it is kept, and no longer runs).
+   */
+  async setIdentity(patch: { name?: string; color?: string | null; position?: number; archivedAt?: string }): Promise<void> {
+    const s = { ...this.floor.settings };
+    let name = this.floor.name;
+    if (patch.name !== undefined) {
+      name = String(patch.name).trim().slice(0, 40);
+      if (!name) throw new FactoryError('A floor needs a name');
+    }
+    if (patch.color !== undefined) {
+      if (patch.color === null || patch.color === '') delete s.color;
+      else if (typeof patch.color === 'string' && /^#[0-9a-f]{6}$/i.test(patch.color)) s.color = patch.color.toLowerCase();
+      else throw new FactoryError('A floor colour is written #rrggbb');
+    }
+    if (patch.position !== undefined && Number.isFinite(patch.position)) s.position = Math.max(1, Math.floor(patch.position));
+    if (patch.archivedAt !== undefined) s.archivedAt = patch.archivedAt;
+    this.floor = { ...this.floor, name, settings: s, updatedAt: new Date(this.now()).toISOString() };
     await this.deps.store.saveFloor(this.floor);
   }
 
@@ -1067,9 +1137,9 @@ export class FactoryEngine {
   roomForRun(opts: { hourly?: boolean } = {}): { reason: 'halted' | 'hour' | 'concurrent'; text: string; limit: number; used: number } | null {
     const s = this.floor.settings;
     if (s.halted) return { reason: 'halted', text: 'Factory halted', limit: 0, used: 0 };
-    const hour = this.runsLastHour();
+    const hour = this.allRunsLastHour();
     if (opts.hourly !== false && hour >= s.maxRunsPerHour) return { reason: 'hour', text: `Floor limit: ${s.maxRunsPerHour} runs an hour`, limit: s.maxRunsPerHour, used: hour };
-    const running = this.runningCount();
+    const running = this.allRunning();
     if (running >= s.maxConcurrentRuns) return { reason: 'concurrent', text: `Floor limit: ${s.maxConcurrentRuns} runs at once`, limit: s.maxConcurrentRuns, used: running };
     return null;
   }
@@ -1092,6 +1162,12 @@ export class FactoryEngine {
     while (this.runStarts.length && this.runStarts[0]! < cutoff) this.runStarts.shift();
     return this.runStarts.length;
   }
+  /** This floor's own runs in flight and started this last hour: what the factory adds up over its floors. */
+  ownRunning(): number { return this.ready ? this.runningCount() : 0; }
+  ownRunsLastHour(): number { return this.ready ? this.runsLastHour() : 0; }
+  /** The same over the whole factory: the limits and the emergency stop are the factory's, whatever the floor. */
+  private allRunning(): number { return this.deps.factory ? this.deps.factory.running() : this.runningCount(); }
+  private allRunsLastHour(): number { return this.deps.factory ? this.deps.factory.runsLastHour() : this.runsLastHour(); }
 
   private updateStation(m: Machine): void {
     const spec = m.spec as StationSpec;
@@ -1104,7 +1180,7 @@ export class FactoryEngine {
     for (const t of inside) {
       if (t.s.phase !== 'wait') continue;
       const s = this.floor.settings;
-      if (hour < 0) { hour = this.runsLastHour(); all = this.runningCount(); }
+      if (hour < 0) { hour = this.allRunsLastHour(); all = this.allRunning(); }
       const gap = setupGap(spec);
       const note = gap ? `${spec.name || 'The station'} is not set up (${gap}): it starts nothing until it is`
         : spec.off ? `${spec.name || 'The station'} is switched off`
@@ -1202,16 +1278,84 @@ export class FactoryEngine {
    * departures that lead to it. The others stay where they are until an arm has emptied the arrival.
    */
   private updateTeleporters(): void {
-    const next = new Map<Machine, Machine>();
+    const next = new Map<Machine, Machine>(), far: Machine[] = [];
     for (const d of this.machines) {
       if (d.spec.kind !== 'teleporter' || d.spec.role !== 'departure' || !d.item || !d.spec.to || !this.ported(d.item)) continue;
+      if (d.spec.toFloor && d.spec.toFloor !== this.floor.id) { far.push(d); continue; }
       const a = this.byId.get(d.spec.to);
       if (!a || a.spec.kind !== 'teleporter' || a.spec.role !== 'arrival' || a.item) continue;
       const first = next.get(a);
       if (!first || d.item.s.since < first.item!.s.since) next.set(a, d);
     }
     for (const [a, d] of next) { const t = d.item!; d.item = null; this.accept(a, t); }
+    /* to another floor: the longest wait first, each one as soon as the arrival it leads to is free over there */
+    far.sort((a, b) => a.item!.s.since.localeCompare(b.item!.s.since));
+    for (const d of far) {
+      const spec = d.spec as TeleporterSpec, there = this.deps.factory?.engine(spec.toFloor!) ?? null;
+      if (!there || !there.arrivalFree(spec.to!)) continue;
+      there.takeIn(this.handOut(d.item!), spec.to!);
+    }
   }
+
+  /** Whether an arrival of this floor can receive what another floor sends it now. */
+  arrivalFree(machineId: string): boolean {
+    const a = this.ready ? this.byId.get(machineId) : undefined;
+    return !!a && a.spec.kind === 'teleporter' && a.spec.role === 'arrival' && !a.item;
+  }
+
+  /**
+   * A ticket or an item leaves for another floor: this one forgets it, and writes nothing more of it. Whoever calls
+   * hands it to the other floor at once (`takeIn`), in the same breath: between the two it is nowhere.
+   */
+  private handOut(t: Ticket): Ticket {
+    this.detach(t);
+    this.tickets.delete(t.ticketId); this.dirty.delete(t.ticketId); this.dispatching.delete(t.ticketId);
+    if (t.item) this.itemKeys.delete(`${t.item.source}\u0000${t.item.sourceKey}`);
+    return t;
+  }
+
+  /**
+   * What another floor sends: on the machine named when it can take it (an arrival, Inbound), on the floor beside it
+   * otherwise. It is this floor's from now on, and is saved as such.
+   */
+  private takeIn(t: Ticket, machineId: string | null): void {
+    if (t.item) { t.item = { ...t.item, floorId: this.floor.id }; this.itemKeys.set(`${t.item.source}\u0000${t.item.sourceKey}`, t.ticketId); }
+    this.tickets.set(t.ticketId, t);
+    const m = machineId ? this.byId.get(machineId) ?? null : null;
+    if (m && ((m.spec.kind === 'teleporter' && !m.item) || m.spec.kind === 'zone')) { this.accept(m, t); if (m.spec.kind === 'zone') t.s.outcome = ''; return; }
+    t.machineId = null; t.s.phase = 'loose'; t.s.x = m ? m.spec.x : 0; t.s.y = m ? m.spec.y + m.spec.h : 0;
+    t.s.since = new Date(this.now()).toISOString(); t.s.runId = null; t.s.note = ''; t.s.released = false;
+    this.dirty.add(t.ticketId);
+  }
+
+  /**
+   * Send everything this floor holds to another floor's Inbound: what the factory does before it removes a floor.
+   * Refused while a run is in flight here: a run is not cut by removing its floor.
+   */
+  async moveAllTo(there: FactoryEngine): Promise<number> {
+    if (this.runningCount() > 0) throw new FactoryError('A run is in flight on this floor: wait for it, or stop it, before removing the floor');
+    const inbound = await there.ensureInbound(), all = [...this.tickets.values()];
+    for (const t of all) there.takeIn(this.handOut(t), inbound);
+    await there.flush();
+    return all.length;
+  }
+
+  /** Move one ticket or item of this floor to another floor's Inbound, by hand. A run in progress keeps going but its result is ignored. */
+  async sendTo(ticketId: string, there: FactoryEngine): Promise<void> {
+    const t = this.get(ticketId);
+    if (there === this) throw new FactoryError('It is already on this floor');
+    const inbound = await there.ensureInbound();
+    there.takeIn(this.handOut(t), inbound);
+    await there.flush();
+  }
+
+  /** Whether the item of this conversation stands on this floor. */
+  holdsItem(source: string, key: string): boolean { return this.itemKeys.has(`${source}\u0000${key}`); }
+  /** The machines of the floor, as its layout has them (what the factory tells the other floors of). */
+  layout(): FactoryLayout { return this.floor.layout; }
+  /** What tells this floor from the others, without building a snapshot. */
+  identity(): { id: string; name: string; settings: FactorySettings } { return { id: this.floor.id, name: this.floor.name, settings: this.floor.settings }; }
+  isReady(): boolean { return this.ready; }
 
   // ---------- the tick ----------
 
@@ -1245,12 +1389,16 @@ export class FactoryEngine {
       if (!t) continue;
       if (t.item) {
         t.item = { ...t.item, machineId: t.machineId, state: t.s, updatedAt: nowIso };
-        try { await this.deps.store.saveItem(t.item); }
-        catch (err) { this.dirty.add(id); this.deps.logger.warn('Factory: could not save an item', { itemId: id, error: String(err) }); }
+        const row = t.item;
+        try { await this.deps.store.saveItem(row); }
+        catch (err) { if (this.tickets.has(id)) this.dirty.add(id); this.deps.logger.warn('Factory: could not save an item', { itemId: id, error: String(err) }); }
+        if (!this.tickets.has(id)) this.deps.factory?.holder(id)?.touch(id);
         continue;
       }
       try { await this.deps.store.saveTicket({ ticketId: t.ticketId, floorId: this.floor.id, machineId: t.machineId, state: t.s, createdAt: t.createdAt, updatedAt: nowIso }); }
-      catch (err) { this.dirty.add(id); this.deps.logger.warn('Factory: could not save a ticket position', { ticketId: id, error: String(err) }); }
+      catch (err) { if (this.tickets.has(id)) this.dirty.add(id); this.deps.logger.warn('Factory: could not save a ticket position', { ticketId: id, error: String(err) }); }
+      /* it left for another floor while this was being written: that floor writes it again, so that its own row is the last */
+      if (!this.tickets.has(id)) this.deps.factory?.holder(id)?.touch(id);
     }
   }
 
@@ -1298,10 +1446,12 @@ export class FactoryEngine {
 
   /** The tickets on the floor; items are not tickets, and are left out. */
   managedIds(): Set<string> { return new Set([...this.tickets.values()].filter((t) => !t.item).map((t) => t.ticketId)); }
+  /** Have a ticket or an item of this floor written again at the next flush. */
+  touch(ticketId: string): void { if (this.tickets.has(ticketId)) this.dirty.add(ticketId); }
   isManaged(ticketId: string): boolean { return this.tickets.has(ticketId); }
 
   /** The Inbound zone, created on the first free spot when the floor has none (it was removed, or the floor predates it). */
-  private async ensureInbound(): Promise<string> {
+  async ensureInbound(): Promise<string> {
     const existing = this.machines.find((m) => m.spec.kind === 'zone' && m.spec.inbound);
     if (existing) return existing.spec.id;
     /* to the left of what is built, where nothing can be in the way */
@@ -1319,6 +1469,7 @@ export class FactoryEngine {
    */
   async transfer(ticketId: string, target: { machineId?: string; x?: number; y?: number } = {}): Promise<void> {
     if (this.tickets.has(ticketId)) throw new FactoryError('This ticket is already on the factory floor');
+    if (this.deps.factory?.holder(ticketId)) throw new FactoryError('This ticket is already on another floor of the factory');
     const info = await this.deps.loadTicket(ticketId);
     if (!info) throw new FactoryError('Ticket not found, or archived');
     if (!target.machineId && (target.x == null || target.y == null)) target = { machineId: await this.ensureInbound() };
@@ -1409,6 +1560,16 @@ export class FactoryEngine {
     this.tickets.set(t.ticketId, t); this.itemKeys.set(`${row.source}\u0000${row.sourceKey}`, row.id);
     this.accept(intake, t);
     await this.flush();
+  }
+
+  /** A new message for an item of this floor, seen by an intake of another floor (the item has travelled since it came in). */
+  noteMessage(source: string, key: string, newer: (last: string) => boolean, update: (item: FactoryItemRow) => FactoryItemRow): { itemId: string; fresh: boolean } | null {
+    const id = this.itemKeys.get(`${source}\u0000${key}`), known = id ? this.tickets.get(id) : undefined;
+    if (!known?.item) return null;
+    if (!newer(known.item.lastActivityAt)) return { itemId: known.ticketId, fresh: false };
+    known.item = update(known.item); known.info = itemInfo(known.item);
+    this.dirty.add(known.ticketId);
+    return { itemId: known.ticketId, fresh: true };
   }
 
   /** An item as the Factory keeps it, on the floor or archived; null when there is none. */
@@ -1515,6 +1676,16 @@ export class FactoryEngine {
       await this.flush();
       if (fresh) await this.keepBody(known.ticketId, input);
       return { itemId: known.ticketId, status: better ? 'moved' : 'updated' };
+    }
+
+    /* its item went to another floor (a teleporter, a hand): a new message is told to it where it stands */
+    const far = this.deps.factory?.itemHolder(input.source, key) ?? null;
+    if (far && far !== this) {
+      const status = far.noteMessage(input.source, key, newer, (item) => ({ ...item, ...fields, url: url ?? item.url, messages: count(item.messages), lastActivityAt: at }));
+      if (!status) return { itemId: null, status: 'seen' };
+      await far.flush();
+      if (status.fresh) await this.keepBody(status.itemId, input);
+      return { itemId: status.itemId, status: status.fresh ? 'updated' : 'seen' };
     }
 
     const stored = await this.deps.store.getItemByKey(input.source, key);
@@ -1717,7 +1888,7 @@ export class FactoryEngine {
       arms: this.machines.filter((m) => m.spec.kind === 'arm' || (m.spec.kind === 'belt' && !!m.spec.toll)).map((m) => ({ id: m.spec.id, p: m.armP, state: m.armState, carrying: (m.spec.kind === 'arm' ? m.item : m.item2)?.ticketId ?? null })),
       armSwing: this.armSwing, beltSpeed: BELT_SPEED, fastBelt: FAST_BELT,
       ...(this.schedulerViews ? { schedulers: this.schedulerViews() } : {}),
-      runsLastHour: this.runsLastHour(), running: this.runningCount(), serverTime: new Date(this.now()).toISOString(),
+      runsLastHour: this.allRunsLastHour(), running: this.allRunning(), serverTime: new Date(this.now()).toISOString(),
     };
   }
 }

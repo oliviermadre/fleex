@@ -1,0 +1,100 @@
+/**
+ * A factory has one floor or several. The page shows one; of the others it holds what was last read or pushed
+ * (`factoryStore.floorStates`). This file says what the page shows of them: each floor with what it carries right now
+ * (the rail, the title plate, the stack), what waits for someone over the whole factory, where the keys PgUp and PgDn
+ * lead, and what the teleporters of this floor have to do with the others. Pure: nothing here reads the store.
+ */
+import { needsOf, type Need } from './needs';
+import { portName, type FarPorts, type FarPort } from './teleport';
+import type { FactoryFloorSummary, FactoryLayout, FactorySnapshot, MachineSpec } from './types';
+
+/** A floor as the page lists it: its place from the ground up (1 for the ground floor), and what it carries. */
+export interface FloorView extends FactoryFloorSummary {
+  n: number;
+  /** The floor the page shows. */
+  shown: boolean;
+  /** The floor as last known: the one shown as it is drawn, another as last read or patched; null before it was read. */
+  state: FactorySnapshot | null;
+}
+/** What tells a floor in a list of things that are not all on the same one. */
+export interface FloorTag { id: string; name: string; color: string; n: number }
+
+/**
+ * Every floor from the ground up, counted from what the page holds: the server's own counts (read every few seconds
+ * at most) are kept only for a floor the page has not read yet.
+ */
+export function floorViews(floors: readonly FactoryFloorSummary[], states: Readonly<Record<string, FactorySnapshot>>, shown: FactorySnapshot | null, layout?: FactoryLayout | null): FloorView[] {
+  return [...floors].sort((a, b) => a.position - b.position).map((f, i) => {
+    const here = shown?.floor.id === f.id, state = here ? shown : states[f.id] ?? null;
+    if (!state) return { ...f, n: i + 1, shown: here, state: null };
+    const machines = here && layout ? layout.machines : state.floor.layout.machines;
+    return {
+      ...f, n: i + 1, shown: here, state, name: state.floor.name || f.name, machines: machines.length,
+      tickets: state.tickets.filter((t) => !t.item).length, items: state.tickets.filter((t) => t.item).length,
+      running: state.tickets.filter((t) => t.phase === 'running').length,
+      needs: needsOf(state.tickets, machines, state.serverTime).length,
+    };
+  });
+}
+export const tagOf = (f: FloorView): FloorTag => ({ id: f.id, name: f.name, color: f.color, n: f.n });
+
+/**
+ * What waits for someone over the whole factory, longest wait first: one list, each need with the floor it is on.
+ * `machines` is the layout of the floor shown as the page holds it (ahead of the server while it is edited).
+ */
+export function needsEverywhere(views: readonly FloorView[], machines?: readonly MachineSpec[] | null): Need[] {
+  const out: Need[] = [];
+  for (const f of views) {
+    if (!f.state) continue;
+    const tag = tagOf(f);
+    for (const n of needsOf(f.state.tickets, f.shown && machines ? machines : f.state.floor.layout.machines, f.state.serverTime)) out.push({ ...n, floor: tag });
+  }
+  return out.sort((a, b) => b.waitMs - a.waitMs || a.ticket.ticketId.localeCompare(b.ticket.ticketId));
+}
+
+/** The floor above or under the one shown; null at the top and at the ground: the keys stop there, they do not wrap. */
+export function stepFloor(views: readonly FloorView[], dir: 1 | -1): FloorView | null {
+  const i = views.findIndex((f) => f.shown);
+  return i < 0 ? null : views[i + dir] ?? null;
+}
+/** The floor that holds a ticket or an item, among those the page does not show. */
+export function floorHolding(views: readonly FloorView[], ticketId: string): FloorView | null {
+  return views.find((f) => !f.shown && !!f.state?.tickets.some((t) => t.ticketId === ticketId)) ?? null;
+}
+
+/**
+ * What the other floors have to do with the teleporters of the one shown: their arrivals, which a departure of this
+ * floor may lead to, and their departures that lead to an arrival of this one.
+ */
+export function farPorts(views: readonly FloorView[]): FarPorts {
+  const arrivals = new Map<string, FarPort>(), leading = new Map<string, { id: string; name: string; floorId: string; floorName: string }[]>();
+  const shown = views.find((f) => f.shown);
+  for (const f of views) {
+    if (f.shown || !f.state) continue;
+    const held = new Set(f.state.tickets.map((t) => t.machineId));
+    for (const m of f.state.floor.layout.machines) {
+      if (m.kind !== 'teleporter') continue;
+      if (m.role === 'arrival') arrivals.set(m.id, { arrival: m, floorId: f.id, floorName: f.name, holds: held.has(m.id) });
+      else if (m.to && m.toFloor && shown && m.toFloor === shown.id) leading.set(m.to, [...(leading.get(m.to) ?? []), { id: m.id, name: portName(m), floorId: f.id, floorName: f.name }]);
+    }
+  }
+  return { arrivals, leading };
+}
+/** Whether two readings of the other floors say the same of the teleporters: the page then keeps the one it has, and the view its picture. */
+export function sameFar(a: FarPorts, b: FarPorts): boolean {
+  if (a.arrivals.size !== b.arrivals.size || a.leading.size !== b.leading.size) return false;
+  for (const [id, p] of a.arrivals) { const q = b.arrivals.get(id); if (!q || q.floorId !== p.floorId || q.floorName !== p.floorName || q.holds !== p.holds || q.arrival.name !== p.arrival.name || q.arrival.color !== p.arrival.color) return false; }
+  for (const [id, l] of a.leading) { const q = b.leading.get(id); if (!q || q.length !== l.length || q.some((d, i) => d.id !== l[i]!.id || d.name !== l[i]!.name || d.floorName !== l[i]!.floorName)) return false; }
+  return true;
+}
+
+/** The name a new floor is given until it is renamed: "Floor 3" for the third. */
+export const newFloorName = (views: readonly FloorView[]): string => `Floor ${views.length + 1}`;
+/** A floor in a few words, for a tooltip or a line under its name: "4 tickets · 1 needs you". */
+export function floorLine(f: Pick<FloorView, 'tickets' | 'items' | 'needs' | 'running'>): string {
+  const parts = [`${f.tickets} ticket${f.tickets === 1 ? '' : 's'}`];
+  if (f.items) parts.push(`${f.items} item${f.items === 1 ? '' : 's'}`);
+  if (f.running) parts.push(`${f.running} running`);
+  if (f.needs) parts.push(`${f.needs} need${f.needs === 1 ? 's' : ''} you`);
+  return parts.join(' · ');
+}

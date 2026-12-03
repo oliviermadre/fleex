@@ -13,7 +13,8 @@ import { FactoryArmForm } from './FactoryArmForm';
 import type { SetOp } from './setOps';
 import { ANY_REPO, incompleteLine, scriptOf, targetLabel, WORKSPACE, whatRuns, type ScriptLine, type ScriptSpec } from './script';
 import { useSettingsStore } from '../stores/settingsStore';
-import { arrivalOf, arrivalsOn, departuresOf, portName, portOwnColor } from './teleport';
+import { arrivalOf, arrivalsOn, departuresOf, destinationName, leadsAway, portName, portOwnColor } from './teleport';
+import { useFloors } from './useFloors';
 import { FactoryPopup } from './FactoryPopup';
 import { FactoryMachineConsole } from './FactoryMachineConsole';
 import { FactoryGantryConsole } from './FactoryGantryConsole';
@@ -418,8 +419,12 @@ function DeskSettings({ m, onPatch, takers, onSelect }: { m: DeskSpec; onPatch: 
 function TeleporterSettings({ m, onPatch, onSelect }: { m: TeleporterSpec; onPatch: (patch: Partial<MachineSpec>) => void; onSelect: (machineId: string) => void }) {
   const layout = useFactoryStore((s) => s.layout), tickets = useFactoryStore((s) => s.snapshot?.tickets);
   const machines = layout?.machines ?? [], find = (id: string) => machines.find((q) => q.id === id);
-  const dep = m.role === 'departure', arrival = arrivalOf(m, find), arrivals = arrivalsOn(machines), leading = dep ? [] : departuresOf(m, machines);
-  const held = tickets?.find((t) => t.machineId === m.id) ?? null, busy = !!arrival && !!tickets?.some((t) => t.machineId === arrival.id);
+  /* a departure may lead to an arrival of another floor of the factory: those are listed after this floor's, under their floor's name */
+  const { far } = useFloors(), away = leadsAway(m), there = away ? far?.arrivals.get(m.to!) ?? null : null;
+  const farArrivals = far ? [...far.arrivals.values()].sort((a, b) => a.floorName.localeCompare(b.floorName) || portName(a.arrival).localeCompare(portName(b.arrival))) : [];
+  const dep = m.role === 'departure', arrival = arrivalOf(m, find, far), arrivals = arrivalsOn(machines), leading = dep ? [] : departuresOf(m, machines), farLeading = dep ? [] : far?.leading.get(m.id) ?? [];
+  const held = tickets?.find((t) => t.machineId === m.id) ?? null, busy = away ? !!there?.holds : !!arrival && !!tickets?.some((t) => t.machineId === arrival.id);
+  const goToFloor = (id: string) => void useFactoryStore.getState().goToFloor(id);
   return (
     <>
       <Hint>{dep
@@ -430,27 +435,37 @@ function TeleporterSettings({ m, onPatch, onSelect }: { m: TeleporterSpec; onPat
         <span className="text-xs font-medium text-[var(--theme-text-secondary)]">Role</span>
         <div className="flex gap-1.5" role="radiogroup" aria-label="Role">
           <Button size="sm" role="radio" aria-checked={dep} variant={dep ? 'primary' : 'secondary'} onClick={() => { if (!dep) onPatch({ role: 'departure' }); }}>Departure</Button>
-          <Button size="sm" role="radio" aria-checked={!dep} variant={dep ? 'secondary' : 'primary'} onClick={() => { if (dep) onPatch({ role: 'arrival', to: undefined }); }}>Arrival</Button>
+          <Button size="sm" role="radio" aria-checked={!dep} variant={dep ? 'secondary' : 'primary'} onClick={() => { if (dep) onPatch({ role: 'arrival', to: undefined, toFloor: undefined }); }}>Arrival</Button>
         </div>
       </div>
       {dep ? (
         <>
-          <Select id="f-to" label="Destination" value={arrival?.id ?? ''} onChange={(e) => onPatch({ to: e.target.value || undefined })}
-            options={[{ value: '', label: arrivals.length ? 'choose an arrival' : 'no arrival on the floor yet' }, ...arrivals.map((a) => ({ value: a.id, label: portName(a) }))]} />
+          <Select id="f-to" label="Destination" value={arrival?.id ?? ''} onChange={(e) => { const to = e.target.value || undefined; onPatch({ to, toFloor: to ? far?.arrivals.get(to)?.floorId : undefined }); }}
+            options={[
+              { value: '', label: arrivals.length + farArrivals.length ? 'choose an arrival' : 'no arrival on the floor yet' },
+              ...arrivals.map((a) => ({ value: a.id, label: portName(a) })),
+              ...farArrivals.map((a) => ({ value: a.arrival.id, label: `${a.floorName} › ${portName(a.arrival)}` })),
+              /* one of another floor that is not read yet: it stays chosen */
+              ...(away && !there && arrival ? [{ value: arrival.id, label: destinationName(m, arrival, far) }] : []),
+            ]} />
           {arrival
-            ? <Hint>{busy && held ? `${portName(arrival)} holds a ticket: this one keeps its own and waits.` : 'While that arrival holds a ticket, this one keeps its own and waits. The ticket that has waited longest goes first.'}</Hint>
-            : <p className="text-xs text-[var(--theme-danger)]">No destination: it keeps the ticket it is given. Put an arrival on the floor, then choose it here.</p>}
-          {arrival && <div><Button size="sm" onClick={() => onSelect(arrival.id)}>Open {portName(arrival)}</Button></div>}
+            ? <Hint>{busy && held ? `${destinationName(m, arrival, far)} holds a ticket: this one keeps its own and waits.` : away ? 'The ticket leaves this floor and is on the other one at once. While that arrival holds a ticket, this one keeps its own and waits.' : 'While that arrival holds a ticket, this one keeps its own and waits. The ticket that has waited longest goes first.'}</Hint>
+            : <p className="text-xs text-[var(--theme-danger)]">No destination: it keeps the ticket it is given. Put an arrival on the floor{far ? ', or on another floor' : ''}, then choose it here.</p>}
+          {arrival && !away && <div><Button size="sm" onClick={() => onSelect(arrival.id)}>Open {portName(arrival)}</Button></div>}
+          {there && <div><Button size="sm" onClick={() => goToFloor(there.floorId)}>Go to {there.floorName}</Button></div>}
         </>
       ) : (
         <div className="flex flex-col gap-1">
           <span className="text-xs font-medium text-[var(--theme-text-secondary)]">Departures that lead here</span>
-          {leading.length === 0 ? <Hint>None yet: choose this arrival as the destination of a departure.</Hint> : (
-            <div className="flex flex-wrap gap-1.5">{leading.map((d) => <Button key={d.id} size="sm" onClick={() => onSelect(d.id)}>{portName(d)}</Button>)}</div>
+          {leading.length + farLeading.length === 0 ? <Hint>None yet: choose this arrival as the destination of a departure{far ? ', on this floor or on another' : ''}.</Hint> : (
+            <div className="flex flex-wrap gap-1.5">
+              {leading.map((d) => <Button key={d.id} size="sm" onClick={() => onSelect(d.id)}>{portName(d)}</Button>)}
+              {farLeading.map((d) => <Button key={d.id} size="sm" title={`On ${d.floorName}: go to that floor`} onClick={() => goToFloor(d.floorId)}>{d.floorName} › {d.name}</Button>)}
+            </div>
           )}
         </div>
       )}
-      <ColourPicker label="Teleporter colour" value={m.color} own={portOwnColor(m, find)} ownTitle={dep ? 'The colour of its destination' : 'Cyan'}
+      <ColourPicker label="Teleporter colour" value={m.color} own={portOwnColor(m, find, far)} ownTitle={dep ? 'The colour of its destination' : 'Cyan'}
         hint={dep ? 'Automatic: the colour of its destination, so the two read as a pair.' : 'Its departures take its colour unless they have their own.'} onChange={(color) => onPatch({ color })} />
       <Hint>{held ? `Holds ${refOf(held.info)} ${held.info?.title ?? ''}` : 'Holds nothing right now.'}</Hint>
     </>

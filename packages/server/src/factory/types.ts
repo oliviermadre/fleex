@@ -119,6 +119,8 @@ export interface BridgeSpec extends MachineBase { kind: 'bridge' }
 export interface TeleporterSpec extends MachineBase {
   kind: 'teleporter'; role: 'departure' | 'arrival';
   to?: string;
+  /** The floor its arrival stands on, when it is not this one: a departure may lead to another floor of the factory. */
+  toFloor?: string;
   /** The colour it was given by hand, as `#rrggbb`: paint, nothing more. */
   color?: string;
 }
@@ -270,6 +272,12 @@ export interface FactorySettings {
    * restart does not lose them. Ids of machines or tickets that have since gone are left in, and ignored on use.
    */
   groups?: FactoryGroup[];
+  /** The floor's colour, as `#rrggbb`: what the page paints its name plate, its rail entry and its walls with. */
+  color?: string;
+  /** Where the floor stands among the others, from the bottom: 1 is the ground floor. Kept dense by the factory. */
+  position?: number;
+  /** When the floor was removed: it is kept, with its runs, and no longer runs. */
+  archivedAt?: string;
 }
 /** A saved selection: one or several machines, or one or several tickets; null for an empty slot. */
 export type FactoryGroup = { machine: string } | { machines: string[] } | { ticket: string } | { tickets: string[] } | null;
@@ -277,6 +285,17 @@ export type FactoryGroup = { machine: string } | { machines: string[] } | { tick
 export const GROUP_SLOTS = 10;
 export const DEFAULT_SETTINGS: FactorySettings = { maxRunsPerHour: 20, maxConcurrentRuns: 3 };
 export const DEFAULT_FLOOR_ID = 'default';
+/** The colours a new floor is given in turn, until someone picks one. */
+export const FLOOR_COLORS = ['#60a5fa', '#f59e0b', '#34d399', '#f472b6', '#a78bfa', '#f87171', '#22d3ee', '#a3e635'];
+/** A floor as the rail, the stack and the Floor menu list it. */
+export interface FactoryFloorInfo { id: string; name: string; color: string; position: number; home: boolean }
+/**
+ * One floor among the others, for whoever shows them all (the rail, the stack, the list of what needs someone, the
+ * CLI): what it is, and what stands on it in a few numbers.
+ */
+export interface FactoryFloorSummary extends FactoryFloorInfo {
+  machines: number; tickets: number; items: number; running: number; needs: number;
+}
 
 /**
  * Where a ticket stands:

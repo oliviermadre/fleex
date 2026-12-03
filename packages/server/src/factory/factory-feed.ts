@@ -10,6 +10,8 @@ import type { FactorySnapshot } from './engine.js';
  * floor again. `epoch` names the feed: a server that restarted counts from 0 again, under another epoch.
  */
 export interface FactoryPatch {
+  /** The floor it is about: a factory has several, each with its own feed (its own `epoch` and `seq`). */
+  floorId: string;
   epoch: string;
   seq: number;
   /** Tickets that came onto the floor or changed, whole. */
@@ -67,6 +69,6 @@ export class FactoryFeed {
     for (const id of removed) this.sent.delete(id);
     const floorChanged = floorKey !== this.floorKey;
     this.floorKey = floorKey; this.restKey = restKey;
-    return { epoch: this.epoch, seq: ++this.seqNo, tickets, removed, ...(floorChanged ? { floor: snap.floor } : {}), ...rest, serverTime: snap.serverTime };
+    return { floorId: snap.floor.id, epoch: this.epoch, seq: ++this.seqNo, tickets, removed, ...(floorChanged ? { floor: snap.floor } : {}), ...rest, serverTime: snap.serverTime };
   }
 }

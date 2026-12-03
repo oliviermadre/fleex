@@ -77,13 +77,13 @@ describe('CommandDef.access', () => {
       listTools(generateTools(root)).tools.filter((t) => t.name.startsWith('fleex_factory_')).map((t) => [t.name, t.annotations]),
     );
     expect(Object.keys(factory).length).toBeGreaterThan(30);
-    for (const name of ['status', 'needs', 'stats', 'runs', 'exits', 'ticket_list', 'ticket_show', 'item_show', 'machine_list', 'machine_show', 'layout_export']) {
+    for (const name of ['status', 'needs', 'stats', 'runs', 'exits', 'ticket_list', 'ticket_show', 'item_show', 'machine_list', 'machine_show', 'layout_export', 'floor_list']) {
       expect(factory[`fleex_factory_${name}`], name).toMatchObject({ readOnlyHint: true, destructiveHint: false });
     }
-    // Losing a machine's settings, or the whole floor, is what a host should ask about first.
+    // Losing a machine's settings, a floor of the factory, or everything built on one, is what a host should ask about first.
     const destructive = Object.entries(factory).filter(([, a]) => a.destructiveHint).map(([name]) => name).sort();
-    expect(destructive).toEqual(['fleex_factory_layout_import', 'fleex_factory_machine_remove']);
-    for (const name of ['halt', 'ticket_decide', 'ticket_send', 'ticket_take_back', 'machine_edit', 'item_archive']) {
+    expect(destructive).toEqual(['fleex_factory_floor_remove', 'fleex_factory_layout_import', 'fleex_factory_machine_remove']);
+    for (const name of ['halt', 'ticket_decide', 'ticket_send', 'ticket_take_back', 'machine_edit', 'item_archive', 'floor_create', 'floor_edit']) {
       expect(factory[`fleex_factory_${name}`], name).toMatchObject({ readOnlyHint: false, destructiveHint: false });
     }
   });

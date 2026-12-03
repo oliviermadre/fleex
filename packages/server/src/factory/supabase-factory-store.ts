@@ -24,6 +24,12 @@ export class SupabaseFactoryStore implements FactoryStorePort, SchedulerStorePor
     return r ? { id: r.id, name: r.name, layout: r.layout, settings: r.settings, createdAt: new Date(r.created_at).toISOString(), updatedAt: new Date(r.updated_at).toISOString() } : null;
   }
 
+  async listFloors(): Promise<FactoryFloorRow[]> {
+    const { data, error } = await this.conn.client.from('factory_floors').select('*').order('created_at', { ascending: true }).order('id', { ascending: true });
+    if (error) this.fail('listFloors', error.message);
+    return (data as FloorRow[]).map((r) => ({ id: r.id, name: r.name, layout: r.layout, settings: r.settings, createdAt: new Date(r.created_at).toISOString(), updatedAt: new Date(r.updated_at).toISOString() }));
+  }
+
   async saveFloor(f: FactoryFloorRow): Promise<void> {
     const { error } = await this.conn.client.from('factory_floors').upsert({ id: f.id, name: f.name, layout: f.layout, settings: f.settings, created_at: f.createdAt, updated_at: f.updatedAt });
     if (error) this.fail('saveFloor', error.message);

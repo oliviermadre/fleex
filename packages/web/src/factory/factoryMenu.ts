@@ -6,6 +6,7 @@
  *                    ├─ Place     (zone, exit, label, area)
  *                    ├─ Inbound   (desk, intake, scheduler, webhook, github: where tickets are born)
  *                    └─ a selection (turn, remove)
+ *           ├ Floor   (the floors of the factory: all of them at once, up, down, a new one, this one's settings)
  *           └ a ticket or a machine selected on the floor (a machine: stop or start it, and Edit opens its popup)
  *
  * The card is five columns by three rows, and a command's key is its place on the keyboard (`keys.ts`). A command
@@ -41,6 +42,11 @@ export interface MenuContext {
   /** Several tickets selected together (a frame dragged out of build mode): how many each command would act on. */
   group?: TicketGroup | null;
   undoable: boolean; redoable: boolean; hasClip: boolean;
+  /**
+   * The floors of the factory: how many, whether there is one above the one shown and one under it, and the others,
+   * which a ticket can be sent to (`label` fits a tile; `name` is said whole in its title).
+   */
+  floors?: { count: number; up: boolean; down: boolean; others: { id: string; label: string; name: string }[] } | null;
   /** How the platform writes its chord key: `⌘` or `Ctrl+`. */
   mod: string;
   act: {
@@ -84,6 +90,10 @@ export interface MenuContext {
     speed(): void;
     /** Download the floor as a file (what is selected only, when machines are); read one back. */
     exportFloor(): void; importFloor(): void;
+    /** The floors of the factory: see them all at once, go to the one above or under, add one, open this one's settings. */
+    floorsView(): void; floorUp(): void; floorDown(): void; newFloor(): void; editFloor(): void;
+    /** Send the ticket selected to another floor's Inbound. */
+    sendTo(floorId: string): void;
   };
 }
 
@@ -96,6 +106,29 @@ export const FIT_SLOT = 8, UNDO_SLOT = 11, REDO_SLOT = 12, NEXT_SLOT = 13;
 export function factoryMenu(c: MenuContext): Menu {
   const a = c.act;
   const back = (label: string, title: string, run: () => void): Command => ({ id: 'back', also: 'Escape', label, icon: 'back', tone: 'back', title, run });
+
+  /* the floors, at the same place in and out of build mode: all of them at once, the one above, the one under, a new one, this one */
+  const fl = c.floors ?? { count: 1, up: false, down: false, others: [] };
+  const floors = (previous: Command): Command => ({
+    id: 'floors', label: 'Floor', icon: 'layers', tone: 'plan', title: 'The floors of the factory: see them all, go up or down, add one, name this one',
+    menu: menu('Floor', {
+      0: { id: 'all', label: 'Floors', icon: 'stack', tone: 'plan', disabled: fl.count < 2, title: fl.count < 2 ? 'This factory has one floor: New floor adds one' : 'Every floor of the factory at once: click one to go there (also O)', run: a.floorsView },
+      1: { id: 'up', label: 'Go up', icon: 'up', tone: 'move', disabled: !fl.up, title: fl.up ? 'To the floor above (also PgUp)' : fl.count < 2 ? 'This factory has one floor' : 'This is the top floor', run: a.floorUp },
+      2: { id: 'down', label: 'Go down', icon: 'down', tone: 'move', disabled: !fl.down, title: fl.down ? 'To the floor under this one (also PgDn)' : fl.count < 2 ? 'This factory has one floor' : 'This is the ground floor', run: a.floorDown },
+      3: { id: 'new', label: 'New floor', icon: 'newfloor', tone: 'go', title: 'Add a floor on top of the others: it starts empty, with an Inbound zone of its own', run: a.newFloor },
+      5: { id: 'edit', label: 'Edit', icon: 'edit', tone: 'station', title: 'This floor: its name, its colour, its place among the others; or remove it', run: a.editFloor },
+      [BACK_SLOT]: previous,
+    }),
+  });
+  /* a ticket or an item goes to another floor by a teleporter, or by hand: it then lands in that floor's Inbound */
+  const SEND_SLOTS = [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12];
+  const sendTo = (): Command | null => (fl.others.length === 0 ? null : {
+    id: 'send', label: 'Send to', icon: 'send', tone: 'plain', title: 'Send it to another floor of the factory: it lands in that floor\'s Inbound, as one handed over does',
+    menu: menu('Send to', {
+      ...Object.fromEntries(fl.others.slice(0, SEND_SLOTS.length).map((f, i) => [SEND_SLOTS[i]!, { id: `to-${f.id}`, label: f.label, icon: 'layers', tone: 'plan', title: `Send it to ${f.name}: it lands in its Inbound`, run: () => a.sendTo(f.id) } satisfies Command])),
+      [BACK_SLOT]: back('Previous', 'Back to the ticket', a.back),
+    }),
+  });
 
   /* out of build mode, always at the same place: the next ticket that waits for someone */
   const next: Command = { id: 'next', also: 'N', label: 'Next', icon: 'person', tone: 'plan', disabled: !c.waiting, title: c.waiting ? 'Go to the next ticket that waits for you (Shift+N: the one before)' : 'No ticket waits for you', run: a.next };
@@ -130,6 +163,7 @@ export function factoryMenu(c: MenuContext): Menu {
       5: { id: 'open', label: 'Open', icon: 'open', tone: 'ticket', title: 'The item: what the Factory keeps of it, its tags, its source\'s fields, what stations said (also Enter)', run: a.openTicket },
       6: { id: 'source', label: 'Source', icon: 'exit', tone: 'ticket', disabled: !url, title: url ? 'Open it where it lives' : 'This item has no link to its source', run: a.openSource },
       9: { id: 'archive', label: 'Archive', icon: 'trash', tone: 'danger', title: 'Junk, or done with: it leaves the floor. A new message in its conversation brings it back', run: a.archive },
+      10: sendTo(),
       [NEXT_SLOT]: next,
       [BACK_SLOT]: back('Previous', 'Back to the floor', a.deselect),
     });
@@ -149,6 +183,7 @@ export function factoryMenu(c: MenuContext): Menu {
       6: t.favorite === null ? null : { id: 'star', label: t.favorite ? 'Unstar' : 'Star', icon: 'star', tone: 'plan', active: t.favorite, title: t.favorite ? 'Remove from your favourites' : 'Make it a favourite: it then carries its name on the floor', run: a.star },
       7: t.canAside ? { id: 'aside', label: 'Set aside', icon: 'person', tone: 'plan', title: t.phase === 'running' ? 'Stop the run and keep the ticket in its station until you put it back' : 'Keep the ticket in its station until you put it back', run: a.setAside } : null,
       9: { id: 'give', label: 'Give back', icon: 'give', tone: 'plain', title: 'Take this ticket out of the Factory', run: a.giveBack },
+      10: sendTo(),
       [NEXT_SLOT]: next,
       [BACK_SLOT]: back('Previous', 'Back to the floor', a.deselect),
     });
@@ -190,6 +225,7 @@ export function factoryMenu(c: MenuContext): Menu {
       6: { id: 'archived', label: 'Archived', icon: 'list', tone: 'plain', title: 'The items archived over the period: by hand, by an exit; open one, or bring it back', run: a.archived },
       /* under Stats */
       7: { id: 'exits', label: 'Exits', icon: 'exit', tone: 'plain', title: 'What left by every exit of the floor over the period, exit by exit: the tickets shipped, the throughput', run: a.exits },
+      9: floors(back('Previous', 'Back to the floor', a.back)),
       [NEXT_SLOT]: next,
       /* the way into build mode is where the way out of it is */
       [BACK_SLOT]: { id: 'build', label: 'Build', icon: 'build', tone: 'go', title: 'Lay belts, arms, stations and zones', run: a.build },
@@ -265,6 +301,7 @@ export function factoryMenu(c: MenuContext): Menu {
     5: { id: 'plan', label: 'Plan', icon: 'plan', tone: 'plan', title: 'Turn one of your workflows into machines and put them on the floor', run: a.plan },
     6: { id: 'export', label: 'Export', icon: 'give', tone: 'plain', title: 'Download the floor as a JSON file: its machines and their settings, not the tickets. To share it, or keep a copy', run: a.exportFloor },
     7: { id: 'import', label: 'Import', icon: 'inbound', tone: 'plain', title: 'Read a floor from a JSON file: in place of this one, or in hand. What this instance does not have (a persona, a skill, a board) is taken off the machines, and they show it', run: a.importFloor },
+    9: floors(previous),
     13: { ...place('erase', 'Erase', 'danger', 'Click or drag to remove machines') },
   }, inHand ? back('Cancel', 'Put down what is in hand', a.select) : back('Done', 'Leave build mode', a.done));
 }
