@@ -1,19 +1,24 @@
 /**
  * The stack: every floor of the factory at once, each as a plate that shows what is built on it. Two ways to lay the
  * plates: piled, seen from three quarters, the top floor at the top (`pileGeom`); or side by side, flat, the ground
- * floor first (`mosaicGeom`). All the plates share one scale and one origin, so a floor twice as large is drawn twice
- * as large and what stands at the same place on two floors is drawn one over the other.
+ * floor first (`mosaicGeom`). All the plates share one scale, so a floor twice as large is drawn twice as large, and
+ * each is placed by the middle of what is built on it, not by where that stands on its floor: the pile is threaded
+ * on one axis, like a skewer, wherever each floor was built; in the mosaic each plate sits in the middle of its cell.
  *
  * This file is the geometry and the painting; `FactoryStack.tsx` is the overlay that holds them. Pure but for the
  * canvas it is handed.
  */
 import { needKind } from './needs';
 import { isArrival, leadsAway, PORT_COLOR } from './teleport';
-import type { FactoryTicket, MachineSpec } from './types';
+import type { FactoryTicket, MachineSpec, TeleporterSpec } from './types';
 
 export interface Box { x0: number; y0: number; x1: number; y1: number }
-/** Where a plate is drawn: a point of the floor goes to `ox + (x - U.x0)·s + (U.y1 - y)·k·s`, `oy + (y - U.y0)·v·s`. */
-export interface Plate { ox: number; oy: number; s: number; k: number; v: number }
+/**
+ * Where a plate is drawn. A point of the floor is first counted from the middle of its plate (`X = x - cx`,
+ * `Y = y - cy`), then goes to `ox + (X - U.x0)·s + (U.y1 - Y)·k·s`, `oy + (Y - U.y0)·v·s`.
+ */
+export interface Plate { ox: number; oy: number; s: number; k: number; v: number; cx: number; cy: number }
+/** `U` is the room the plates take once each is counted from its own middle: as wide as the widest, as deep as the deepest. */
 export interface StackGeom { U: Box; plates: Plate[] }
 
 /** How far a pile leans (`K`) and how flat its plates lie (`V`): three quarters, from above and a little from the left. */
@@ -32,22 +37,28 @@ export function plateOf(machines: readonly MachineSpec[]): Box {
   const gx = Math.max(0, MIN_W - (x1 - x0)) / 2, gy = Math.max(0, MIN_H - (y1 - y0)) / 2;
   return { x0: x0 - gx, y0: y0 - gy, x1: x1 + gx, y1: y1 + gy };
 }
+/** Each box counted from its own middle, and those middles. */
+function centred(boxes: readonly Box[]): { mid: { x: number; y: number }[]; own: Box[] } {
+  const mid = boxes.map((b) => ({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }));
+  return { mid, own: boxes.map((b, i) => ({ x0: b.x0 - mid[i]!.x, y0: b.y0 - mid[i]!.y, x1: b.x1 - mid[i]!.x, y1: b.y1 - mid[i]!.y })) };
+}
 const union = (boxes: readonly Box[]): Box => boxes.reduce((u, b) => ({ x0: Math.min(u.x0, b.x0), y0: Math.min(u.y0, b.y0), x1: Math.max(u.x1, b.x1), y1: Math.max(u.y1, b.y1) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
 
 /**
  * The plates piled, the first box at the top. `spread` is how far apart they are: at 1 each plate starts where the
  * one above it ends, so none covers another whatever their sizes; under 1 they overlap, over 1 there is air between
- * them. The pile is scaled to fit the room it is given, and centred in it.
+ * them. The middles of the plates are one under the other. The pile is scaled to fit the room it is given, and
+ * centred in it.
  */
-export function pileGeom(boxes: readonly Box[], room: { x: number; y: number; w: number; h: number }, spread = 1): StackGeom {
-  const U = union(boxes), uw = U.x1 - U.x0, uh = U.y1 - U.y0, off = [0];
+export function pileGeom(given: readonly Box[], room: { x: number; y: number; w: number; h: number }, spread = 1): StackGeom {
+  const { mid, own: boxes } = centred(given), U = union(boxes), uw = U.x1 - U.x0, uh = U.y1 - U.y0, off = [0];
   boxes.forEach((b, i) => { const nb = boxes[i + 1]; if (nb) off.push(off[i]! + Math.max(1.1, ((b.y1 - nb.y0) * V + 0.7) * spread)); });
   /* how tall the pile is, in tiles: the top of the highest plate to the foot of the lowest */
   const top = Math.min(...boxes.map((b, i) => off[i]! + (b.y0 - U.y0) * V)), foot = Math.max(...boxes.map((b, i) => off[i]! + (b.y1 - U.y0) * V));
   const tall = Math.max(1, foot - top), wide = uw + uh * K;
   const s = Math.max(0.5, Math.min(room.w / wide, room.h / tall, 16));
   const ox = room.x + (room.w - wide * s) / 2, oy = room.y + (room.h - tall * s) / 2 - top * s;
-  return { U, plates: boxes.map((_, i) => ({ ox, oy: oy + off[i]! * s, s, k: K, v: V })) };
+  return { U, plates: boxes.map((_, i) => ({ ox, oy: oy + off[i]! * s, s, k: K, v: V, cx: mid[i]!.x, cy: mid[i]!.y })) };
 }
 /** How many columns show `n` plates of this shape largest in this room. */
 function columns(n: number, uw: number, uh: number, w: number, h: number, head: number): number {
@@ -59,21 +70,21 @@ function columns(n: number, uw: number, uh: number, w: number, h: number, head: 
   return best;
 }
 /** The plates side by side, flat, in reading order; `head` is the room kept over each for its name. */
-export function mosaicGeom(boxes: readonly Box[], room: { x: number; y: number; w: number; h: number }, head = 26): StackGeom {
-  const U = union(boxes), uw = U.x1 - U.x0, uh = U.y1 - U.y0, n = Math.max(1, boxes.length);
+export function mosaicGeom(given: readonly Box[], room: { x: number; y: number; w: number; h: number }, head = 26): StackGeom {
+  const { mid, own: boxes } = centred(given), U = union(boxes), uw = U.x1 - U.x0, uh = U.y1 - U.y0, n = Math.max(1, boxes.length);
   const cols = columns(n, uw, uh, room.w, room.h, head), rows = Math.ceil(n / cols), cw = room.w / cols, ch = room.h / rows;
   const s = Math.max(0.5, Math.min((cw - 24) / uw, (ch - head - 14) / uh, 16));
-  return { U, plates: boxes.map((_, i) => ({ ox: room.x + (i % cols) * cw + (cw - uw * s) / 2, oy: room.y + Math.floor(i / cols) * ch + head + (ch - head - uh * s) / 2, s, k: 0, v: 1 })) };
+  return { U, plates: boxes.map((_, i) => ({ ox: room.x + (i % cols) * cw + (cw - uw * s) / 2, oy: room.y + Math.floor(i / cols) * ch + head + (ch - head - uh * s) / 2, s, k: 0, v: 1, cx: mid[i]!.x, cy: mid[i]!.y })) };
 }
 
 /** A point of floor `i`, on the screen; and back. */
 export function project(g: StackGeom, i: number, x: number, y: number): { x: number; y: number } {
-  const p = g.plates[i]!;
-  return { x: p.ox + (x - g.U.x0) * p.s + (g.U.y1 - y) * p.k * p.s, y: p.oy + (y - g.U.y0) * p.v * p.s };
+  const p = g.plates[i]!, X = x - p.cx, Y = y - p.cy;
+  return { x: p.ox + (X - g.U.x0) * p.s + (g.U.y1 - Y) * p.k * p.s, y: p.oy + (Y - g.U.y0) * p.v * p.s };
 }
 export function unproject(g: StackGeom, i: number, px: number, py: number): { x: number; y: number } {
-  const p = g.plates[i]!, y = g.U.y0 + (py - p.oy) / (p.v * p.s);
-  return { x: g.U.x0 + (px - p.ox - (g.U.y1 - y) * p.k * p.s) / p.s, y };
+  const p = g.plates[i]!, Y = g.U.y0 + (py - p.oy) / (p.v * p.s);
+  return { x: p.cx + g.U.x0 + (px - p.ox - (g.U.y1 - Y) * p.k * p.s) / p.s, y: p.cy + Y };
 }
 /** The order plates are painted in: from the last to the first, so each covers the one under it; the one pointed at over them all. */
 export function paintOrder(n: number, front: number | null): number[] {
@@ -107,14 +118,80 @@ const machineInk = (m: MachineSpec, ink: StackInk): string | null =>
     : m.kind === 'teleporter' ? m.color ?? PORT_COLOR
     : ink.text;
 
+export interface Pt { x: number; y: number }
+/**
+ * A teleporter that leads from a floor to another, as the stack draws it: a curve from the departure (`a`) to its
+ * arrival (`b`), which leaves and lands square to the plates. `from` and `to` are the places of the two floors in
+ * the list the stack was given.
+ */
+export interface StackLink { from: number; to: number; dep: TeleporterSpec; arr: TeleporterSpec; color: string; a: Pt; c1: Pt; c2: Pt; b: Pt }
+/** How much of the way between its two ends a link keeps its first heading. */
+const BEND = 0.6;
+
+/** The links between the floors: one per departure whose arrival stands on another floor of the stack. */
+export function stackLinks(g: StackGeom, floors: readonly StackFloor[]): StackLink[] {
+  const at = new Map(floors.map((f, i) => [f.id, i])), out: StackLink[] = [];
+  floors.forEach((f, i) => {
+    for (const m of f.machines) {
+      if (!leadsAway(m)) continue;
+      const j = at.get(m.toFloor!), arr = j === undefined ? undefined : floors[j]!.machines.find((q) => q.id === m.to);
+      if (j === undefined || j === i || !isArrival(arr)) continue;
+      const a = project(g, i, m.x + m.w / 2, m.y + m.h / 2), b = project(g, j, arr.x + arr.w / 2, arr.y + arr.h / 2), dx = b.x - a.x, dy = b.y - a.y;
+      /* in a pile it leaves and lands upright, from a plate to the one over or under it; in a mosaic, level between two plates of a row, upright between two rows */
+      const tall = g.plates[i]!.k > 0 || Math.abs(dy) >= Math.abs(dx);
+      out.push({
+        from: i, to: j, dep: m, arr, color: m.color ?? arr.color ?? PORT_COLOR, a, b,
+        c1: tall ? { x: a.x, y: a.y + dy * BEND } : { x: a.x + dx * BEND, y: a.y }, c2: tall ? { x: b.x, y: b.y - dy * BEND } : { x: b.x - dx * BEND, y: b.y },
+      });
+    }
+  });
+  return out;
+}
+/** The point of a link `t` of the way from its departure (0) to its arrival (1). */
+export function linkPoint(l: StackLink, t: number): Pt {
+  const u = 1 - t, a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
+  return { x: a * l.a.x + b * l.c1.x + c * l.c2.x + d * l.b.x, y: a * l.a.y + b * l.c1.y + c * l.c2.y + d * l.b.y };
+}
+/** Which way a link heads at `t`, as an angle: always from the departure to the arrival. */
+export function linkHeading(l: StackLink, t: number): number {
+  const p = linkPoint(l, Math.max(0, t - 0.02)), q = linkPoint(l, Math.min(1, t + 0.02));
+  return Math.atan2(q.y - p.y, q.x - p.x);
+}
+const STEPS = 28;
+/** The link under a point of the screen, within `reach` pixels of its curve: the nearest one; null when there is none. */
+export function linkAt(links: readonly StackLink[], px: number, py: number, reach = 7): number | null {
+  let best: number | null = null, near = reach * reach;
+  links.forEach((l, n) => {
+    let p = l.a;
+    for (let k = 1; k <= STEPS; k++) {
+      const q = linkPoint(l, k / STEPS), vx = q.x - p.x, vy = q.y - p.y, len = vx * vx + vy * vy;
+      const t = len ? Math.max(0, Math.min(1, ((px - p.x) * vx + (py - p.y) * vy) / len)) : 0, ex = p.x + vx * t - px, ey = p.y + vy * t - py, d = ex * ex + ey * ey;
+      if (d <= near) { near = d; best = n; }
+      p = q;
+    }
+  });
+  return best;
+}
+/** An arrowhead whose tip is at `p`, heading `ang`. */
+function arrowhead(c: CanvasRenderingContext2D, p: Pt, ang: number, size: number): void {
+  c.beginPath(); c.moveTo(p.x, p.y);
+  c.lineTo(p.x - size * Math.cos(ang - 0.45), p.y - size * Math.sin(ang - 0.45));
+  c.lineTo(p.x - size * 0.62 * Math.cos(ang), p.y - size * 0.62 * Math.sin(ang));
+  c.lineTo(p.x - size * Math.cos(ang + 0.45), p.y - size * Math.sin(ang + 0.45));
+  c.closePath(); c.fill();
+}
+
 /**
  * Paint the stack: each plate with its areas, its machines and its tickets (those that wait for someone larger, in
- * the warning colour), then the teleporters that lead from one floor to another, as a line between their plates.
- * `hot` is the floor pointed at: it is painted over the others, which fade.
+ * the warning colour), then the teleporters that lead from one floor to another: a curve between their plates, a
+ * dot where it leaves, an arrowhead half-way and another where it lands, so the way it goes reads at a glance.
+ * `hot` is the floor pointed at: it is painted over the others, which fade. `hotLink` is the link pointed at: it
+ * is drawn stronger, and all but its two floors and itself fade.
  */
-export function paintStack(c: CanvasRenderingContext2D, g: StackGeom, floors: readonly StackFloor[], boxes: readonly Box[], ink: StackInk, hot: number | null): void {
+export function paintStack(c: CanvasRenderingContext2D, g: StackGeom, floors: readonly StackFloor[], boxes: readonly Box[], ink: StackInk, hot: number | null, links: readonly StackLink[] = [], hotLink: number | null = null): void {
+  const held = hotLink != null ? links[hotLink] ?? null : null;
   for (const i of paintOrder(floors.length, hot)) {
-    const f = floors[i]!, b = boxes[i]!, fade = hot != null && hot !== i ? 0.35 : 1, lit = hot === i || f.shown;
+    const f = floors[i]!, b = boxes[i]!, fade = held ? (i === held.from || i === held.to ? 1 : 0.35) : hot != null && hot !== i ? 0.35 : 1, lit = hot === i || f.shown;
     c.globalAlpha = fade;
     quad(c, g, i, b); c.fillStyle = ink.surface; c.fill();
     c.globalAlpha = fade * (f.shown ? 0.2 : 0.09); c.fillStyle = f.color; c.fill();
@@ -133,19 +210,18 @@ export function paintStack(c: CanvasRenderingContext2D, g: StackGeom, floors: re
       c.fillStyle = needs ? ink.warn : ink.text; c.beginPath(); c.arc(p.x, p.y, needs ? 3 : 1.8, 0, Math.PI * 2); c.fill();
     }
   }
-  /* what leads from a floor to another: a line from the departure to its arrival, over the plates */
-  const at = new Map(floors.map((f, i) => [f.id, i]));
-  c.setLineDash([5, 4]); c.lineWidth = 1.25;
-  floors.forEach((f, i) => {
-    for (const m of f.machines) {
-      if (!leadsAway(m)) continue;
-      const j = at.get(m.toFloor!), to = j === undefined ? undefined : floors[j]!.machines.find((q) => q.id === m.to);
-      if (j === undefined || !isArrival(to)) continue;
-      const a = project(g, i, m.x + 0.5, m.y + 0.5), b = project(g, j, to.x + 0.5, to.y + 0.5);
-      c.globalAlpha = hot != null && hot !== i && hot !== j ? 0.2 : 0.85; c.strokeStyle = m.color ?? to.color ?? PORT_COLOR;
-      c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke();
-      c.beginPath(); c.arc(b.x, b.y, 3, 0, Math.PI * 2); c.fillStyle = c.strokeStyle; c.fill();
-    }
-  });
-  c.setLineDash([]); c.globalAlpha = 1;
+  /* what leads from a floor to another, over the plates; the one pointed at last, over the others */
+  c.lineCap = 'round';
+  const draw = (l: StackLink, strong: boolean) => {
+    c.globalAlpha = held ? (strong ? 1 : 0.15) : hot != null && hot !== l.from && hot !== l.to ? 0.2 : 0.9;
+    c.strokeStyle = l.color; c.fillStyle = l.color; c.lineWidth = strong ? 2.6 : 1.6;
+    c.beginPath(); c.moveTo(l.a.x, l.a.y); c.bezierCurveTo(l.c1.x, l.c1.y, l.c2.x, l.c2.y, l.b.x, l.b.y); c.stroke();
+    c.beginPath(); c.arc(l.a.x, l.a.y, strong ? 3.5 : 2.6, 0, Math.PI * 2); c.fill();
+    const size = strong ? 12 : 9.5, half = linkHeading(l, 0.5), mid = linkPoint(l, 0.5);
+    arrowhead(c, { x: mid.x + (size / 2) * Math.cos(half), y: mid.y + (size / 2) * Math.sin(half) }, half, size);
+    arrowhead(c, l.b, linkHeading(l, 1), size);
+  };
+  links.forEach((l, n) => { if (n !== hotLink) draw(l, false); });
+  if (held) draw(held, true);
+  c.globalAlpha = 1;
 }

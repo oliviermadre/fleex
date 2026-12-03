@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampSpread, mosaicGeom, paintOrder, pileGeom, plateAt, plateOf, project, unproject, type Box } from './stackView';
+import { clampSpread, linkAt, linkHeading, linkPoint, mosaicGeom, paintOrder, pileGeom, plateAt, plateOf, project, stackLinks, unproject, type Box, type StackFloor } from './stackView';
 import type { MachineSpec } from './types';
 
 const belt = (id: string, x: number, y: number): MachineSpec => ({ id, kind: 'belt', x, y, w: 1, h: 1, dir: 0 });
@@ -28,6 +28,20 @@ describe('the pile', () => {
         expect(p.y).toBeGreaterThanOrEqual(room.y - 0.01); expect(p.y).toBeLessThanOrEqual(room.y + room.h + 0.01);
       }
     }
+  });
+
+  it('threads the plates on one axis: their middles are one under the other, wherever each floor was built', () => {
+    /* the same three floors, the second built far to the right and the third far to the left of the first */
+    const apart: Box[] = [boxes[0]!, { x0: 310, y0: 105, x1: 340, y1: 120 }, { x0: -520, y0: -200, x1: -400, y1: -170 }];
+    for (const set of [boxes, apart]) {
+      const g = pileGeom(set, room, 1), mids = set.map((b, i) => project(g, i, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2));
+      for (const m of mids) expect(m.x).toBeCloseTo(mids[0]!.x, 6);
+      expect(mids[0]!.x).toBeCloseTo(room.x + room.w / 2, 6);
+      expect(mids[0]!.y).toBeLessThan(mids[1]!.y); expect(mids[1]!.y).toBeLessThan(mids[2]!.y);
+    }
+    /* and where the floors stand changes nothing to the picture: only their sizes do */
+    const a = pileGeom(boxes, room, 1), b = pileGeom(apart, room, 1);
+    expect(b.plates.map((p) => [p.ox, p.oy, p.s])).toEqual(a.plates.map((p) => [p.ox, p.oy, p.s]));
   });
 
   it('at its automatic spacing no plate covers another: each starts under where the one above ends', () => {
@@ -63,11 +77,57 @@ describe('the pile', () => {
   });
 });
 
+describe('the teleporters that lead from a floor to another', () => {
+  const port = (id: string, role: 'departure' | 'arrival', x: number, y: number, over: Partial<MachineSpec> = {}): MachineSpec => ({ id, kind: 'teleporter', x, y, w: 1, h: 1, name: id, role, ...over } as MachineSpec);
+  /* top floor: a departure to the ground floor's arrival, and one that stays on its floor; middle floor: one to a floor that is not there */
+  const floors: StackFloor[] = [
+    { id: 'top', color: '#f00', shown: false, tickets: [], machines: [port('out', 'departure', 10, 5, { to: 'in', toFloor: 'ground', color: '#f472b6' }), port('near-in', 'arrival', 30, 5), port('near', 'departure', 20, 5, { to: 'near-in' })] },
+    { id: 'mid', color: '#0f0', shown: false, tickets: [], machines: [port('lost', 'departure', 10, 5, { to: 'gone', toFloor: 'nowhere' }), belt('b', 40, 12)] },
+    { id: 'ground', color: '#00f', shown: true, tickets: [], machines: [port('in', 'arrival', 50, 20), belt('c', 0, 0)] },
+  ];
+  const plates = floors.map((f) => plateOf(f.machines));
+
+  it('is one link per departure whose arrival stands on another floor of the stack, from the one to the other', () => {
+    const g = pileGeom(plates, room, 1), links = stackLinks(g, floors);
+    expect(links.map((l) => [l.dep.id, l.arr.id, l.from, l.to, l.color])).toEqual([['out', 'in', 0, 2, '#f472b6']]);
+    const l = links[0]!;
+    expect(l.a).toEqual(project(g, 0, 10.5, 5.5)); expect(l.b).toEqual(project(g, 2, 50.5, 20.5));
+    expect(linkPoint(l, 0)).toEqual(l.a);
+    expect(linkPoint(l, 1).x).toBeCloseTo(l.b.x, 6); expect(linkPoint(l, 1).y).toBeCloseTo(l.b.y, 6);
+  });
+
+  it('in a pile it leaves and lands upright, heading from the departure to the arrival all the way', () => {
+    const l = stackLinks(pileGeom(plates, room, 1), floors)[0]!;
+    /* the arrival is under the departure: the curve goes down at both ends, and never back up */
+    expect([l.c1.x, l.c2.x]).toEqual([l.a.x, l.b.x]);
+    for (const t of [0, 1]) expect(Math.sin(linkHeading(l, t))).toBeGreaterThan(0.9);
+    expect(Math.sin(linkHeading(l, 0.5))).toBeGreaterThan(0);
+    for (let k = 1; k <= 10; k++) expect(linkPoint(l, k / 10).y).toBeGreaterThan(linkPoint(l, (k - 1) / 10).y);
+  });
+
+  it('in a mosaic, between two plates side by side, it leaves and lands level', () => {
+    const l = stackLinks(mosaicGeom(plates, { x: 0, y: 0, w: 1500, h: 200 }), floors)[0]!;
+    expect([l.c1.y, l.c2.y]).toEqual([l.a.y, l.b.y]);
+    expect(Math.cos(linkHeading(l, 1))).toBeGreaterThan(0.9);
+  });
+
+  it('is found under the pointer along its whole curve, and nowhere else', () => {
+    const links = stackLinks(pileGeom(plates, room, 1), floors), l = links[0]!;
+    for (const t of [0.1, 0.37, 0.5, 0.9]) { const p = linkPoint(l, t); expect(linkAt(links, p.x + 3, p.y)).toBe(0); }
+    const mid = linkPoint(l, 0.5);
+    expect(linkAt(links, mid.x + 40, mid.y)).toBeNull();
+    expect(linkAt([], mid.x, mid.y)).toBeNull();
+  });
+});
+
 describe('the mosaic', () => {
   it('lays the floors side by side at one scale, none over another, all in the room', () => {
     const g = mosaicGeom(boxes, room);
     expect(new Set(g.plates.map((p) => p.s)).size).toBe(1);
     expect(g.plates.every((p) => p.k === 0 && p.v === 1)).toBe(true);
+    /* in a room wide enough for one row: each plate in the middle of its third, all on one line, wherever its floor was built */
+    const wide = { x: 0, y: 0, w: 1500, h: 200 }, row = mosaicGeom(boxes, wide), mids = boxes.map((b, i) => project(row, i, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2));
+    mids.forEach((m, i) => { expect(m.x).toBeCloseTo(250 + i * 500, 6); expect(m.y).toBeCloseTo(mids[0]!.y, 6); });
     const rects = boxes.map((b, i) => { const a = project(g, i, b.x0, b.y0), c = project(g, i, b.x1, b.y1); return { x0: a.x, y0: a.y, x1: c.x, y1: c.y }; });
     for (const r of rects) { expect(r.x0).toBeGreaterThanOrEqual(room.x); expect(r.x1).toBeLessThanOrEqual(room.x + room.w); expect(r.y0).toBeGreaterThanOrEqual(room.y); expect(r.y1).toBeLessThanOrEqual(room.y + room.h); }
     for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {

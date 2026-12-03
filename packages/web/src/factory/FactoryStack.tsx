@@ -3,7 +3,8 @@ import { Button } from '../components/ui/Button';
 import { cn } from '../lib/cn';
 import { floorLine, type FloorView } from './floors';
 import { KBD } from './FactoryPopup';
-import { clampSpread, mosaicGeom, paintStack, pileGeom, plateAt, plateOf, project, SPREAD_MAX, SPREAD_MIN, SPREAD_STEP, type StackFloor, type StackGeom, type StackInk } from './stackView';
+import { clampSpread, linkAt, mosaicGeom, paintStack, pileGeom, plateAt, plateOf, project, SPREAD_MAX, SPREAD_MIN, SPREAD_STEP, stackLinks, type StackFloor, type StackGeom, type StackInk } from './stackView';
+import { portName } from './teleport';
 import type { FactoryLayout } from './types';
 
 export type StackMode = 'pile' | 'mosaic';
@@ -30,6 +31,9 @@ const NAMES_W = 210, BAR_H = 52;
  * floor pointed at then comes to the front) or widened; and Mosaic, the floors side by side, flat. Each plate shows
  * what is built on its floor, its tickets, and those that wait for someone. A click goes to a floor; the arrows walk
  * them, Enter goes, Escape leaves.
+ *
+ * A teleporter that leads to another floor is a curve between the two plates, with arrowheads that say which way it
+ * goes. Pointed at, it stands out and its two ends are named where they are: the departure and the arrival.
  */
 export function FactoryStack({ floors, layout, onGo, onEdit, onClose }: {
   floors: readonly FloorView[];
@@ -44,6 +48,8 @@ export function FactoryStack({ floors, layout, onGo, onEdit, onClose }: {
   /* a pile reads from the top floor down, a mosaic from the ground floor on */
   const shownIn = useMemo(() => (opt.mode === 'pile' ? [...floors].reverse() : [...floors]), [floors, opt.mode]);
   const [hot, setHot] = useState<number | null>(null);
+  /* the link between two floors the pointer is on: it comes before the plate under it */
+  const [hotLink, setHotLink] = useState<number | null>(null);
   const hotId = hot != null ? shownIn[hot]?.id ?? null : null;
   const stack = useMemo<StackFloor[]>(() => shownIn.map((f) => ({ id: f.id, color: f.color, shown: f.shown, machines: (f.shown && layout ? layout : f.state?.floor.layout)?.machines ?? [], tickets: f.state?.tickets ?? [] })), [shownIn, layout]);
   const boxes = useMemo(() => stack.map((f) => plateOf(f.machines)), [stack]);
@@ -53,6 +59,9 @@ export function FactoryStack({ floors, layout, onGo, onEdit, onClose }: {
       ? pileGeom(boxes, { x: NAMES_W, y: BAR_H + 16, w: Math.max(80, size.w - NAMES_W - 40), h: Math.max(80, size.h - BAR_H - 40) }, opt.spread)
       : mosaicGeom(boxes, { x: 16, y: BAR_H + 4, w: Math.max(80, size.w - 32), h: Math.max(80, size.h - BAR_H - 16) });
   }, [boxes, size, opt.mode, opt.spread]);
+
+  const links = useMemo(() => (geom ? stackLinks(geom, stack) : []), [geom, stack]);
+  const link = hotLink != null ? links[hotLink] ?? null : null;
 
   useEffect(() => {
     const el = wrap.current; if (!el) return;
@@ -68,8 +77,8 @@ export function FactoryStack({ floors, layout, onGo, onEdit, onClose }: {
     const d = Math.min(window.devicePixelRatio || 1, 2);
     if (cv.width !== Math.round(size.w * d) || cv.height !== Math.round(size.h * d)) { cv.width = Math.round(size.w * d); cv.height = Math.round(size.h * d); }
     c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, size.w, size.h);
-    paintStack(c, geom, stack, boxes, inkOf(cv), hot);
-  }, [geom, stack, boxes, hot, size]);
+    paintStack(c, geom, stack, boxes, inkOf(cv), hot, links, hotLink);
+  }, [geom, stack, boxes, hot, size, links, hotLink]);
 
   /* the keys of the stack, before the floor's own: it is over the floor */
   const live = useRef({ hot, shownIn, opt }); live.current = { hot, shownIn, opt };
@@ -114,7 +123,12 @@ export function FactoryStack({ floors, layout, onGo, onEdit, onClose }: {
   return (
     <div ref={wrap} className="absolute inset-0 z-[30] overflow-hidden bg-[color-mix(in_srgb,var(--theme-bg-base)_96%,transparent)]" role="dialog" aria-label="Every floor of the factory">
       <canvas ref={canvas} className="absolute inset-0 h-full w-full cursor-pointer"
-        onPointerMove={(e) => { const i = under(e); if (i !== hot) setHot(i); }} onPointerLeave={() => setHot(null)}
+        onPointerMove={(e) => {
+          const p = local(e), l = linkAt(links, p.x, p.y), i = l != null ? null : under(e);
+          if (l !== hotLink) setHotLink(l);
+          if (i !== hot) setHot(i);
+        }}
+        onPointerLeave={() => { setHot(null); setHotLink(null); }}
         onClick={(e) => { const i = under(e); if (i != null) onGo(shownIn[i]!.id); }} />
       <div className="absolute inset-x-0 top-0 flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-[var(--theme-border)] bg-[var(--theme-bg-surface)] px-3 py-2">
         <b className="text-sm font-semibold text-[var(--theme-text-primary)]">Floors</b>
@@ -140,7 +154,7 @@ export function FactoryStack({ floors, layout, onGo, onEdit, onClose }: {
       {names.map(({ f, i, left, top, pile }) => (
         <button key={f.id} type="button" onClick={() => onGo(f.id)} onDoubleClick={() => onEdit(f.id)} onPointerEnter={() => setHot(i)} onPointerLeave={() => setHot(null)}
           title={`Go to ${f.name}; double-click for its settings`}
-          className={cn('absolute flex max-w-[200px] items-center gap-2 rounded-md px-1.5 py-0.5 text-left', pile && '-translate-x-full -translate-y-1/2', hotId && hotId !== f.id && 'opacity-50')}
+          className={cn('absolute flex max-w-[200px] items-center gap-2 rounded-md px-1.5 py-0.5 text-left', pile && '-translate-x-full -translate-y-1/2', (link ? i !== link.from && i !== link.to : hotId && hotId !== f.id) && 'opacity-50')}
           style={{ left, top }}>
           <span className="grid h-5 min-w-5 flex-none place-items-center rounded-full px-1 font-mono text-[10.5px] font-bold text-[var(--theme-bg-base)]" style={{ background: f.color }}>{f.n}</span>
           <span className="flex min-w-0 flex-col">
@@ -149,6 +163,17 @@ export function FactoryStack({ floors, layout, onGo, onEdit, onClose }: {
           </span>
         </button>
       ))}
+      {/* the link pointed at: its two ends named where they are, the departure on its left and the arrival on its right */}
+      {link && ([['Departure', link.dep, link.a, link.from, true], ['Arrival', link.arr, link.b, link.to, false]] as const).map(([role, port, at, i, left]) => {
+        const f = shownIn[i];
+        return (
+          <span key={role} role="status" className={cn('pointer-events-none absolute z-[1] flex max-w-[240px] -translate-y-1/2 flex-col rounded-md border bg-[var(--theme-bg-overlay)] px-2 py-1 shadow-lg', left && '-translate-x-full')}
+            style={{ left: left ? Math.max(120, at.x - 12) : Math.min(size.w - 120, at.x + 12), top: at.y, borderColor: link.color }}>
+            <b className="truncate text-[12px] font-semibold leading-tight text-[var(--theme-text-primary)]">{portName(port)}</b>
+            <span className="truncate font-mono text-[9.5px] leading-tight text-[var(--theme-text-muted)]">{role}{f ? <> · <span style={{ color: f.color }}>{f.n} {f.name}</span></> : null}</span>
+          </span>
+        );
+      })}
     </div>
   );
 }

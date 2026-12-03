@@ -1,49 +1,116 @@
+import { useEffect, useRef, useState } from 'react';
 import { Tooltip } from '../components/ui/Tooltip';
 import { cn } from '../lib/cn';
-import { floorLine, type FloorView } from './floors';
-import { FIcon } from './icons';
+import { dropPlace, floorLine, type FloorView } from './floors';
 
-/** The edge of the rail and of its floors: the same line as the minimap's screen, so the two read as one instrument. */
-const RAIL_EDGE = 'color-mix(in srgb, var(--theme-text-primary) 22%, var(--theme-border-input))';
+/** How wide the rail is: a colour, a number, a name of a dozen letters and a count. */
+export const RAIL_W = 126;
+/** How far the pointer goes with a floor held before it is being moved, not clicked. */
+const DRAG_PX = 5;
+/** Near the top or the foot of a rail that scrolls, a floor in hand scrolls it: this close, this much at a time. */
+const SCROLL_EDGE = 14, SCROLL_BY = 8;
 
 /**
  * The floors of the factory, piled beside the minimap: the top floor at the top, the ground floor at the bottom, the
- * one shown lit in its colour. Each says how many of its tickets wait for someone, so what waits elsewhere is seen
- * without going there. A click goes to a floor, a double-click opens its settings; the button over
- * the pile opens every floor at once, the one under it adds a floor. Shown only for a factory that has several
- * floors: with one, there is nothing to tell apart.
+ * one shown lit in its colour. Each row says what the floor is (its colour, its number from the ground, its name)
+ * and what is on it: how many of its tickets wait for someone, in a badge (red when a run failed there), or else
+ * how many it carries. So what waits elsewhere is seen without going there.
+ *
+ * A click goes to a floor, a double-click opens its settings, and a floor dragged up or down the rail is moved among
+ * the others: a line shows where it would go, Escape puts it back. Under the pile, a new floor and every floor at
+ * once. The rows get thinner before the rail scrolls; when it scrolls, the floor shown is kept in view.
+ *
+ * Shown only for a factory that has several floors: with one, there is nothing to tell apart.
  */
-export function FactoryFloorRail({ floors, lit, onGo, onEdit, onStack, onNew }: {
+export function FactoryFloorRail({ floors, lit, onGo, onEdit, onMove, onStack, onNew }: {
   floors: readonly FloorView[];
   /** A floor to point out: the one the teleporter selected leads to. */
   lit?: string | null;
-  onGo: (id: string) => void; onEdit: (id: string) => void; onStack: () => void; onNew: () => void;
+  onGo: (id: string) => void; onEdit: (id: string) => void;
+  /** A floor was dropped at another place of the pile: `position` counts from the ground, 1 first. */
+  onMove: (id: string, position: number) => void;
+  onStack: () => void; onNew: () => void;
 }) {
-  const tool = 'grid h-[20px] w-full flex-none place-items-center rounded border bg-[var(--theme-bg-surface)] text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)]';
+  const rows = [...floors].reverse(), shownId = floors.find((f) => f.shown)?.id ?? null;
+  const list = useRef<HTMLDivElement>(null);
+  /* the floor under the pointer since it was pressed, and whether that press became a move (its click then does nothing) */
+  const press = useRef<{ id: string; y: number } | null>(null), moved = useRef(false);
+  const [drag, setDrag] = useState<{ id: string; slot: number; top: number } | null>(null);
+
+  /* the floor shown stays in view when the rail scrolls: it may have been reached by a key, or from a card */
+  useEffect(() => { list.current?.querySelector('[aria-checked="true"]')?.scrollIntoView({ block: 'nearest' }); }, [shownId, floors.length]);
+  /* Escape puts a floor in hand back, and is not also the command card's "Previous" */
+  const dragging = drag !== null;
+  useEffect(() => {
+    if (!dragging) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key !== 'Escape') return; e.stopImmediatePropagation(); e.preventDefault(); press.current = null; moved.current = true; setDrag(null); };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [dragging]);
+
+  /** The gap of the pile the pointer is at (0 over the top floor, one more under each row), and where its line is drawn. */
+  const gapAt = (y: number): { slot: number; top: number } | null => {
+    const box = list.current, els = box ? [...box.querySelectorAll<HTMLElement>('[data-floor]')] : [];
+    if (!box || !els.length) return null;
+    let slot = 0;
+    for (const el of els) { const r = el.getBoundingClientRect(); if (y > r.top + r.height / 2) slot++; }
+    const at = els[Math.min(slot, els.length - 1)]!.getBoundingClientRect(), frame = box.getBoundingClientRect();
+    return { slot, top: (slot < els.length ? at.top - 2 : at.bottom + 1) - frame.top + box.scrollTop };
+  };
+  const onMovePointer = (e: React.PointerEvent) => {
+    const p = press.current, box = list.current;
+    if (!p || !box || (!drag && Math.abs(e.clientY - p.y) < DRAG_PX)) return;
+    const frame = box.getBoundingClientRect();
+    if (e.clientY < frame.top + SCROLL_EDGE) box.scrollTop -= SCROLL_BY; else if (e.clientY > frame.bottom - SCROLL_EDGE) box.scrollTop += SCROLL_BY;
+    const gap = gapAt(e.clientY);
+    if (gap) setDrag({ id: p.id, ...gap });
+  };
+  const drop = () => {
+    const p = press.current, d = drag;
+    press.current = null;
+    if (!p || !d) return;
+    moved.current = true; setDrag(null);
+    const to = dropPlace(rows.length, rows.findIndex((f) => f.id === p.id), d.slot);
+    if (to !== null) onMove(p.id, to);
+  };
+
+  const foot = 'h-[18px] min-w-0 flex-1 rounded-[5px] border border-dashed border-[var(--theme-border-input)] text-[10.5px] leading-none text-[var(--theme-text-muted)] hover:border-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]';
   return (
-    <div className="flex h-full w-[38px] flex-none flex-col gap-1" aria-label="Floors">
-      <Tooltip placement="right" label="Every floor at once (O)">
-        <button type="button" aria-label="Every floor at once" onClick={onStack} className={tool} style={{ borderColor: RAIL_EDGE }}><FIcon name="stack" size={14} /></button>
-      </Tooltip>
-      <div className="flex min-h-0 flex-1 flex-col justify-end gap-[3px] overflow-y-auto [scrollbar-width:none]" role="radiogroup" aria-label="Floor shown">
-        {[...floors].reverse().map((f) => (
-          <Tooltip key={f.id} placement="right" label={`${f.n} · ${f.name} — ${floorLine(f)}${f.shown ? ' (shown)' : ''}; double-click for its settings`}>
-            <button type="button" role="radio" aria-checked={f.shown} aria-label={`Floor ${f.n}, ${f.name}`} onClick={() => { if (!f.shown) onGo(f.id); }} onDoubleClick={() => onEdit(f.id)}
-              className={cn('relative flex h-[22px] min-h-[16px] w-full flex-shrink items-center justify-center rounded border font-mono text-[11px] font-bold tabular-nums',
-                f.shown ? 'text-[var(--theme-text-primary)]' : 'bg-[var(--theme-bg-surface)] text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)]')}
-              style={{ borderColor: f.shown || lit === f.id ? f.color : RAIL_EDGE, background: f.shown ? `color-mix(in srgb, ${f.color} 26%, var(--theme-bg-base))` : undefined, boxShadow: lit === f.id && !f.shown ? `0 0 0 1px ${f.color}` : undefined }}>
-              <span aria-hidden className="absolute inset-y-[3px] left-[3px] w-[3px] rounded-full" style={{ background: f.color }} />
-              {f.n}
-              {f.needs > 0 && <span className="absolute -right-px -top-px h-[7px] w-[7px] rounded-full border border-[var(--theme-bg-base)] bg-[var(--theme-warning)]" aria-label={`${f.needs} need you`} />}
-            </button>
-          </Tooltip>
-        ))}
+    <div className="flex h-full flex-none flex-col gap-1" style={{ width: RAIL_W }} aria-label="Floors">
+      <div ref={list} className={cn('relative flex min-h-0 flex-1 flex-col gap-[3px] overflow-y-auto overflow-x-hidden [scrollbar-width:thin]', drag && 'cursor-grabbing')} role="radiogroup" aria-label="Floor shown">
+        {rows.map((f) => {
+          const held = drag?.id === f.id, hint = lit === f.id && !f.shown, on = f.tickets + f.items;
+          return (
+            <Tooltip key={f.id} placement="right" label={`${f.n} · ${f.name} — ${floorLine(f)}${f.shown ? ' (shown)' : ''}. Double-click: its settings; drag: move it among the floors`}>
+              <button type="button" role="radio" aria-checked={f.shown} aria-label={`Floor ${f.n}, ${f.name}`} data-floor={f.id}
+                onClick={() => { if (moved.current) { moved.current = false; return; } if (!f.shown) onGo(f.id); }} onDoubleClick={() => onEdit(f.id)}
+                onPointerDown={(e) => { if (e.button !== 0) return; press.current = { id: f.id, y: e.clientY }; moved.current = false; e.currentTarget.setPointerCapture(e.pointerId); }}
+                onPointerMove={onMovePointer} onPointerUp={drop} onPointerCancel={() => { press.current = null; setDrag(null); }}
+                className={cn('flex h-[22px] min-h-[17px] w-full flex-shrink touch-none select-none items-center gap-[5px] rounded-[5px] border px-[5px] text-left text-[11px] first:mt-auto',
+                  f.shown ? 'font-semibold text-[var(--theme-text-primary)]' : 'bg-[var(--theme-bg-base)] text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]',
+                  !f.shown && !hint && 'border-transparent hover:border-[var(--theme-border-input)]', hint && 'border-dashed', held && 'opacity-45')}
+                style={f.shown ? { borderColor: f.color, background: `color-mix(in srgb, ${f.color} 22%, var(--theme-bg-base))` } : hint ? { borderColor: f.color } : undefined}>
+                <span aria-hidden className="h-[7px] w-[7px] flex-none rounded-[2px]" style={{ background: f.color }} />
+                <span aria-hidden className="flex-none font-mono text-[9.5px] font-normal tabular-nums text-[var(--theme-text-muted)]">{f.n}</span>
+                <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                {f.needs > 0
+                  ? <span className={cn('min-w-[14px] flex-none rounded-full px-[3px] text-center font-mono text-[9.5px] font-bold leading-[13px] text-[var(--theme-bg-base)]', f.bad ? 'bg-[var(--theme-danger)]' : 'bg-[var(--theme-warning)]')} aria-label={`${f.needs} need you`}>{f.needs}</span>
+                  : <span className="flex-none font-mono text-[9.5px] font-normal tabular-nums text-[var(--theme-text-muted)]" aria-label={`${on} on it`}>{on}</span>}
+              </button>
+            </Tooltip>
+          );
+        })}
+        {/* where the floor in hand would go */}
+        {drag && <span aria-hidden className="pointer-events-none absolute inset-x-0 h-[2px] rounded-full bg-[var(--theme-text-primary)]" style={{ top: drag.top }} />}
       </div>
-      <Tooltip placement="right" label="New floor, on top of the others">
-        <button type="button" aria-label="New floor" onClick={onNew} className={tool} style={{ borderColor: RAIL_EDGE }}>
-          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14" /></svg>
-        </button>
-      </Tooltip>
+      <div className="flex flex-none gap-[3px]">
+        <Tooltip placement="top" label="New floor, on top of the others">
+          <button type="button" aria-label="New floor" onClick={onNew} className={foot}>+ floor</button>
+        </Tooltip>
+        <Tooltip placement="top" label="Every floor at once (O)">
+          <button type="button" aria-label="Every floor at once" onClick={onStack} className={foot}>stack</button>
+        </Tooltip>
+      </div>
     </div>
   );
 }
