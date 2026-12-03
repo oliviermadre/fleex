@@ -105,6 +105,8 @@
   .stackbar { position: absolute; top: 46px; left: 286px; right: 16px; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 11px; color: var(--s-mute); }
   .stackbar b { color: var(--s-sub); font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; }
   .stackbar .sg { display: inline-flex; align-items: center; gap: 5px; color: var(--s-sub); }
+  .stackbar .seg { gap: 0; } .stackbar .seg button { border-radius: 0; margin-left: -1px; padding: 0 9px; } .stackbar .seg button:first-child { border-radius: 5px 0 0 5px; margin-left: 0; } .stackbar .seg button:last-child { border-radius: 0 5px 5px 0; }
+  .stackbar .seg button[aria-pressed="true"] { background: #e4e4e7; color: #18181b; border-color: #e4e4e7; }
   .stackbar button { height: 20px; min-width: 22px; font-size: 11px; line-height: 1; color: var(--s-ink); background: #232328; border: 1px solid #45454d; border-radius: 5px; padding: 0 6px; } .stackbar button:hover { border-color: var(--s-sub); }
   .stackbar .bar { position: relative; width: 64px; height: 4px; border-radius: 2px; background: #2f2f36; } .stackbar .bar::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: var(--v); border-radius: 2px; background: var(--s-new); }
   .screen.edge .console > * { border-top-color: var(--fc); } .screen.edge .map { border-color: var(--fc); }
@@ -197,8 +199,8 @@
 <div class="page">
   <header class="top">
     <h1>Factory multi-floor : ranger les flux sans les perdre de vue</h1>
-    <p class="lede">Le besoin : une factory qui se charge entre product, dev, QA, release, routines, expérimentations et support TMA. <b>Tour 2.</b> Tes sept choix du premier tour sont actés : un rail de floors, des floors libres, le téléporteur étendu aux floors, une seule liste « needs you ».</p>
-    <p class="lede">Ce tour porte sur tes quatre retours : <b>la lisibilité de la pile</b>, <b>un titre de floor toujours visible</b>, <b>un repère visuel par la couleur</b>, et <b>un niveau « Floor »</b> dans la carte de commandes. Les trois questions ouvertes sont dans le panneau ; chaque bouton change l'écran tout de suite. Les choix du tour 1 restent rouvrables pour comparer.</p>
+    <p class="lede">Le besoin : une factory qui se charge entre product, dev, QA, release, routines, expérimentations et support TMA. <b>Tour 3.</b> Tes choix des deux premiers tours sont actés : rail de floors, téléporteur étendu aux floors, une seule liste « needs you », plaque de titre en haut au centre.</p>
+    <p class="lede">Ce tour applique tes quatre précisions : <b>les deux modes de la vue Stack avec une bascule</b>, <b>la vraie taille d'un floor</b> (300 × 150 tuiles au moins), <b>le nom retiré du plancher</b>, et <b>le repère couleur repensé</b> pour ne pas concurrencer les areas. Cette dernière question est la seule rouverte ; elle est dans le panneau, avec l'interrupteur du décor.</p>
   </header>
 
   <section aria-labelledby="h-proto">
@@ -244,35 +246,37 @@
     </div>
   </section>
 
-  <section aria-labelledby="h-r2">
-    <h2 id="h-r2">Ce tour-ci : la pile, le titre, le repère, le menu Floor</h2>
+  <section aria-labelledby="h-r3">
+    <h2 id="h-r3">Tour 3 : ce que tes précisions changent</h2>
     <div class="recos">
-      <div class="r"><h3><i>8</i>La vue Stack, lisible quelle que soit la taille des floors</h3>
-        <p class="pick">La pile oblique, avec un écartement réglable et le floor pointé qui passe devant.</p>
+      <div class="r"><h3><i>10</i>Le repère couleur, sans concurrencer les areas</h3>
+        <p class="pick">L'interface porte toujours la couleur. Avec le décor, les murs du hall la portent aussi. Le plancher reste neutre.</p>
         <ul>
-          <li><b>Par défaut, rien ne se chevauche.</b> Chaque plaque descend de la hauteur de celle du dessus : un floor haut (Routines, deux lignes) pousse les suivants. Si la pile dépasse l'écran, c'est l'échelle qui diminue, pas l'écartement.</li>
-          <li><b>− et +</b> resserrent ou écartent ; « Auto » revient au réglage sans chevauchement.</li>
-          <li><b>Resserrée, la pile se chevauche</b>, et c'est le survol qui règle la lecture : la plaque pointée passe devant, les autres s'estompent, ses liaisons restent vives. Les noms passent alors dans une colonne à gauche, reliés à leur plaque par un trait, pour ne jamais se recouvrir. Un nom, un badge « needs you » ou une ligne du rail se pointent et se cliquent comme la plaque.</li>
-          <li><b>Au clavier</b> : ↑ ↓ pour parcourir, Entrée pour entrer.</li>
-          <li><b>Ce qui reste à éprouver.</b> Au-delà d'une dizaine de floors, ou avec un floor très haut, l'échelle devient petite. Il faudra alors un défilement vertical ou la mosaïque (option B), qui ne chevauche jamais mais perd les coordonnées communes. À tester sur ta vraie factory.</li>
+          <li><b>Tu as raison sur la teinte.</b> Dans Fleex, une area est un aplat à 7 % de sa couleur, bordé, avec son nom en capitales dans un coin. Un plancher teinté à 8 % est la même chose en plus grand. L'option D la garde pour comparer : va sur Dev, l'area « Build » s'y détache mal.</li>
+          <li><b>Toujours</b> : la plaque de titre, le bord haut de la console et le cadre de la minimap. Rien sur le plancher.</li>
+          <li><b>Avec le décor</b> : les murs du hall prennent la couleur du floor. Un mur est une structure, il ne se lit pas comme une area, et il entoure ce qui est construit, donc il est dans le champ.</li>
+          <li><b>Sans le décor</b> : l'interface seule. C'est cohérent avec le choix d'un plancher nu.</li>
+          <li><b>Deux points à régler si tu prends B ou C.</b> Le décor est un réglage par skin et par utilisateur, pas par floor : ça reste vrai, seul ce qu'il affiche dépend du floor. Et <kbd>F</kbd> cadre ce qui est construit avec 1,5 tuile de marge, alors que les murs sont à 4 tuiles : ils sortent souvent du champ. Ici, <kbd>F</kbd> cadre le hall.</li>
         </ul></div>
-      <div class="r"><h3><i>9</i>Le titre du floor, toujours visible</h3>
-        <p class="pick">Une plaque en haut au centre : numéro, nom, couleur, tickets et « needs you » du floor.</p>
-        <p class="why">Elle est entre la liste de gauche et les compteurs de droite, là où le regard passe déjà, et reste affichée dans la pile. Un clic ouvre le menu Floor. Elle complète <b>l'enseigne peinte sur le plancher</b>, qui bouge avec la vue et sort du champ dès qu'on zoome.</p>
-        <p class="why">La barre de titre (option B) ne prend rien au plancher, mais elle est hors du regard et n'existe que dans l'app desktop.</p></div>
-      <div class="r"><h3><i>10</i>Un repère visuel par la couleur</h3>
-        <p class="pick">Une teinte légère du plancher, plus un liseré : mur du floor, bord haut de la console, cadre de la minimap.</p>
+      <div class="r"><h3><i>✓</i>Le nom écrit sur le plancher : retiré</h3>
+        <p class="pick">Tu as raison, c'était un doublon. Le titre du floor est la plaque, et elle seule.</p>
+        <p class="why">Ce nom souligné était un reste du tour 1 que je n'avais pas mis en option. En plus de doubler la plaque, il ressemblait à un nom d'area.</p>
+        <p class="why">Il reste un cas voisin, que je te laisse trancher : avec le décor, l'enseigne au-dessus de ce qui est construit dit « FLEEX FACTORY » sur tous les floors. L'option C lui fait dire le nom du floor. Je ne la recommande pas, pour la raison que tu donnes : ce serait un second endroit.</p></div>
+      <div class="r"><h3><i>✓</i>La vraie taille d'un floor</h3>
+        <p class="pick">Fait : un floor fait au moins 300 × 150 tuiles et la vue n'en sort jamais, comme dans Fleex.</p>
         <ul>
-          <li><b>Pourquoi les deux.</b> La teinte se voit du coin de l'œil partout sur le plancher ; le liseré tient quand la console couvre le bas ou qu'un popup est ouvert.</li>
-          <li><b>La teinte doit rester faible</b> (ici 8 %). La couleur a déjà un sens sur le plancher : lampes verte, ambre, rouge, teintes des machines, zones.</li>
-          <li><b>Pas de rouge ni d'ambre pour un floor.</b> Regarde Routines (jaune) et Support TMA (orange) avec l'option B : le halo ambre « ça attend » s'y détache moins. Je retirerais ces teintes du choix, ou je garderais le liseré seul pour elles.</li>
-          <li><b>Sous un calque</b> (coût, temps, attente), la teinte s'éteint, comme les halos : la couleur y est celle du calque.</li>
-          <li><b>Thème clair</b> : à passer au même test de contraste que le reste du plancher. Non vérifié ici, la maquette n'a que le thème sombre.</li>
+          <li><b>Le plancher remplit l'écran.</b> Plus de petit rectangle posé sur du noir. Le bouton − de la minimap dézoome jusqu'au floor entier.</li>
+          <li><b><kbd>F</kbd> cadre ce qui est construit</b>, pas le floor.</li>
+          <li><b>Le bord du floor est loin</b> de ce qui est construit. Le liseré que j'y avais posé au tour 2 ne se verrait jamais : retiré.</li>
+          <li><b>« Dimension libre »</b> veut dire en pratique : tous à 300 × 150 tant qu'aucun ne dépasse. Ton choix A tient, sans rien à coder.</li>
         </ul></div>
-      <div class="r"><h3><i>✓</i>Un niveau « Floor » dans la carte de commandes</h3>
-        <p class="pick">Fait : la racine n'a plus qu'une tuile « Floor › ».</p>
-        <p class="why">Dedans, sur la première rangée : <b>Floors</b> (la pile), <b>Go up</b>, <b>Go down</b>, <b>New floor</b>, <b>Edit</b>. Fit et Next gardent leur place, Back referme. Monter ou descendre laisse le menu ouvert, pour enchaîner.</p>
-        <p class="why">J'ai écrit <b>« Go up / Go down »</b> plutôt que « Move up / Move down » : « Move » est déjà un sous-menu de Build, et « move » se lirait comme réordonner le floor, qui est dans Edit. Dis-moi si tu préfères tes mots.</p></div>
+      <div class="r"><h3><i>✓</i>Vue Stack : les deux modes, une bascule</h3>
+        <p class="pick">Fait : « Pile » et « Mosaic » sont deux boutons dans la barre de la vue.</p>
+        <p class="why">Une plaque montre <b>ce qui est construit</b>, pas le floor entier. À 300 × 150 tuiles minimum, sept floors entiers seraient sept rectangles identiques avec un point au milieu. C'est aussi ce qui fait varier la taille des plaques.</p>
+        <p class="why">L'écartement (− + Auto) ne concerne que la pile. Les areas apparaissent en aplat sur les plaques.</p></div>
+      <div class="r"><h3><i>?</i>Encore ouvert : « Go up / Go down »</h3>
+        <p class="pick">Le menu Floor contient Floors, Go up, Go down, New floor, Edit.</p>
+        <p class="why">Tu avais écrit « Move up / Move down ». J'ai gardé « Go » : « Move » est déjà un sous-menu de Build et se lirait comme « réordonner le floor », qui est dans Edit. Dis-moi si tu préfères tes mots.</p></div>
     </div>
   </section>
 
@@ -288,7 +292,7 @@
 
   <section aria-labelledby="h-recos">
     <h2 id="h-recos">Tranché au tour 1</h2>
-    <p class="brief">Tu as suivi les sept recommandations. Elles restent ici pour mémoire, avec leurs raisons.</p>
+    <p class="brief">Tu as suivi les sept recommandations. Elles restent ici pour mémoire, avec leurs raisons. Au tour 2 se sont ajoutés la plaque de titre et le menu Floor.</p>
     <div class="recos">
       <div class="r"><h3><i>1</i>Créer, modifier, supprimer, naviguer</h3>
         <p class="pick">Un rail de floors dans le bloc de la minimap, et la pile de plans sur O.</p>
@@ -391,21 +395,21 @@ const SWATCH = ['#f472b6', '#a78bfa', '#22d3ee', '#4ade80', '#fb923c', '#facc15'
 const SRC = { desk: { c: '#22c55e', w: 'NEW TICKET' }, intake: { c: '#fb923c', w: 'INTAKE · GMAIL' }, sched: { c: '#facc15', w: 'SCHEDULER' } };
 
 // ---------- the questions ----------
-const RECO = { stack: 'A', title: 'A', mark: 'D', nav: 'A', dim: 'A', anchor: 'A', transit: 'A', name: 'C', needs: 'A', follow: 'A' };
-const opt = { ...RECO };
+const RECO = { title: 'A', mark: 'B', nav: 'A', dim: 'A', anchor: 'A', transit: 'A', name: 'C', needs: 'A', follow: 'A' };
+const opt = { ...RECO, stack: 'A', decor: 'on' };
 const QS = [
-  { key: 'stack', round: 2, short: 'Stack', title: 'La vue Stack', opts: [
-    ['A', 'Pile oblique, écartement réglable', 'Par défaut rien ne se chevauche : chaque plaque descend de la hauteur de celle du dessus. − et + resserrent ou écartent. Le floor pointé passe devant et les autres s\'estompent ; ↑ ↓ puis Entrée au clavier.'],
-    ['B', 'Mosaïque à plat', 'Chaque floor dans sa case : rien ne peut se chevaucher, quel que soit leur nombre. On perd les coordonnées communes et l\'effet d\'ensemble ; les liaisons deviennent des traits entre cases.']] },
-  { key: 'title', round: 2, short: 'Titre', title: 'Le titre du floor courant', opts: [
+  { key: 'title', short: 'Titre', title: 'Le titre du floor courant', opts: [
     ['A', 'Plaque en haut, au centre', 'Numéro, nom, couleur, et ce que le floor porte. Elle reste là dans la pile, et un clic ouvre le menu Floor.'],
     ['B', 'Dans la barre de titre', '« fleex.factory › Dev ». Ne prend rien au plancher, mais hors du regard, et la barre de titre n\'existe que dans l\'app desktop.'],
     ['C', 'Minimap seule', 'Comme au tour 1 : le nom dans le coin de la minimap et sur le rail. Il faut aller le chercher en bas à gauche.']] },
-  { key: 'mark', round: 2, short: 'Repère', title: 'Un repère visuel par la couleur', opts: [
-    ['A', 'Aucun', 'Seuls le rail et l\'enseigne peinte sur le plancher disent où on est.'],
-    ['B', 'Plancher teinté', 'Le plancher et ses points prennent une trace de la couleur du floor. Passe sur Routines (jaune) ou Support TMA (orange) : les halos ambre « ça attend » s\'y détachent moins.'],
-    ['C', 'Liseré', 'Le mur du floor, le bord haut de la console et le cadre de la minimap prennent la couleur. Le plancher reste neutre : aucune couleur d\'état n\'est brouillée.'],
-    ['D', 'Teinte légère et liseré', 'Les deux : la couleur se voit du coin de l\'œil partout sur le plancher, et le liseré tient quand la console ou un popup couvre le reste.']] },
+  { key: 'mark', round: 3, short: 'Repère', title: 'Le repère couleur, sans concurrencer les areas', opts: [
+    ['A', 'Interface seule', 'La plaque de titre, le bord haut de la console et le cadre de la minimap prennent la couleur du floor. Rien sur le plancher ; l\'enseigne du décor dit « FLEEX FACTORY », comme aujourd\'hui.'],
+    ['B', 'Interface et murs du décor', 'En plus : les murs du hall prennent la couleur du floor. Un mur est une structure, il ne se lit pas comme une area. L\'enseigne ne change pas. Sans décor, identique à A.'],
+    ['C', 'Interface, murs et enseigne', 'En plus : l\'enseigne au-dessus de ce qui est construit dit le nom du floor au lieu de « FLEEX FACTORY ». C\'est un second endroit où le nom est écrit. Sans décor, identique à A.'],
+    ['D', 'Plancher teinté (ton choix du tour 2)', 'Gardé pour comparer. Va sur Dev : l\'area « Build » se détache mal d\'un plancher teinté, parce qu\'une area est déjà un aplat à 7 % de sa couleur.']] },
+  { key: 'decor', round: 3, setting: true, short: 'Décor', title: 'Décor (réglage Fleex existant)', opts: [
+    ['on', 'Avec décor', 'Hall, murs, cour hachurée, enseigne : généré autour de ce qui est construit, comme dans Fleex. Ici en fil de fer, sans les accessoires ni les personnages.'],
+    ['off', 'Sans décor', 'Le plancher nu. Les options B et C ne changent alors rien : seule l\'interface porte la couleur.']] },
   { key: 'nav', short: 'Nav', title: 'Naviguer entre les floors', opts: [
     ['A', 'Rail dans le bloc minimap', 'Les floors s\'empilent à gauche de la carte : un seul instrument dit où on est et ce qui attend ailleurs. Le « + » en crée un, un double-clic ouvre ses réglages.'],
     ['B', 'Onglets sur la console', 'Comme les feuilles d\'un tableur. Lisible jusqu\'à cinq ou six floors, puis ça déborde ; et ils prennent la place des sélections sauvegardées, dans l\'encoche.'],
@@ -464,6 +468,10 @@ let defs = [
     { k: 'desk', name: 'Experiment', every: 15, types: ['spike'], titles: ['Try voice briefing', 'Panel on pricing copy', 'Spike: vector search', 'Auto-triage by embedding'] },
     { k: 'st', exec: 'panel', name: 'Debate', sub: 'architects' }, { k: 'st', exec: 'agent', name: 'Prototype', sub: '', unset: true }, { k: 'zone', name: 'Parked' }] }] },
 ];
+/* areas, as in Fleex: a named, tinted part of the floor. [name, colour, first machine, last machine] */
+const AREAS = { product: [['Discovery', '#34d399', 'Qualify', 'Spec']], dev: [['Build', '#38bdf8', 'Build', 'Tests'], ['Review', '#f472b6', 'Review', 'Review']], support: [['Triage', '#a78bfa', 'Triage', 'Diagnose']] };
+/* Fleex's own numbers (renderer.ts, decor.ts): the smallest floor, the margin kept round what is built, the room between it and the hall's walls */
+const FLOOR_MIN_W = 300, FLOOR_MIN_H = 150, FLOOR_MARGIN = 8, ROOM = 4;
 let M = {}, GRID = {}, FL = {}, CAB = {}, tickets = [], fx = [], pulses = {}, clock = 0, seq = 811, uid = 0, shipped = 16;
 const defOf = (id) => defs.find((d) => d.id === id), idx = (id) => defs.findIndex((d) => d.id === id);
 const anchored = () => opt.anchor === 'B';
@@ -499,12 +507,24 @@ function buildFloor(d) {
   });
   if (anchored()) for (const x of [XW, XE]) if (!GRID[d.id][x + ',' + ROW]) add(f, { k: 'resv', x, y: ROW, w: 1, h: 1 });
   const ms = f.machines; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-  for (const m of ms) { x0 = Math.min(x0, m.x); y0 = Math.min(y0, m.y); x1 = Math.max(x1, m.x + m.w); y1 = Math.max(y1, m.y + m.h); }
-  f.bounds = { x0: x0 - 2, y0: y0 - 3, x1: x1 + 2, y1: y1 + 2 };
+  f.areas = (AREAS[d.id] || []).map(([name, color, from, to]) => {
+    const a = ms.find((m) => m.name === from), z = ms.find((m) => m.name === to); if (!a || !z) return null;
+    const xa = Math.min(a.x, z.x), xb = Math.max(a.x + a.w, z.x + z.w), inside = ms.filter((m) => m.k !== 'belt' && m.k !== 'arm' && m.x >= xa && m.x + m.w <= xb);
+    const ya = Math.min(...inside.map((m) => m.y)), yb = Math.max(...inside.map((m) => m.y + m.h));
+    return { name, color, x: xa - 1, y: ya - 1, w: xb - xa + 2, h: yb - ya + 2.4 };
+  }).filter(Boolean);
+  for (const m of [...ms, ...f.areas]) { x0 = Math.min(x0, m.x); y0 = Math.min(y0, m.y); x1 = Math.max(x1, m.x + m.w); y1 = Math.max(y1, Math.ceil(m.y + m.h)); }
+  f.built = { x0, y0, x1, y1 };
+  /* the floor: what is built plus the margin, never smaller than a starting floor */
+  const gw = Math.max(0, FLOOR_MIN_W - (x1 - x0 + 2 * FLOOR_MARGIN)), gh = Math.max(0, FLOOR_MIN_H - (y1 - y0 + 2 * FLOOR_MARGIN));
+  f.floor = { x0: x0 - FLOOR_MARGIN - Math.floor(gw / 2), y0: y0 - FLOOR_MARGIN - Math.floor(gh / 2), x1: x1 + FLOOR_MARGIN + Math.ceil(gw / 2), y1: y1 + FLOOR_MARGIN + Math.ceil(gh / 2) };
+  /* what the view frames, and what a plate of the stack shows: what is built, with its hall when there is a decor */
+  Object.defineProperty(f, 'bounds', { get: () => (opt.decor === 'on' && !stack ? { x0: x0 - ROOM - 2, y0: y0 - ROOM - 3.6, x1: x1 + ROOM + 2, y1: y1 + ROOM + 2 } : { x0: x0 - 2, y0: y0 - 3, x1: x1 + 2, y1: y1 + 2 }) });
 }
 function build() { M = {}; GRID = {}; FL = {}; CAB = {}; tickets = []; fx = []; for (const d of defs) buildFloor(d); }
 const union = () => { const b = { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 }; for (const d of defs) { const o = FL[d.id].bounds; b.x0 = Math.min(b.x0, o.x0); b.y0 = Math.min(b.y0, o.y0); b.x1 = Math.max(b.x1, o.x1); b.y1 = Math.max(b.y1, o.y1); } return b; };
 const boundsOf = (id) => (opt.dim === 'B' ? union() : FL[id].bounds);
+const floorOf = (id) => { if (opt.dim !== 'B') return FL[id].floor; const b = { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 }; for (const d of defs) { const o = FL[d.id].floor; b.x0 = Math.min(b.x0, o.x0); b.y0 = Math.min(b.y0, o.y0); b.x1 = Math.max(b.x1, o.x1); b.y1 = Math.max(b.y1, o.y1); } return b; };
 const at = (floor, x, y) => GRID[floor] && GRID[floor][x + ',' + y];
 const occ = (id) => tickets.filter((t) => t.at === id);
 const destOf = (o) => { const f = FL[o.to]; return f ? f.machines.find((m) => m.k === 'in') || null : null; };
@@ -606,6 +626,7 @@ const cv = $('#cv'), view = $('#view'), ctx = cv.getContext('2d'), screen = $('#
 let W = 800, H = 600, dpr = 1, V = { cx: 0, cy: 0, z: 22 };
 const PAD = { l: 262, r: 16, t: 40, b: 226 };
 function fit(id) { const b = boundsOf(id), w = b.x1 - b.x0, h = b.y1 - b.y0; const z = Math.max(9, Math.min(30, (W - PAD.l - PAD.r) / w, (H - PAD.t - PAD.b) / h)); return { z, cx: (b.x0 + b.x1) / 2 - (PAD.l - PAD.r) / 2 / z, cy: (b.y0 + b.y1) / 2 - (PAD.t - PAD.b) / 2 / z }; }
+function constrain(c) { const F = floorOf(cur); c.z = Math.max(c.z, 3, W / (F.x1 - F.x0), H / (F.y1 - F.y0)); const hw = W / 2 / c.z, hh = H / 2 / c.z; c.cx = Math.max(F.x0 + hw, Math.min(F.x1 - hw, c.cx)); c.cy = Math.max(F.y0 + hh, Math.min(F.y1 - hh, c.cy)); }
 const cam = () => (anchored() ? (shared ||= fit(cur)) : (cams[cur] ||= fit(cur)));
 function refit() { cams = {}; shared = null; }
 function goFloor(id, focus) {
@@ -718,16 +739,32 @@ function drawPort(m, t, on) {
   if (on) { rr(m.x - 0.2, m.y - 0.2, 1.4, 1.4, 0.3); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]); }
 }
 const ORDER = { resv: 0, belt: 1, zone: 2, src: 3, exit: 3, st: 4, in: 5, out: 5, arm: 6 };
+/* the decor, as Fleex generates it round what is built: a hall, its walls, the yard outside, the sign over what is built. In wireframe. */
+function drawDecor(f, d, floorCol) {
+  const B = f.built, z = V.z, h = { x: B.x0 - ROOM, y: B.y0 - ROOM, w: B.x1 - B.x0 + 2 * ROOM, h: B.y1 - B.y0 + 2 * ROOM }, ox = h.x - 1, oy = h.y - 1, ow = h.w + 2, oh = h.h + 2, named = opt.mark === 'C', col = opt.mark === 'B' || opt.mark === 'C';
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.rect(X(ox), Y(oy), ow * z, oh * z); ctx.clip('evenodd');
+  const g = Math.max(7, z * 0.5), ph = (((W + H) / 2 - (V.cx + V.cy) * z) % g + g) % g; ctx.strokeStyle = 'rgba(255,255,255,0.035)'; ctx.lineWidth = 1; ctx.beginPath(); for (let c = ph; c < W + H; c += g) { ctx.moveTo(c - H, H); ctx.lineTo(c, 0); } ctx.stroke(); ctx.restore();
+  ctx.fillStyle = col ? mix(d.color, 0.34, [58, 58, 66]) : '#3a3a42';
+  ctx.fillRect(X(ox), Y(oy), ow * z, z); ctx.fillRect(X(ox), Y(h.y + h.h), ow * z, z); ctx.fillRect(X(ox), Y(h.y), z, h.h * z); ctx.fillRect(X(h.x + h.w), Y(h.y), z, h.h * z);
+  ctx.fillStyle = mix('#7dd3fc', 0.32); for (let x = h.x + 5; x < h.x + h.w - 2; x += 6) for (const y of [oy, h.y + h.h]) ctx.fillRect(X(x + 0.1), Y(y) + z * 0.3, 1.8 * z, z * 0.4);
+  ctx.fillStyle = floorCol; ctx.fillRect(X(h.x + 1.5), Y(oy) - 1, 2 * z, z + 2);
+  if (col) { ctx.strokeStyle = d.color; ctx.lineWidth = Math.max(2, z * 0.1); ctx.strokeRect(X(h.x), Y(h.y), h.w * z, h.h * z); }
+  const text = named ? (opt.name === 'A' ? 'FLOOR ' + (idx(d.id) + 1) : d.name.toUpperCase()) : 'FLEEX FACTORY', sw = Math.max(7, text.length * 0.4 + 1.8), sx = (B.x0 + B.x1) / 2 - sw / 2, sy = oy - 1.25;
+  rr(sx, sy, sw, 1.05, 0.18); ctx.fillStyle = '#232328'; ctx.fill(); ctx.strokeStyle = named ? d.color : '#71717a'; ctx.lineWidth = Math.max(1.5, z * 0.06); ctx.stroke();
+  txt(text, sx + sw / 2, sy + 0.55, 0.46, '#e4e4e7', { a: 'center', w: 800 });
+}
 function drawFloor(t) {
-  const f = FL[cur], d = defOf(cur), b = boundsOf(cur), own = f.bounds, z = V.z;
+  const f = FL[cur], d = defOf(cur), b = boundsOf(cur), own = f.bounds, F = floorOf(cur), z = V.z, tint = opt.mark === 'D', floorCol = tint ? mix(d.color, 0.08) : '#18181b';
   ctx.fillStyle = '#0f0f11'; ctx.fillRect(0, 0, W, H);
-  const tint = opt.mark === 'B' || opt.mark === 'D', edge = opt.mark === 'C' || opt.mark === 'D';
-  ctx.fillStyle = tint ? mix(d.color, 0.08) : '#18181b'; ctx.fillRect(X(b.x0), Y(b.y0), (b.x1 - b.x0) * z, (b.y1 - b.y0) * z);
-  ctx.fillStyle = tint ? mix(d.color, 0.3) : '#303036'; for (let x = Math.ceil(b.x0); x <= b.x1; x++) for (let y = Math.ceil(b.y0); y <= b.y1; y++) ctx.fillRect(X(x) - 1, Y(y) - 1, 2, 2);
-  ctx.strokeStyle = edge ? d.color : opt.dim === 'B' ? '#63636e' : '#2c2c32'; ctx.lineWidth = edge || opt.dim === 'B' ? 2 : 1; ctx.strokeRect(X(b.x0), Y(b.y0), (b.x1 - b.x0) * z, (b.y1 - b.y0) * z);
-  if (opt.dim === 'B') { ctx.setLineDash([6, 5]); ctx.strokeStyle = '#3f3f46'; ctx.lineWidth = 1; ctx.strokeRect(X(own.x0), Y(own.y0), (own.x1 - own.x0) * z, (own.y1 - own.y0) * z); ctx.setLineDash([]); if (own.y1 < b.y1 - 3) txt('empty: the footprint is the largest floor\'s', (b.x0 + b.x1) / 2, (own.y1 + b.y1) / 2, 0.36, '#52525b', { a: 'center', w: 500 }); }
-  txt(`${b.x1 - b.x0} × ${b.y1 - b.y0}${opt.dim === 'B' ? ' · common footprint' : ' · what is built + margin'}`, b.x1 - 0.3, b.y1 - 0.4, 0.24, '#52525b', { mono: true, a: 'right', w: 500 });
-  const sign = opt.name === 'A' ? 'FLOOR ' + (idx(cur) + 1) : d.name.toUpperCase(); txt(sign, own.x0 + 1.9, own.y0 + 1.25, 0.82, 'rgba(161,161,170,0.55)', { w: 700 }); if (opt.name === 'C') { ctx.fillStyle = d.color; ctx.fillRect(X(own.x0 + 1.9), Y(own.y0 + 1.9), z * 2.6, Math.max(2, z * 0.1)); }
+  /* the floor is the map: at least 300 by 150 tiles, and the view never leaves it */
+  ctx.fillStyle = floorCol; ctx.fillRect(X(F.x0), Y(F.y0), (F.x1 - F.x0) * z, (F.y1 - F.y0) * z);
+  const st = z >= 9 ? 1 : 5, vx0 = Math.max(F.x0, V.cx - W / 2 / z - 1), vx1 = Math.min(F.x1, V.cx + W / 2 / z + 1), vy0 = Math.max(F.y0, V.cy - H / 2 / z - 3), vy1 = Math.min(F.y1, V.cy + H / 2 / z + 3);
+  ctx.fillStyle = tint ? mix(d.color, 0.3) : '#303036'; for (let x = Math.ceil(vx0 / st) * st; x <= vx1; x += st) for (let y = Math.ceil(vy0 / st) * st; y <= vy1; y += st) ctx.fillRect(X(x) - 1, Y(y) - 1, 2, 2);
+  ctx.strokeStyle = '#3f3f46'; ctx.lineWidth = 1.5; ctx.strokeRect(X(F.x0), Y(F.y0), (F.x1 - F.x0) * z, (F.y1 - F.y0) * z);
+  if (opt.decor === 'on') drawDecor(f, d, floorCol);
+  if (opt.dim === 'B') { ctx.setLineDash([6, 5]); ctx.strokeStyle = '#3f3f46'; ctx.lineWidth = 1; ctx.strokeRect(X(own.x0), Y(own.y0), (own.x1 - own.x0) * z, (own.y1 - own.y0) * z); ctx.setLineDash([]); }
+  /* the areas: a tinted slab bordered in its colour, its name in a corner */
+  for (const a of f.areas) { ctx.globalAlpha = 0.07; ctx.fillStyle = a.color; ctx.fillRect(X(a.x), Y(a.y), a.w * z, a.h * z); ctx.globalAlpha = 0.55; ctx.strokeStyle = a.color; ctx.lineWidth = Math.max(1, z * 0.06); ctx.strokeRect(X(a.x), Y(a.y), a.w * z, a.h * z); ctx.globalAlpha = 1; if (z >= 7) { ctx.font = `700 ${Math.max(9, Math.min(16, z * 0.3))}px ${MONO}`; ctx.fillStyle = a.color; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(a.name.toUpperCase(), X(a.x + 0.25), Y(a.y + a.h - 0.4)); } }
   for (const m of [...f.machines].sort((a, c) => ORDER[a.k] - ORDER[c.k])) drawMachine(m, t);
   const r = Math.max(3.5, z * 0.22);
   for (const tk of tickets) if (tk.floor === cur && tk.phase !== 'lift') { const p = tpos(tk), grow = tk.phase === 'port' ? Math.min(1, (clock - tk.since) / 0.35 + 0.3) : 1; token(X(p.x), Y(p.y), r * grow, tk); if (z >= 19 && (tk.phase === 'run' || needKind(tk) || (sel && sel.id === tk.id))) { ctx.font = `700 ${Math.max(7, z * 0.2)}px ${MONO}`; ctx.fillStyle = '#e4e4e7'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText(tk.n, X(p.x), Y(p.y) + r * 1.9); } }
@@ -755,6 +792,7 @@ function drawStack() {
     const d = defs[i], f = FL[d.id], b = boundsOf(d.id), hot = hi === d.id, c = d.color, ga = hi && !hot ? 0.3 : 1; ctx.globalAlpha = ga;
     plate(i, b); ctx.fillStyle = mix(c, d.id === cur ? 0.2 : 0.08, [32, 32, 36]); ctx.fill(); ctx.strokeStyle = hot || d.id === cur ? c : '#4a4a53'; ctx.lineWidth = hot ? 2.5 : d.id === cur ? 1.5 : 1; ctx.stroke();
     if (opt.dim === 'B') { plate(i, f.bounds); ctx.setLineDash([4, 4]); ctx.strokeStyle = '#52525b'; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([]); }
+    for (const a of f.areas) { plate(i, { x0: a.x, y0: a.y, x1: a.x + a.w, y1: a.y + a.h }); ctx.fillStyle = a.color; ctx.globalAlpha = ga * 0.16; ctx.fill(); } ctx.globalAlpha = ga;
     for (const m of f.machines) { if (m.k === 'arm') continue; const col = m.k === 'belt' ? '#52525b' : m.k === 'st' ? (m.unset ? '#f59e0b' : EXEC[m.exec].c) : m.k === 'src' ? SRC[m.src].c : m.k === 'exit' ? '#22c55e' : m.k === 'zone' ? '#a1a1aa' : m.k === 'resv' ? '#3f3f46' : m.k === 'out' ? colorOf(m.to) === '#a1a1aa' ? '#22d3ee' : colorOf(m.to) : '#e4e4e7'; plate(i, { x0: m.x + 0.1, y0: m.y + 0.1, x1: m.x + m.w - 0.1, y1: m.y + m.h - 0.1 }); ctx.fillStyle = col; ctx.globalAlpha = ga * (m.k === 'zone' ? 0.35 : m.k === 'belt' ? 0.8 : 1); ctx.fill(); }
     ctx.globalAlpha = ga;
     for (const t of tickets) if (t.floor === d.id && t.phase !== 'lift') { const p = tpos(t), q = sp(i, p.x, p.y); ctx.fillStyle = needKind(t) ? '#f59e0b' : '#fafafa'; ctx.beginPath(); ctx.arc(q.x, q.y, needKind(t) ? 2.6 : 1.6, 0, 7); ctx.fill(); }
@@ -778,8 +816,8 @@ function drawStack() {
     if (SP.grid) {
       const p = sp(i, b.x0, b.y0), q = sp(i, b.x1, b.y0); ctx.fillStyle = c; ctx.fillRect(p.x, p.y - 18, 3, 12); ctx.textAlign = 'left';
       ctx.font = `600 12px ${SANS}`; ctx.fillStyle = d.id === cur || hot ? '#fafafa' : '#c4c4cc'; ctx.fillText(name, p.x + 8, p.y - 11); const w = ctx.measureText(name).width;
-      ctx.font = `500 10px ${MONO}`; ctx.fillStyle = '#8b8b96'; ctx.fillText(`${i + 1} · ${tn} tickets`, p.x + 16 + w, p.y - 11);
-      const w2 = ctx.measureText(`${i + 1} · ${tn} tickets`).width, bx = p.x + 24 + w + w2; SP.tags.push({ id: d.id, x0: p.x, y0: p.y - 22, x1: bx + 26, y1: p.y - 2 });
+      ctx.font = `500 10px ${MONO}`; ctx.fillStyle = '#8b8b96'; ctx.fillText(`${i + 1} · ${tn} ticket${tn === 1 ? '' : 's'}`, p.x + 16 + w, p.y - 11);
+      const w2 = ctx.measureText(`${i + 1} · ${tn} ticket${tn === 1 ? '' : 's'}`).width, bx = p.x + 24 + w + w2; SP.tags.push({ id: d.id, x0: p.x, y0: p.y - 22, x1: bx + 26, y1: p.y - 2 });
       if (nn) { ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.roundRect(bx, p.y - 19, 24, 15, 7.5); ctx.fill(); ctx.fillStyle = '#18181b'; ctx.font = `700 10px ${MONO}`; ctx.textAlign = 'center'; ctx.fillText(nn, bx + 12, p.y - 11); }
     } else {
       const o = lay[i], on = d.id === cur || hot; ctx.textAlign = 'right';
@@ -790,7 +828,7 @@ function drawStack() {
         ctx.fillStyle = c; ctx.fillRect(o.x + 5, o.y - 7, 3, 14); SP.tags.push({ id: d.id, x0: o.x - w - 14 - ctx.measureText(meta).width, y0: o.y - 9, x1: o.x + 10, y1: o.y + 9 });
       } else {
         ctx.font = `600 13px ${SANS}`; ctx.fillStyle = on ? '#fafafa' : '#c4c4cc'; ctx.fillText(name, o.x, o.y - 2); const w = ctx.measureText(name).width;
-        ctx.font = `500 10px ${MONO}`; ctx.fillStyle = '#8b8b96'; ctx.fillText(`${opt.name === 'B' ? '' : i + 1 + ' · '}${tn} tickets`, o.x, o.y + 13);
+        ctx.font = `500 10px ${MONO}`; ctx.fillStyle = '#8b8b96'; ctx.fillText(`${opt.name === 'B' ? '' : i + 1 + ' · '}${tn} ticket${tn === 1 ? '' : 's'}`, o.x, o.y + 13);
         ctx.fillStyle = c; ctx.fillRect(o.x + 5, o.y - 9, 3, 26); SP.tags.push({ id: d.id, x0: o.x - Math.max(w, 70) - 4, y0: o.y - 12, x1: o.x + 10, y1: o.y + 20 });
       }
       if (nn) {
@@ -810,7 +848,9 @@ function drawStack() {
 const mini = $('#mini'), mx = mini.getContext('2d');
 function drawMini() {
   const b = boundsOf(cur), w = mini.width, h = mini.height, s = Math.min(w / (b.x1 - b.x0), h / (b.y1 - b.y0)) * 0.94, ox = (w - (b.x1 - b.x0) * s) / 2, oy = (h - (b.y1 - b.y0) * s) / 2;
-  mx.fillStyle = '#101013'; mx.fillRect(0, 0, w, h); mx.fillStyle = opt.mark === 'B' || opt.mark === 'D' ? mix(defOf(cur).color, 0.1) : '#1b1b1f'; mx.fillRect(ox, oy, (b.x1 - b.x0) * s, (b.y1 - b.y0) * s);
+  mx.fillStyle = opt.mark === 'D' ? mix(defOf(cur).color, 0.1) : '#1b1b1f'; mx.fillRect(0, 0, w, h);
+  for (const a of FL[cur].areas) { mx.globalAlpha = 0.28; mx.fillStyle = a.color; mx.fillRect(ox + (a.x - b.x0) * s, oy + (a.y - b.y0) * s, a.w * s, a.h * s); } mx.globalAlpha = 1;
+  if (opt.decor === 'on' && !stack) { const B = FL[cur].built; mx.strokeStyle = opt.mark === 'B' || opt.mark === 'C' ? defOf(cur).color : '#52525b'; mx.lineWidth = 2; mx.strokeRect(ox + (B.x0 - ROOM - 0.5 - b.x0) * s, oy + (B.y0 - ROOM - 0.5 - b.y0) * s, (B.x1 - B.x0 + 2 * ROOM + 1) * s, (B.y1 - B.y0 + 2 * ROOM + 1) * s); }
   for (const m of FL[cur].machines) { if (m.k === 'arm' || m.k === 'resv') continue; mx.fillStyle = m.k === 'belt' ? '#52525b' : m.k === 'st' ? EXEC[m.exec].c : m.k === 'src' ? SRC[m.src].c : m.k === 'exit' ? '#22c55e' : m.k === 'zone' ? '#63636e' : '#22d3ee'; mx.fillRect(ox + (m.x - b.x0) * s, oy + (m.y - b.y0) * s, Math.max(2, m.w * s - 1), Math.max(2, m.h * s - 1)); }
   if (!stack) { const c = cam(), vw = W / c.z, vh = H / c.z; mx.strokeStyle = '#fafafa'; mx.lineWidth = 2; mx.strokeRect(ox + (c.cx - vw / 2 - b.x0) * s, oy + (c.cy - vh / 2 - b.y0) * s, vw * s, vh * s); }
 }
@@ -856,9 +896,9 @@ function hud(force) {
   const ft = $('#ftitle'); ft.hidden = opt.title !== 'A'; ft.style.setProperty('--c', d.color);
   put(ft, `<i></i>${opt.name === 'B' ? '' : `<em>${idx(cur) + 1}</em>`}<b>${opt.name === 'A' ? 'Floor' : esc(d.name)}</b><small>${th} ticket${th === 1 ? '' : 's'}${here.length ? ` · <u>${here.length} need${here.length === 1 ? 's' : ''} you</u>` : ''}</small>`);
   const tf = $('#tbfloor'); tf.hidden = opt.title !== 'B'; tf.style.setProperty('--c', d.color); put(tf, `› <i></i>${esc(label(cur))}`);
-  screen.classList.toggle('edge', opt.mark === 'C' || opt.mark === 'D'); screen.style.setProperty('--fc', d.color);
+  screen.classList.add('edge'); screen.style.setProperty('--fc', d.color);
   const sb = $('#stackbar'); sb.hidden = !stack;
-  put(sb, '<b>Stack of plans</b><span>click a floor to enter it · <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd></span>' + (opt.stack === 'A' ? `<span class="sg">Spacing <button data-act="spread" data-arg="-1" title="Tighter">−</button><span class="bar" style="--v:${Math.round(((spread - 0.4) / 1.6) * 100)}%"></span><button data-act="spread" data-arg="1" title="Wider">+</button><button data-act="spread" data-arg="0" title="Just enough for nothing to overlap">Auto</button></span><span>${spread < 0.95 ? 'tight: floors overlap, point at one to bring it forward' : spread > 1.05 ? 'wide' : 'auto: nothing overlaps'}</span>` : '<span>flat mosaic: nothing can overlap</span>'));
+  put(sb, `<b>Stack of plans</b><span class="sg seg"><button data-act="stackmode" data-arg="A" aria-pressed="${opt.stack === 'A'}" title="Floors piled, seen from three quarters">Pile</button><button data-act="stackmode" data-arg="B" aria-pressed="${opt.stack === 'B'}" title="Floors side by side, flat">Mosaic</button></span><span>click a floor to enter it · <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd></span>` + (opt.stack === 'A' ? `<span class="sg">Spacing <button data-act="spread" data-arg="-1" title="Tighter">−</button><span class="bar" style="--v:${Math.round(((spread - 0.4) / 1.6) * 100)}%"></span><button data-act="spread" data-arg="1" title="Wider">+</button><button data-act="spread" data-arg="0" title="Just enough for nothing to overlap">Auto</button></span><span>${spread < 0.95 ? 'tight: floors overlap, point at one to bring it forward' : spread > 1.05 ? 'wide' : 'auto: nothing overlaps'}</span>` : '<span>flat mosaic: nothing can overlap</span>'));
   // selection
   let mid = '', cmds = Array(15).fill(null), head = 'FACTORY';
   const C = (i, l, act, cls = '', key = '', arg = '') => { cmds[i] = { l, act, cls, key, arg }; };
@@ -878,7 +918,7 @@ function hud(force) {
     else { const ts = occ(m.id); mid = `<h5>${esc(m.name || m.k)}</h5><p>${chip(m.floor)} ${m.k === 'st' ? EXEC[m.exec].w.toLowerCase() + (m.sub ? ' · ' + esc(m.sub) : '') : m.k}</p><p class="${m.unset ? 'warn' : 'dim'}">${m.unset ? 'Not set up (no persona): it takes tickets in and starts nothing' : ts.length + ' ticket' + (ts.length === 1 ? '' : 's') + ' in it'}</p>`; }
     C(5, 'Edit', '', 'asis'); C(8, 'Fit', 'fit', '', 'F'); C(13, 'Next', 'next', '', 'N'); C(14, 'Back', 'clear', '', 'Esc');
   } else if (menu === 'floor') {
-    head = 'FLOOR'; mid = `<h5>Floor · ${chip(cur)}</h5><p>${idx(cur) + 1} of ${defs.length} · ${th} tickets · ${here.length} need${here.length === 1 ? 's' : ''} you here</p><p class="dim">Name, colour, order: Edit.</p>`;
+    head = 'FLOOR'; mid = `<h5>Floor · ${chip(cur)}</h5><p>${idx(cur) + 1} of ${defs.length} · ${floorOf(cur).x1 - floorOf(cur).x0} × ${floorOf(cur).y1 - floorOf(cur).y0} tiles · ${th} tickets · ${here.length} need${here.length === 1 ? 's' : ''} you here</p><p class="dim">Name, colour, order: Edit.</p>`;
     C(0, 'Floors', 'stack', 'new', 'O'); C(1, 'Go up', 'up', 'new', 'PgUp'); C(2, 'Go down', 'down', 'new', 'PgDn'); C(3, 'New floor', 'new', 'new'); C(4, 'Edit', 'settings', 'new'); C(8, 'Fit', 'fit', '', 'F'); C(13, 'Next', 'next', '', 'N'); C(14, 'Back', 'back', '', 'Esc');
   } else {
     mid = stack ? `<h5>The stack of plans</h5><p>${defs.length} floors · ${tickets.length} tickets · ${list.length} need you</p><p class="dim">Click a floor to enter it. Links between floors are drawn in the colour of where they lead.</p>`
@@ -942,10 +982,11 @@ function act(a, arg) {
   const t = sel && sel.type === 'ticket' ? tickets.find((q) => q.id === sel.id) : null;
   if (a === 'stack') { stack = !stack; sel = null; hoverFloor = null; if (menu !== 'floor') menu = 'root'; }
   else if (a === 'floormenu') { sel = null; menu = 'floor'; }
+  else if (a === 'stackmode') { opt.stack = arg === 'B' ? 'B' : 'A'; spread = 1; hoverFloor = null; }
   else if (a === 'spread') spread = +arg ? Math.round(Math.max(0.4, Math.min(2, spread + +arg * 0.2)) * 10) / 10 : 1;
   else if (a === 'up') step(-1); else if (a === 'down') step(1);
   else if (a === 'fit') { if (anchored()) shared = null; else delete cams[cur]; stack = false; }
-  else if (a === 'zoom') { const c = cam(); c.z = Math.max(8, Math.min(44, c.z * (+arg > 0 ? 1.25 : 0.8))); }
+  else if (a === 'zoom') { const c = cam(); c.z = Math.min(44, c.z * (+arg > 0 ? 1.25 : 0.8)); constrain(c); }
   else if (a === 'next') nextNeed(1);
   else if (a === 'clear' || a === 'back') { if (menu !== 'root') menu = 'root'; else sel = null; }
   else if (a === 'settings') openSettings(cur);
@@ -982,7 +1023,7 @@ cv.addEventListener('pointerdown', (e) => { drag = { ...local(e), moved: false, 
 cv.addEventListener('pointermove', (e) => {
   const p = local(e);
   if (stack) { const h = plateAt(p); if (h !== hoverFloor) hoverFloor = h; cv.style.cursor = h ? 'pointer' : 'default'; return; }
-  if (drag) { const dx = p.x - drag.x, dy = p.y - drag.y; if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true; if (drag.moved) { const c = cam(); c.cx = drag.cx - dx / c.z; c.cy = drag.cy - dy / c.z; cv.style.cursor = 'grabbing'; } return; }
+  if (drag) { const dx = p.x - drag.x, dy = p.y - drag.y; if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true; if (drag.moved) { const c = cam(); c.cx = drag.cx - dx / c.z; c.cy = drag.cy - dy / c.z; constrain(c); cv.style.cursor = 'grabbing'; } return; }
   cv.style.cursor = hit(p) ? 'pointer' : 'default';
 });
 function hit(p) {
@@ -1005,26 +1046,26 @@ document.addEventListener('keydown', (e) => {
 
 // ---------- the switches ----------
 let lastQ = null, settledOpen = false;
-const qCard = (q, n) => { const c = q.opts.find((o) => o[0] === opt[q.key]); return `<div class="q"><h3><i>${n}</i>${q.title}</h3><div class="opts">${q.opts.map((o) => `<button data-q="${q.key}" data-o="${o[0]}" aria-pressed="${opt[q.key] === o[0]}"><b>${o[0]}</b><span>${o[1]}</span>${RECO[q.key] === o[0] ? '<span class="reco">ma reco</span>' : ''}</button>`).join('')}</div><p class="note">${c[2]}</p></div>`; };
+const lab = (q) => q.opts.find((o) => o[0] === opt[q.key]);
+const qCard = (q, n) => `<div class="q"><h3><i>${n}</i>${q.title}</h3><div class="opts">${q.opts.map((o) => `<button data-q="${q.key}" data-o="${o[0]}" aria-pressed="${opt[q.key] === o[0]}">${q.setting ? '' : `<b>${o[0]}</b>`}<span>${o[1]}</span>${RECO[q.key] === o[0] ? '<span class="reco">ma reco</span>' : ''}</button>`).join('')}</div><p class="note">${lab(q)[2]}</p></div>`;
 function renderKnobs(key) {
-  if (key) lastQ = key; const lq = QS.find((q) => q.key === lastQ), ln = lq ? `<b>${lq.title} · ${opt[lq.key]}.</b> ` + lq.opts.find((o) => o[0] === opt[lq.key])[2] : 'Chaque bouton change l\'écran tout de suite. Ce que l\'option choisie implique s\'affiche ici.';
-  const now = QS.filter((q) => q.round === 2), done = QS.filter((q) => q.round !== 2);
-  $('#knobs').innerHTML = `<div class="knobs-head"><h3>À trancher ce tour-ci</h3><button id="reset">Revenir à mes recos</button></div><p class="lastnote">${ln}</p>` + now.map((q, i) => qCard(q, i + 8)).join('')
-    + `<details class="settled"${settledOpen ? ' open' : ''}><summary>Tranché au tour 1 · <b>${done.map((q) => opt[q.key]).join(' ')}</b> <span>· rouvrir pour comparer</span></summary><div class="settled-body">${done.map((q, i) => qCard(q, i + 1)).join('')}</div></details>`;
-  $('#picks').innerHTML = now.map((q) => `${q.short} <b>${opt[q.key]}</b>`).join(' · ') + ' · tour 1 : ' + done.map((q) => `<b>${opt[q.key]}</b>`).join(' ');
+  if (key) lastQ = key; const lq = QS.find((q) => q.key === lastQ), ln = lq ? `<b>${lq.title} · ${lq.setting ? lab(lq)[1] : opt[lq.key]}.</b> ` + lab(lq)[2] : 'Chaque bouton change l\'écran tout de suite. Ce que l\'option choisie implique s\'affiche ici.';
+  const now = QS.filter((q) => q.round === 3), done = QS.filter((q) => q.round !== 3), was = `Stack : les deux · Titre <b>${opt.title}</b> · tour 1 : ` + done.slice(1).map((q) => `<b>${opt[q.key]}</b>`).join(' ');
+  $('#knobs').innerHTML = `<div class="knobs-head"><h3>À trancher ce tour-ci</h3><button id="reset">Revenir à mes recos</button></div><p class="lastnote">${ln}</p>` + now.map((q) => qCard(q, q.setting ? '⚙' : 10)).join('')
+    + `<details class="settled"${settledOpen ? ' open' : ''}><summary>Déjà tranché · ${was} <span>· rouvrir pour comparer</span></summary><div class="settled-body">${done.map((q, i) => qCard(q, i ? i : 9)).join('')}</div></details>`;
+  $('#picks').innerHTML = now.map((q) => `${q.short} <b>${q.setting ? lab(q)[1] : opt[q.key]}</b>`).join(' · ') + ' · ' + was;
 }
 $('#knobs').addEventListener('toggle', (e) => { if (e.target.classList && e.target.classList.contains('settled')) settledOpen = e.target.open; }, true);
 function setOpt(key, val) {
   if (opt[key] === val) return; opt[key] = val;
   if (key === 'anchor') { build(); prewarm(); sel = null; refit(); toast(val === 'B' ? 'Floors rebuilt around two shafts' : 'Floors rebuilt, each on its own'); }
   if (key === 'transit') { CAB = {}; for (const t of [...tickets]) if (t.phase === 'lift') gone(t); if (val === 'C' || val === 'D') { const s = defOf('support') ? 'support' : cur; if (val === 'C' && cur !== s) toast('Stairs: Support TMA → Dev is broken', 'Go', () => goFloor(s)); } }
-  if (key === 'dim') refit();
-  if (key === 'stack') { stack = true; sel = null; spread = 1; }
+  if (key === 'dim' || key === 'decor') refit();
   if (key === 'nav' && val === 'C') toast('No switcher on screen: press O, or the Floors button on the minimap');
   renderKnobs(key); hud(true);
 }
 $('#knobs').addEventListener('click', (e) => { if (e.target.closest('#reset')) { for (const k in RECO) setOpt(k, RECO[k]); return; } const b = e.target.closest('[data-q]'); if (b) setOpt(b.dataset.q, b.dataset.o); });
-$('#copy').addEventListener('click', async () => { const text = 'Factory multi-floor, mes choix : ' + QS.map((q) => `${q.short} ${opt[q.key]} (${q.opts.find((o) => o[0] === opt[q.key])[1]})`).join(' ; '); const b = $('#copy'); try { await navigator.clipboard.writeText(text); b.textContent = 'Copié'; } catch { const o = $('#picks'); const r = document.createRange(); r.selectNodeContents(o); const s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = 'Sélectionné : Ctrl+C'; } setTimeout(() => (b.textContent = 'Copier mes choix'), 1800); });
+$('#copy').addEventListener('click', async () => { const text = 'Factory multi-floor, mes choix : ' + QS.map((q) => (q.setting ? `${q.short} : ${lab(q)[1]}` : `${q.short} ${opt[q.key]} (${lab(q)[1]})`)).join(' ; ') + ' ; Stack : les deux modes, avec une bascule'; const b = $('#copy'); try { await navigator.clipboard.writeText(text); b.textContent = 'Copié'; } catch { const o = $('#picks'); const r = document.createRange(); r.selectNodeContents(o); const s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = 'Sélectionné : Ctrl+C'; } setTimeout(() => (b.textContent = 'Copier mes choix'), 1800); });
 
 function prewarm() { warm = true; for (let i = 0; i < 900; i++) tick(0.1); warm = false; }
 build(); prewarm(); renderKnobs(); resize(); hud(true);
