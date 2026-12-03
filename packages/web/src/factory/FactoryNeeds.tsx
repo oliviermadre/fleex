@@ -20,8 +20,18 @@ const BAR: Record<Need['kind'], string> = {
  * the ticket and shows its thread beside its machine; a second one opens it. In a factory of several floors the list
  * is the whole factory's: each card says which floor its ticket is on, and a click on one of another floor goes there.
  */
-/** A station that cannot run yet, and what it lacks ("no persona"). */
-export interface Unset { id: string; name: string; gap: string }
+/** A station that cannot run yet, and what it lacks ("no persona"); in a factory of several floors, the floor it stands on. */
+export interface Unset { id: string; name: string; gap: string; floor?: Need['floor'] }
+
+/** The floor a card's ticket or station is on: its number from the ground and its name, in its colour. */
+function FloorChip({ floor }: { floor: NonNullable<Need['floor']> }) {
+  return (
+    <span className="max-w-[92px] flex-none truncate rounded border px-1 font-mono text-[9.5px] font-bold leading-[13px]" title={`Floor ${floor.n} · ${floor.name}`}
+      style={{ color: floor.color, borderColor: `color-mix(in srgb, ${floor.color} 55%, transparent)`, background: `color-mix(in srgb, ${floor.color} 12%, transparent)` }}>
+      {floor.n} {floor.name}
+    </span>
+  );
+}
 
 /*
  * The cards are nearly opaque, and blur nothing of what is behind them. They lie over the floor, which is painted
@@ -31,9 +41,9 @@ export interface Unset { id: string; name: string; gap: string }
  */
 export function FactoryNeeds({ needs, unset = [], selected, shownFloor, onPick, onOpen, onPickMachine }: {
   needs: Need[]; unset?: Unset[]; selected: string | null; onPick: (ticketId: string) => void; onOpen: (ticketId: string) => void;
-  /** The floor the page shows, in a factory of several: a need of another floor is named with its floor, and a click goes there. */
+  /** The floor the page shows, in a factory of several: every card names its floor, and a click on one of another floor goes there. */
   shownFloor?: string | null;
-  /** A station that is not set up: select it, and open it on a second click. */
+  /** A station that is not set up: select it, and open it on a second click. One of another floor: go there. */
   onPickMachine?: (machineId: string) => void;
 }) {
   const longest = Math.max(3_600_000, ...needs.map((n) => n.waitMs));
@@ -58,10 +68,9 @@ export function FactoryNeeds({ needs, unset = [], selected, shownFloor, onPick, 
                 <ComplexityBadge complexity={complexityOf(info)} />
               </span>
               <span className="flex min-w-0 items-center gap-1 whitespace-nowrap text-[11px] text-[var(--theme-text-secondary)]">
-                {/* in a factory of several floors: the floor it is on, named when it is not the one shown */}
-                {n.floor && <span className="flex-none rounded px-1 font-mono text-[9.5px] font-bold leading-[14px] text-[var(--theme-bg-base)]" style={{ background: n.floor.color }} title={`Floor ${n.floor.n} · ${n.floor.name}`}>{n.floor.n}</span>}
-                {n.floor && n.floor.id !== shownFloor && <span className="max-w-[72px] flex-none truncate text-[var(--theme-text-primary)]">{n.floor.name} ›</span>}
-                <span className="truncate">{n.where}</span><span className={INK[n.kind]}>· {NEED_LABEL[n.kind]}</span>
+                {/* in a factory of several floors: the floor it is on */}
+                {n.floor && <FloorChip floor={n.floor} />}
+                <span className="min-w-0 truncate">{n.where}</span><span className={INK[n.kind]}>· {NEED_LABEL[n.kind]}</span>
                 <span className="ml-auto font-mono text-[10.5px] text-[var(--theme-text-muted)]">{span(n.waitMs)}</span>
               </span>
               <span className={cn('absolute bottom-0 left-0 h-[2.5px]', BAR[n.kind])} style={{ width: `${Math.max(6, Math.round((n.waitMs / longest) * 100))}%` }} />
@@ -74,7 +83,10 @@ export function FactoryNeeds({ needs, unset = [], selected, shownFloor, onPick, 
               'border-[var(--theme-warning)] bg-[color-mix(in_srgb,var(--theme-bg-base)_94%,transparent)]', selected === u.id && 'border-solid')}>
             <span className="row-span-2 flex h-[26px] w-[26px] items-center justify-center rounded-full bg-[var(--theme-warning)] text-sm font-bold text-[var(--theme-bg-base)]" aria-hidden>!</span>
             <b className="min-w-0 truncate text-xs font-semibold text-[var(--theme-text-primary)]">{u.name}</b>
-            <span className="min-w-0 truncate text-[11px] text-[var(--theme-text-secondary)]"><span className="text-[var(--theme-warning)]">not set up</span> · {u.gap}</span>
+            <span className="flex min-w-0 items-center gap-1 whitespace-nowrap text-[11px] text-[var(--theme-text-secondary)]">
+              {u.floor && <FloorChip floor={u.floor} />}
+              <span className="flex-none text-[var(--theme-warning)]">not set up</span><span className="min-w-0 truncate">· {u.gap}</span>
+            </span>
           </button>
         ))}
       </div>

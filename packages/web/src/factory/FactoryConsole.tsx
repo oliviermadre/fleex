@@ -122,13 +122,14 @@ const EDGE = 'color-mix(in srgb, var(--theme-text-primary) 26%, var(--theme-bord
 
 /**
  * A side block of the console: taller than the middle, its inner top corner cut. The line along its edge follows
- * the cut: it is the block itself, in the border's colour, under a copy of it one pixel smaller.
+ * the cut: it is the block itself, in the border's colour, under a copy of it one pixel smaller. In a factory of
+ * several floors the line is the colour of the floor shown, and twice as thick: the console says where one is.
  */
-function Side({ side, children }: { side: 'left' | 'right'; children: React.ReactNode }) {
+function Side({ side, edge, children }: { side: 'left' | 'right'; edge?: string | null; children: React.ReactNode }) {
   const c = HUD.cut, clip = side === 'left' ? `polygon(0 0, calc(100% - ${c}px) 0, 100% ${c}px, 100% 100%, 0 100%)` : `polygon(${c}px 0, 100% 0, 100% 100%, 0 100%, 0 ${c}px)`;
   return (
-    <div className="absolute bottom-0" style={{ [side]: 0, width: HUD[side], height: HUD.mid + HUD.step, clipPath: clip, background: EDGE }}>
-      <div className="absolute bg-[var(--theme-bg-surface)] p-2" style={{ top: 1, bottom: 0, left: side === 'right' ? 1 : 0, right: side === 'left' ? 1 : 0, clipPath: clip, backgroundImage: SHEEN }}>{children}</div>
+    <div className="absolute bottom-0" style={{ [side]: 0, width: HUD[side], height: HUD.mid + HUD.step, clipPath: clip, background: edge ?? EDGE }}>
+      <div className="absolute bg-[var(--theme-bg-surface)] p-2" style={{ top: edge ? 2 : 1, bottom: 0, left: side === 'right' ? (edge ? 2 : 1) : 0, right: side === 'left' ? (edge ? 2 : 1) : 0, clipPath: clip, backgroundImage: SHEEN }}>{children}</div>
     </div>
   );
 }
@@ -155,7 +156,7 @@ function Tile({ c, slotKey, onRun }: { c: Command; slotKey: string; onRun: (c: C
   );
 }
 
-export function FactoryConsole({ view, snapshot, layout, selection, onSelect, menu, trail, onRun, title, hint, groups, onGroup, miniRef, lens, onLens, onFit, show, onShow, hidden = false, tab, strip, rail, far, building = false }: {
+export function FactoryConsole({ view, snapshot, layout, selection, onSelect, menu, trail, onRun, title, hint, groups, onGroup, miniRef, lens, onLens, onFit, show, onShow, hidden = false, tab, strip, rail, floor, far, building = false }: {
   view: FactoryView | null; snapshot: FactorySnapshot | null; layout: FactoryLayout | null; selection: Selection; onSelect: (s: Selection) => void;
   /** The menu shown in the command card, the menus that lead to it, and what running one of its commands does. */
   menu: Menu; trail: string[]; onRun: (c: Command) => void;
@@ -169,6 +170,8 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
   tab?: React.ReactNode; strip?: React.ReactNode;
   /** The floors of the factory, piled beside the minimap (`FactoryFloorRail`); nothing for a factory of one floor. */
   rail?: React.ReactNode;
+  /** The floor shown, in a factory of several: the console's edge and the minimap's frame take its colour, the minimap its name. */
+  floor?: { n: number; name: string; color: string } | null;
   /** What the other floors have to do with this one's teleporters: a departure that leads to one of them says so. */
   far?: FarPorts | null;
   /** Build mode: with nothing selected, the portrait is the work site and not the factory. */
@@ -219,14 +222,13 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
    */
   return (
     <div className="relative flex-shrink-0" style={{ height: HUD.mid }} aria-label="Factory console">
-      <Side side="left">
+      <Side side="left" edge={floor?.color}>
         {/* one instrument: a screen, the four toggles as tabs on its top edge, the layers as a column on its right edge, the zoom in its corner */}
         <div className="flex h-full gap-1.5">
         {rail}
         <div className="flex h-full min-w-0 flex-1 flex-col">
           <div className="flex h-[22px] flex-none items-center gap-2" style={{ paddingRight: HUD.cut - 6 }}>
             <span className="h-1.5 w-1.5 flex-none rounded-full bg-[var(--theme-success)]" aria-hidden="true" /><Clock />
-            <span className="ml-auto text-[10px] text-[var(--theme-text-faint)]">local time</span>
           </div>
           <div className="mt-1.5 flex h-[26px] flex-none items-end gap-[3px]">
             <div className="flex items-end gap-[3px]" role="group" aria-label="Show on the floor">
@@ -244,15 +246,18 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
             <span className="ml-auto w-9 self-center text-center font-mono text-[8.5px] font-bold tracking-[0.18em] text-[var(--theme-text-faint)]">LAYER</span>
           </div>
           <div className="flex min-h-0 flex-1">
-            <div className="relative min-w-0 flex-1 overflow-hidden rounded-md rounded-tl-none border" style={{ borderColor: SCREEN_EDGE, background: 'var(--theme-bg-base)', boxShadow: 'inset 0 2px 6px rgba(0,0,0,0.35)' }}>
+            <div className="relative min-w-0 flex-1 overflow-hidden rounded-md rounded-tl-none border" style={{ borderColor: floor?.color ?? SCREEN_EDGE, background: 'var(--theme-bg-base)', boxShadow: 'inset 0 2px 6px rgba(0,0,0,0.35)' }}>
               <canvas ref={miniRef} className="absolute inset-0 h-full w-full cursor-crosshair touch-none" aria-label="Minimap: click to go there"
                 onPointerDown={(e) => { down.current = true; e.currentTarget.setPointerCapture(e.pointerId); go(e); }} onPointerMove={(e) => { if (down.current) go(e); }} onPointerUp={() => { down.current = false; }} />
-              {/* the layer in use, written on the screen */}
-              {lens !== 'none' && (
-                <span className="pointer-events-none absolute left-1.5 top-1.5 rounded border border-[var(--theme-border)] bg-[var(--theme-bg-surface)] px-1.5 py-px font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--theme-text-primary)]">
-                  {LENS_LABEL[lens]}{lens !== 'load' && <span className="ml-1 font-medium normal-case text-[var(--theme-text-faint)]">· {period}</span>}
-                </span>
-              )}
+              {/* written on the screen: the floor it shows, in a factory of several, and the layer in use */}
+              <div className="pointer-events-none absolute inset-x-1.5 top-1 flex flex-col items-start gap-0.5">
+                {floor && <span className="max-w-full truncate font-mono text-[9.5px] font-bold uppercase leading-[13px] tracking-wide [text-shadow:0_1px_2px_var(--theme-bg-base)]" style={{ color: floor.color }} aria-label={`Floor ${floor.n}, ${floor.name}`}>{floor.n} · {floor.name}</span>}
+                {lens !== 'none' && (
+                  <span className="rounded border border-[var(--theme-border)] bg-[var(--theme-bg-surface)] px-1.5 py-px font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--theme-text-primary)]">
+                    {LENS_LABEL[lens]}{lens !== 'load' && <span className="ml-1 font-medium normal-case text-[var(--theme-text-faint)]">· {period}</span>}
+                  </span>
+                )}
+              </div>
               <div className="absolute bottom-1.5 right-1.5 flex overflow-hidden rounded-md border border-[var(--theme-border)] bg-[var(--theme-bg-surface)]" role="group" aria-label="Zoom">
                 {([['Zoom out', 'zoomout', () => zoom(1 / 1.4)], ['Fit the floor (F)', 'fit', onFit], ['Zoom in', 'zoomin', () => zoom(1.4)]] as const).map(([label, k, run], n) => (
                   <Tooltip key={k} placement="top" label={label}>
@@ -288,7 +293,7 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
       {strip && <div className="absolute right-0 z-10" style={{ bottom: HUD.mid + HUD.step }}>{strip}</div>}
 
       {/* the middle: what is selected, and its portrait against the command card */}
-      <div className="@container absolute inset-y-0 flex gap-2 border-t bg-[var(--theme-bg-surface)] p-2" style={{ left: HUD.left, right: HUD.right, borderColor: EDGE, backgroundImage: SHEEN }}>
+      <div className={cn('@container absolute inset-y-0 flex gap-2 bg-[var(--theme-bg-surface)] p-2', floor ? 'border-t-2' : 'border-t')} style={{ left: HUD.left, right: HUD.right, borderColor: floor?.color ?? EDGE, backgroundImage: SHEEN }}>
         <div className={cn(box, 'flex min-w-0 flex-1 p-2')}>
           <div className="flex min-w-0 flex-1 flex-col gap-1 overflow-hidden">
             {ticket ? (
@@ -360,7 +365,7 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
         <FactoryAvatar of={avatar} className="hidden w-[132px] flex-none @[430px]:block" />
       </div>
 
-      <Side side="right">
+      <Side side="right" edge={floor?.color}>
         {/* command card: five by three, one menu at a time; a command's key is its place on the keyboard */}
         <div className="flex h-full flex-col gap-1">
           {/* the head of the card takes the room over the grid, under the cut corner: where one is, in the middle and large; the keyboard read, aside */}

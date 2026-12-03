@@ -417,8 +417,9 @@ and runs in flight at once, in a popup of their own (`FactoryLimits.tsx`; the sa
 console shows where the floor stands against each ("running 1/3", "runs this hour 4/20").
 
 The console is not a straight bar (`hudShape.ts`): the block of the minimap and the block of the command card stand
-taller than its middle, their inner top corners cut, and the floor shows in the notch between them. The page gives
-the console the height of its middle; the two side blocks rise over the foot of the floor's view.
+taller than its middle, their inner top corners cut, and the floor shows in the notch between them. The two blocks
+are as wide as each other, so the middle sits in the middle. The page gives the console the height of its middle;
+the two side blocks rise over the foot of the floor's view.
 
 The console stands over the floor instead of lying flat on it: it casts a shadow on the floor along its whole
 contour (`FactoryHudShadow.tsx`: one still shape under the console, blurred once, deep on a dark theme and light on
@@ -728,8 +729,14 @@ are of one floor.
 
 **On the page** (`packages/web/src/factory/`). With one floor nothing changes. With several:
 
-- a **rail** in the minimap's block (`FactoryFloorRail.tsx`): the floors top-down, each with its number in its colour
-  and a dot when something on it waits for someone; a click goes there, a double click edits, `+` adds one;
+- a **rail** in the minimap's block (`FactoryFloorRail.tsx`): the floors top-down, each with its colour, its number,
+  its name and a count: how many of its tickets wait for someone, in a badge (red when a run failed there), or else
+  how many it carries. A click goes there, a double click edits. A floor **dragged** up or down the rail is moved
+  among the others (`dropPlace` in `floors.ts`; a line shows where it would land, Escape puts it back). Under the
+  pile, `+ floor` and `stack`. With more floors than the block is tall, the rows get thinner (nine fit at full
+  height, eleven at their thinnest), then the rail scrolls, and keeps the floor shown in view;
+- the **edge of the console** and the **frame of the minimap** take the colour of the floor shown, and the minimap
+  is headed with its number and its name;
 - a **plate** at the top, in the middle (`FactoryFloorPlate.tsx`): the number, the name and one line of what stands
   on the floor shown. The name is not written on the floor itself;
 - the floor's colour on the **walls of the decor** (`flatWalls`), not on the floor: areas keep their colours;
@@ -737,7 +744,8 @@ are of one floor.
   Page Up and Page Down change floor, `O` opens the stack;
 - the **stack** (`FactoryStack.tsx`, `stackView.ts`): every floor at once, as a pile or as a mosaic (a toggle), with
   the spacing of the pile adjustable; a click goes to a floor;
-- **Needs you** lists the whole factory, each line with its floor; picking one of another floor goes there;
+- **Needs you** lists the whole factory, tickets and stations that are not set up alike, each card with a chip in
+  its floor's colour (number and name); picking one of another floor goes there;
 - a ticket that leaves for another floor is not followed: a toast offers **Follow**;
 - the camera and the saved selections are kept per floor; the floor shown is remembered (`fleex.factory.floor`).
 

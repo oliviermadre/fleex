@@ -4,8 +4,8 @@
  * contour (the build tape) reads it from here.
  */
 export const HUD = {
-  /** How wide the block of the minimap and the block of the command card are. */
-  left: 358, right: 392,
+  /** How wide the block of the minimap and the block of the command card are: the same, so the middle sits in the middle. */
+  left: 392, right: 392,
   /** How tall the middle is, and how much taller the two side blocks stand. */
   mid: 190, step: 72,
   /** How much is cut off the inner top corner of each side block. */

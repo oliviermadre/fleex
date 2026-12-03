@@ -13,6 +13,8 @@ export interface FloorView extends FactoryFloorSummary {
   n: number;
   /** The floor the page shows. */
   shown: boolean;
+  /** One of the tickets that wait for someone there waits on a run that failed. */
+  bad: boolean;
   /** The floor as last known: the one shown as it is drawn, another as last read or patched; null before it was read. */
   state: FactorySnapshot | null;
 }
@@ -26,13 +28,13 @@ export interface FloorTag { id: string; name: string; color: string; n: number }
 export function floorViews(floors: readonly FactoryFloorSummary[], states: Readonly<Record<string, FactorySnapshot>>, shown: FactorySnapshot | null, layout?: FactoryLayout | null): FloorView[] {
   return [...floors].sort((a, b) => a.position - b.position).map((f, i) => {
     const here = shown?.floor.id === f.id, state = here ? shown : states[f.id] ?? null;
-    if (!state) return { ...f, n: i + 1, shown: here, state: null };
-    const machines = here && layout ? layout.machines : state.floor.layout.machines;
+    if (!state) return { ...f, n: i + 1, shown: here, bad: false, state: null };
+    const machines = here && layout ? layout.machines : state.floor.layout.machines, needs = needsOf(state.tickets, machines, state.serverTime);
     return {
       ...f, n: i + 1, shown: here, state, name: state.floor.name || f.name, machines: machines.length,
       tickets: state.tickets.filter((t) => !t.item).length, items: state.tickets.filter((t) => t.item).length,
       running: state.tickets.filter((t) => t.phase === 'running').length,
-      needs: needsOf(state.tickets, machines, state.serverTime).length,
+      needs: needs.length, bad: needs.some((n) => n.kind === 'failed'),
     };
   });
 }
@@ -50,6 +52,17 @@ export function needsEverywhere(views: readonly FloorView[], machines?: readonly
     for (const n of needsOf(f.state.tickets, f.shown && machines ? machines : f.state.floor.layout.machines, f.state.serverTime)) out.push({ ...n, floor: tag });
   }
   return out.sort((a, b) => b.waitMs - a.waitMs || a.ticket.ticketId.localeCompare(b.ticket.ticketId));
+}
+
+/**
+ * Where a floor dragged in the rail ends up. The rail lists the floors from the top one down: `from` is the row
+ * taken, `slot` the gap it is dropped in (0 above the first row, `count` under the last). Gives the floor's new
+ * place counted from the ground, 1 first (what the server takes), or null when the drop leaves it where it was.
+ */
+export function dropPlace(count: number, from: number, slot: number): number | null {
+  if (from < 0 || from >= count) return null;
+  const row = Math.max(0, Math.min(count - 1, slot > from ? slot - 1 : slot));
+  return row === from ? null : count - row;
 }
 
 /** The floor above or under the one shown; null at the top and at the ground: the keys stop there, they do not wrap. */

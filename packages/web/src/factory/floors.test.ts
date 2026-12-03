@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { farPorts, floorHolding, floorLine, floorViews, needsEverywhere, newFloorName, sameFar, stepFloor } from './floors';
+import { dropPlace, farPorts, floorHolding, floorLine, floorViews, needsEverywhere, newFloorName, sameFar, stepFloor } from './floors';
 import { arrivalOf, destinationName, leadsAway, portColor, portDrop, portLine, portState, relink } from './teleport';
 import type { FactoryFloorSummary, FactoryLayout, FactorySnapshot, FactoryTicket, MachineSpec, TeleporterSpec } from './types';
 
@@ -26,6 +26,8 @@ describe('the floors as the page lists them', () => {
     expect(v.map((f) => [f.n, f.name, f.shown])).toEqual([[1, 'Product', true], [2, 'Dev', false], [3, 'QA', false]]);
     /* Dev: one ticket and one item, whatever the server last counted; one of them failed */
     expect(v.map((f) => [f.tickets, f.items, f.running, f.needs])).toEqual([[2, 0, 0, 1], [1, 1, 0, 1], [1, 0, 1, 0]]);
+    /* the rail's badge turns red where a run failed, and only there */
+    expect(v.map((f) => f.bad)).toEqual([false, true, false]);
     expect(floorLine(v[1]!)).toBe('1 ticket · 1 item · 1 needs you');
     expect(floorLine(v[2]!)).toBe('1 ticket · 1 running');
     expect(newFloorName(v)).toBe('Floor 4');
@@ -47,6 +49,27 @@ describe('the floors as the page lists them', () => {
     const top = floorViews(list, { default: product, 'f-dev': dev }, qa, null);
     expect([stepFloor(top, 1), stepFloor(top, -1)?.name]).toEqual([null, 'Dev']);
     expect(stepFloor([], 1)).toBeNull();
+  });
+});
+
+describe('a floor dragged in the rail, listed from the top floor down', () => {
+  /* four floors: rows 0..3 are floors 4, 3, 2, 1; gaps 0..4, the last one under the ground floor */
+  it('lands where it is dropped, its place counted from the ground', () => {
+    /* the top floor (row 0) dropped under the ground floor becomes the ground floor */
+    expect(dropPlace(4, 0, 4)).toBe(1);
+    /* the ground floor (row 3) dropped above every other becomes the top one */
+    expect(dropPlace(4, 3, 0)).toBe(4);
+    /* floor 3 (row 1) dropped between floors 2 and 1 becomes floor 2; floor 2 (row 2) between 4 and 3 becomes floor 3 */
+    expect([dropPlace(4, 1, 3), dropPlace(4, 2, 1)]).toEqual([2, 3]);
+  });
+
+  it('stays where it was when dropped in one of the two gaps beside it', () => {
+    expect([dropPlace(4, 1, 1), dropPlace(4, 1, 2), dropPlace(4, 0, 0), dropPlace(4, 3, 4)]).toEqual([null, null, null, null]);
+  });
+
+  it('moves nothing for a row that is not there, and keeps a drop past the ends inside the pile', () => {
+    expect([dropPlace(4, -1, 2), dropPlace(4, 4, 0)]).toEqual([null, null]);
+    expect([dropPlace(4, 2, 9), dropPlace(4, 2, -3)]).toEqual([1, 4]);
   });
 });
 

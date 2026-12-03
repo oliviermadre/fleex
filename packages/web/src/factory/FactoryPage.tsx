@@ -39,12 +39,12 @@ import { FactoryTalk, talkLog, useTalkReplies, useTicketVoices, type TalkTicket 
 import { FloatingPortal, usePopover } from '../hooks/usePopover';
 import { FactoryTicketTip, type TicketTipHandle } from './FactoryTicketTip';
 import { FactoryLampTip, type LampTipHandle } from './FactoryLampTip';
-import { FactoryNeeds } from './FactoryNeeds';
+import { FactoryNeeds, type Unset } from './FactoryNeeds';
 import { FactoryFloorRail } from './FactoryFloorRail';
 import { FactoryFloorPlate } from './FactoryFloorPlate';
 import { FactoryFloorEdit } from './FactoryFloorEdit';
 import { FactoryStack } from './FactoryStack';
-import { farPorts, floorHolding, floorViews, needsEverywhere, sameFar, stepFloor } from './floors';
+import { farPorts, floorHolding, floorViews, needsEverywhere, sameFar, stepFloor, tagOf, type FloorTag } from './floors';
 import { leadsAway, type FarPorts } from './teleport';
 import { FactoryPeek } from './FactoryPeek';
 import { FloatingExecutionPanel } from '../components/tickets/ExecutionModal';
@@ -856,11 +856,28 @@ function Floor() {
   useTalkReplies(setOpenTicket);
   /* the stations that cannot run yet (no persona, skill or panel, or one this instance does not have; a script with nothing to run) */
   const personas = useAgentPersonaStore((s) => s.personas), skills = useSkillStore((s) => s.skills), panels = usePanelStore((s) => s.panels);
+  /* in a factory of several floors: those of every floor, each with the floor it stands on, the floor shown first */
   const unset = useMemo(() => {
     const known = { personas: personas.map((p) => p.name), skills: skills.map((k) => k.commandName), panels: panels.map((p) => p.name) };
-    return (layout?.machines ?? []).flatMap((m) => { const gap = setupGap(m, known); return gap ? [{ id: m.id, name: ('name' in m && m.name) || 'Station', gap }] : []; });
-  }, [layout, personas, skills, panels]);
-  live.current.unset = unset.length ? new Set(unset.map((u) => u.id)) : null;
+    const of = (machines: readonly MachineSpec[], floor?: FloorTag): Unset[] => machines.flatMap((m) => { const gap = setupGap(m, known); return gap ? [{ id: m.id, name: ('name' in m && m.name) || 'Station', gap, floor }] : []; });
+    if (!several) return of(layout?.machines ?? []);
+    return [...floorsNow].sort((a, b) => Number(b.shown) - Number(a.shown)).flatMap((f) => of(f.shown && layout ? layout.machines : f.state?.floor.layout.machines ?? [], tagOf(f)));
+  }, [layout, personas, skills, panels, several, floorsNow]);
+  const unsetHere = useMemo(() => { const here = unset.filter((u) => !u.floor || u.floor.id === floorId); return here.length ? new Set(here.map((u) => u.id)) : null; }, [unset, floorId]);
+  live.current.unset = unsetHere;
+  /* a station of another floor picked in the list: the page goes there, and selects it once that floor is the one shown */
+  const wantMachine = useRef<{ id: string; floor: string } | null>(null), shownId = snapshot?.floor.id ?? null;
+  const pickUnset = useCallback((id: string) => {
+    const u = unset.find((q) => q.id === id), s = useFactoryStore.getState();
+    if (u?.floor && u.floor.id !== s.floorId) { wantMachine.current = { id, floor: u.floor.id }; goToFloor(u.floor.id); return; }
+    if (live.current.selection && 'machine' in live.current.selection && live.current.selection.machine === id) setOpenMachine(id); else showMachine(id);
+  }, [unset, goToFloor, showMachine]);
+  useEffect(() => {
+    const w = wantMachine.current;
+    if (!w || w.floor !== floorId || !layout || shownId !== floorId) return;
+    wantMachine.current = null;
+    if (layout.machines.some((m) => m.id === w.id)) showMachine(w.id);
+  }, [floorId, shownId, layout, showMachine]);
   /* to the next ticket that waits for someone, or the one before, round and round */
   const stepWaiting = useCallback((dir: 1 | -1) => {
     const sel = live.current.selection, next = stepNeed(needs, sel && 'ticket' in sel ? sel.ticket : null, dir);
@@ -1184,7 +1201,7 @@ function Floor() {
           <FactoryTicketTip ref={tipRef} />
           <FactoryLampTip ref={lampTipRef} />
           {several && floorHere && !stackOpen && <FactoryFloorPlate floor={floorHere} count={floorsNow.length} low={halted || !!snapshot?.notice || !!snapshot?.github} onOpen={() => { if (live.current.selection) { keepPath.current = true; setSelection(null); } setTool('select'); setPath(['floors']); }} />}
-          {!building && needs.length + unset.length > 0 && <FactoryNeeds needs={needs} unset={unset} shownFloor={floorId} selected={selTicket?.ticketId ?? selMachine?.id ?? null} onPick={pickNeed} onOpen={setOpenTicket} onPickMachine={(id) => (selMachine?.id === id ? setOpenMachine(id) : showMachine(id))} />}
+          {!building && needs.length + unset.length > 0 && <FactoryNeeds needs={needs} unset={unset} shownFloor={floorId} selected={selTicket?.ticketId ?? selMachine?.id ?? null} onPick={pickNeed} onOpen={setOpenTicket} onPickMachine={pickUnset} />}
           {peekFor.current && selTicket?.item && <FactoryItemPeek key={peekFor.current} hudHidden={hudHidden} itemId={peekFor.current} onOpen={() => setOpenItem(peekFor.current)} onClose={() => setPeekOpen(false)} />}
           {peekFor.current && !selTicket?.item && <FactoryPeek key={peekFor.current} hudHidden={hudHidden} ticketId={peekFor.current} onOpen={() => setOpenTicket(peekFor.current)} onClose={() => setPeekOpen(false)} onPopOut={(executionId, title) => setRunLog({ executionId, title })} />}
           {runLog && <FloatingExecutionPanel key={runLog.executionId} executionId={runLog.executionId} title={runLog.title} onClose={() => setRunLog(null)} />}
@@ -1226,8 +1243,8 @@ function Floor() {
       <FactoryConsole view={view} snapshot={snapshot} layout={layout} selection={selection} onSelect={setSelection} menu={card.menu} trail={trail} onRun={runCommand} groups={groups} onGroup={onGroup} miniRef={miniRef} lens={lens} onLens={setLens} onFit={fit} show={show} onShow={flipShow} hidden={hudHidden} building={building}
         tab={snapshot && <FiltersTab finder={finder} found={found} total={snapshot.tickets.length} open={filtersOpen} onToggle={() => setFiltersOpen((o) => !o)} tabRef={filters.refs.setReference} tabProps={filters.getReferenceProps()} />}
         strip={<ConsoleStrip halted={halted} onHalt={(on) => void store.halt(on)} hidden={hudHidden} onHide={flipHud} />}
-        far={far}
-        rail={several ? <FactoryFloorRail floors={floorsNow} lit={leadsAway(selMachine) ? selMachine.toFloor : null} onGo={goToFloor} onEdit={setFloorEdit} onStack={() => setStackOpen((o) => !o)} onNew={() => void newFloor()} /> : null}
+        far={far} floor={several && floorHere ? floorHere : null}
+        rail={several ? <FactoryFloorRail floors={floorsNow} lit={leadsAway(selMachine) ? selMachine.toFloor : null} onGo={goToFloor} onEdit={setFloorEdit} onMove={(id, position) => void useFactoryStore.getState().updateFloor(id, { position }).then((ok) => { if (!ok) toast.error('That floor could not be moved'); })} onStack={() => setStackOpen((o) => !o)} onNew={() => void newFloor()} /> : null}
         title={building ? 'Build' : 'Factory floor'}
         hint={toolHint ?? (building ? 'Pick a machine to place, or double-click one to set it up. Drag on empty floor to select several, Shift adds to the selection; then drag one of them to move them all. Space+drag, the arrow keys or the edges of the page move the view.' : 'Click to select, drag a ticket to move it, double-click a ticket or a machine to open it, drag on the floor to select several tickets, Shift adds to the selection. Space+drag, the arrow keys or the edges of the page move the view. Tab lists the tickets, hovering one shows what it is, / finds one.')} />
       {/* a ticket opened from a machine's window covers it: closing the ticket brings the window back */}
