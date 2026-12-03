@@ -358,4 +358,16 @@ describe('the floors of the factory', () => {
     expect(all.slots.filter((s) => s && s.id.startsWith('to-'))).toHaveLength(12);
     expect([all.slots[FIT_SLOT], all.slots[NEXT_SLOT]?.id ?? null, all.slots[BACK_SLOT]!.label]).toEqual([null, null, 'Previous']);
   });
+
+  it('several tickets selected together are sent to another floor at once', () => {
+    const group = { count: 3, release: 0, retry: 0, aside: 0, starred: false };
+    expect(at(factoryMenu(ctx({ group })), 10)).toBeNull();
+    const c = ctx({ floors: SEVERAL, group }), root = factoryMenu(c);
+    expect(at(root, 10)).toBe('Send to');
+    expect(root.slots[10]!.title).toContain('the 3 tickets');
+    const send = menuAt(root, ['send']).menu;
+    send.slots[1]!.run!();
+    expect(c.act.sendTo).toHaveBeenCalledWith('f-2');
+    expect(send.slots[BACK_SLOT]!.title).toBe('Back to the tickets');
+  });
 });

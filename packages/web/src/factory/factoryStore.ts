@@ -29,6 +29,8 @@ interface FactoryState {
   removeFloor: (id: string) => Promise<number | null>;
   /** Send a ticket or an item to another floor's Inbound, by hand; false when the server refused (it said why). */
   sendToFloor: (ticketId: string, floorId: string) => Promise<boolean>;
+  /** Send several tickets or items to another floor's Inbound, one after the other, the floors read again once at the end: how many went. */
+  sendManyToFloor: (ticketIds: readonly string[], floorId: string) => Promise<number>;
   /** When the snapshot arrived, on the page's own clock (`performance.now()`): what moves keeps moving from there. */
   receivedAt: number;
   /** The layout being edited: ahead of the server between a local edit and its save. */
@@ -236,6 +238,12 @@ export const useFactoryStore = create<FactoryState>((set, get) => {
     sendToFloor: async (ticketId, floorId) => {
       /* the answer is the floor it went to: this one is read again, and the others with it */
       try { await factoryApi.sendToFloor(ticketId, floorId); await Promise.all([get().refresh(), get().loadFloors(true)]); return true; } catch { return false; }
+    },
+    sendManyToFloor: async (ticketIds, floorId) => {
+      let sent = 0;
+      for (const id of ticketIds) { try { await factoryApi.sendToFloor(id, floorId); sent += 1; } catch { /* the server said why; the others still go */ } }
+      await Promise.all([get().refresh(), get().loadFloors(true)]);
+      return sent;
     },
     requestFocus: (ticketId) => set({ focus: ticketId }),
     loadStats: async (days) => {

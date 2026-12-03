@@ -92,7 +92,7 @@ export interface MenuContext {
     exportFloor(): void; importFloor(): void;
     /** The floors of the factory: see them all at once, go to the one above or under, add one, open this one's settings. */
     floorsView(): void; floorUp(): void; floorDown(): void; newFloor(): void; editFloor(): void;
-    /** Send the ticket selected to another floor's Inbound. */
+    /** Send the ticket selected, or every ticket of the group selected, to another floor's Inbound. */
     sendTo(floorId: string): void;
   };
 }
@@ -122,13 +122,18 @@ export function factoryMenu(c: MenuContext): Menu {
   });
   /* a ticket or an item goes to another floor by a teleporter, or by hand: it then lands in that floor's Inbound */
   const SEND_SLOTS = [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12];
-  const sendTo = (): Command | null => (fl.others.length === 0 ? null : {
-    id: 'send', label: 'Send to', icon: 'send', tone: 'plain', title: 'Send it to another floor of the factory: it lands in that floor\'s Inbound, as one handed over does',
-    menu: menu('Send to', {
-      ...Object.fromEntries(fl.others.slice(0, SEND_SLOTS.length).map((f, i) => [SEND_SLOTS[i]!, { id: `to-${f.id}`, label: f.label, icon: 'layers', tone: 'plan', title: `Send it to ${f.name}: it lands in its Inbound`, run: () => a.sendTo(f.id) } satisfies Command])),
-      [BACK_SLOT]: back('Previous', 'Back to the ticket', a.back),
-    }),
-  });
+  /* `count`: several tickets selected together, all sent at once */
+  const sendTo = (count?: number): Command | null => {
+    if (fl.others.length === 0) return null;
+    const what = count ? `the ${count} tickets` : 'it', land = count ? 'they land' : 'it lands';
+    return {
+      id: 'send', label: 'Send to', icon: 'send', tone: 'plain', title: `Send ${what} to another floor of the factory: ${land} in that floor's Inbound, as one handed over does`,
+      menu: menu('Send to', {
+        ...Object.fromEntries(fl.others.slice(0, SEND_SLOTS.length).map((f, i) => [SEND_SLOTS[i]!, { id: `to-${f.id}`, label: f.label, icon: 'layers', tone: 'plan', title: `Send ${what} to ${f.name}: ${land} in its Inbound`, run: () => a.sendTo(f.id) } satisfies Command])),
+        [BACK_SLOT]: back('Previous', count ? 'Back to the tickets' : 'Back to the ticket', a.back),
+      }),
+    };
+  };
 
   /* out of build mode, always at the same place: the next ticket that waits for someone */
   const next: Command = { id: 'next', also: 'N', label: 'Next', icon: 'person', tone: 'plan', disabled: !c.waiting, title: c.waiting ? 'Go to the next ticket that waits for you (Shift+N: the one before)' : 'No ticket waits for you', run: a.next };
@@ -143,6 +148,7 @@ export function factoryMenu(c: MenuContext): Menu {
       6: { id: 'star', label: g.starred ? 'Unstar' : 'Star', icon: 'star', tone: 'plan', active: g.starred, title: g.starred ? 'Remove them from your favourites' : 'Make them favourites: they then carry their name on the floor', run: a.star },
       7: g.aside > 0 && { id: 'aside', label: 'Set aside', icon: 'person', tone: 'plan', title: `Keep ${of(g.aside)} in their station until you put them back; a run in progress is stopped`, run: a.setAside },
       9: { id: 'give', label: 'Give back', icon: 'give', tone: 'plain', title: `Take the ${g.count} tickets out of the Factory (asked first)`, run: a.giveBack },
+      10: sendTo(g.count),
       [NEXT_SLOT]: next,
       [BACK_SLOT]: back('Previous', 'Back to the floor', a.deselect),
     });
