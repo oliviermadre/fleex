@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FloorScene, LINGER_S, type DockView, type ExitView, type StationView } from './scene';
 import type { ViewState } from './renderer';
 import type { FactoryLayout, FactoryTicket, MachineSpec } from './types';
@@ -40,6 +40,38 @@ describe('the scene', () => {
     const S = sc.build(state(L, [], { exits }), 1 / 60);
     expect(S.leaving).toHaveLength(1);
     expect((S.boxes.find((b) => b.kind === 'exit') as ExitView).count).toBe(5);
+  });
+
+  it('counts a ticket put down on an exit by hand as soon as it leaves, from where it stood', () => {
+    const sc = new FloorScene(), L = layout(agent, { ...exitBox, x: 8 }), exits = { x: 4 };
+    sc.build(state(L, [ticket('t', 's', 'wait')], { exits }), 1 / 60);
+    sc.handOver('t', 'x');
+    const S = sc.build(state(L, [], { exits }), 1 / 60);
+    expect(S.leaving).toHaveLength(1);
+    expect((S.boxes.find((b) => b.kind === 'exit') as ExitView).count).toBe(5);
+  });
+
+  it('keeps what it saw leave until stats computed after it come, and lets the stats drop what grew older than the period', () => {
+    const sc = new FloorScene(), L = layout(belt('b', 3, 1), exitBox), count = (S: ReturnType<FloorScene['build']>) => (S.boxes.find((b) => b.kind === 'exit') as ExitView).count;
+    const before = { exits: { x: 4 }, exitsAt: '2026-12-02T10:00:00Z' };
+    sc.build(state(L, [ticket('t', 'b', 'belt', { p: 0.9 })], { ...before, now: '2026-12-02T10:00:30Z' }), 1 / 60);
+    expect(count(sc.build(state(L, [], { ...before, now: '2026-12-02T10:00:31Z' }), 1 / 60))).toBe(5);
+    /* stats from the cache, computed before it left: it is still counted on top */
+    expect(count(sc.build(state(L, [], { exits: { x: 4 }, exitsAt: '2026-12-02T10:00:00Z' }), 1 / 60))).toBe(5);
+    expect(count(sc.build(state(L, [], { exits: { x: 3 }, exitsAt: '2026-12-02T10:00:20Z' }), 1 / 60))).toBe(4);
+    /* computed after: it is in them, and one older than the period went out of them at the same time */
+    expect(count(sc.build(state(L, [], { exits: { x: 4 }, exitsAt: '2026-12-02T10:01:30Z' }), 1 / 60))).toBe(4);
+  });
+
+  it('forgets a hand that put a ticket down on an exit once the ticket is taken back otherwise', () => {
+    const sc = new FloorScene(), L = layout(agent, { ...exitBox, x: 8 }), exits = { x: 4 };
+    sc.build(state(L, [ticket('t', 's', 'wait')], { exits }), 1 / 60);
+    sc.handOver('t', 'x');
+    const now = Date.now(), spy = vi.spyOn(Date, 'now').mockReturnValue(now + 60_000);
+    const S = sc.build(state(L, [], { exits }), 1 / 60);
+    spy.mockRestore();
+    expect(S.leaving).toHaveLength(0);
+    expect((S.boxes.find((b) => b.kind === 'exit') as ExitView).count).toBe(4);
   });
 
   it('keeps nothing of a ticket that was taken back from the floor', () => {

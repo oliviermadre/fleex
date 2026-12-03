@@ -27,6 +27,10 @@ import type { DragState, ViewState } from './renderer';
 const SNAP = 0.0005, SLIDE = 0.03;
 /** Seconds a ticket takes to fade once it is past an exit's frame. */
 const FADE_S = 0.75;
+/** A ticket seen leaving is in the stats computed this long after it: its run is written just after the snapshot. */
+const COUNTED_MS = 3000;
+/** How long a ticket put down on an exit by hand is waited for: past it, the move failed and the ticket stayed. */
+const HANDED_MS = 15_000;
 /** Seconds a ticket is drawn jumping from a departure to its arrival. The engine moves it at once; this is for the eye. */
 export const JUMP_S = 0.6;
 
@@ -198,8 +202,15 @@ export class FloorScene {
   private leavingList: Leaving[] = [];
   private jumps: Jump[] = [];
   private inside = new Map<string, FactoryTicket[]>();
-  private passed = new Map<string, number>();
-  private countsFrom: unknown = null;
+  /**
+   * What was seen leaving by an exit, at the server's time of the snapshot it left in: counted on top of the stats
+   * until a stats computed after it comes, which already holds it. Not a difference of counts: over a sliding period
+   * the stats also drop what grew older than it, which must show.
+   */
+  private passed: { exit: string; at: number }[] = [];
+  private countsAt: string | undefined;
+  /** Tickets put down on an exit by hand, and when: they leave from where they stood, not from a belt into it. */
+  private handed = new Map<string, { exit: string; t: number }>();
   /* for the frame being built */
   private st!: ViewState;
   private dt = 0;
@@ -311,7 +322,11 @@ export class FloorScene {
     if (!st.edit && !st.lens) for (const m of L.machines) if (m.kind === 'station' && m.exec !== 'native') { const s = lampOf(m, inside.get(m.id) ?? []); if (s !== 'on') lit.push([m, s]); }
 
     const live = new Set(st.tickets.map((t) => t.ticketId));
-    if (st.exits !== this.countsFrom) { this.countsFrom = st.exits; this.passed.clear(); }
+    if (st.exitsAt !== this.countsAt) {
+      this.countsAt = st.exitsAt;
+      const until = st.exitsAt ? Date.parse(st.exitsAt) : NaN;
+      if (!Number.isNaN(until)) this.passed = this.passed.filter((p) => p.at + COUNTED_MS >= until);
+    }
     for (const id of this.shown.keys()) if (!live.has(id)) { this.left(id, st); this.shown.delete(id); }
     for (const id of this.lastOn.keys()) if (!live.has(id)) { this.lastOn.delete(id); this.quayFor.delete(id); }
     let wip = 0;
@@ -356,7 +371,7 @@ export class FloorScene {
       if (m.kind === 'label') boxes.push({ kind: 'label', m });
       else if (m.kind === 'zone') boxes.push(this.zone(m, inside.get(m.id) ?? []));
       else if (m.kind === 'station') boxes.push(m.exec === 'native' ? this.statusStation(m, inside.get(m.id) ?? []) : this.station(m, inside.get(m.id) ?? []));
-      else if (m.kind === 'exit') boxes.push({ kind: 'exit', m, count: st.exits ? (st.exits[m.id] ?? 0) + (this.passed.get(m.id) ?? 0) : null, days: st.exitDays ?? 7 });
+      else if (m.kind === 'exit') boxes.push({ kind: 'exit', m, count: st.exits ? (st.exits[m.id] ?? 0) + this.passed.filter((p) => p.exit === m.id).length : null, days: st.exitDays ?? 7 });
       else if (m.kind === 'teleporter') boxes.push(this.port(m, inside.get(m.id)?.[0] ?? null, noEntry));
       else if (m.kind === 'desk' || m.kind === 'intake' || m.kind === 'scheduler' || m.kind === 'webhook' || m.kind === 'github') boxes.push(this.dock(m, inside.get(m.id) ?? []));
     }
@@ -639,15 +654,25 @@ export class FloorScene {
     this.jumps.push({ id: t.ticketId, type: t.info?.type ?? '', from, to, age: 0 });
     this.shown.set(t.ticketId, { x: to.x + 0.5, y: to.y + 0.5 });
   }
-  /** A ticket that was on its way into an exit when it left the floor: it is seen crossing the frame. Anything else that goes was taken back. */
+  /** A ticket put down on an exit by hand: when it leaves the floor, it left by that exit. */
+  handOver(ticketId: string, exitId: string): void { this.handed.set(ticketId, { exit: exitId, t: Date.now() }); }
+  /**
+   * A ticket that was on its way into an exit when it left the floor, or that was put down on one by hand: it is seen
+   * crossing the frame, and counted. Anything else that goes was taken back.
+   */
   private left(ticketId: string, st: ViewState): void {
+    const hand = this.handed.get(ticketId);
+    this.handed.delete(ticketId);
     const was = this.lastOn.get(ticketId), from = this.shown.get(ticketId), m = was?.m ? this.byId.get(was.m) : null;
-    if (!was || !from || !m) return;
-    const to = m.kind === 'arm' || m.kind === 'belt' ? this.at(m.x + DX[m.dir], m.y + DY[m.dir]) : m.kind === 'bridge' ? this.at(m.x + was.fx, m.y + was.fy) : null;
+    if (!was || !from) return;
+    /* put down by hand a moment ago: a move that failed leaves the ticket where it was, and the hand is forgotten */
+    const byHand = hand && Date.now() - hand.t < HANDED_MS ? this.byId.get(hand.exit) : null;
+    const to = byHand ?? (!m ? null : m.kind === 'arm' || m.kind === 'belt' ? this.at(m.x + DX[m.dir], m.y + DY[m.dir]) : m.kind === 'bridge' ? this.at(m.x + was.fx, m.y + was.fy) : null);
     if (!to || to.kind !== 'exit') return;
     const edge = entryOf(to, from);
     this.leavingList.push({ type: was.type, from: { ...from }, edge, exit: to, age: 0, travel: Math.min(0.5, Math.hypot(edge.x - from.x, edge.y - from.y) / (st.beltSpeed || 1.2)) });
-    this.passed.set(to.id, (this.passed.get(to.id) ?? 0) + 1);
+    const at = st.now ? Date.parse(st.now) : NaN;
+    this.passed.push({ exit: to.id, at: Number.isNaN(at) ? 0 : at });
   }
   /** What leaves by an exit: on to the frame as it was, then an outline that fades towards the middle while the side it came in by lights up. */
   private departures(dt: number): LeavingView[] {

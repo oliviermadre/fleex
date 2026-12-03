@@ -85,6 +85,9 @@ export interface ViewState {
   /** Each GitHub Intake, by its id: started, last pull, counters, import (the snapshot's `githubIntakes`). */
   githubIntakes?: Readonly<Record<string, GithubIntakeView>> | null;
   exitDays?: number;
+  /** When the stats that `exits` comes from were computed (their `until`), and the server's time of the snapshot shown. */
+  exitsAt?: string;
+  now?: string;
   /** Stations that are not set up (no persona, skill or panel, a script with nothing to run): outlined, with a "!". */
   unset?: ReadonlySet<string> | null;
 }
@@ -263,6 +266,8 @@ export class FactoryView {
    * layout it holds (the side panel) says so first, since the page gets a fresh copy of the layout at every poll.
    */
   use(layout: FactoryLayout): void { this.scene.index(layout); }
+  /** A ticket put down on an exit by hand: counted there, and seen going in, when it leaves the floor. */
+  handOver(ticketId: string, exitId: string): void { this.scene.handOver(ticketId, exitId); }
   at(x: number, y: number): MachineSpec | null { return this.scene.at(x, y); }
   machine(id: string | null): MachineSpec | null { return this.scene.machine(id); }
   takersOf(m: MachineSpec): ArmSpec[] { return this.scene.takersOf(m); }
