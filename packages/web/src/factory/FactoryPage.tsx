@@ -1050,8 +1050,18 @@ function Floor() {
       newFloor: () => void newFloor(),
       editFloor: () => { if (floorId) setFloorEdit(floorId); },
       sendTo: (to) => {
+        const name = floorsNow.find((f) => f.id === to)?.name ?? 'the other floor';
+        if (group) {
+          const ids = selTickets.map((t) => t.ticketId);
+          setSelection(null);
+          void store.sendManyToFloor(ids, to).then((sent) => {
+            if (sent === ids.length) toast.info(`${sent} ticket${sent === 1 ? '' : 's'} sent to ${name}`, { detail: sent === 1 ? 'It waits in that floor\'s Inbound' : 'They wait in that floor\'s Inbound' });
+            else if (sent > 0) toast.warning(`${sent} of ${ids.length} tickets sent to ${name}`, { detail: 'The floor refused the others' });
+          });
+          return;
+        }
         if (!selTicket) return;
-        const name = floorsNow.find((f) => f.id === to)?.name ?? 'the other floor', ref = selTicket.info ? `#${selTicket.info.displayId}` : 'It', id = selTicket.ticketId;
+        const ref = selTicket.info ? `#${selTicket.info.displayId}` : 'It', id = selTicket.ticketId;
         setSelection(null);
         void store.sendToFloor(id, to).then((ok) => { if (ok) toast.info(`${ref} sent to ${name}`, { detail: 'It waits in that floor\'s Inbound', action: { label: 'Follow', onClick: () => useFactoryStore.getState().requestFocus(id) } }); });
       },
