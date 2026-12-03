@@ -30,6 +30,20 @@ describe('the pile', () => {
     }
   });
 
+  it('threads the plates on one axis: their middles are one under the other, wherever each floor was built', () => {
+    /* the same three floors, the second built far to the right and the third far to the left of the first */
+    const apart: Box[] = [boxes[0]!, { x0: 310, y0: 105, x1: 340, y1: 120 }, { x0: -520, y0: -200, x1: -400, y1: -170 }];
+    for (const set of [boxes, apart]) {
+      const g = pileGeom(set, room, 1), mids = set.map((b, i) => project(g, i, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2));
+      for (const m of mids) expect(m.x).toBeCloseTo(mids[0]!.x, 6);
+      expect(mids[0]!.x).toBeCloseTo(room.x + room.w / 2, 6);
+      expect(mids[0]!.y).toBeLessThan(mids[1]!.y); expect(mids[1]!.y).toBeLessThan(mids[2]!.y);
+    }
+    /* and where the floors stand changes nothing to the picture: only their sizes do */
+    const a = pileGeom(boxes, room, 1), b = pileGeom(apart, room, 1);
+    expect(b.plates.map((p) => [p.ox, p.oy, p.s])).toEqual(a.plates.map((p) => [p.ox, p.oy, p.s]));
+  });
+
   it('at its automatic spacing no plate covers another: each starts under where the one above ends', () => {
     const g = pileGeom(boxes, room, 1);
     for (let i = 0; i + 1 < boxes.length; i++) {
@@ -68,6 +82,9 @@ describe('the mosaic', () => {
     const g = mosaicGeom(boxes, room);
     expect(new Set(g.plates.map((p) => p.s)).size).toBe(1);
     expect(g.plates.every((p) => p.k === 0 && p.v === 1)).toBe(true);
+    /* in a room wide enough for one row: each plate in the middle of its third, all on one line, wherever its floor was built */
+    const wide = { x: 0, y: 0, w: 1500, h: 200 }, row = mosaicGeom(boxes, wide), mids = boxes.map((b, i) => project(row, i, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2));
+    mids.forEach((m, i) => { expect(m.x).toBeCloseTo(250 + i * 500, 6); expect(m.y).toBeCloseTo(mids[0]!.y, 6); });
     const rects = boxes.map((b, i) => { const a = project(g, i, b.x0, b.y0), c = project(g, i, b.x1, b.y1); return { x0: a.x, y0: a.y, x1: c.x, y1: c.y }; });
     for (const r of rects) { expect(r.x0).toBeGreaterThanOrEqual(room.x); expect(r.x1).toBeLessThanOrEqual(room.x + room.w); expect(r.y0).toBeGreaterThanOrEqual(room.y); expect(r.y1).toBeLessThanOrEqual(room.y + room.h); }
     for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {

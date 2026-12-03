@@ -742,7 +742,8 @@ are of one floor.
 - the floor's colour on the **walls of the decor** (`flatWalls`), not on the floor: areas keep their colours;
 - a **Floor** level in the command card (`factoryMenu.ts`): Floors (the stack), Go up, Go down, New floor, Edit;
   Page Up and Page Down change floor, `O` opens the stack;
-- the **stack** (`FactoryStack.tsx`, `stackView.ts`): every floor at once, as a pile or as a mosaic (a toggle), with
+- the **stack** (`FactoryStack.tsx`, `stackView.ts`): every floor at once, as a pile or as a mosaic (a toggle), each
+  plate placed by the middle of what is built on it (the pile is threaded on one axis, wherever each floor stands), with
   the spacing of the pile adjustable; a click goes to a floor;
 - **Needs you** lists the whole factory, tickets and stations that are not set up alike, each card with a chip in
   its floor's colour (number and name); picking one of another floor goes there;

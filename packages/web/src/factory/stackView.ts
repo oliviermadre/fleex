@@ -1,8 +1,9 @@
 /**
  * The stack: every floor of the factory at once, each as a plate that shows what is built on it. Two ways to lay the
  * plates: piled, seen from three quarters, the top floor at the top (`pileGeom`); or side by side, flat, the ground
- * floor first (`mosaicGeom`). All the plates share one scale and one origin, so a floor twice as large is drawn twice
- * as large and what stands at the same place on two floors is drawn one over the other.
+ * floor first (`mosaicGeom`). All the plates share one scale, so a floor twice as large is drawn twice as large, and
+ * each is placed by the middle of what is built on it, not by where that stands on its floor: the pile is threaded
+ * on one axis, like a skewer, wherever each floor was built; in the mosaic each plate sits in the middle of its cell.
  *
  * This file is the geometry and the painting; `FactoryStack.tsx` is the overlay that holds them. Pure but for the
  * canvas it is handed.
@@ -12,8 +13,12 @@ import { isArrival, leadsAway, PORT_COLOR } from './teleport';
 import type { FactoryTicket, MachineSpec } from './types';
 
 export interface Box { x0: number; y0: number; x1: number; y1: number }
-/** Where a plate is drawn: a point of the floor goes to `ox + (x - U.x0)·s + (U.y1 - y)·k·s`, `oy + (y - U.y0)·v·s`. */
-export interface Plate { ox: number; oy: number; s: number; k: number; v: number }
+/**
+ * Where a plate is drawn. A point of the floor is first counted from the middle of its plate (`X = x - cx`,
+ * `Y = y - cy`), then goes to `ox + (X - U.x0)·s + (U.y1 - Y)·k·s`, `oy + (Y - U.y0)·v·s`.
+ */
+export interface Plate { ox: number; oy: number; s: number; k: number; v: number; cx: number; cy: number }
+/** `U` is the room the plates take once each is counted from its own middle: as wide as the widest, as deep as the deepest. */
 export interface StackGeom { U: Box; plates: Plate[] }
 
 /** How far a pile leans (`K`) and how flat its plates lie (`V`): three quarters, from above and a little from the left. */
@@ -32,22 +37,28 @@ export function plateOf(machines: readonly MachineSpec[]): Box {
   const gx = Math.max(0, MIN_W - (x1 - x0)) / 2, gy = Math.max(0, MIN_H - (y1 - y0)) / 2;
   return { x0: x0 - gx, y0: y0 - gy, x1: x1 + gx, y1: y1 + gy };
 }
+/** Each box counted from its own middle, and those middles. */
+function centred(boxes: readonly Box[]): { mid: { x: number; y: number }[]; own: Box[] } {
+  const mid = boxes.map((b) => ({ x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }));
+  return { mid, own: boxes.map((b, i) => ({ x0: b.x0 - mid[i]!.x, y0: b.y0 - mid[i]!.y, x1: b.x1 - mid[i]!.x, y1: b.y1 - mid[i]!.y })) };
+}
 const union = (boxes: readonly Box[]): Box => boxes.reduce((u, b) => ({ x0: Math.min(u.x0, b.x0), y0: Math.min(u.y0, b.y0), x1: Math.max(u.x1, b.x1), y1: Math.max(u.y1, b.y1) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
 
 /**
  * The plates piled, the first box at the top. `spread` is how far apart they are: at 1 each plate starts where the
  * one above it ends, so none covers another whatever their sizes; under 1 they overlap, over 1 there is air between
- * them. The pile is scaled to fit the room it is given, and centred in it.
+ * them. The middles of the plates are one under the other. The pile is scaled to fit the room it is given, and
+ * centred in it.
  */
-export function pileGeom(boxes: readonly Box[], room: { x: number; y: number; w: number; h: number }, spread = 1): StackGeom {
-  const U = union(boxes), uw = U.x1 - U.x0, uh = U.y1 - U.y0, off = [0];
+export function pileGeom(given: readonly Box[], room: { x: number; y: number; w: number; h: number }, spread = 1): StackGeom {
+  const { mid, own: boxes } = centred(given), U = union(boxes), uw = U.x1 - U.x0, uh = U.y1 - U.y0, off = [0];
   boxes.forEach((b, i) => { const nb = boxes[i + 1]; if (nb) off.push(off[i]! + Math.max(1.1, ((b.y1 - nb.y0) * V + 0.7) * spread)); });
   /* how tall the pile is, in tiles: the top of the highest plate to the foot of the lowest */
   const top = Math.min(...boxes.map((b, i) => off[i]! + (b.y0 - U.y0) * V)), foot = Math.max(...boxes.map((b, i) => off[i]! + (b.y1 - U.y0) * V));
   const tall = Math.max(1, foot - top), wide = uw + uh * K;
   const s = Math.max(0.5, Math.min(room.w / wide, room.h / tall, 16));
   const ox = room.x + (room.w - wide * s) / 2, oy = room.y + (room.h - tall * s) / 2 - top * s;
-  return { U, plates: boxes.map((_, i) => ({ ox, oy: oy + off[i]! * s, s, k: K, v: V })) };
+  return { U, plates: boxes.map((_, i) => ({ ox, oy: oy + off[i]! * s, s, k: K, v: V, cx: mid[i]!.x, cy: mid[i]!.y })) };
 }
 /** How many columns show `n` plates of this shape largest in this room. */
 function columns(n: number, uw: number, uh: number, w: number, h: number, head: number): number {
@@ -59,21 +70,21 @@ function columns(n: number, uw: number, uh: number, w: number, h: number, head: 
   return best;
 }
 /** The plates side by side, flat, in reading order; `head` is the room kept over each for its name. */
-export function mosaicGeom(boxes: readonly Box[], room: { x: number; y: number; w: number; h: number }, head = 26): StackGeom {
-  const U = union(boxes), uw = U.x1 - U.x0, uh = U.y1 - U.y0, n = Math.max(1, boxes.length);
+export function mosaicGeom(given: readonly Box[], room: { x: number; y: number; w: number; h: number }, head = 26): StackGeom {
+  const { mid, own: boxes } = centred(given), U = union(boxes), uw = U.x1 - U.x0, uh = U.y1 - U.y0, n = Math.max(1, boxes.length);
   const cols = columns(n, uw, uh, room.w, room.h, head), rows = Math.ceil(n / cols), cw = room.w / cols, ch = room.h / rows;
   const s = Math.max(0.5, Math.min((cw - 24) / uw, (ch - head - 14) / uh, 16));
-  return { U, plates: boxes.map((_, i) => ({ ox: room.x + (i % cols) * cw + (cw - uw * s) / 2, oy: room.y + Math.floor(i / cols) * ch + head + (ch - head - uh * s) / 2, s, k: 0, v: 1 })) };
+  return { U, plates: boxes.map((_, i) => ({ ox: room.x + (i % cols) * cw + (cw - uw * s) / 2, oy: room.y + Math.floor(i / cols) * ch + head + (ch - head - uh * s) / 2, s, k: 0, v: 1, cx: mid[i]!.x, cy: mid[i]!.y })) };
 }
 
 /** A point of floor `i`, on the screen; and back. */
 export function project(g: StackGeom, i: number, x: number, y: number): { x: number; y: number } {
-  const p = g.plates[i]!;
-  return { x: p.ox + (x - g.U.x0) * p.s + (g.U.y1 - y) * p.k * p.s, y: p.oy + (y - g.U.y0) * p.v * p.s };
+  const p = g.plates[i]!, X = x - p.cx, Y = y - p.cy;
+  return { x: p.ox + (X - g.U.x0) * p.s + (g.U.y1 - Y) * p.k * p.s, y: p.oy + (Y - g.U.y0) * p.v * p.s };
 }
 export function unproject(g: StackGeom, i: number, px: number, py: number): { x: number; y: number } {
-  const p = g.plates[i]!, y = g.U.y0 + (py - p.oy) / (p.v * p.s);
-  return { x: g.U.x0 + (px - p.ox - (g.U.y1 - y) * p.k * p.s) / p.s, y };
+  const p = g.plates[i]!, Y = g.U.y0 + (py - p.oy) / (p.v * p.s);
+  return { x: p.cx + g.U.x0 + (px - p.ox - (g.U.y1 - Y) * p.k * p.s) / p.s, y: p.cy + Y };
 }
 /** The order plates are painted in: from the last to the first, so each covers the one under it; the one pointed at over them all. */
 export function paintOrder(n: number, front: number | null): number[] {
