@@ -181,14 +181,28 @@ function arrowhead(c: CanvasRenderingContext2D, p: Pt, ang: number, size: number
   c.closePath(); c.fill();
 }
 
+/** How long a ticket's pulse on the stack takes, in ms. */
+export const PULSE_PERIOD_MS = 1400;
+/**
+ * The halo round a ticket on the stack at time `t` (ms): how far it reaches past the dot, in pixels, and how strong it
+ * is. It grows from the dot and fades out, again and again. `null` (less motion asked for) gives a halo that stands still.
+ */
+export function ticketPulse(t: number | null): { grow: number; alpha: number } {
+  if (t == null) return { grow: 2.5, alpha: 0.3 };
+  const phase = (((t % PULSE_PERIOD_MS) + PULSE_PERIOD_MS) % PULSE_PERIOD_MS) / PULSE_PERIOD_MS;
+  return { grow: 0.5 + 5 * phase, alpha: 0.55 * (1 - phase) };
+}
+
 /**
  * Paint the stack: each plate with its areas, its machines and its tickets (those that wait for someone larger, in
  * the warning colour), then the teleporters that lead from one floor to another: a curve between their plates, a
  * dot where it leaves, an arrowhead half-way and another where it lands, so the way it goes reads at a glance.
  * `hot` is the floor pointed at: it is painted over the others, which fade. `hotLink` is the link pointed at: it
- * is drawn stronger, and all but its two floors and itself fade.
+ * is drawn stronger, and all but its two floors and itself fade. `t` is the time (ms) the tickets pulse to: a halo
+ * round each dot that grows and fades, so a dot is found at a glance; `null`, for one who asks for less motion, keeps
+ * the halo still.
  */
-export function paintStack(c: CanvasRenderingContext2D, g: StackGeom, floors: readonly StackFloor[], boxes: readonly Box[], ink: StackInk, hot: number | null, links: readonly StackLink[] = [], hotLink: number | null = null): void {
+export function paintStack(c: CanvasRenderingContext2D, g: StackGeom, floors: readonly StackFloor[], boxes: readonly Box[], ink: StackInk, hot: number | null, links: readonly StackLink[] = [], hotLink: number | null = null, t: number | null = null): void {
   const held = hotLink != null ? links[hotLink] ?? null : null;
   for (const i of paintOrder(floors.length, hot)) {
     const f = floors[i]!, b = boxes[i]!, fade = held ? (i === held.from || i === held.to ? 1 : 0.35) : hot != null && hot !== i ? 0.35 : 1, lit = hot === i || f.shown;
@@ -205,9 +219,12 @@ export function paintStack(c: CanvasRenderingContext2D, g: StackGeom, floors: re
       c.globalAlpha = fade * (light ? 0.45 : 0.9); c.fillStyle = col; c.fill();
     }
     c.globalAlpha = fade;
-    for (const t of f.tickets) {
-      const p = project(g, i, t.x + 0.5, t.y + 0.5), needs = needKind(t) !== null;
-      c.fillStyle = needs ? ink.warn : ink.text; c.beginPath(); c.arc(p.x, p.y, needs ? 3 : 1.8, 0, Math.PI * 2); c.fill();
+    const pulse = ticketPulse(t);
+    for (const k of f.tickets) {
+      const p = project(g, i, k.x + 0.5, k.y + 0.5), needs = needKind(k) !== null, r = needs ? 3 : 1.8;
+      c.fillStyle = needs ? ink.warn : ink.text;
+      c.globalAlpha = fade * pulse.alpha; c.beginPath(); c.arc(p.x, p.y, r + pulse.grow * (needs ? 1.4 : 1), 0, Math.PI * 2); c.fill();
+      c.globalAlpha = fade; c.beginPath(); c.arc(p.x, p.y, r, 0, Math.PI * 2); c.fill();
     }
   }
   /* what leads from a floor to another, over the plates; the one pointed at last, over the others */

@@ -23,9 +23,12 @@ export function parseMap(pairs: readonly string[]): Record<string, string> {
   return out;
 }
 
+<<<<<<< HEAD
 /* every run of the factory is read, then each move is written: minutes on a remote database, not the seconds of an ordinary call */
 const REATTACH_TIMEOUT_MS = 5 * 60_000;
 
+=======
+>>>>>>> origin/main
 const WHY = { name: 'same name', map: '--map', floor: 'changed floor' } as const;
 const was = (m: RunMachine): string => `${trunc(m.machineName || `(${m.executor})`, 24)} ${c.dim(m.machineId.slice(0, 8))}`;
 
@@ -39,7 +42,11 @@ const def: CommandDef = {
     cmd.option('--map <old=machine>', 'Send the runs of a machine that is gone (its id) to this machine (its id); repeatable', (v: string, all: string[]) => [...all, v], [] as string[]);
   },
   action: async (opts: { apply?: boolean; map: string[] }) => {
+<<<<<<< HEAD
     const res = await apiPost<ReattachResult>(fx('/runs/reattach'), { apply: opts.apply === true, map: parseMap(opts.map) }, REATTACH_TIMEOUT_MS);
+=======
+    const res = await apiPost<ReattachResult>(fx('/runs/reattach'), { apply: opts.apply === true, map: parseMap(opts.map) });
+>>>>>>> origin/main
     present(res, () => {
       if (!res.moves.length && !res.left.length) { info('Every run names a machine that stands on its floor: nothing to reattach.'); return; }
       if (res.moves.length) {

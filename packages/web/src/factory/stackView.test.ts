@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { clampSpread, linkAt, linkHeading, linkPoint, mosaicGeom, paintOrder, pileGeom, plateAt, plateOf, project, stackLinks, unproject, type Box, type StackFloor } from './stackView';
+import { clampSpread, linkAt, linkHeading, linkPoint, mosaicGeom, paintOrder, pileGeom, plateAt, plateOf, project, stackLinks, ticketPulse, unproject, paintStack, PULSE_PERIOD_MS, type Box, type StackFloor, type StackInk } from './stackView';
+import type { FactoryTicket } from './types';
 import type { MachineSpec } from './types';
 
 const belt = (id: string, x: number, y: number): MachineSpec => ({ id, kind: 'belt', x, y, w: 1, h: 1, dir: 0 });
@@ -135,5 +136,53 @@ describe('the mosaic', () => {
       expect(a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0).toBe(true);
     }
     expect(plateAt(g, boxes, (rects[1]!.x0 + rects[1]!.x1) / 2, (rects[1]!.y0 + rects[1]!.y1) / 2, null)).toBe(1);
+  });
+});
+
+/* #912: on the stack, a ticket was a still dot of 1.8 px, lost on a light machine. It pulses now, so it is found at a glance. */
+describe('the tickets on the stack', () => {
+  const ink: StackInk = { base: '#000', surface: '#111', edge: '#222', text: '#fff', muted: '#888', warn: '#f90', ok: '#0f0', accent: '#00f' };
+  const ticket = (phase: FactoryTicket['phase']): FactoryTicket => ({ ticketId: 't', machineId: null, info: null, x: 2, y: 2, phase, p: 0, fx: 2, fy: 2, outcome: '', released: false, since: '', runId: null, note: '', handedAt: '' });
+  const floor = (tickets: FactoryTicket[]): StackFloor => ({ id: 'f', color: '#f00', shown: true, machines: [belt('a', 0, 0)], tickets });
+  /* the circles drawn, with the alpha each was filled with: the plates are quads, only tickets and links are arcs */
+  const arcs = (floors: StackFloor[], t?: number | null) => {
+    const out: { r: number; a: number; fill: string }[] = [];
+    let alpha = 1, fill = '', r = 0;
+    const c = new Proxy({}, {
+      get: (_, k) => k === 'globalAlpha' ? alpha : k === 'fillStyle' ? fill : k === 'arc' ? (_x: number, _y: number, rad: number) => { r = rad; } : k === 'fill' ? () => { if (r) out.push({ r, a: alpha, fill }); r = 0; } : () => {},
+      set: (_, k, v) => { if (k === 'globalAlpha') alpha = v; else if (k === 'fillStyle') fill = v; return true; },
+    }) as CanvasRenderingContext2D;
+    const bs = floors.map((f) => plateOf(f.machines));
+    paintStack(c, pileGeom(bs, room, 1), floors, bs, ink, null, [], null, t);
+    return out;
+  };
+
+  it('pulse in a loop that never stops: a halo that grows and fades, then starts again', () => {
+    const at = (ms: number) => ticketPulse(ms)!;
+    expect(at(0).grow).toBeLessThan(at(PULSE_PERIOD_MS / 2).grow);
+    expect(at(0).alpha).toBeGreaterThan(at(PULSE_PERIOD_MS / 2).alpha);
+    expect(at(PULSE_PERIOD_MS * 7 + 100)).toEqual(at(100));
+    for (let ms = 0; ms < PULSE_PERIOD_MS; ms += 50) { const p = at(ms); expect(p.grow).toBeGreaterThanOrEqual(0); expect(p.alpha).toBeGreaterThanOrEqual(0); expect(p.alpha).toBeLessThanOrEqual(1); }
+  });
+
+  it('draw a halo round each dot that is not the same from one moment to the next, and keep the dot as it was', () => {
+    const now = arcs([floor([ticket('running')])], 0), later = arcs([floor([ticket('running')])], 600);
+    expect(now.map((a) => a.r)).toContain(1.8);
+    expect(later.map((a) => a.r)).toContain(1.8);
+    const halo = (l: typeof now) => l.find((a) => a.r > 1.8)!;
+    expect(halo(now)).toBeDefined(); expect(halo(later)).toBeDefined();
+    expect(halo(later).r).not.toBe(halo(now).r);
+  });
+
+  it('keep the warning colour and a larger dot for one that waits for someone', () => {
+    const drawn = arcs([floor([ticket('review')])], 0);
+    expect(drawn.every((a) => a.fill === ink.warn)).toBe(true);
+    expect(drawn.map((a) => a.r)).toContain(3);
+  });
+
+  it('do not move for one who asks for less motion, but still stand out more than a bare dot', () => {
+    const a = arcs([floor([ticket('running')])], null), b = arcs([floor([ticket('running')])], null);
+    expect(a).toEqual(b);
+    expect(a.some((x) => x.r > 1.8 && x.a > 0)).toBe(true);
   });
 });
