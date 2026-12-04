@@ -691,7 +691,11 @@ export class FactoryModule {
     const plan = planRunRepair(await this.store.listRunMachines(), machines, names, input.map ?? {});
     let moved = 0;
     if (input.apply) {
-      for (const m of plan.moves) moved += m.why === 'floor' ? await this.store.rehomeMachines(m.to.floorId, [m.to.id]) : await this.store.moveMachineRuns(m.from.machineId, m.to.id, m.to.floorId);
+      /* several at once: each move is a few writes, and a factory rebuilt floor by floor has dozens of them */
+      for (let i = 0; i < plan.moves.length; i += 8) {
+        const done = await Promise.all(plan.moves.slice(i, i + 8).map((m) => (m.why === 'floor' ? this.store.rehomeMachines(m.to.floorId, [m.to.id]) : this.store.moveMachineRuns(m.from.machineId, m.to.id, m.to.floorId))));
+        for (const n of done) moved += n;
+      }
       for (const f of this.floors.values()) f.forgetStats();
     }
     return { ...plan, applied: !!input.apply, moved };
