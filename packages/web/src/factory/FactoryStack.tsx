@@ -76,8 +76,15 @@ export function FactoryStack({ floors, layout, onGo, onEdit, onClose }: {
     if (!cv || !c || !geom) return;
     const d = Math.min(window.devicePixelRatio || 1, 2);
     if (cv.width !== Math.round(size.w * d) || cv.height !== Math.round(size.h * d)) { cv.width = Math.round(size.w * d); cv.height = Math.round(size.h * d); }
-    c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, size.w, size.h);
-    paintStack(c, geom, stack, boxes, inkOf(cv), hot, links, hotLink);
+    const ink = inkOf(cv);
+    const paint = (t: number | null) => { c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, size.w, size.h); paintStack(c, geom, stack, boxes, ink, hot, links, hotLink, t); };
+    /* the tickets pulse, so they are found at a glance: at 30 frames a second while there are some, still for one who asks for less motion */
+    const still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (still || !stack.some((f) => f.tickets.length)) { paint(null); return; }
+    let raf = 0, last = -Infinity;
+    const tick = (now: number) => { if (now - last >= 1000 / 30 - 2) { last = now; paint(now); } raf = requestAnimationFrame(tick); };
+    tick(performance.now());
+    return () => cancelAnimationFrame(raf);
   }, [geom, stack, boxes, hot, size, links, hotLink]);
 
   /* the keys of the stack, before the floor's own: it is over the floor */
