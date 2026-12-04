@@ -21,7 +21,8 @@ const BAR: Record<Need['kind'], string> = {
  * is the whole factory's: each card says which floor its ticket is on, and a click on one of another floor goes there.
  */
 /** A station that cannot run yet, and what it lacks ("no persona"); in a factory of several floors, the floor it stands on. */
-export interface Unset { id: string; name: string; gap: string; floor?: Need['floor'] }
+/** A station that needs someone before it is as it should be: not set up, or (`issue: 'name'`) sharing its name with another. */
+export interface Unset { id: string; name: string; gap: string; floor?: Need['floor']; issue?: 'name' }
 
 /** The floor a card's ticket or station is on: its number from the ground and its name, in its colour. */
 function FloorChip({ floor }: { floor: NonNullable<Need['floor']> }) {
@@ -78,14 +79,14 @@ export function FactoryNeeds({ needs, unset = [], selected, shownFloor, onPick, 
           );
         })}
         {unset.map((u) => (
-          <button key={u.id} type="button" onClick={() => onPickMachine?.(u.id)} title="Choose what it runs: until then it takes tickets in and starts nothing"
+          <button key={u.id} type="button" onClick={() => onPickMachine?.(u.id)} title={u.issue === 'name' ? 'Give it a name of its own: two stations cannot share one, and until then nothing else of it can be changed' : 'Choose what it runs: until then it takes tickets in and starts nothing'}
             className={cn('grid grid-cols-[30px_minmax(0,1fr)] items-center gap-x-2 rounded-lg border border-dashed px-2 py-1.5 text-left',
               'border-[var(--theme-warning)] bg-[color-mix(in_srgb,var(--theme-bg-base)_94%,transparent)]', selected === u.id && 'border-solid')}>
             <span className="row-span-2 flex h-[26px] w-[26px] items-center justify-center rounded-full bg-[var(--theme-warning)] text-sm font-bold text-[var(--theme-bg-base)]" aria-hidden>!</span>
             <b className="min-w-0 truncate text-xs font-semibold text-[var(--theme-text-primary)]">{u.name}</b>
             <span className="flex min-w-0 items-center gap-1 whitespace-nowrap text-[11px] text-[var(--theme-text-secondary)]">
               {u.floor && <FloorChip floor={u.floor} />}
-              <span className="flex-none text-[var(--theme-warning)]">not set up</span><span className="min-w-0 truncate">· {u.gap}</span>
+              <span className="flex-none text-[var(--theme-warning)]">{u.issue === 'name' ? 'name taken' : 'not set up'}</span><span className="min-w-0 truncate">· {u.gap}</span>
             </span>
           </button>
         ))}

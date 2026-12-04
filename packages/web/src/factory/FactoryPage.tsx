@@ -29,6 +29,8 @@ import { byKey, menuAt, type Command } from './menu';
 import { slotOfCode } from './keys';
 import { FactoryView, FRAME_HALL, type DragState, type Ghost, type ViewState } from './renderer';
 import { MAX_STEP_S, frameGap } from './frameRate';
+import { refusal, sharedNames, whereOf } from './stationNames';
+import { namedFloors, namedFloorsNow } from './useStationNames';
 import { armFacing, canPaste, canPlace, clipAt, copyOf, erase, eraseMany, machineAt, machinesIn, moveMany, newId, paintBelts, pasteAt, place, reshape, resizable, resizedMachine, rotate, setBelt, setSpeed, specFor, update, type Clip, type Tool, gantryAt } from './layoutOps';
 import { lockAt, lockHint, toggledRelease } from './zoneLock';
 import { areasOf, fits, handleAt, handleOfAny, laidArea, moved as movedArea, nameAt, resize, shapedArea, spanOf, type Handle } from './areas';
@@ -443,6 +445,9 @@ function Floor() {
   const patchMachine = useCallback((id: string, patch: Partial<MachineSpec>) => {
     const l = useFactoryStore.getState().layout; if (!l) return;
     const m = l.machines.find((q) => q.id === id); if (!m) return;
+    /* a station's name is its own in the whole factory: what the server would refuse is said here, and nothing is sent */
+    const why = refusal(m, patch, namedFloorsNow(), useFactoryStore.getState().floorId);
+    if (why) { toast.error(why, { id: 'factory-station-name' }); return; }
     if (('w' in patch || 'h' in patch) && !canPlace(l, { x: m.x, y: m.y, w: patch.w ?? m.w, h: patch.h ?? m.h }, id)) { toast.warning('No room to resize here'); return; }
     // One Inbound zone per floor: ticking it on a zone takes it off the others.
     const base = 'inbound' in patch && patch.inbound ? { ...l, machines: l.machines.map((q) => (q.kind === 'zone' && q.id !== id && q.inbound ? { ...q, inbound: false } : q)) } : l;
@@ -867,9 +872,18 @@ function Floor() {
   const unset = useMemo(() => {
     const known = { personas: personas.map((p) => p.name), skills: skills.map((k) => k.commandName), panels: panels.map((p) => p.name) };
     const of = (machines: readonly MachineSpec[], floor?: FloorTag): Unset[] => machines.flatMap((m) => { const gap = setupGap(m, known); return gap ? [{ id: m.id, name: ('name' in m && m.name) || 'Station', gap, floor }] : []; });
-    if (!several) return of(layout?.machines ?? []);
-    return [...floorsNow].sort((a, b) => Number(b.shown) - Number(a.shown)).flatMap((f) => of(f.shown && layout ? layout.machines : f.state?.floor.layout.machines ?? [], tagOf(f)));
-  }, [layout, personas, skills, panels, several, floorsNow]);
+    const gaps = !several ? of(layout?.machines ?? [])
+      : [...floorsNow].sort((a, b) => Number(b.shown) - Number(a.shown)).flatMap((f) => of(f.shown && layout ? layout.machines : f.state?.floor.layout.machines ?? [], tagOf(f)));
+    /* and the stations that share their name with another (a floor built before names had to differ): each is listed until it is renamed */
+    const named = namedFloors(floorList, floorStates, snapshot, layout), has = new Set(gaps.map((g) => g.id));
+    const twins: Unset[] = [];
+    for (const [id, others] of sharedNames(named)) {
+      if (has.has(id)) continue;
+      const home = named.find((f) => f.machines.some((m) => m.id === id))!, m = home.machines.find((q) => q.id === id)!, floor = floorsNow.find((f) => f.id === home.id);
+      twins.push({ id, name: m.name ?? 'Station', gap: `same name as a station ${whereOf(others[0]!, home.id)}`, issue: 'name', ...(several && floor ? { floor: tagOf(floor) } : {}) });
+    }
+    return [...gaps, ...twins.sort((a, b) => Number(b.floor?.id === floorId || !b.floor) - Number(a.floor?.id === floorId || !a.floor) || a.name.localeCompare(b.name))];
+  }, [layout, personas, skills, panels, several, floorsNow, floorList, floorStates, snapshot, floorId]);
   const unsetHere = useMemo(() => { const here = unset.filter((u) => !u.floor || u.floor.id === floorId); return here.length ? new Set(here.map((u) => u.id)) : null; }, [unset, floorId]);
   live.current.unset = unsetHere;
   /* a station of another floor picked in the list: the page goes there, and selects it once that floor is the one shown */

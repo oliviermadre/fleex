@@ -184,6 +184,11 @@ export function factoryRoutes(factory: FactoryModule | null) {
         return after && of(f, [after])[0];
       } catch (err) { return refused(reply, err); }
     });
+    /** A name for a station, suggested by a model from what it is and runs; never one another station has. Writes nothing. */
+    app.post<{ Params: { machineId: string } }>('/api/factory/machines/:machineId/suggest-name', async (request, reply) => {
+      const f = await on();
+      try { return await f.suggestName(request.params.machineId); } catch (err) { return refused(reply, err); }
+    });
     /** Remove a machine. What stood on it is left on the floor where it stood. */
     app.delete<{ Params: { machineId: string } }>('/api/factory/machines/:machineId', async (request, reply) => {
       const f = await ready(request);

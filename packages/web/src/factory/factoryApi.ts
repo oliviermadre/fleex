@@ -51,6 +51,8 @@ export const factoryApi = {
   managed: () => call<{ ticketIds: string[] }>('/managed', undefined, true),
   ackNotice: () => post<FactorySnapshot>('/notice/ack'),
   setLayout: (layout: FactoryLayout) => call<FactorySnapshot>('/layout', { method: 'PUT', body: JSON.stringify({ layout }) }),
+  /** A name for a station, suggested by a model from what it runs; never one another station has. */
+  suggestName: (machineId: string) => post<{ name: string }>(`/machines/${encodeURIComponent(machineId)}/suggest-name`),
   setSettings: (settings: Partial<FactorySettings>) => call<FactorySnapshot>('/settings', { method: 'PUT', body: JSON.stringify(settings) }),
   transfer: (ticketId: string, target: Target) => post<FactorySnapshot>(`/tickets/${ticketId}/transfer`, target),
   move: (ticketId: string, target: Target) => post<FactorySnapshot>(`/tickets/${ticketId}/move`, target),

@@ -1,3 +1,4 @@
+import { FactoryStationName } from './FactoryStationName';
 import { useEffect, useMemo, useState } from 'react';
 import { TICKET_PRIORITIES, TICKET_TYPE_LABELS, TICKET_TYPES, type TicketStatus } from '@fleex/shared';
 import { Button } from '../components/ui/Button';
@@ -486,7 +487,8 @@ function Settings({ m, view, onPatch, onSelect, onNewItem }: { m: MachineSpec; v
         const flow = bridgeFlow((px, py) => view.at(px, py), m);
         return <Hint>Where two belts cross: a ticket crosses it the way it arrives. Over (east-west): {flowLabel(flow.over)}. Under (north-south): {flowLabel(flow.under)}.</Hint>;
       })()}
-      {(m.kind === 'station' || m.kind === 'zone' || m.kind === 'exit') && <CommitInput id="f-name" label="Name" value={m.name ?? ''} onCommit={(v) => onPatch({ name: v })} />}
+      {m.kind === 'station' && <FactoryStationName m={m} onPatch={onPatch} />}
+      {(m.kind === 'zone' || m.kind === 'exit') && <CommitInput id="f-name" label="Name" value={m.name ?? ''} onCommit={(v) => onPatch({ name: v })} />}
 
       {m.kind === 'arm' && (
         <>

@@ -262,6 +262,56 @@ describe('FactoryModule: the floors of a factory', () => {
     expect(patches.map((p) => p.floorId)).toEqual([lab.id]);
     expect(patches[0]!.tickets.map((t) => t.ticketId)).toEqual(['t1']);
   });
+  describe('a station\'s name is its own in the whole factory', () => {
+    const station = (id: string, name: string, over: Record<string, unknown> = {}): MachineSpec => ({ id, kind: 'station', x: 10, y: 10, w: 5, h: 4, name, exec: 'agent', ref: 'builder', outcomes: ['ok'], cap: 8, ...over } as MachineSpec);
+    const put = (floorId: string, ...ms: MachineSpec[]) => { const e = factory.floor(floorId).engine; return e.setLayout({ ...e.layout(), machines: [...e.layout().machines.filter((m) => !ms.some((n) => n.id === m.id)), ...ms] }); };
+    const nameOf = (floorId: string, id: string) => factory.floor(floorId).engine.layout().machines.find((m) => m.id === id)!.name;
+
+    it('a station new to a floor takes the next free name, counted over every floor; a rename to a name taken is refused', async () => {
+      const lab = await factory.createFloor({ name: 'Lab' });
+      await put('default', station('a', 'Dev'));
+      await put(lab.id, station('b', 'dev'));
+      expect(nameOf(lab.id, 'b')).toBe('dev 2');
+      await expect(put(lab.id, station('b', 'DEV'))).rejects.toThrow(/on the floor "Factory".*two stations cannot share a name/);
+      await put(lab.id, station('b', 'Review'));
+      expect(nameOf(lab.id, 'b')).toBe('Review');
+    });
+
+    it('a floor that already holds two stations of one name loads, runs and is saved; only a change to one of them waits for a new name', async () => {
+      /* written as a server from before the rule wrote it */
+      const row = mem.floors.get('default')!;
+      mem.floors.set('default', { ...row, layout: { ...row.layout, machines: [...row.layout.machines, station('a', 'Dev'), station('b', 'Dev', { x: 20 })] } });
+      const again = open(mem.store);
+      await again.ensureReady();
+      const e = again.floor().engine;
+      expect(e.layout().machines.filter((m) => m.name === 'Dev')).toHaveLength(2);
+      /* moving one, or changing anything else on the floor, is not refused */
+      await e.setLayout({ ...e.layout(), machines: e.layout().machines.map((m) => (m.id === 'a' ? { ...m, y: 20 } : m)) });
+      await expect(e.setLayout({ ...e.layout(), machines: e.layout().machines.map((m) => (m.id === 'a' ? { ...m, ref: 'other' } as MachineSpec : m)) })).rejects.toThrow(/on this floor/);
+      await e.setLayout({ ...e.layout(), machines: e.layout().machines.map((m) => (m.id === 'a' ? { ...m, name: 'Dev back', ref: 'other' } as MachineSpec : m)) });
+      await e.setLayout({ ...e.layout(), machines: e.layout().machines.map((m) => (m.id === 'b' ? { ...m, ref: 'other' } as MachineSpec : m)) });
+    });
+
+    it('suggests a name from what the station runs, never one that is taken', async () => {
+      const asked: string[] = [];
+      const withModel = createFactoryModule({
+        store: mem.store, eventBus: new EventBus(), config: { get: () => ({ factoryEnabled: true }) } as never, ticketStore: {} as never,
+        skillStore: {} as never, personaStore: {} as never, agentEventStore: {} as never, executeAgent: {} as never, runPanel: {} as never,
+        applyTicketMutation: { execute: async () => {} } as never, submitDeliverable: {} as never, postComment: {} as never, logger: { warn: () => {}, info: () => {} },
+        complete: async (_system, prompt) => { asked.push(prompt); return '<name>Triage</name>'; },
+      })!;
+      await withModel.ensureReady();
+      const e = withModel.floor().engine;
+      await e.setLayout({ ...e.layout(), machines: [...e.layout().machines, station('a', 'Triage'), station('b', 'Station', { x: 20, prompt: 'Sort the bug by severity.' })] });
+      expect(await withModel.suggestName('b')).toEqual({ name: 'Triage 2' });
+      expect(asked[0]).toContain('Sort the bug by severity.');
+      expect(asked[0]).toContain('<names_taken>\nTriage\n</names_taken>');
+      await expect(withModel.suggestName('nope')).rejects.toThrow(/Only a station/);
+      /* no model on this server */
+      await expect(factory.suggestName('b')).rejects.toThrow(/Only a station|no model/);
+    });
+  });
+
   describe('a machine keeps its runs', () => {
     const station = (id: string, name: string): MachineSpec => ({ id, kind: 'station', x: 10, y: 10, w: 5, h: 4, name, exec: 'agent', ref: 'builder', outcomes: ['ok'], cap: 8 } as MachineSpec);
     const ran = (id: string, machineId: string, machineName: string, startedAt: string, floorId = 'default'): FactoryRunRow =>

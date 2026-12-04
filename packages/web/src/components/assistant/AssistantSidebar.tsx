@@ -1,3 +1,4 @@
+import { SparklesIcon } from '../ui/SparklesIcon';
 import { useEffect, useState } from 'react';
 import { useUIStore } from '../../stores/uiStore';
 import { useAssistantStore, type AssistantSession } from '../../stores/assistantStore';
@@ -179,10 +180,7 @@ export function AssistantSidebar() {
                   title="Générer un titre"
                   aria-label="Générer un titre"
                 >
-                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round">
-                    <path d="M7 1.5l1.3 3.7L12 6.5l-3.7 1.3L7 11.5 5.7 7.8 2 6.5l3.7-1.3L7 1.5z" />
-                    <path d="M12.5 10l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6.6-1.4z" />
-                  </svg>
+                  <SparklesIcon />
                 </button>
               )}
               {/* Rename */}
