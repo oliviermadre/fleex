@@ -34,6 +34,7 @@ import { runScript, normaliseScript, type ScriptContext, type Shell } from './sc
 import { buildTicketWorkspaceId } from '@fleex/shared';
 import { basename } from 'node:path';
 import { computeStats, type ExecutionCost, type FactoryStats } from './stats.js';
+import { planRunRepair, type RepairMachine, type RunRepairPlan } from './run-repair.js';
 import { DEFAULT_FLOOR_ID, FLOOR_COLORS, type ExitLog, type FactoryFloorInfo, type FactoryFloorRow, type FactoryFloorSummary, type FactoryItemRow, type FactorySettings, type FactoryTicketInfo, type StationSpec } from './types.js';
 import { randomUUID } from 'node:crypto';
 import type { PrRead } from './engine.js';
@@ -105,6 +106,8 @@ interface FloorSeat {
   enabled(): boolean;
   /** The whole factory loaded: what a webhook waits for before it answers. */
   ready(): Promise<void>;
+  /** Runs changed floor: what each floor counted of them is counted again, on the floor they left as on this one. */
+  historyMoved(): void;
 }
 
 /** How many floors a factory may have: a rail, a stack and a list of them stay readable. */
@@ -233,6 +236,11 @@ export class FactoryFloor {
         const body = `**${gate}: ${outcome}**${reason ? `\n\n${reason.replace(/@(?=[\w-]+:?)/g, '@\u200b')}` : ''}`;
         const { comment } = await deps.postComment.execute({ ticketId, authorType: 'user', authorName, body, visibility: 'public' });
         deps.eventBus.emit({ type: 'comment.posted', commentId: comment.id, ticketId, authorType: 'user', authorName, createdMentions: [], occurredAt: new Date() });
+      },
+      /* machines came with their history: the stats are counted again, and a webhook's key is read where it now is */
+      adopted: () => {
+        seat.historyMoved();
+        void this.webhooks?.reload().catch((err) => deps.logger.warn('Factory: could not read the webhook keys again', { error: String(err) }));
       },
       webhookState: (machineId) => this.webhooks?.state(machineId) ?? { hasKey: false, received24h: 0, refused24h: 0 },
       githubView: (machineId) => this.githubIntakes?.view(machineId) ?? { started: false, lastPullAt: null, lastPullOk: null, lastError: null, rateLimitedUntil: null, nextPullAt: null, pulling: false, created24h: 0, skipped24h: 0, import: null },
@@ -392,6 +400,9 @@ export class FactoryFloor {
     return value;
   }
 
+  /** What was counted is counted again at the next ask: runs changed machine or floor. */
+  forgetStats(): void { this.statsCache.clear(); }
+
   private async computeStats(days: number): Promise<FactoryStats> {
     const now = Date.now(), since = new Date(now - days * DAY_MS).toISOString(), until = new Date(now).toISOString();
     const floor = this.engine.snapshot().floor;
@@ -498,7 +509,7 @@ export class FactoryModule {
   }
 
   private open(floorId: string, fresh?: FloorSeat['fresh']): FactoryFloor {
-    const floor = new FactoryFloor(this.deps, { floorId, ...(fresh ? { fresh } : {}), peers: this.peers, enabled: () => this.enabled(), ready: () => this.ensureReady() });
+    const floor = new FactoryFloor(this.deps, { floorId, ...(fresh ? { fresh } : {}), peers: this.peers, enabled: () => this.enabled(), ready: () => this.ensureReady(), historyMoved: () => { for (const f of this.floors.values()) f.forgetStats(); } });
     this.floors.set(floorId, floor);
     return floor;
   }
@@ -663,6 +674,27 @@ export class FactoryModule {
     const from = this.holderOf(ticketId);
     if (!from) throw new FactoryError('This ticket is not on the factory floor');
     await from.engine.sendTo(ticketId, this.floor(floorId).engine);
+  }
+
+  // ---------- runs that lost their machine ----------
+
+  /**
+   * Give the runs of machines that are gone to the machines that took their place (`run-repair.ts`), and tell on its
+   * floor what is still told on the floor a machine left. Nothing is written unless `apply` is set: the plan alone is
+   * what a dry run shows. `map` names, by id, the machine an orphan's runs go to when its name does not say it.
+   */
+  async reattachRuns(input: { apply?: boolean; map?: Record<string, string> } = {}): Promise<RunRepairPlan & { applied: boolean; moved: number }> {
+    const floors = this.ordered(), names = new Map(floors.map((f) => [f.id, f.engine.identity().name]));
+    const machines: RepairMachine[] = floors.flatMap((f) => f.engine.layout().machines
+      .filter((m) => m.kind === 'station' || m.kind === 'exit' || m.kind === 'scheduler')
+      .map((m) => ({ id: m.id, floorId: f.id, floor: names.get(f.id)!, name: m.name ?? '', kind: m.kind, ...(m.kind === 'station' ? { exec: m.exec } : {}) })));
+    const plan = planRunRepair(await this.store.listRunMachines(), machines, names, input.map ?? {});
+    let moved = 0;
+    if (input.apply) {
+      for (const m of plan.moves) moved += m.why === 'floor' ? await this.store.rehomeMachines(m.to.floorId, [m.to.id]) : await this.store.moveMachineRuns(m.from.machineId, m.to.id, m.to.floorId);
+      for (const f of this.floors.values()) f.forgetStats();
+    }
+    return { ...plan, applied: !!input.apply, moved };
   }
 
   // ---------- what the rest of Fleex tells the factory ----------

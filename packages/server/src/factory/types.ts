@@ -465,3 +465,9 @@ export interface ExitLog {
   tickets: { machineId: string; ticketId: string; displayId: number | null; title: string; type: string; priority: string; boardId: string | null; status: string | null; archived: boolean; tags: string[]; handedAt: string; shippedAt: string; outcome: 'shipped' | 'cancelled' }[];
   items: { machineId: string; itemId: string; source: ItemSource; title: string; author: string; url: string | null; tags: string[]; handedAt: string; shippedAt: string }[];
 }
+
+/**
+ * A machine as its runs remember it: one line per floor and machine id that ever ran, with the name of its latest run.
+ * A Scheduler's runs keep no name and no executor: `executor` is then `scheduler`, and `machineName` empty.
+ */
+export interface RunMachineRow { floorId: string; machineId: string; machineName: string; executor: string; runs: number; firstAt: string; lastAt: string }

@@ -658,6 +658,13 @@ function Floor() {
         const done = clipboard ? pasteAt(st.layout, clipboard, tx, ty) : null;
         if (done) {
           commit(done.layout); setTool('select'); setSelection(done.ids.length > 1 ? { machines: done.ids } : { machine: done.ids[0]! }); live.current.ghost = null;
+          /* what was cut is now put down: pasted again, it is a copy */
+          if (clipboard?.cut) {
+            clipboard = { ...clipboard, cut: false };
+            /* its runs came with it: the lenses read them again once the floor is saved */
+            const store = useFactoryStore.getState();
+            void store.saved().then(() => store.loadStats());
+          }
           const r = pendingReport.current; pendingReport.current = null;
           if (r) {
             const to = new Map(r.order.map((id, i) => [id, done.ids[i] ?? id]));
@@ -913,7 +920,7 @@ function Floor() {
     const ids = sel && 'machines' in sel ? sel.machines : sel && 'machine' in sel ? [sel.machine] : [];
     const clip = l && ids.length ? copyOf(l, new Set(ids)) : null;
     if (!l || !clip) { toast.info('Select one or several machines first'); return; }
-    clipboard = clip; setHasClip(true); pendingReport.current = null;
+    clipboard = cut ? { ...clip, cut: true } : clip; setHasClip(true); pendingReport.current = null;
     if (cut) { commit(eraseMany(l, new Set(ids))); setSelection(null); }
     toast.info(`${clip.machines.length} machine${clip.machines.length === 1 ? '' : 's'} ${cut ? 'cut' : 'copied'}: ${MOD}V, then click where to put ${clip.machines.length === 1 ? 'it' : 'them'}`);
   }, [commit]);

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { armFacing, canPaste, canPlace, copyOf, erase, machinesIn, move, moveMany, paintBelts, pasteAt, place, reshape, resizable, resizedMachine, rotate, setBelt, setSpeed, specFor } from './layoutOps';
-import type { FactoryLayout } from './types';
+import { armFacing, canPaste, canPlace, copyOf, erase, eraseMany, machinesIn, movesMachines, move, moveMany, paintBelts, pasteAt, place, reshape, resizable, resizedMachine, rotate, setBelt, setSpeed, specFor } from './layoutOps';
+import type { FactoryLayout, MachineSpec } from './types';
 
 const empty: FactoryLayout = { w: 20, h: 10, machines: [] };
 
@@ -115,6 +115,33 @@ describe('factory layout edits', () => {
     expect(floor.machines).toHaveLength(4);
     (copies.find((m) => m.kind === 'station') as { outcomes: string[] }).outcomes.push('x');
     expect((clip.machines.find((m) => m.kind === 'station') as { outcomes: string[] }).outcomes).toEqual(['ok', 'rework']);
+  });
+
+  it('puts what was cut down as itself, ids kept, on its floor or another; a copy never keeps them', () => {
+    const station = { ...specFor('agent', 5, 5, 0)!, name: 'Dev' };
+    const inbound = { ...specFor('zone', 12, 2, 0)!, inbound: true };
+    const floor: FactoryLayout = { ...empty, machines: [station, inbound] };
+    const cut = { ...copyOf(floor, new Set([station.id, inbound.id]))!, cut: true };
+    const left = eraseMany(floor, new Set([station.id, inbound.id]));
+
+    /* on the floor it was cut from */
+    const back = pasteAt(left, cut, 30, 20)!;
+    expect(new Set(back.ids)).toEqual(new Set([station.id, inbound.id]));
+    expect(back.layout.machines.find((m) => m.id === station.id)).toMatchObject({ name: 'Dev', kind: 'station' });
+    /* the Inbound zone stays the Inbound zone where the floor has none left */
+    expect(back.layout.machines.find((m) => m.id === inbound.id)).toMatchObject({ inbound: true });
+
+    /* on another floor, which has its own Inbound */
+    const other: FactoryLayout = { ...empty, machines: [{ ...specFor('zone', 0, 0, 0)!, inbound: true } as MachineSpec] };
+    const moved = pasteAt(other, cut, 30, 20)!;
+    expect(new Set(moved.ids)).toEqual(new Set([station.id, inbound.id]));
+    expect(moved.layout.machines.find((m) => m.id === inbound.id)).toMatchObject({ inbound: false });
+
+    /* the cut was undone: the machines are back on the floor, and what is pasted is a copy */
+    expect(movesMachines(floor, cut)).toBe(false);
+    expect(pasteAt(floor, cut, 30, 20)!.ids.some((id) => id === station.id || id === inbound.id)).toBe(false);
+    /* and a copy is a copy, wherever it goes */
+    expect(pasteAt(other, { ...cut, cut: false }, 30, 20)!.ids).not.toContain(station.id);
   });
 
   it('refuses to paste onto a machine, and lets belts give way', () => {

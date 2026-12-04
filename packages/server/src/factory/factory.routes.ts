@@ -382,6 +382,17 @@ export function factoryRoutes(factory: FactoryModule | null) {
       app.delete<{ Params: { machineId: string } }>('/api/factory/github/:machineId/import', (request, reply) => github(request, reply, (gh) => gh.stopImport(request.params.machineId)));
     }
 
+    /**
+     * Runs whose machine is on no floor any more (it was removed and built again under a new id): what would go to
+     * which machine, and what is left alone and why. Writes only with `apply`; `map` ({ "<old id>": "<machine id>" })
+     * names the machine when the name does not say it.
+     */
+    app.post<{ Body: { apply?: unknown; map?: unknown } }>('/api/factory/runs/reattach', async (request, reply) => {
+      const f = await on(), { apply, map } = request.body ?? {};
+      if (map != null && (typeof map !== 'object' || Array.isArray(map) || Object.values(map).some((v) => typeof v !== 'string'))) return reply.code(400).send({ error: 'VALIDATION_ERROR', message: 'map is an object of machine ids: { "<old id>": "<machine id>" }' });
+      try { return await f.reattachRuns({ apply: apply === true, map: (map ?? {}) as Record<string, string> }); } catch (err) { return refused(reply, err); }
+    });
+
     /** Runs, failures, time and cost per machine over the last `days` days (7 by default, 90 at most). */
     app.get<{ Querystring: { days?: string } }>('/api/factory/stats', async (request) => (await ready(request)).stats(Number(request.query.days) || 7));
   };
