@@ -988,7 +988,7 @@ export class FleexSkin implements Skin {
     this.lamp(v, st.hoverLamp === m.id, pal);
     /* places, or what a gate decides on */
     if (gate) {
-      pit(P.work); tiny(`TO DECIDE · ${S.deciding.length}`, P.work);
+      pit(P.work); this.stamp(P.work, pal); tiny(`TO DECIDE · ${S.deciding.length}`, P.work);
       for (const p of v.deciding) this.ticket(p, st);
       if (v.decidingMore > 0) this.label(`+${v.decidingMore}`, P.work.x + P.work.w - 0.1, P.work.y + P.work.h - 0.2, 0.22, pal.text2, { mono: true, align: 'right' });
     } else {
@@ -1029,6 +1029,27 @@ export class FleexSkin implements Skin {
       this.boards.push({ lift: this.lifted, lines, inks: lines.map((l) => (l.startsWith('no command') || l.endsWith(' yet') ? pal.text3 : col)), col, side: above ? 'above' : 'below', wx: x + w / 2, wy: above ? y : y + h });
     }
     if (L === 'off') { ctx.globalAlpha = 0.28; this.trace(m); ctx.fillStyle = '#000'; ctx.fill(); ctx.globalAlpha = 1; }
+  }
+
+  /**
+   * A gate's mark, faint behind what it decides on: a rubber stamp come down at a slant — a double ring of ink and a
+   * tick, no word. It tells a gate from a zone or a machine at a glance: here, someone judges.
+   */
+  protected stamp(r: Rect, pal: Palette): void {
+    const ctx = this.ctx, R = Math.min(r.w, r.h) * 0.34;
+    if (R < 0.25) return;
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2, ink = veil(pal.amber, pal.light ? 0.16 : 0.2);
+    ctx.save();
+    rr(ctx, r.x, r.y, r.w, r.h, 0.14); ctx.clip();
+    ctx.translate(cx, cy); ctx.rotate(-0.21);
+    ctx.strokeStyle = ink; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    /* a thick outer ring and a thin inner one, as a rubber stamp has */
+    ctx.lineWidth = R * 0.11; ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = R * 0.035; ctx.beginPath(); ctx.arc(0, 0, R * 0.8, 0, Math.PI * 2); ctx.stroke();
+    /* the tick, struck hard */
+    ctx.lineWidth = R * 0.16; ctx.beginPath();
+    ctx.moveTo(-R * 0.4, R * 0.01); ctx.lineTo(-R * 0.12, R * 0.29); ctx.lineTo(R * 0.4, -R * 0.29); ctx.stroke();
+    ctx.restore();
   }
 
   /** The tray of what is done and that no arm takes: a place with a red edge. */
