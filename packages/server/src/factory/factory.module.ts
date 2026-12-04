@@ -34,6 +34,7 @@ import { runScript, normaliseScript, type ScriptContext, type Shell } from './sc
 import { buildTicketWorkspaceId } from '@fleex/shared';
 import { basename } from 'node:path';
 import { computeStats, type ExecutionCost, type FactoryStats } from './stats.js';
+import { cleanName, freeName, MAX_NAME, NAME_SYSTEM_PROMPT, nameKey, namePrompt } from './station-names.js';
 import { planRunRepair, type RepairMachine, type RunRepairPlan } from './run-repair.js';
 import { DEFAULT_FLOOR_ID, FLOOR_COLORS, type ExitLog, type FactoryFloorInfo, type FactoryFloorRow, type FactoryFloorSummary, type FactoryItemRow, type FactorySettings, type FactoryTicketInfo, type StationSpec } from './types.js';
 import { randomUUID } from 'node:crypto';
@@ -50,6 +51,8 @@ const LAUNCHES = ['agent', 'skill', 'panel'];
 const DAY_MS = 86_400_000;
 /* a minute: the page asks every minute, and the stats span days */
 const STATS_TTL_MS = 60_000;
+/* a name is a few words: a model that has not answered by then will not */
+const SUGGEST_TIMEOUT_MS = 30_000;
 /* a floor that could not be loaded is tried again after this, not at every tick */
 const INIT_RETRY_MS = 30_000;
 /* what GitHub said of a pull request is kept this long: the PR chips ask for the same ones */
@@ -88,6 +91,8 @@ export interface FactoryModuleDeps {
   schedulerStore?: SchedulerStorePort | null;
   /** What reads the mailbox for the Gmail intakes (gogcli today). Without it they say they cannot be pulled. */
   mail?: MailSourcePort | null;
+  /** One short answer of a model, with no tool (system prompt, prompt): what suggests a station's name. Without it, none is suggested. */
+  complete?(systemPrompt: string, prompt: string): Promise<string>;
   /** What the webhooks keep outside the layout. Without it (or without `createTicket`), the floor has no working webhook. */
   webhookStore?: WebhookStorePort | null;
   /** What the GitHub Intakes keep outside the layout, and what reads GitHub for them. Without either, they pull nothing. */
@@ -563,17 +568,19 @@ export class FactoryModule {
 
   private othersOf(floorId: string): OtherFloors {
     const machineIds = new Set<string>(), webhooks = new Set<string>(), arrivals = new Map<string, Set<string>>();
+    const stationNames = new Map<string, string>();
     for (const f of this.floors.values()) {
       if (f.id === floorId || !f.loaded) continue;
       const here = new Set<string>();
       for (const m of f.engine.layout().machines) {
         machineIds.add(m.id);
+        if (m.kind === 'station' && nameKey(m.name)) stationNames.set(nameKey(m.name), f.engine.identity().name);
         if (m.kind === 'webhook' && m.identifier) webhooks.add(m.identifier);
         if (m.kind === 'teleporter' && m.role === 'arrival') here.add(m.id);
       }
       arrivals.set(f.id, here);
     }
-    return { machineIds, webhooks, arrivals };
+    return { machineIds, webhooks, arrivals, stationNames };
   }
 
   // ---------- the floors ----------
@@ -674,6 +681,30 @@ export class FactoryModule {
     const from = this.holderOf(ticketId);
     if (!from) throw new FactoryError('This ticket is not on the factory floor');
     await from.engine.sendTo(ticketId, this.floor(floorId).engine);
+  }
+
+  // ---------- a station's name ----------
+
+  /**
+   * A name for a station, asked of a model from what the station is and runs (its type, its persona or skill, its
+   * instructions, how tickets leave it). Never one another station has. Nothing is written: the page applies it as
+   * any change of name.
+   */
+  async suggestName(machineId: string): Promise<{ name: string }> {
+    const floor = this.floorOfMachine(machineId), m = floor?.engine.layout().machines.find((q) => q.id === machineId);
+    if (!m || m.kind !== 'station') throw new FactoryError('Only a station can be suggested a name');
+    if (!this.deps.complete) throw new FactoryError('This server has no model to suggest a name with');
+    const names = this.ordered().flatMap((f) => f.engine.layout().machines).filter((q) => q.kind === 'station' && q.id !== machineId && nameKey(q.name)).map((q) => q.name!.trim());
+    let raw: string;
+    try {
+      raw = await Promise.race([
+        this.deps.complete(NAME_SYSTEM_PROMPT, namePrompt(m, names)),
+        new Promise<never>((_, reject) => { const t = setTimeout(() => reject(new Error('no answer in time')), SUGGEST_TIMEOUT_MS); t.unref?.(); }),
+      ]);
+    } catch (err) { throw new FactoryError(`Could not suggest a name: ${err instanceof Error ? err.message : String(err)}`); }
+    const name = cleanName(raw);
+    if (!name) throw new FactoryError('The model gave no name: ask again, or type one');
+    return { name: freeName(name, new Set(names.map(nameKey))).slice(0, MAX_NAME) };
   }
 
   // ---------- runs that lost their machine ----------

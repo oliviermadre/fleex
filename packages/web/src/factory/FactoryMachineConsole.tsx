@@ -17,6 +17,7 @@ import { armTag, takesQuestions } from './armRules';
 import { CloseButton, ConsoleTabs, EmptyState, FactoryConsolePopup, legible, Plate, SectionHead, Skeleton, type Counter, type TabSpec } from './FactoryConsolePopup';
 import { CommitInput, DX, DY, machineIcon, machineKind, PHASE, ScriptSettings, sizesOf, STATUS_OPTIONS, when } from './FactoryMachinePopup';
 import { FactoryPromptEditor } from './FactoryPromptEditor';
+import { FactoryStationName } from './FactoryStationName';
 import { FactoryArmForm } from './FactoryArmForm';
 import { DEFAULT_FALLBACK, dispatchOutcomes, STARTER_RULES } from './dispatch';
 import { PeriodSelect, periodLabel } from './FactoryStatsBits';
@@ -175,7 +176,7 @@ function SetupRuns({ m, onPatch }: { m: StationSpec; onPatch: Patch }) {
     <Columns>
       <Card>
         <SectionHead icon={m.exec}>What runs</SectionHead>
-        <CommitInput id="f-name" label="Name" value={m.name ?? ''} onCommit={(v) => onPatch({ name: v })} />
+        <FactoryStationName m={m} onPatch={onPatch} />
         <CardChoice label="Runs" value={m.exec as 'agent' | 'skill' | 'panel'} onChange={(v) => { if (v !== m.exec) onPatch({ exec: v as StationExec, ref: '' } as Partial<StationSpec>); }}
           options={[{ value: 'agent', label: 'Agent', sub: 'an agent (persona)', icon: 'agent' }, { value: 'skill', label: 'Skill', sub: 'a skill', icon: 'skill' }, { value: 'panel', label: 'Panel', sub: 'a panel', icon: 'panel' }]} />
         <div className={cn('flex flex-col gap-1', !m.ref && '[&_select]:border-[var(--theme-warning)]')}>
@@ -222,7 +223,7 @@ function SetupScript({ m, onPatch }: { m: StationSpec; onPatch: Patch }) {
       <Card><SectionHead icon="script">Lines</SectionHead><ScriptSettings key={m.id} script={m.script} onChange={(script) => onPatch({ script, outcomes: scriptOutcomes(script) } as Partial<StationSpec>)} /></Card>
       <Card>
         <SectionHead icon="script">What runs</SectionHead>
-        <CommitInput id="f-name" label="Name" value={m.name ?? ''} onCommit={(v) => onPatch({ name: v })} />
+        <FactoryStationName m={m} onPatch={onPatch} />
         <div className="flex flex-col gap-1 rounded-lg border border-[var(--theme-border)] bg-[var(--theme-bg-base)] p-2.5 text-xs">
           <div><span className="fx-display mr-1 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--theme-text-muted)]">A ticket</span><span className="font-mono">{runs.ticket.join(' · ') || 'nothing'}</span></div>
           <div><span className="fx-display mr-1 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--theme-text-muted)]">An item</span><span className="font-mono">{runs.item.join(' · ') || 'nothing'}</span></div>
@@ -271,7 +272,7 @@ function SetupDispatch({ m, view, onPatch }: { m: StationSpec; view: FactoryView
       </Card>
       <Card>
         <SectionHead icon="dispatch">Otherwise</SectionHead>
-        <CommitInput id="f-name" label="Name" value={m.name ?? ''} onCommit={(v) => onPatch({ name: v })} />
+        <FactoryStationName m={m} onPatch={onPatch} />
         <CommitInput id="f-fallback" label="Lane when no rule holds" value={fallback} onCommit={(v) => save(rules, lane(v) || DEFAULT_FALLBACK)} />
         <Hint>Lanes: {dispatchOutcomes(rules, fallback).join(' · ')}. Each leaves through the arm that takes its outcome (Routing). Nothing runs here and nothing waits: the ticket is read again as it arrives, and the lane and the rule that chose it are written in its thread.</Hint>
         <SizeField m={m} onPatch={onPatch} />
@@ -462,7 +463,7 @@ function SetupGate({ m, tickets, takers, view, onPatch, onOpenMachine }: { m: St
     <Columns wide="right">
       <Card>
         <SectionHead icon="gate">Setup</SectionHead>
-        <CommitInput id="f-name" label="Name" value={m.name ?? ''} onCommit={(v) => onPatch({ name: v })} />
+        <FactoryStationName m={m} onPatch={onPatch} />
         <Places m={m} tickets={tickets} onPatch={onPatch} />
         <SizeField m={m} onPatch={onPatch} />
         <Takers m={m} takers={takers} onOpenMachine={onOpenMachine} />

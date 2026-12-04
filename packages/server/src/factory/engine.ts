@@ -1,3 +1,4 @@
+import { DuplicateNameError, withUniqueNames } from './station-names.js';
 import { normaliseScript, scriptOutcomes } from './script-runner.js';
 import { describeChoice, dispatch, dispatchOutcomes, normaliseFallback, normaliseRules } from './dispatch.js';
 import { applyOps, normaliseOps, type TicketChange } from './set-ops.js';
@@ -205,6 +206,8 @@ export interface OtherFloors {
   webhooks: ReadonlySet<string>;
   /** Their arrivals, floor by floor: where a departure of this floor may lead. */
   arrivals: ReadonlyMap<string, ReadonlySet<string>>;
+  /** The names of their stations (`nameKey`), each with the name of the floor it is on: a station's name is its own in the whole factory. */
+  stationNames?: ReadonlyMap<string, string>;
 }
 
 /** What a floor asks of the factory it is one floor of. */
@@ -675,7 +678,8 @@ export class FactoryEngine {
    * waiting on a Scheduler's dock: they were never routed, so they go to Inbound (RG-20).
    */
   async setLayout(input: FactoryLayout): Promise<void> {
-    const layout = normaliseLayout(input, this.deps.factory ? { floorId: this.floor.id, others: this.deps.factory.others(this.floor.id) } : undefined);
+    const others = this.deps.factory?.others(this.floor.id);
+    const layout = this.named(normaliseLayout(input, others ? { floorId: this.floor.id, others } : undefined), others?.stationNames);
     const schedulersBefore = new Set(this.machines.filter((m) => m.spec.kind === 'scheduler').map((m) => m.spec.id));
     const before = new Set(this.floor.layout.machines.map((m) => m.id));
     this.floor = { ...this.floor, layout, updatedAt: new Date(this.now()).toISOString() };
@@ -698,6 +702,17 @@ export class FactoryEngine {
       for (const t of toInbound) { t.machineId = null; this.accept(inbound, t); t.s.outcome = ''; }
     }
     await this.flush();
+  }
+
+  /** The rule on station names (`station-names.ts`), applied to a layout about to replace this floor's. */
+  private named(layout: FactoryLayout, far?: ReadonlyMap<string, string>): FactoryLayout {
+    try { return withUniqueNames(layout, this.floor.layout, far); }
+    catch (err) {
+      if (!(err instanceof DuplicateNameError)) throw err;
+      /* a floor saved by an older server may lack what this one writes by default: that is not a change someone made */
+      try { return withUniqueNames(layout, normaliseLayout(this.floor.layout), far); }
+      catch (again) { throw again instanceof DuplicateNameError ? new FactoryError(again.message) : new FactoryError(err.message); }
+    }
   }
 
   /**

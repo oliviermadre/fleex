@@ -484,6 +484,8 @@ export async function createContainer() {
   const factory = createFactoryModule({
     store: factoryStore, config, ticketStore: ticketStore_, skillStore, personaStore: personaStore_, agentEventStore: agentEventStore_,
     executeAgent, runPanel, applyTicketMutation, submitDeliverable, postComment, eventBus, logger, createTicket,
+    /* a station's name suggested from what it runs: one Haiku call with no tool, as the actions' suggestions are */
+    complete: (systemPrompt, prompt) => new ClaudeJsonModel(sdkLimiter).complete(systemPrompt, prompt),
     /* a Scheduler's repositories: cloned as a run's workspace clones them, but a failure is told instead of skipped */
     readRepository: async (ref) => {
       const repo = parseRepoRef(ref);
