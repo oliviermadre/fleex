@@ -31,6 +31,12 @@ import { StationRunner } from './station-runner.js';
 import { IntakePuller } from './intake-puller.js';
 import type { MailSourcePort } from './mail-source.port.js';
 import { runScript, normaliseScript, type ScriptContext, type Shell } from './script-runner.js';
+import { runJev, type JevVisit } from './jev-runner.js';
+import type { JevPort } from './jev.port.js';
+import type { JevSources } from './jev.js';
+import type { ItemRunTarget } from './station-runner.js';
+import type { CommentStorePort } from '../application/ports/comment-store.port.js';
+import type { DeliverableStorePort } from '../application/ports/deliverable-store.port.js';
 import { buildTicketWorkspaceId } from '@fleex/shared';
 import { basename } from 'node:path';
 import { computeStats, type ExecutionCost, type FactoryStats } from './stats.js';
@@ -73,6 +79,11 @@ export interface FactoryModuleDeps {
   submitDeliverable: SubmitDeliverableUseCase;
   postComment: PostCommentUseCase;
   eventBus: EventBus;
+  /** What a Jev station reads of a ticket beyond its fields: its thread and its deliverables. Without them those variables are empty. */
+  commentStore?: CommentStorePort;
+  deliverableStore?: DeliverableStorePort;
+  /** What asks Jev, and where its key is (Settings › Connectors). Without it Jev stations cannot run. */
+  jev?: { port: JevPort; key(): Promise<string | null>; ready(): boolean };
   /** What a script station needs of the machine: a shell, and where a ticket's workspace and worktrees are. Without it script stations cannot run. */
   /** What a Set gantry's repository lines do: link one (with its worktree) or unlink one (and remove its worktree). Without it they write nothing. */
   repos?: { link(ticketId: string, ref: string): Promise<unknown>; unlink(ticketId: string, ref: string): Promise<unknown> };
@@ -95,6 +106,31 @@ export interface FactoryModuleDeps {
   githubProjects?: GithubProjectPort | null;
   /** Where a GitHub Intake stores the files an issue cites (`/api/files/<id>`). */
   saveFile?(file: DownloadedFile): Promise<{ id: string }>;
+}
+
+const day = (d: Date): string => d.toISOString().slice(0, 16).replace('T', ' ');
+/** A ticket's comments as a Jev station reads them: those of the authors asked for, the latest ones, oldest first, a block each. */
+export function pickThread(comments: { who: 'user' | 'agent'; name: string; at: Date; text: string }[], src: JevSources['thread']): string[] {
+  const kept = comments.filter((c) => src.who === 'all' || (src.who === 'human') === (c.who === 'user')).sort((a, b) => a.at.getTime() - b.at.getTime());
+  return (src.last > 0 ? kept.slice(-src.last) : []).map((c) => `${c.name} (${day(c.at)}):\n${c.text.trim()}`);
+}
+/** A ticket's deliverables as a Jev station reads them: of the type and status asked for, the latest ones. */
+export function pickDeliverables(all: { type: string; title: string; content: string; status: string; at: number }[], src: JevSources['deliverables']): string {
+  const kept = all.filter((d) => (!src.type || d.type === src.type) && (src.status === 'any' || d.status === src.status)).sort((a, b) => a.at - b.at);
+  return (src.last > 0 ? kept.slice(-src.last) : []).map((d) => `${d.type} · ${d.title} (${d.status})\n${d.content.trim()}`).join('\n\n');
+}
+/** An item as a Jev station reads it: what its source said of it, its latest message, and its conversation as the thread. */
+export function itemVisit(target: ItemRunTarget): JevVisit {
+  const { item } = target, f = item.fields, list = (v: unknown): string => (Array.isArray(v) ? v.join(', ') : typeof v === 'string' ? v : '');
+  return {
+    kind: 'item',
+    vars: {
+      'item.source': item.source, 'item.title': item.title, 'item.author': item.author, 'item.excerpt': item.excerpt, 'item.tags': item.tags.join(', '),
+      'item.to': list(f['to']), 'item.cc': list(f['cc']), 'item.labels': list(f['labels']), 'item.attachments': f['attachment'] === true ? 'yes' : 'none',
+      'item.body': target.body?.text ?? item.excerpt,
+    },
+    thread: (target.conversation ?? []).map((m) => `${m.from} (${m.at.slice(0, 16).replace('T', ' ')}):\n${m.text.trim()}`),
+  };
 }
 
 /** Where a floor stands in its factory: which one it is, and what it asks of the whole. */
@@ -174,6 +210,42 @@ export class FactoryFloor {
       env: { ...itemEnv(item), FLEEX_WORKSPACE: workspace, FLEEX_STATION: station.name || 'Script' },
     }, host.shell);
   }
+  /**
+   * A Jev station on a ticket or an item: what the templates' variables hold, then one call to Jev (`runJev`). On a
+   * ticket, what it concluded is written as a line in the thread; on an item it is the visit's reply.
+   */
+  private async runJev(station: StationSpec, ticketId: string, target?: ItemRunTarget): Promise<StationRunResult> {
+    const jev = this.deps.jev, name = station.name || 'Jev';
+    if (!jev) return { status: 'failed', outcome: '', executionId: null, error: 'Jev stations cannot run here' };
+    const key = await jev.key();
+    if (target) return runJev(name, station.jev, itemVisit(target), { port: jev.port, key });
+    const entity = await this.deps.ticketStore.getTicketById(ticketId);
+    if (!entity) return { status: 'failed', outcome: '', executionId: null, error: 'The ticket is gone' };
+    const t = entity.toDTO(), src = station.jev?.sources;
+    const [comments, deliverables] = await Promise.all([
+      src && src.thread.last > 0 && this.deps.commentStore ? this.deps.commentStore.getByTicket(ticketId).catch(() => []) : [],
+      src && src.deliverables.last > 0 && this.deps.deliverableStore ? this.deps.deliverableStore.getByTicket(ticketId).catch(() => []) : [],
+    ]);
+    const visit: JevVisit = {
+      kind: 'ticket',
+      vars: {
+        'ticket.number': String(t.displayId), 'ticket.title': t.title, 'ticket.description': t.description ?? '', 'ticket.type': t.type ?? 'none',
+        'ticket.priority': t.priority ?? '', 'ticket.complexity': t.complexity ?? '', 'ticket.status': t.status, 'ticket.tags': (t.tags ?? []).join(', '),
+        'ticket.repos': (t.links ?? []).filter((l) => l.type === 'repository').map((l) => l.ref).join(', '),
+        'ticket.deliverables': src ? pickDeliverables(deliverables.map((d) => ({ type: String(d.type), title: d.title, content: d.content, status: String(d.status), at: d.updatedAt.getTime() })), src.deliverables) : '',
+      },
+      thread: src ? pickThread(comments.map((c) => ({ who: c.authorType, name: c.authorName, at: c.createdAt, text: c.body })), src.thread) : [],
+    };
+    const res = await runJev(name, station.jev, visit, { port: jev.port, key });
+    if (res.status === 'completed' && res.reply) {
+      const authorName = `Factory → ${name}`;
+      await this.deps.postComment.execute({ ticketId, authorType: 'agent', authorName, body: res.reply })
+        /* no created mentions: the floor routes the ticket, a comment must not start agents */
+        .then(({ comment }) => this.deps.eventBus.emit({ type: 'comment.posted', commentId: comment.id, ticketId, authorType: 'agent', authorName, createdMentions: [], occurredAt: new Date() }))
+        .catch((err) => this.deps.logger.warn('Factory: could not write a Jev verdict in the thread', { ticketId, error: String(err) }));
+    }
+    return res;
+  }
   private statsCache = new Map<number, { at: number; value: Promise<FactoryStats> }>();
 
   constructor(private readonly deps: FactoryModuleDeps & { store: FactoryStorePort }, private readonly seat: FloorSeat) {
@@ -184,6 +256,7 @@ export class FactoryFloor {
         panel: new PanelStepExecutor(deps.runPanel, deps.config),
       },
       script: (station, ticketId, item) => this.runScript(station, ticketId, item),
+      jev: (station, ticketId, item) => this.runJev(station, ticketId, item),
       submitDeliverable: deps.submitDeliverable, postComment: deps.postComment, agentEventStore: deps.agentEventStore, eventBus: deps.eventBus,
     });
     this.store = deps.store;
@@ -222,6 +295,7 @@ export class FactoryFloor {
       },
       cancelExecution: (executionId) => deps.executeAgent.cancelExecution(executionId),
       ...(deps.github ? { readPrs: (refs: string[], detail: string[]) => this.readPrs(refs, detail) } : {}),
+      ...(deps.jev ? { jevReady: () => deps.jev!.ready() } : {}),
       /* a mail is asked again for its whole thread: what a station is told, and what an older item is filled from */
       readItem: async (item) => {
         if (item.source !== 'gmail' || !deps.mail) return null;

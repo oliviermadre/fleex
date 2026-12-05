@@ -1,7 +1,7 @@
 import type { SupabaseConnection } from '../infrastructure/adapters/supabase/connection.js';
 import type { FactoryStorePort, SchedulerStorePort } from './factory-store.port.js';
 import type { RunMachineRow, FactoryFloorRow, FactoryItemRow, FactoryLayout, FactoryRunRow, FactorySettings, FactoryTicketRow, FactoryTicketState, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow } from './types.js';
-import { callFromRow, callToRow, itemFromRow, itemToRow, keyFromRow, keyToRow, pullFromRow, pullToRow, runFromRow, statFromRow, schedulerRunFromRow, schedulerRunToRow, schedulerStateFromRow, schedulerStateToRow, type IntakePullDbRow, type ItemDbRow, type WebhookCallDbRow, type WebhookKeyDbRow, type WebhookStatDbRow, type SchedulerRunDbRow, type SchedulerStateDbRow, githubStateFromRow, githubStateToRow, githubLogFromRow, githubLogToRow, githubStatFromRow, githubClaimFromRow, groupRunMachines, MACHINE_STATE_TABLES, RUN_TABLES, type RunMachineDbRow, type GithubStateDbRow, type GithubLogDbRow, type GithubStatDbRow, type GithubClaimDbRow } from './sqlite-factory-store.js';
+import { callFromRow, callToRow, itemFromRow, itemToRow, keyFromRow, keyToRow, pullFromRow, pullToRow, runFromRow, verdictToRow, statFromRow, schedulerRunFromRow, schedulerRunToRow, schedulerStateFromRow, schedulerStateToRow, type IntakePullDbRow, type ItemDbRow, type WebhookCallDbRow, type WebhookKeyDbRow, type WebhookStatDbRow, type SchedulerRunDbRow, type SchedulerStateDbRow, githubStateFromRow, githubStateToRow, githubLogFromRow, githubLogToRow, githubStatFromRow, githubClaimFromRow, groupRunMachines, MACHINE_STATE_TABLES, RUN_TABLES, type RunMachineDbRow, type GithubStateDbRow, type GithubLogDbRow, type GithubStatDbRow, type GithubClaimDbRow } from './sqlite-factory-store.js';
 import type { GithubClaimRow, GithubLogRow, GithubStateRow, GithubStatRow, GithubStorePort } from './github-store.port.js';
 import type { WebhookCallRow, WebhookKeyRow, WebhookStatRow, WebhookStorePort } from './webhook-store.port.js';
 
@@ -126,7 +126,7 @@ export class SupabaseFactoryStore implements FactoryStorePort, SchedulerStorePor
   async saveRun(r: FactoryRunRow): Promise<void> {
     const { error } = await this.conn.client.from('factory_runs').upsert({
       id: r.id, ticket_id: r.ticketId, floor_id: r.floorId, machine_id: r.machineId, machine_name: r.machineName, executor: r.executor, status: r.status,
-      outcome: r.outcome, execution_id: r.executionId, error: r.error, started_at: r.startedAt, finished_at: r.finishedAt,
+      outcome: r.outcome, execution_id: r.executionId, error: r.error, verdict: verdictToRow(r), started_at: r.startedAt, finished_at: r.finishedAt,
     });
     if (error) this.fail('saveRun', error.message);
   }
@@ -134,7 +134,7 @@ export class SupabaseFactoryStore implements FactoryStorePort, SchedulerStorePor
   async saveItemRun(r: FactoryRunRow): Promise<void> {
     const { error } = await this.conn.client.from('factory_item_runs').upsert({
       id: r.id, item_id: r.ticketId, floor_id: r.floorId, machine_id: r.machineId, machine_name: r.machineName, executor: r.executor, status: r.status,
-      outcome: r.outcome, execution_id: r.executionId, error: r.error, reply: r.reply ?? null, deliverable_id: r.deliverableId ?? null, started_at: r.startedAt, finished_at: r.finishedAt,
+      outcome: r.outcome, execution_id: r.executionId, error: r.error, reply: r.reply ?? null, deliverable_id: r.deliverableId ?? null, verdict: verdictToRow(r), started_at: r.startedAt, finished_at: r.finishedAt,
     });
     if (error) this.fail('saveItemRun', error.message);
   }

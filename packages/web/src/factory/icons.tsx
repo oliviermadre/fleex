@@ -22,6 +22,7 @@ const PATHS: Record<string, ReactNode> = {
   skill: <path d="M13 3L5 14h6l-1 7 8-11h-6z" />,
   panel: <><circle cx="12" cy="8" r="2.6" /><circle cx="5.5" cy="11" r="2" /><circle cx="18.5" cy="11" r="2" /><path d="M7.5 20c0-3.2 2-5.4 4.5-5.4s4.5 2.2 4.5 5.4M2.5 19c0-2.4 1.3-4 3-4M21.5 19c0-2.4-1.3-4-3-4" /></>,
   gate: <><path d="M12 3l8 3.5V12c0 4.7-3.3 7.8-8 9-4.7-1.2-8-4.3-8-9V6.5z" /><path d="M8.7 12l2.3 2.3 4.3-4.6" /></>,
+  jev: <><path d="M5 4.500h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9.500L6 16.500V13.500H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z" /><path d="M8.300 7.600a1.800 1.800 0 1 1 2.600 1.600c-.600.300-.900.700-.900 1.300M10 12.300v.100M17 17h4M14.500 20.500h6.500" /></>,
   dispatch: <><path d="M3 12h7" /><path d="M10 12l4-6h6M10 12h10M10 12l4 6h6" /><path d="M18 4l2 2-2 2M18 10l2 2-2 2M18 16l2 2-2 2" /></>,
   qualify: <><path d="M5 4h10l4 4v12H5z" /><path d="M8.5 13l2.2 2.2 4.3-4.6" /></>,
   status: <><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none" /></>,

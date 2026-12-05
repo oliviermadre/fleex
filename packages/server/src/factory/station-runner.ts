@@ -6,6 +6,7 @@ import type { AgentEventStorePort } from '../application/ports/agent-event-store
 import type { EventBus } from '../application/event-bus.js';
 import type { ConversationEntry, FactoryItemRow, FactoryRunRow, ItemBody, StationSpec } from './types.js';
 import { itemBrief, itemHeading } from './item-brief.js';
+import type { JevVerdict } from './jev.js';
 
 export interface StationRunResult {
   status: 'completed' | 'question' | 'failed';
@@ -15,6 +16,9 @@ export interface StationRunResult {
   /** On an item: what the agent answered (it has no thread to post it in), and the deliverable it produced. */
   reply?: string | null;
   deliverableId?: string | null;
+  /** A Jev station: the `key:value` tags to set on the ticket or the item, and what Jev answered, kept with the run. */
+  tags?: string[];
+  verdict?: JevVerdict | null;
 }
 /** What an agent run with no ticket (a Scheduler's) gave back. */
 export interface AgentRunResult {
@@ -48,6 +52,8 @@ export class StationRunner implements StationRunnerPort {
     executors: Partial<Record<'agent' | 'skill' | 'panel', StepExecutor>>;
     /** Runs a script station: shell commands, no agent; on an item, in a folder of its own, the item in the environment. */
     script?: (station: StationSpec, ticketId: string, item?: FactoryItemRow) => Promise<StationRunResult>;
+    /** Runs a Jev station: one call to Jev, no agent. */
+    jev?: (station: StationSpec, ticketId: string, item?: ItemRunTarget) => Promise<StationRunResult>;
     submitDeliverable: SubmitDeliverableUseCase;
     postComment: PostCommentUseCase;
     agentEventStore: AgentEventStorePort;
@@ -58,6 +64,11 @@ export class StationRunner implements StationRunnerPort {
     if (station.exec === 'script') {
       if (!this.deps.script) return { status: 'failed', outcome: '', executionId: null, error: 'Script stations cannot run here' };
       try { return await this.deps.script(station, ticketId, item?.item); }
+      catch (err) { return { status: 'failed', outcome: '', executionId: null, error: err instanceof Error ? err.message : String(err) }; }
+    }
+    if (station.exec === 'jev') {
+      if (!this.deps.jev) return { status: 'failed', outcome: '', executionId: null, error: 'Jev stations cannot run here' };
+      try { return await this.deps.jev(station, ticketId, item); }
       catch (err) { return { status: 'failed', outcome: '', executionId: null, error: err instanceof Error ? err.message : String(err) }; }
     }
     const executor = this.deps.executors[station.exec as 'agent' | 'skill' | 'panel'];

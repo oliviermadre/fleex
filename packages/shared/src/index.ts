@@ -86,6 +86,7 @@ export type {
   ImportBrowseInbox,
   ImportBrowseRepo,
   SlackConnectorStatus,
+  JevConnectorStatus,
 } from './types/import.js';
 
 export type { ClaudeActivityStatus } from './types/claude-activity.js';

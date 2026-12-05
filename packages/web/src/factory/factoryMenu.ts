@@ -281,6 +281,7 @@ export function factoryMenu(c: MenuContext): Menu {
     4: place('gate', 'Gate', 'station', 'Waits for your decision; each outcome leaves by its own arm'),
     5: place('qualify', 'Qualify', 'station', 'An agent station, its instructions written: it links the repositories, estimates the complexity on history and tags what the ticket needs, for a Dispatch further on. Choose its persona'),
     6: place('dispatch', 'Dispatch', 'station', 'Sends each ticket to a lane by rules on what it is (complexity, type, tags, the outcome before): the first rule that holds wins. No agent runs'),
+    7: place('jev', 'Jev', 'station', 'Asks Jev closed questions about the ticket (a choice, a yes or no, a score) and sends it to a lane from the answers: its own table decides, Jev never names an arm'),
     /* no status station any more: a Set gantry on a belt does it (one already built still works) */
   }, previous);
   const where = frame('Place', {

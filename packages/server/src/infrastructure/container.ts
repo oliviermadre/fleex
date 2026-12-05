@@ -132,6 +132,9 @@ import { FileSlackConnectionStore } from './adapters/file-slack-connection.store
 import { SlackImportRouter } from './adapters/slack-import-router.js';
 import { SlackWebApiClient } from './adapters/slack-web-api.client.js';
 import { ManageSlackConnectorUseCase } from '../application/use-cases/manage-slack-connector.js';
+import { ManageJevConnectorUseCase } from '../application/use-cases/manage-jev-connector.js';
+import { FileJevConnectionStore } from './adapters/file-jev-connection.store.js';
+import { TypeSafeApiClient } from './adapters/typesafe-api.client.js';
 import { PinoLoggerAdapter } from './adapters/pino-logger.adapter.js';
 import { ClaudeStateAdapter } from './adapters/claude-state.adapter.js';
 import { ApiClaudeUsageAdapter } from './adapters/api-claude-usage.adapter.js';
@@ -383,6 +386,12 @@ export async function createContainer() {
   const slackConnectionStore = new FileSlackConnectionStore(hostFs, execFn, hostHomedir, logger);
   const slackWebApi = new SlackWebApiClient();
   const manageSlackConnector = new ManageSlackConnectorUseCase(slackConnectionStore, slackWebApi, logger);
+  // The Jev key (TypeSafe API) of the Factory's Jev stations: kept beside the Slack connection, read once at boot so
+  // a station knows at once whether it can ask.
+  const jevConnectionStore = new FileJevConnectionStore(hostFs, execFn, hostHomedir, logger);
+  const typeSafeApi = new TypeSafeApiClient();
+  const manageJevConnector = new ManageJevConnectorUseCase(jevConnectionStore, typeSafeApi, logger);
+  void jevConnectionStore.get();
   const slackImportAdapter = new SlackImportRouter(
     slackConnectionStore,
     slackWebApi,
@@ -484,6 +493,8 @@ export async function createContainer() {
   const factory = createFactoryModule({
     store: factoryStore, config, ticketStore: ticketStore_, skillStore, personaStore: personaStore_, agentEventStore: agentEventStore_,
     executeAgent, runPanel, applyTicketMutation, submitDeliverable, postComment, eventBus, logger, createTicket,
+    commentStore, deliverableStore,
+    jev: { port: typeSafeApi, key: async () => (await jevConnectionStore.get())?.key ?? null, ready: () => jevConnectionStore.peek() !== null },
     /* a Scheduler's repositories: cloned as a run's workspace clones them, but a failure is told instead of skipped */
     readRepository: async (ref) => {
       const repo = parseRepoRef(ref);
@@ -1002,6 +1013,7 @@ export async function createContainer() {
     importFromSource,
     getImportBrowse,
     manageSlackConnector,
+    manageJevConnector,
     commentStore,
     annotationStore,
     timelineAnnotations,

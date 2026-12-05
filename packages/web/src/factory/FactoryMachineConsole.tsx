@@ -18,6 +18,8 @@ import { CloseButton, ConsoleTabs, EmptyState, FactoryConsolePopup, legible, Pla
 import { CommitInput, DX, DY, machineIcon, machineKind, PHASE, ScriptSettings, sizesOf, STATUS_OPTIONS, when } from './FactoryMachinePopup';
 import { FactoryPromptEditor } from './FactoryPromptEditor';
 import { FactoryArmForm } from './FactoryArmForm';
+import { SetupJev } from './FactoryJevSetup';
+import { describeVerdict, jevRoute } from './jev';
 import { DEFAULT_FALLBACK, dispatchOutcomes, STARTER_RULES } from './dispatch';
 import { PeriodSelect, periodLabel } from './FactoryStatsBits';
 import { TicketGlyphs, TicketToken } from './FactoryTicketMeta';
@@ -149,7 +151,7 @@ function InsideTab({ m, tickets, now, onOpenTicket }: { m: Box; tickets: Factory
 }
 
 /** The size of a station that has one to choose. */
-function SizeField({ m, onPatch }: { m: MachineSpec; onPatch: Patch }) {
+export function SizeField({ m, onPatch }: { m: MachineSpec; onPatch: Patch }) {
   const list = sizesOf(m);
   if (!list) return null;
   const now = `${m.w}x${m.h}`, known = list.some(([w, h]) => `${w}x${h}` === now);
@@ -350,7 +352,7 @@ function Places({ m, tickets, onPatch }: { m: StationSpec; tickets: FactoryTicke
 function Doors({ m, takers, view, onPatch, onOpenMachine }: { m: StationSpec; takers: ArmSpec[]; view: FactoryView; onPatch: Patch; onOpenMachine: (id: string) => void }) {
   const machines = useFactoryStore((s) => s.layout?.machines) ?? [];
   const [typed, setTyped] = useState('');
-  const fixed = m.exec === 'script' || m.exec === 'dispatch', asks = m.exec !== 'script' && m.exec !== 'human_gate' && m.exec !== 'dispatch';
+  const fixed = m.exec === 'script' || m.exec === 'dispatch' || m.exec === 'jev', asks = m.exec !== 'script' && m.exec !== 'human_gate' && m.exec !== 'dispatch' && m.exec !== 'jev';
   const beyond = (a: ArmSpec) => view.leadsTo(view.at(a.x + DX[a.dir]!, a.y + DY[a.dir]!));
   const save = (outcomes: string[]) => onPatch({ outcomes } as Partial<StationSpec>);
   const add = (raw: string) => {
@@ -428,7 +430,7 @@ function Doors({ m, takers, view, onPatch, onOpenMachine }: { m: StationSpec; ta
           ];
         })}
       </div>
-      {fixed ? <Hint>{m.exec === 'dispatch' ? 'The lanes of its rules, then its fallback: change them in Setup. A lane no arm takes is one to build.' : 'Deduced from the script: not edited by hand.'}</Hint> : (
+      {fixed ? <Hint>{m.exec === 'dispatch' || m.exec === 'jev' ? 'The lanes of its rules, then its fallback: change them in Setup. A lane no arm takes is one to build.' : 'Deduced from the script: not edited by hand.'}</Hint> : (
         <div className="flex flex-col gap-2 rounded-lg border border-dashed border-[var(--theme-border-input)] p-2.5">
           <Input id="f-outcome-add" aria-label="Add an outcome" placeholder="Add an outcome: type a name, or pick one already used" value={typed} onChange={(e) => setTyped(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(typed); } }} />
@@ -637,6 +639,7 @@ function ActivityTab({ m, onOpenTicket }: { m: StationSpec; onOpenTicket: (ticke
                   </button>
                   <div className="pl-4 text-[11px] text-[var(--theme-text-muted)]">{when(r.startedAt)}</div>
                   {r.error && <div className="whitespace-pre-wrap break-all pl-4 font-mono text-[11px] text-[var(--theme-danger)]">{r.error}</div>}
+                  {r.verdict && m.jev && <JevVerdictLine m={m} run={r} />}
                 </li>
               );
             })}
@@ -644,6 +647,17 @@ function ActivityTab({ m, onOpenTicket }: { m: StationSpec; onOpenTicket: (ticke
         )}
       </Card>
     </Columns>
+  );
+}
+
+/** What Jev answered on a visit, and where today's table would send the same answers when that is somewhere else. */
+function JevVerdictLine({ m, run }: { m: StationSpec; run: FactoryRun }) {
+  const v = run.verdict!, today = jevRoute(m.jev!, v.answers).lane;
+  return (
+    <div className="pl-4 text-[11px] text-[var(--theme-text-muted)]">
+      <div className="break-words font-mono">{describeVerdict(m.jev!, v)}</div>
+      <div>{v.model} · {v.tokens.toLocaleString('en-US')} tokens{today !== v.lane && <span className="text-[var(--theme-warning)]"> · today's table would send it to {today}</span>}</div>
+    </div>
   );
 }
 
@@ -707,6 +721,7 @@ export function FactoryMachineConsole({ m, view, onClose, onPatch, onRemove, onO
           : m.exec === 'human_gate' ? <SetupGate m={m} tickets={tickets} takers={takers} view={view} onPatch={onPatch} onOpenMachine={onOpenMachine} />
           : m.exec === 'script' ? <SetupScript m={m} onPatch={onPatch} />
           : m.exec === 'dispatch' ? <SetupDispatch m={m} view={view} onPatch={onPatch} />
+          : m.exec === 'jev' ? <SetupJev m={m} onPatch={onPatch} />
           : <SetupRuns m={m} onPatch={onPatch} />)}
         {tab === 'routing' && station && (
           <Columns wide="left">

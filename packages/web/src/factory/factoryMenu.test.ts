@@ -137,7 +137,7 @@ describe('the command card', () => {
     expect(rows(build)).toEqual([['Move', 'Station', 'Place', 'Inbound', null], ['Plan', 'Export', 'Import', null, 'Floor'], [null, 'Undo', 'Redo', 'Erase', 'Done']]);
     /* what goes on a line of belts is in Move: the Set gantry is there, next to the toll */
     expect(rows(menuAt(build, ['move']).menu)).toEqual([['Belt', 'Arm', 'Bridge', 'Teleporter', 'Set'], ['Fast belt', 'Fast arm', 'Toll', null, 'Face →'], [null, 'Undo', 'Redo', null, 'Previous']]);
-    expect(rows(menuAt(build, ['station']).menu).slice(0, 2)).toEqual([['Agent', 'Skill', 'Panel', 'Script', 'Gate'], ['Qualify', 'Dispatch', null, null, null]]);
+    expect(rows(menuAt(build, ['station']).menu).slice(0, 2)).toEqual([['Agent', 'Skill', 'Panel', 'Script', 'Gate'], ['Qualify', 'Dispatch', 'Jev', null, null]]);
     expect(rows(menuAt(build, ['place']).menu).slice(0, 2)).toEqual([['Zone', 'Exit', 'Label', 'Area', null], [null, null, null, null, null]]);
     /* what puts tickets and items on the floor has its own menu */
     expect(rows(menuAt(build, ['inbound']).menu).slice(0, 2)).toEqual([['Desk', 'Intake', 'Scheduler', 'Webhook', 'GitHub'], [null, null, null, null, null]]);

@@ -88,6 +88,15 @@ describe('SqliteFactoryStore', () => {
     expect((await store.listRecentRuns('default', 1))[0]?.id).toMatch(/r[12]/);
   });
 
+  it('keeps what a Jev station concluded with its run, and no verdict where there is none', async () => {
+    const verdict = { model: 'jev-1.14.0', answers: { kind: { type: 'choice' as const, answer: 'bug', prob: 0.9, confidence: 0.8, margin: 0.8, probs: { bug: 0.9 } } }, lane: 'fix', rule: 0, tokens: 12, cut: false };
+    await store.saveRun(runRow('j1', { executor: 'jev', status: 'completed', outcome: 'fix', verdict }));
+    await store.saveRun(runRow('j2', { executor: 'agent' }));
+    const runs = await store.listRunsByTicket(runRow('j1').ticketId);
+    expect(runs.find((r) => r.id === 'j1')!.verdict).toEqual(verdict);
+    expect(runs.find((r) => r.id === 'j2')!.verdict).toBeUndefined();
+  });
+
   it("lists one machine's latest runs, newest first, in SQL", async () => {
     await store.saveRun(runRow('a1', { machineId: 'm-a', startedAt: '2026-11-15T08:00:00.000Z' }));
     await store.saveRun(runRow('b1', { machineId: 'm-b', startedAt: '2026-11-15T09:00:00.000Z' }));
