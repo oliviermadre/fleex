@@ -13,6 +13,8 @@ import { armTag, isConditional, shortCondition } from './armRules';
 import { armDue, armShown, easeSwing } from './armMotion';
 import { bridgeFlow } from './bridges';
 import { follow, type Track, type TrackPos } from './ticketMotion';
+import { armFor } from './stationConsole';
+import { jevSummary } from './jev';
 import { kindOf, lampOf, machineParts, sortInto, type Lamp, type MachineParts, type Rect, type RunKind, type Sorted } from './machineArt';
 import { dispatch, entryOf, QUAY_ROOM, quayRect, quaySpot, reachOf, type Dispatch, type EdgePoint } from './quays';
 import { arrivalOf, departuresOf, isArrival, isDeparture, isPort, leadsAway, portBad, portColor, portLine, portName, portState, type PortState } from './teleport';
@@ -98,6 +100,8 @@ export interface StationView {
   model: string | null;
   /** What a script station runs, one line a command: only while it is selected or pointed at. */
   plate: string[] | null;
+  /** A Jev station's lanes, in order: whether an arm takes each, and how many of its tickets left by it and wait for that arm. */
+  lanes: { name: string; armed: boolean; waiting: number }[] | null;
 }
 export interface StatusView {
   kind: 'status'; m: StationSpec; big: boolean; busy: boolean; full: boolean;
@@ -526,9 +530,10 @@ export class FloorScene {
     const asideT = S.aside.filter((t) => !D.quay.has(t.ticketId));
     const v: StationView = {
       kind: 'station', m, run, gate, parts: P, sorted: S, lamp: lampOf(m, tickets),
-      what: gate ? 'you decide' : m.exec === 'script' ? scriptSummary(m.script) : m.ref || 'nothing chosen',
+      what: gate ? 'you decide' : m.exec === 'script' ? scriptSummary(m.script) : m.exec === 'jev' ? jevSummary(m.jev) : m.ref || 'nothing chosen',
       deciding: [], decidingMore: 0, places: [], extra: 0, stuck: [], stuckCount: D.stuck.length, stuckMore: 0, aside: [], asideCount: asideT.length, asideMore: 0,
       quays: [], model: null, plate: null,
+      lanes: m.exec === 'jev' ? m.outcomes.map((o) => ({ name: o, armed: armFor(takers, o) !== null, waiting: S.out.filter((t) => t.outcome === o).length })) : null,
     };
     if (gate) {
       const pitch = 0.8, cols = Math.max(1, Math.floor((P.work.w - 0.2) / pitch)), rows = Math.max(1, Math.floor((P.work.h - 0.36) / pitch)), n = cols * rows;
@@ -558,7 +563,7 @@ export class FloorScene {
       v.asideMore = asideT.length - fit;
     }
     v.quays = this.quays(takers, D);
-    v.model = st.modelOf?.(m) ?? null;
+    v.model = m.exec === 'jev' ? m.jev?.model ?? null : st.modelOf?.(m) ?? null;
     if (m.exec === 'script' && (st.selMachine === m.id || st.hoverMachine === m.id)) v.plate = plateLines(scriptPlate(m.script), 9);
     return v;
   }

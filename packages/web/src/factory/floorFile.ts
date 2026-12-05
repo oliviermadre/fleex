@@ -6,6 +6,7 @@
  * model, a board (the file carries the name of each board it uses, since a board's id is the instance's own). What
  * this instance does not have is taken off the machine, never the machine itself, and said in the report.
  */
+import { jevGap } from './jev';
 import { copyOf, newId } from './layoutOps';
 import { relink } from './teleport';
 import { OPS_BY_FIELD } from './armRules';
@@ -120,6 +121,7 @@ export function setupGap(m: MachineSpec, known?: Pick<Known, 'personas' | 'skill
     const list = known ? (m.exec === 'agent' || m.exec === 'split' ? known.personas : m.exec === 'skill' ? known.skills : known.panels) : [];
     return list.length && !list.includes(m.ref) ? `no ${what} "${m.ref}" here` : null;
   }
+  if (m.exec === 'jev') return jevGap(m.jev);
   if (m.exec === 'script') return m.script && (m.script.lines.some((l) => l.value.trim()) || m.script.action) ? null : 'nothing to run';
   return null;
 }

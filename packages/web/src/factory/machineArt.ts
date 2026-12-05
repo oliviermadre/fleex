@@ -29,20 +29,23 @@ export interface MachineParts {
   out: Rect | null;
   /** Machines that run something only: a gate has nothing to set aside. */
   aside: Rect | null;
+  /** A Jev station only: the board of its lanes, to the right of its places. */
+  lanes: Rect | null;
 }
 
 const EDGE = 0.22, HEAD = 1.14;
 
 /** A station that runs something. */
-export type RunKind = 'agent' | 'skill' | 'panel' | 'script' | 'split';
+export type RunKind = 'agent' | 'skill' | 'panel' | 'script' | 'jev' | 'split';
 export const kindOf = (m: StationSpec): RunKind | null => (RUNS.includes(m.exec) ? (m.exec as RunKind) : null);
 
 /**
  * What tells the kinds apart: a hue (none of them the gate's amber, the green of "it works", the pink of a Set gantry
  * or the cyan of a teleporter), the word written over the name, and a body:
  * an agent has round shoulders and an antenna, a skill cut corners (a tool), a panel is a stack of plates (several
- * personas), a script a terminal window with its title bar, a splitter a plate with three chutes on its right side
- * (one ticket goes in, several come out).
+ * personas), a script a terminal window with its title bar, a Jev station an agent's shoulders with a board of its
+ * lanes (it asks a model, and what leaves it is sorted), a splitter a plate with three chutes on its right side (one
+ * ticket goes in, several come out).
  */
 /** A desk's green, as on the mock-up it was picked on (`docs/factory/intake.html`): where tickets are born. Paint, on any theme. */
 export const DESK_COLOR = '#4ade80';
@@ -53,7 +56,8 @@ export const KIND_LOOK: Record<RunKind, { hue: string; word: string }> = {
   skill: { hue: '#38bdf8', word: 'SKILL' },
   panel: { hue: '#fb923c', word: 'PANEL' },
   script: { hue: '#a3e635', word: 'SCRIPT' },
-  split: { hue: '#2dd4bf', word: 'SPLITTER' },
+  jev: { hue: '#2dd4bf', word: 'JEV' },
+  split: { hue: '#f472b6', word: 'SPLITTER' },
 };
 
 /** How far a panel's plates step back from one another, and how tall a script's title bar is. */
@@ -83,7 +87,9 @@ export function machineParts(m: StationSpec, tray = false): MachineParts {
   const bottom = aside ? aside.y - 0.1 : y + h - EDGE;
   const outW = Math.min(0.86, w * 0.2);
   const out: Rect | null = tray ? { x: x + w - EDGE - outW, y: top, w: outW, h: bottom - top } : null;
-  const work: Rect = { x: x + EDGE, y: top, w: (out ? out.x - 0.1 : x + w - EDGE) - (x + EDGE), h: bottom - top };
+  const right = out ? out.x - 0.1 : x + w - EDGE, lanesW = m.exec === 'jev' ? Math.min(1.5, w * 0.3) : 0;
+  const lanes: Rect | null = lanesW ? { x: right - lanesW, y: top, w: lanesW, h: bottom - top } : null;
+  const work: Rect = { x: x + EDGE, y: top, w: (lanes ? lanes.x - 0.1 : right) - (x + EDGE), h: bottom - top };
   const places: Rect[] = [];
   if (runs) {
     const n = placesOf(m), rows = n > 3 ? 2 : 1, cols = Math.ceil(n / rows), gap = 0.08;
@@ -93,7 +99,7 @@ export function machineParts(m: StationSpec, tray = false): MachineParts {
   return {
     badge: { x: x + EDGE + 0.02, y: y + 0.22, w: 0.72, h: 0.72 }, name: { x: x + EDGE + 0.9, y: y + 0.44 },
     lamp, lights: [0, 1, 2].map((i) => ({ x: lamp.x + lamp.w / 2, y: lamp.y + 0.19 + i * 0.26, r: 0.095 })),
-    work, places, out, aside,
+    work, places, out, aside, lanes,
   };
 }
 
@@ -145,7 +151,9 @@ export function lampLines(m: StationSpec, tickets: readonly FactoryTicket[]): st
 export const inRect = (r: Rect, x: number, y: number): boolean => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
 /** What a machine is, as strokes in a 24 by 24 box: drawn on its head plate. */
-export const MACHINE_ICONS: Record<'agent' | 'skill' | 'panel' | 'script' | 'split' | 'human_gate' | 'dispatch', string[]> = {
+export const MACHINE_ICONS: Record<'agent' | 'skill' | 'panel' | 'script' | 'jev' | 'split' | 'human_gate' | 'dispatch', string[]> = {
+  /* a question in a bubble, and the lanes it opens on */
+  jev: ['M5 4.500h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9.500L6 16.500V13.500H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z', 'M8.300 7.600a1.800 1.800 0 1 1 2.600 1.600c-.600.300-.900.700-.900 1.300', 'M10 12.300v.100', 'M17 17h4', 'M14.500 20.500h6.500'],
   /* one ticket, and the three it becomes */
   split: ['M3 8.5h6.5v7H3z', 'M9.5 12h3', 'M12.5 5.500v13', 'M12.5 5.500h2.500', 'M12.5 12h2.500', 'M12.5 18.5h2.500', 'M15 3.500h6v4h-6z', 'M15 10h6v4h-6z', 'M15 16.5h6v4h-6z'],
   script: ['M4.500 5h15a1.500 1.500 0 0 1 1.500 1.500v11a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 17.500v-11A1.500 1.500 0 0 1 4.500 5z', 'M7.500 9.500l3 2.500-3 2.500', 'M12.500 15h4'],

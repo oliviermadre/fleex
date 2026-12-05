@@ -68,6 +68,8 @@ let cancelled: string[];
 let decisions: [string, string, string, string][];
 let dispatched: [string, string, string, string][];
 let clock: number;
+/** Whether a Jev key is saved: without one a Jev station holds what it takes. */
+let jevKey = true;
 /** What gantries wrote on tickets, and how the write behaves: at once, held until released, or failing. */
 let changes: [string, TicketChange][];
 let writes: { hold: boolean; fail: boolean; release: (() => void)[] };
@@ -101,6 +103,7 @@ async function boot(machines: MachineSpec[], w = 30, h = 12, timing: { armSwing?
     },
     recordDecision: async (ticketId, gate, outcome, reason) => { decisions.push([ticketId, gate, outcome, reason]); },
     recordDispatch: async (ticketId, st, lane, why) => { dispatched.push([ticketId, st, lane, why]); },
+    jevReady: () => jevKey,
     ...(github ? { readPrs: async (refs: string[], detail: string[]) => {
       const gh = github!; gh.calls.push([refs, detail]);
       if (gh.hold) await new Promise<void>((resolve) => { gh.release.push(resolve); });
@@ -113,7 +116,7 @@ async function boot(machines: MachineSpec[], w = 30, h = 12, timing: { armSwing?
 }
 
 beforeEach(() => {
-  github = null;
+  github = null; jevKey = true;
   store = new MemoryStore(); infos = new Map(); statuses = []; pending = []; cancelled = []; decisions = []; dispatched = []; changes = []; writes = { hold: false, fail: false, release: [] }; clock = Date.parse('2026-11-15T10:00:00.000Z');
   for (const id of ['a', 'b', 'c']) infos.set(id, info(id));
 });
@@ -1824,5 +1827,90 @@ describe('conditions on the links of a ticket (#842)', () => {
       expect(pass.toll).toEqual({ when: [], out: 1, mode: 'pass' });
       expect(reject.toll).toEqual({ when: [], out: 1 });
     });
+  });
+});
+
+describe('a Jev station', () => {
+  const jev = {
+    slug: 'tri',
+    questions: [{ key: 'kind', type: 'choice', ins: 'What kind of work?', opts: [{ name: 'bug', desc: '' }, { name: 'feature', desc: '' }] }],
+    rules: [{ when: [{ q: 'kind', field: 'answer', op: 'is', values: ['bug'] }], to: 'fix' }, { when: [{ q: 'kind', field: 'answer', op: 'is', values: ['feature'] }], to: 'build' }],
+  };
+  const floor = () => [
+    station('tri', 1, 1, { exec: 'jev', jev, h: 4 } as unknown as Partial<StationSpec>),
+    arm('to-fix', 4, 1, 0, 'outcome', ['fix']), zone('fix', 5, 0),
+    arm('to-build', 4, 3, 0, 'outcome', ['build']), zone('build', 5, 3),
+  ];
+  const verdict = { model: 'jev-1.14.0', answers: {}, lane: 'fix', rule: 0, tokens: 12, cut: false };
+
+  it('takes its ways out from its table, and a slug of its own on the floor', () => {
+    const out = normaliseLayout({ w: 30, h: 20, machines: [
+      station('one', 1, 1, { exec: 'jev', jev: { ...jev, slug: '' }, name: 'Tri' } as unknown as Partial<StationSpec>),
+      station('two', 6, 1, { exec: 'jev', jev, name: 'Tri' } as unknown as Partial<StationSpec>),
+      station('three', 11, 1, { exec: 'jev', jev, name: 'Tri' } as unknown as Partial<StationSpec>),
+      station('agent', 16, 1, { jev } as unknown as Partial<StationSpec>),
+    ] });
+    const [one, two, three, agent] = out.machines as StationSpec[];
+    expect(two!.outcomes).toEqual(['fix', 'build', 'unsure']);
+    expect([one!.jev!.slug, two!.jev!.slug, three!.jev!.slug]).toEqual(['tri-2', 'tri', 'tri-3']);   // the one it has is kept, a second of the same name is told apart
+    expect(agent!.jev).toBeUndefined();
+  });
+
+  it('runs as a station does, writes its tags before the ticket leaves, and keeps the verdict with the run', async () => {
+    await boot(floor());
+    await engine.transfer('a', { machineId: 'tri' });
+    await run(1);
+    expect(where('a')).toBe('tri:running');
+    pending[0]!.resolve({ status: 'completed', outcome: 'fix', executionId: null, error: null, tags: ['tri.kind:bug', 'tri.lane:fix'], verdict });
+    await run(4);
+    expect(where('a')).toBe('fix:zone');
+    expect(changes).toEqual([['a', { fields: { tags: ['tri.kind:bug', 'tri.lane:fix'] } }]]);
+    const kept = [...store.runs.values()].find((r) => r.executor === 'jev')!;
+    expect(kept).toMatchObject({ status: 'completed', outcome: 'fix', verdict });
+  });
+
+  it('replaces what a key had, and writes nothing when nothing changes', async () => {
+    infos.set('a', info('a', { tags: ['keep', 'tri.kind:feature'] }));
+    infos.set('b', info('b', { tags: ['tri.kind:bug'] }));
+    await boot(floor());
+    await engine.transfer('a', { machineId: 'tri' }); await engine.transfer('b', { machineId: 'tri' });
+    await run(1);
+    for (const p of pending) p.resolve({ status: 'completed', outcome: 'fix', executionId: null, error: null, tags: ['tri.kind:bug'], verdict });
+    await run(4);
+    expect(changes).toEqual([['a', { fields: { tags: ['keep', 'tri.kind:bug'] } }]]);
+    expect(where('b')).toBe('fix:zone');
+  });
+
+  it('sets a ticket aside when its tags cannot be written, or when Jev could not be asked', async () => {
+    await boot(floor());
+    writes.fail = true;
+    await engine.transfer('a', { machineId: 'tri' }); await engine.transfer('b', { machineId: 'tri' });
+    await run(1);
+    pending.find((p) => p.ticketId === 'a')!.resolve({ status: 'completed', outcome: 'fix', executionId: null, error: null, tags: ['tri.kind:bug'], verdict });
+    pending.find((p) => p.ticketId === 'b')!.resolve({ status: 'failed', outcome: '', executionId: null, error: 'Jev answered 500' });
+    await run(1);
+    expect(where('a')).toBe('tri:failed'); expect(where('b')).toBe('tri:failed');
+    expect(engine.snapshot().tickets.find((t) => t.ticketId === 'a')!.note).toContain('could not be written');
+    expect(engine.snapshot().tickets.find((t) => t.ticketId === 'b')!.note).toBe('Jev answered 500');
+  });
+
+  it('holds what it takes while there is no key, and starts as soon as there is one', async () => {
+    jevKey = false;
+    await boot(floor());
+    await engine.transfer('a', { machineId: 'tri' });
+    await run(1);
+    expect(where('a')).toBe('tri:wait'); expect(pending).toHaveLength(0);
+    expect(engine.snapshot().tickets.find((t) => t.ticketId === 'a')!.note).toBe('No Jev key: add it in Settings › Connectors');
+    jevKey = true;
+    await run(1);
+    expect(where('a')).toBe('tri:running');
+  });
+
+  it('starts nothing while it has no question', async () => {
+    await boot([station('tri', 1, 1, { exec: 'jev', jev: {} } as unknown as Partial<StationSpec>)]);
+    await engine.transfer('a', { machineId: 'tri' });
+    await run(1);
+    expect(where('a')).toBe('tri:wait');
+    expect(engine.snapshot().tickets.find((t) => t.ticketId === 'a')!.note).toContain('not set up (no question)');
   });
 });

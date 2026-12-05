@@ -133,6 +133,21 @@ export interface ImportBrowseRepo {
  * What the client may know about the Slack connector. The token itself is
  * write-only: it goes in through `PUT /api/connectors/slack` and never comes back.
  */
+/**
+ * The Jev connector (Settings → Connectors): the TypeSafe API key Jev stations of the Factory ask Jev with. The key is
+ * write-only: it goes in through `PUT /api/connectors/jev` and never comes back.
+ */
+export type JevConnectorStatus =
+  | { readonly connected: false }
+  | {
+      readonly connected: true;
+      /** Enough to recognise which key is saved, never enough to use it: `…a1b2`. */
+      readonly keyHint: string;
+      /** The model names the key could ask when it was checked. */
+      readonly models: string[];
+      readonly connectedAt: string;
+    };
+
 export type SlackConnectorStatus =
   | { readonly connected: false }
   | {

@@ -1,5 +1,8 @@
 import { normaliseScript, scriptOutcomes } from './script-runner.js';
 import { describeChoice, dispatch, dispatchOutcomes, normaliseFallback, normaliseRules } from './dispatch.js';
+import { jevGap, jevName, jevOutcomes, normaliseJev } from './jev.js';
+import { NO_JEV_KEY } from './jev-runner.js';
+import { applyTag } from './tags.js';
 import { applyOps, normaliseOps, type TicketChange } from './set-ops.js';
 import { randomUUID } from 'node:crypto';
 import { LAYOUT_VERSION, upgradeLayout } from './layout-versions.js';
@@ -174,6 +177,8 @@ export interface FactoryEngineDeps {
   recordDecision?(ticketId: string, gate: string, outcome: string, reason: string): Promise<void>;
   /** A dispatch station sent a ticket to a lane: a line in its thread says where and by which rule. */
   recordDispatch?(ticketId: string, station: string, lane: string, why: string): Promise<void>;
+  /** Whether a Jev key is saved (Settings › Connectors). Without one a Jev station holds what it takes and starts nothing. */
+  jevReady?(): boolean;
   /** Paces of the floor, for tests that do not want to wait for them. */
   timing?: { armSwing?: number; stationRestMs?: number; teleportRestMs?: number };
   /**
@@ -243,6 +248,7 @@ export function setupGap(spec: StationSpec): string | null {
   if (spec.exec === 'agent' || spec.exec === 'skill' || spec.exec === 'panel') return spec.ref ? null : `no ${spec.exec === 'agent' ? 'persona' : spec.exec}`;
   if (spec.exec === 'script') return spec.script && (spec.script.lines.some((l) => l.value.trim()) || spec.script.action) ? null : 'nothing to run';
   if (spec.exec === 'dispatch') return spec.rules?.length ? null : 'no rule';
+  if (spec.exec === 'jev') return jevGap(spec.jev);
   if (spec.exec === 'split') return spec.ref ? null : 'no persona';
   return null;
 }
@@ -378,6 +384,8 @@ export function normaliseLayout(input: FactoryLayout, among?: { floorId: string;
   if (!Array.isArray(input?.machines)) throw new FactoryError('layout.machines must be an array');
   if (input.machines.length > 20_000) throw new FactoryError('too many machines');
   const taken = new Set<string>(), ids = new Set<string>(), machines: MachineSpec[] = [];
+  /* the slugs Jev stations already have are theirs: a station that has none yet takes another */
+  const jevSlugs = new Set<string>(), jevKept = new Set(input.machines.map((m) => (m?.kind === 'station' && m.exec === 'jev' ? jevName(m.jev?.slug, 24) : '')).filter(Boolean));
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const raw of input.machines) {
     const m = { ...raw } as MachineSpec;
@@ -423,12 +431,18 @@ export function normaliseLayout(input: FactoryLayout, among?: { floorId: string;
       m.outcomes = Array.isArray(m.outcomes) && m.outcomes.length ? m.outcomes.map(String).filter(Boolean) : ['ok'];
       if (!m.outcomes.length) m.outcomes = ['ok'];
       m.cap = Math.max(1, Math.min(50, Math.floor(m.cap || 8)));
-      if (!['agent', 'skill', 'panel', 'script', 'human_gate', 'native', 'dispatch', 'split'].includes(m.exec)) throw new FactoryError(`unknown station executor "${String(m.exec)}"`);
+      if (!['agent', 'skill', 'panel', 'script', 'jev', 'human_gate', 'native', 'dispatch', 'split'].includes(m.exec)) throw new FactoryError(`unknown station executor "${String(m.exec)}"`);
       /* a script station concludes by itself: its ways out are its own, and follow what it is told about a repository it has nothing to run for */
       if (m.exec === 'script') { m.script = normaliseScript(m.script); m.outcomes = scriptOutcomes(m.script); } else delete m.script;
       /* a dispatch station's ways out are the lanes its table names, then its fallback */
       if (m.exec === 'dispatch') { m.rules = normaliseRules(m.rules); m.fallback = normaliseFallback(m.fallback); m.outcomes = dispatchOutcomes(m.rules, m.fallback); }
       else { delete m.rules; delete m.fallback; }
+      /* a Jev station's ways out are the lanes of its table; its slug names its tags, and is its own on the floor */
+      if (m.exec === 'jev') {
+        const jev = normaliseJev(m.jev, m.name, new Set([...jevKept, ...jevSlugs]));
+        if (jevSlugs.has(jev.slug)) { const base = jev.slug.slice(0, 20); for (let i = 2; jevSlugs.has(jev.slug); i++) jev.slug = `${base}-${i}`; }
+        jevSlugs.add(jev.slug); m.jev = jev; m.outcomes = jevOutcomes(jev);
+      } else delete m.jev;
       /* a splitter's ways out are its own: what it made of the ticket */
       if (m.exec === 'split') { m.split = normaliseSplit(m.split); m.outcomes = [...SPLIT_OUTCOMES]; delete m.mode; } else delete m.split;
       m.model = (m.exec === 'agent' || m.exec === 'skill' || m.exec === 'split') && typeof m.model === 'string' && m.model.trim() ? m.model.trim().slice(0, 120) : undefined;
@@ -1232,6 +1246,7 @@ export class FactoryEngine {
       if (hour < 0) { hour = this.allRunsLastHour(); all = this.allRunning(); }
       const gap = setupGap(spec);
       const note = gap ? `${spec.name || 'The station'} is not set up (${gap}): it starts nothing until it is`
+        : spec.exec === 'jev' && this.deps.jevReady && !this.deps.jevReady() ? NO_JEV_KEY
         : spec.off ? `${spec.name || 'The station'} is switched off`
         : running >= spec.cap ? `${spec.name || 'The station'} works on ${spec.cap} at once`
         : hour >= s.maxRunsPerHour ? `Limit of ${s.maxRunsPerHour} runs per hour reached: the Factory waits`
@@ -1275,6 +1290,16 @@ export class FactoryEngine {
         }
         const still = this.tickets.get(t.ticketId) === t && t.machineId === spec.id && t.s.runId === run.id;
         if (!still) { run.status = res.status === 'failed' ? 'failed' : 'interrupted'; this.saveRun(run); return; }
+        if (res.verdict) run.verdict = res.verdict;
+        if (res.status === 'completed' && res.tags?.length) {
+          /* what the station concluded is written before the ticket may leave: the arm that takes it reads it */
+          const done = () => { run.status = 'completed'; run.outcome = res.outcome; this.saveRun(run); if (this.tickets.get(t.ticketId) === t && t.s.runId === run.id) { t.s.phase = 'out'; t.s.outcome = res.outcome; t.s.since = new Date(this.now()).toISOString(); this.dirty.add(t.ticketId); } };
+          void this.writeTags(t, res.tags).then(done, (err) => {
+            run.status = 'failed'; run.error = `Its tags could not be written: ${err instanceof Error ? err.message : String(err)}`; this.saveRun(run);
+            if (this.tickets.get(t.ticketId) === t && t.s.runId === run.id) { t.s.phase = 'failed'; t.s.note = run.error; this.dirty.add(t.ticketId); }
+          });
+          return;
+        }
         if (res.status === 'completed') { run.status = 'completed'; run.outcome = res.outcome; t.s.phase = 'out'; t.s.outcome = res.outcome; t.s.since = run.finishedAt; }
         else if (res.status === 'question') { run.status = 'question'; t.s.phase = 'question'; t.s.outcome = QUESTION_OUTCOME; t.s.note = t.item ? 'The agent asked a question: read it on the item, then run it again or send it on' : 'The agent asked a question in the ticket thread'; }
         else { run.status = 'failed'; t.s.phase = 'failed'; t.s.note = res.error ?? 'The run failed'; }
@@ -1310,6 +1335,26 @@ export class FactoryEngine {
       } catch (err) { this.deps.logger.warn('Factory: could not put a ticket born of a split on the floor', { ticketId, error: String(err) }); }
     }
     await this.flush().catch(() => undefined);
+  }
+
+  /**
+   * Set `key:value` tags on a ticket (by the ordinary path, then read again) or on an item (its own row), each
+   * replacing what its key had. Resolves once whatever reads the ticket next will see them.
+   */
+  private async writeTags(t: Ticket, tags: readonly string[]): Promise<void> {
+    const before = t.info?.tags ?? [];
+    let next: readonly string[] = before;
+    for (const tag of tags) next = applyTag(next, 'set', tag);
+    if (next === before) return;
+    if (t.item) {
+      t.item = { ...t.item, tags: [...next], updatedAt: new Date(this.now()).toISOString() }; t.info = itemInfo(t.item);
+      await this.deps.store.saveItem(t.item);
+      return;
+    }
+    if (!this.deps.applyChange) { if (t.info) t.info = { ...t.info, tags: [...next] }; return; }
+    await this.deps.applyChange(t.ticketId, { fields: { tags: [...next] } });
+    const fresh = await this.deps.loadTicket(t.ticketId).catch(() => null);
+    if (fresh) t.info = fresh; else if (t.info) t.info = { ...t.info, tags: [...next] };
   }
 
   /** The first machine a belt leads to, following the belts as they point. */

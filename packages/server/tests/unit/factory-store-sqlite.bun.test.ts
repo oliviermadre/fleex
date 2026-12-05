@@ -18,7 +18,7 @@ import bodiesMigration from '../../src/infrastructure/migrations/migrations/051_
 import schedulersMigration from '../../src/infrastructure/migrations/migrations/052_factory_schedulers.js';
 import webhooksMigration from '../../src/infrastructure/migrations/migrations/053_factory_webhooks.js';
 import githubMigration from '../../src/infrastructure/migrations/migrations/054_factory_github_intakes.js';
-import lotsMigration from '../../src/infrastructure/migrations/migrations/055_factory_lots.js';
+import lotsMigration from '../../src/infrastructure/migrations/migrations/056_factory_lots.js';
 import { DEFAULT_SETTINGS, type FactoryItemRow, type FactoryLotRow, type FactoryRunRow, type FactoryTicketRow } from '../../src/factory/types.js';
 
 const silent = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
@@ -87,6 +87,15 @@ describe('SqliteFactoryStore', () => {
     const runs = await store.listRunsByTicket('t-1');
     expect(runs.map((r) => [r.id, r.status])).toEqual([['r3', 'completed'], ['r1', 'interrupted'], ['r2', 'needs_review']]);
     expect((await store.listRecentRuns('default', 1))[0]?.id).toMatch(/r[12]/);
+  });
+
+  it('keeps what a Jev station concluded with its run, and no verdict where there is none', async () => {
+    const verdict = { model: 'jev-1.14.0', answers: { kind: { type: 'choice' as const, answer: 'bug', prob: 0.9, confidence: 0.8, margin: 0.8, probs: { bug: 0.9 } } }, lane: 'fix', rule: 0, tokens: 12, cut: false };
+    await store.saveRun(runRow('j1', { executor: 'jev', status: 'completed', outcome: 'fix', verdict }));
+    await store.saveRun(runRow('j2', { executor: 'agent' }));
+    const runs = await store.listRunsByTicket(runRow('j1').ticketId);
+    expect(runs.find((r) => r.id === 'j1')!.verdict).toEqual(verdict);
+    expect(runs.find((r) => r.id === 'j2')!.verdict).toBeUndefined();
   });
 
   it("lists one machine's latest runs, newest first, in SQL", async () => {

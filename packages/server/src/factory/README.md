@@ -685,7 +685,7 @@ A zone whose `release` is `batch` lets its tickets out together. `batch` holds a
 (`schedule` and `timezone`, read like a Scheduler's) or both, whichever comes first, and optionally an action
 (`run`: a persona, a prompt, a model).
 
-A lot is a row of `factory_lots` (migration 055): the zone, why it formed (`size`, `schedule`, `manual`), and the
+A lot is a row of `factory_lots` (migration 056): the zone, why it formed (`size`, `schedule`, `manual`), and the
 ids of its tickets. The rules that make it safe:
 
 - **The list is written down when the lot forms, in the same tick that chose it, and never changes.** By threshold:

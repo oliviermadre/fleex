@@ -7,7 +7,7 @@ import type { Migration } from '../types.js';
  * two instances sharing the storage cannot each form one.
  */
 const migration: Migration = {
-  name: '055_factory_lots',
+  name: '056_factory_lots',
 
   async up(ctx) {
     const ts = ctx.adapter === 'sqlite' ? 'TEXT' : 'TIMESTAMPTZ';

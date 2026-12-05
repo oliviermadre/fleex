@@ -4,12 +4,13 @@ import { relink } from './teleport';
 import { freeIdentifier, identifiersOf, slugify } from './webhook';
 import { areasOf, fits, nameBox, resize, type Handle, type Rect } from './areas';
 import { DEFAULT_FALLBACK, dispatchOutcomes, STARTER_RULES } from './dispatch';
+import { JEV_STARTER, jevOutcomes, normaliseJev } from './jev';
 import { QUALIFY_PROMPT } from './qualifyPrompt';
 
 /** What takes no tile: a label and an area are written or laid on the floor, machines stand on them. */
 export const decor = (m: Pick<MachineSpec, 'kind'>): boolean => m.kind === 'label' || m.kind === 'area';
 
-export type Tool = 'select' | 'belt' | 'fastbelt' | 'bridge' | 'arm' | 'fastarm' | 'agent' | 'skill' | 'panel' | 'script' | 'split' | 'gate' | 'dispatch' | 'qualify' | 'native' | 'zone' | 'exit' | 'label' | 'area' | 'teleporter' | 'desk' | 'intake' | 'scheduler' | 'webhook' | 'github' | 'set' | 'toll' | 'erase' | 'paste';
+export type Tool = 'select' | 'belt' | 'fastbelt' | 'bridge' | 'arm' | 'fastarm' | 'agent' | 'skill' | 'panel' | 'script' | 'jev' | 'split' | 'gate' | 'dispatch' | 'qualify' | 'native' | 'zone' | 'exit' | 'label' | 'area' | 'teleporter' | 'desk' | 'intake' | 'scheduler' | 'webhook' | 'github' | 'set' | 'toll' | 'erase' | 'paste';
 
 export const newId = (): string => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
 
@@ -67,6 +68,7 @@ export function specFor(tool: Tool, x: number, y: number, dir: Dir): MachineSpec
     case 'agent': case 'skill': case 'panel':
       return { id, kind: 'station', x: x - 2, y: y - 2, w: STATION_W, h: STATION_H, name: tool === 'agent' ? 'Agent' : tool === 'skill' ? 'Skill' : 'Panel', exec: tool as StationExec, ref: '', mode: 'edit', outcomes: ['ok'], cap: 2 };
     case 'script': return { id, kind: 'station', x: x - 2, y: y - 2, w: STATION_W, h: STATION_H, name: 'Script', exec: 'script', outcomes: ['ok', 'ko'], cap: 2, script: { lines: [], missing: 'ignore', onFail: 'all' } };
+    case 'jev': { const jev = normaliseJev(JEV_STARTER, 'Jev'); return { id, kind: 'station', x: x - 2, y: y - 2, w: STATION_W, h: STATION_H, name: 'Jev', exec: 'jev', jev, outcomes: jevOutcomes(jev), cap: 2 }; }
     /* its ways out are its own: what it made of the ticket */
     case 'split': return { id, kind: 'station', x: x - 2, y: y - 2, w: STATION_W, h: STATION_H, name: 'Splitter', exec: 'split', ref: '', outcomes: ['promoted', 'split', 'pass'], cap: 2, split: { max: 8, epic: 'auto' } };
     case 'gate': return { id, kind: 'station', x: x - 2, y: y - 2, w: STATION_W, h: STATION_H, name: 'Gate', exec: 'human_gate', outcomes: ['approve', 'reject'], cap: 8 };

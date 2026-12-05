@@ -13,7 +13,7 @@ const SCOPE_MEANING: Record<string, string> = {
 };
 
 /**
- * Settings → Connectors. One connector for now: Slack, by user token. With it,
+ * Settings → Connectors. Slack, by user token, then Jev (see `JevConnector`). With it,
  * importing a Slack conversation reads the Slack API directly instead of having
  * Claude fetch the messages through MCP — seconds instead of tens of seconds.
  *
@@ -156,6 +156,110 @@ export function ConnectorsTab() {
           it like a password.
         </p>
       </details>
+
+      <JevConnector />
     </div>
+  );
+}
+
+/**
+ * Jev (TypeSafe's System One model), by API key: what the Factory's Jev stations ask their closed questions to. The
+ * key is checked by listing the models it can ask, and is write-only, as the Slack token is.
+ */
+function JevConnector() {
+  const jev = useConnectorStore((s) => s.jev);
+  const loadJev = useConnectorStore((s) => s.loadJev);
+  const connectJev = useConnectorStore((s) => s.connectJev);
+  const disconnectJev = useConnectorStore((s) => s.disconnectJev);
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void loadJev(true);
+  }, [loadJev]);
+
+  async function run(what: () => Promise<void>, fallback: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await what();
+      setKey(''); // do not keep the secret in the DOM once it is saved
+    } catch (err) {
+      setError(err instanceof Error ? err.message : fallback);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!key.trim() || busy) return;
+    void run(() => connectJev(key.trim()), 'Could not save the key.');
+  }
+
+  return (
+    <section className="mt-8 border-t border-[var(--theme-border)] pt-6" aria-labelledby="jev-connector">
+      <h3 id="jev-connector" className="text-sm font-semibold text-[var(--theme-text-primary)]">Jev</h3>
+      <p className="mt-1 text-xs leading-relaxed text-[var(--theme-text-muted)]">
+        With a TypeSafe API key, a Jev station of the Factory asks Jev closed questions about a ticket (a choice, a yes
+        or no, a score) and sends it to a lane from the answers. Without one, Jev stations hold their tickets and start
+        nothing.
+      </p>
+
+      {jev?.connected ? (
+        <div className="mt-4 flex items-center gap-3 rounded-lg border border-[var(--theme-border)] bg-[var(--theme-bg-surface)] p-4">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--theme-accent)]" aria-hidden />
+          <div className="min-w-0 flex-1">
+            <p className="text-sm text-[var(--theme-text-primary)]">Connected</p>
+            <p className="mt-0.5 font-mono text-[11px] text-[var(--theme-text-muted)]">
+              {jev.keyHint}
+              {jev.models.length > 0 && ` · ${jev.models.join(', ')}`}
+            </p>
+          </div>
+          <Button variant="ghost" onClick={() => void run(disconnectJev, 'Could not disconnect.')} disabled={busy}>
+            Disconnect Jev
+          </Button>
+        </div>
+      ) : (
+        <p className="mt-4 text-xs text-[var(--theme-text-secondary)]">
+          {jev === null ? 'Checking Jev…' : 'Not connected: Jev stations hold their tickets.'}
+        </p>
+      )}
+
+      <form onSubmit={submit} className="mt-4">
+        <label htmlFor="jev-key" className="text-xs font-medium text-[var(--theme-text-secondary)]">
+          {jev?.connected ? 'Replace the API key' : 'API key'}
+        </label>
+        <div className="mt-1.5 flex gap-2">
+          <input
+            id="jev-key"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            value={key}
+            onChange={(e) => {
+              setKey(e.target.value);
+              setError(null);
+            }}
+            aria-invalid={!!error}
+            aria-describedby={error ? 'jev-key-error' : undefined}
+            className="min-w-0 flex-1 rounded-md border border-[var(--theme-border-input)] bg-[var(--theme-bg-base)] px-3 py-1.5 font-mono text-xs text-[var(--theme-text-primary)] placeholder:text-[var(--theme-text-faint)] focus:border-[var(--theme-accent)] focus:outline-none"
+          />
+          <Button type="submit" variant="primary" disabled={!key.trim() || busy}>
+            {busy ? 'Checking…' : jev?.connected ? 'Replace the key' : 'Connect Jev'}
+          </Button>
+        </div>
+        {error && (
+          <p id="jev-key-error" role="alert" className={cn('mt-2 rounded px-3 py-2 text-xs', tint('red'))}>
+            {error}
+          </p>
+        )}
+      </form>
+      <p className="mt-3 text-xs leading-relaxed text-[var(--theme-text-muted)]">
+        The key is checked with TypeSafe, then kept on this machine in{' '}
+        <span className="font-mono">~/.fleex/connectors/jev.json</span>, readable by you only. It is never sent back to
+        the browser and never written in a floor: an exported floor carries none.
+      </p>
+    </section>
   );
 }

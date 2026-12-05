@@ -5,6 +5,7 @@
  */
 import type { SetOp } from './setOps';
 import type { ScriptSpec } from './script';
+import type { JevSpec, JevVerdict } from './jev';
 export type { SetOp } from './setOps';
 import type { ItemSource } from './items';
 import type { TicketStatus } from '@fleex/shared';
@@ -13,7 +14,7 @@ export type Dir = 0 | 1 | 2 | 3;
 export const DX = [1, 0, -1, 0] as const;
 export const DY = [0, 1, 0, -1] as const;
 
-export type StationExec = 'agent' | 'skill' | 'panel' | 'script' | 'human_gate' | 'native' | 'dispatch' | 'split';
+export type StationExec = 'agent' | 'skill' | 'panel' | 'script' | 'jev' | 'human_gate' | 'native' | 'dispatch' | 'split';
 /** What an arm can look at on a ticket, and how it compares it. Mirrors the server's `types.ts`. */
 export type ArmField = 'type' | 'priority' | 'complexity' | 'board' | 'favorite' | 'tag' | 'tagkey' | 'outcome'
   /* the links of the ticket: repositories, pull requests (read on GitHub), GitHub issues, Slack messages */
@@ -61,6 +62,8 @@ export interface StationSpec extends MachineBase {
   /** A dispatch station: its table, tried in order (the first rule that holds names the lane), and where what no rule takes goes. */
   rules?: DispatchRule[];
   fallback?: string;
+  /** A Jev station: what Jev reads, the questions it is asked, and the table that turns its answers into a lane (see `jev.ts`). */
+  jev?: JevSpec;
   /** A splitter: how many tickets it may make of one, and whether it gathers them in an epic. */
   split?: SplitSettings;
 }
@@ -249,7 +252,7 @@ export type TicketPhase = 'loose' | 'belt' | 'arm' | 'wait' | 'running' | 'revie
 /** The three ways a ticket is set aside in its station: the agent asked, the run failed, or a human took it. It waits there to be put back. */
 export const SET_ASIDE: readonly TicketPhase[] = ['question', 'failed', 'aside'];
 /** The stations that run something: they have a switch, and tickets can be set aside in them. */
-export const RUNS: readonly StationExec[] = ['agent', 'skill', 'panel', 'script', 'split'];
+export const RUNS: readonly StationExec[] = ['agent', 'skill', 'panel', 'script', 'jev', 'split'];
 export interface FactoryTicketInfo {
   id: string; displayId: number; title: string; type: string; priority: string; status: TicketStatus; tags: string[];
   boardId: string; complexity: string | null; favorite: boolean;
@@ -354,6 +357,8 @@ export interface FactoryRun {
   reply?: string | null; deliverableId?: string | null;
   /** On a visit to an item, in a station's latest runs: which item, by its title and source. */
   item?: { title: string; source: ItemSource } | null;
+  /** A visit to a Jev station: what Jev answered, and the lane the station's table chose. */
+  verdict?: JevVerdict | null;
 }
 /** What one machine did over the period. Mirrors `MachineStats` in the server's `factory/stats.ts`. */
 export interface MachineStats {

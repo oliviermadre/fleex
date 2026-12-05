@@ -83,8 +83,15 @@ export const githubStatFromRow = (r: GithubStatDbRow): GithubStatRow => ({ machi
 export interface GithubClaimDbRow { issue_key: string; machine_id: string; ticket_id: string; created_at: string }
 export const githubClaimFromRow = (r: GithubClaimDbRow): GithubClaimRow => ({ issueKey: r.issue_key, machineId: r.machine_id, ticketId: r.ticket_id, createdAt: iso(r.created_at)! });
 
-export function runFromRow(r: RunRow & { item_id?: string; reply?: string | null; deliverable_id?: string | null }): FactoryRunRow {
+/** A run's verdict as it is stored (JSON text), and read back; what cannot be read is no verdict. */
+export const verdictToRow = (r: FactoryRunRow): string | null => (r.verdict ? JSON.stringify(r.verdict) : null);
+function verdictFromRow(v: unknown): FactoryRunRow['verdict'] {
+  if (typeof v !== 'string' || !v) return null;
+  try { return JSON.parse(v) as FactoryRunRow['verdict']; } catch { return null; }
+}
+export function runFromRow(r: RunRow & { item_id?: string; reply?: string | null; deliverable_id?: string | null; verdict?: string | null }): FactoryRunRow {
   return {
+    ...(r.verdict ? { verdict: verdictFromRow(r.verdict) } : {}),
     ...(r.item_id ? { reply: r.reply ?? null, deliverableId: r.deliverable_id ?? null } : {}),
     id: r.id, ticketId: r.item_id ?? r.ticket_id, floorId: r.floor_id, machineId: r.machine_id, machineName: r.machine_name,
     executor: r.executor as RunExecutor, status: r.status as FactoryRunStatus, outcome: r.outcome, executionId: r.execution_id,
@@ -238,24 +245,24 @@ export class SqliteFactoryStore implements FactoryStorePort, LotStorePort, Sched
 
   async saveRun(r: FactoryRunRow): Promise<void> {
     this.conn.db.prepare(`
-      INSERT INTO factory_runs (id, ticket_id, floor_id, machine_id, machine_name, executor, status, outcome, execution_id, error, started_at, finished_at)
-      VALUES (@id, @ticket_id, @floor_id, @machine_id, @machine_name, @executor, @status, @outcome, @execution_id, @error, @started_at, @finished_at)
-      ON CONFLICT(id) DO UPDATE SET status = excluded.status, outcome = excluded.outcome, execution_id = excluded.execution_id, error = excluded.error, finished_at = excluded.finished_at
+      INSERT INTO factory_runs (id, ticket_id, floor_id, machine_id, machine_name, executor, status, outcome, execution_id, error, verdict, started_at, finished_at)
+      VALUES (@id, @ticket_id, @floor_id, @machine_id, @machine_name, @executor, @status, @outcome, @execution_id, @error, @verdict, @started_at, @finished_at)
+      ON CONFLICT(id) DO UPDATE SET status = excluded.status, outcome = excluded.outcome, execution_id = excluded.execution_id, error = excluded.error, verdict = excluded.verdict, finished_at = excluded.finished_at
     `).run({
       id: r.id, ticket_id: r.ticketId, floor_id: r.floorId, machine_id: r.machineId, machine_name: r.machineName, executor: r.executor, status: r.status,
-      outcome: r.outcome, execution_id: r.executionId, error: r.error, started_at: r.startedAt, finished_at: r.finishedAt,
+      outcome: r.outcome, execution_id: r.executionId, error: r.error, verdict: verdictToRow(r), started_at: r.startedAt, finished_at: r.finishedAt,
     });
   }
 
   async saveItemRun(r: FactoryRunRow): Promise<void> {
     this.conn.db.prepare(`
-      INSERT INTO factory_item_runs (id, item_id, floor_id, machine_id, machine_name, executor, status, outcome, execution_id, error, reply, deliverable_id, started_at, finished_at)
-      VALUES (@id, @item_id, @floor_id, @machine_id, @machine_name, @executor, @status, @outcome, @execution_id, @error, @reply, @deliverable_id, @started_at, @finished_at)
+      INSERT INTO factory_item_runs (id, item_id, floor_id, machine_id, machine_name, executor, status, outcome, execution_id, error, reply, deliverable_id, verdict, started_at, finished_at)
+      VALUES (@id, @item_id, @floor_id, @machine_id, @machine_name, @executor, @status, @outcome, @execution_id, @error, @reply, @deliverable_id, @verdict, @started_at, @finished_at)
       ON CONFLICT(id) DO UPDATE SET status = excluded.status, outcome = excluded.outcome, execution_id = excluded.execution_id, error = excluded.error,
-        reply = excluded.reply, deliverable_id = excluded.deliverable_id, finished_at = excluded.finished_at
+        reply = excluded.reply, deliverable_id = excluded.deliverable_id, verdict = excluded.verdict, finished_at = excluded.finished_at
     `).run({
       id: r.id, item_id: r.ticketId, floor_id: r.floorId, machine_id: r.machineId, machine_name: r.machineName, executor: r.executor, status: r.status,
-      outcome: r.outcome, execution_id: r.executionId, error: r.error, reply: r.reply ?? null, deliverable_id: r.deliverableId ?? null, started_at: r.startedAt, finished_at: r.finishedAt,
+      outcome: r.outcome, execution_id: r.executionId, error: r.error, reply: r.reply ?? null, deliverable_id: r.deliverableId ?? null, verdict: verdictToRow(r), started_at: r.startedAt, finished_at: r.finishedAt,
     });
   }
 

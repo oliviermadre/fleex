@@ -106,6 +106,7 @@ const TOOLS: [Tool, string, string, string][] = [
   ['gate', 'G', 'Gate', 'Waits for your decision; each outcome leaves by its own arm'],
   ['qualify', '', 'Qualify', 'An agent station with instructions to qualify the ticket: repositories, complexity on history, needs'],
   ['dispatch', '', 'Dispatch', 'Sends each ticket to a lane by rules on what it is; the first rule that holds wins'],
+  ['jev', '', 'Jev', 'Asks Jev closed questions about the ticket and sends it to a lane from the answers'],
   ['split', '', 'Splitter', 'Makes several tickets of one: its agent proposes, the Factory creates them (in an epic or not) and cancels the ticket they replace'],
   ['native', 'T', 'Status', 'Sets a status on the ticket and lets it through'],
   ['zone', 'D', 'Zone', 'Tickets wait here until released'],

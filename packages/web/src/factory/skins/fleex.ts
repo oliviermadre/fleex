@@ -995,12 +995,13 @@ export class FleexSkin implements Skin {
       for (const { c, t: p, size, cx, cy } of v.places) {
         pit(c);
         const t = p?.t;
-        tiny(t ? (t.phase === 'running' ? 'RUNNING' : 'HELD') : 'FREE', c, t?.phase === 'running' ? pal.ok : pal.text3);
+        tiny(t ? (t.phase === 'running' ? (kind === 'jev' ? 'ASKING' : 'RUNNING') : 'HELD') : 'FREE', c, t?.phase === 'running' ? pal.ok : pal.text3);
         if (!t && kind && c.w * z >= 38) this.idle(kind, cx, cy, size, c, pal.light ? mix(tint, '#000000', 0.3) : tint);
         if (p) this.ticket(p, st);
       }
       if (v.extra) this.label(`+${v.extra}`, P.work.x + P.work.w - 0.1, P.work.y + 0.2, 0.22, pal.text2, { mono: true, align: 'right', plate: 'rgba(9,9,11,0.84)' });
     }
+    if (P.lanes && v.lanes) this.lanes(P.lanes, v.lanes, tint, pal);
     /* what is done and that no arm takes: it will not leave by itself, and says so in red */
     if (P.out) {
       const o = P.out;
@@ -1050,6 +1051,22 @@ export class FleexSkin implements Skin {
     ctx.lineWidth = R * 0.16; ctx.beginPath();
     ctx.moveTo(-R * 0.4, R * 0.01); ctx.lineTo(-R * 0.12, R * 0.29); ctx.lineTo(R * 0.4, -R * 0.29); ctx.stroke();
     ctx.restore();
+  }
+
+  /** A Jev station's board: its lanes, one a line, each with a light (its hue when an arm takes it, red when none does) and what waits on it. */
+  protected lanes(r: Rect, lanes: NonNullable<StationView['lanes']>, tint: string, pal: Palette): void {
+    const ctx = this.ctx, row = 0.27, top = r.y + 0.36, room = Math.max(1, Math.floor((r.h - 0.42) / row));
+    this.pit(r, pal);
+    this.label('LANES', r.x + 0.1, r.y + 0.17, 0.15, pal.text3, { weight: 700 });
+    if (0.15 * this.cam.z < 5) return;
+    const shown = lanes.length > room ? lanes.slice(0, room - 1) : lanes;
+    shown.forEach((l, i) => {
+      const y = top + i * row + row / 2;
+      ctx.beginPath(); ctx.arc(r.x + 0.17, y, 0.05, 0, 6.3); ctx.fillStyle = l.armed ? tint : pal.danger; ctx.fill();
+      this.label(l.name, r.x + 0.29, y, 0.16, l.armed ? pal.text2 : pal.danger, { mono: true, fit: r.w - (l.waiting ? 0.66 : 0.38) });
+      if (l.waiting) this.label(String(l.waiting), r.x + r.w - 0.1, y, 0.16, pal.text, { mono: true, align: 'right', weight: 700 });
+    });
+    if (shown.length < lanes.length) this.label(`+${lanes.length - shown.length}`, r.x + 0.29, top + shown.length * row + row / 2, 0.16, pal.text3, { mono: true });
   }
 
   /** The tray of what is done and that no arm takes: a place with a red edge. */
@@ -1128,7 +1145,7 @@ export class FleexSkin implements Skin {
   /** The outline of a machine's body, as a path: each kind that runs something has its own (see `machineArt.ts`). */
   protected trace(m: StationSpec): void {
     const ctx = this.ctx, b = bodyOf(m), x = b.x + 0.07, y = b.y + 0.07, w = b.w - 0.14, h = b.h - 0.14;
-    if (m.exec !== 'skill') { rr(ctx, x, y, w, h, m.exec === 'agent' ? SHOULDER : m.exec === 'script' ? 0.07 : ROUND); return; }
+    if (m.exec !== 'skill') { rr(ctx, x, y, w, h, m.exec === 'agent' || m.exec === 'jev' ? SHOULDER : m.exec === 'script' ? 0.07 : ROUND); return; }
     const c = Math.min(CUT, w / 4, h / 4);
     ctx.beginPath(); ctx.moveTo(x + c, y); ctx.lineTo(x + w - c, y); ctx.lineTo(x + w, y + c); ctx.lineTo(x + w, y + h - c);
     ctx.lineTo(x + w - c, y + h); ctx.lineTo(x + c, y + h); ctx.lineTo(x, y + h - c); ctx.lineTo(x, y + c); ctx.closePath();
@@ -1175,7 +1192,7 @@ export class FleexSkin implements Skin {
 
   /**
    * A free place says what will work there, faintly: a robot's head (agent), a tool in its holder (skill), three
-   * seats (panel), a prompt (script). A ticket that comes in covers it.
+   * seats (panel), a prompt (script), a question (Jev). A ticket that comes in covers it.
    */
   protected idle(kind: RunKind, cx: number, cy: number, size: number, c: Rect, tint: string): void {
     const ctx = this.ctx, s = Math.min(size, 0.7);
@@ -1186,7 +1203,8 @@ export class FleexSkin implements Skin {
     } else if (kind === 'split') this.glyph('split', cx - s / 2, cy - s / 2, s, veil(tint, 0.35), 1.6);
     else if (kind === 'panel') {
       for (const [dx, dy] of [[-0.36, -0.2], [0.36, -0.2], [0, 0.32]] as const) { ctx.beginPath(); ctx.arc(cx + dx * s, cy + dy * s, s * 0.21, 0, 6.3); ctx.fillStyle = veil(tint, 0.2); ctx.fill(); ctx.lineWidth = 0.03; ctx.strokeStyle = veil(tint, 0.5); ctx.stroke(); }
-    } else {
+    } else if (kind === 'jev') this.glyph('jev', cx - s / 2, cy - s / 2, s, veil(tint, 0.3), 1.6);
+    else {
       const sx = c.x + 0.12, sy = c.y + 0.34, sw = c.w - 0.24, sh = c.h - 0.46;
       if (sh < 0.3) return;
       rr(ctx, sx, sy, sw, sh, 0.05); ctx.fillStyle = this.pal?.light ? 'rgba(0,0,0,0.1)' : 'rgba(0,0,0,0.45)'; ctx.fill();
