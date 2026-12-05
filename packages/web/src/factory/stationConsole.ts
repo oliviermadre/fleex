@@ -9,7 +9,7 @@ import { incompleteLine, scriptOf } from './script';
 
 /** A machine's own colour in its popup (`--mc`): the one it was given, else one per kind. */
 const KIND_COLOUR: Record<string, string> = {
-  agent: '#5a5ad8', skill: '#5a5ad8', panel: '#5a5ad8', script: '#2f8f9d', human_gate: '#c07a12', dispatch: '#c98a1a',
+  agent: '#5a5ad8', skill: '#5a5ad8', panel: '#5a5ad8', script: '#2f8f9d', split: '#0f9b8e', human_gate: '#c07a12', dispatch: '#c98a1a',
   zone: '#1f9a78', intake: '#a252c9', arm: '#c98a1a', teleporter: '#17a3c4', exit: '#2e9d5b', desk: '#c07a12', scheduler: '#7c5cd6',
 };
 export function machineColour(m: MachineSpec): string {

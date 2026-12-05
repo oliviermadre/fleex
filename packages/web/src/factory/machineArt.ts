@@ -34,14 +34,15 @@ export interface MachineParts {
 const EDGE = 0.22, HEAD = 1.14;
 
 /** A station that runs something. */
-export type RunKind = 'agent' | 'skill' | 'panel' | 'script';
+export type RunKind = 'agent' | 'skill' | 'panel' | 'script' | 'split';
 export const kindOf = (m: StationSpec): RunKind | null => (RUNS.includes(m.exec) ? (m.exec as RunKind) : null);
 
 /**
  * What tells the kinds apart: a hue (none of them the gate's amber, the green of "it works", the pink of a Set gantry
  * or the cyan of a teleporter), the word written over the name, and a body:
  * an agent has round shoulders and an antenna, a skill cut corners (a tool), a panel is a stack of plates (several
- * personas), a script a terminal window with its title bar.
+ * personas), a script a terminal window with its title bar, a splitter a plate with three chutes on its right side
+ * (one ticket goes in, several come out).
  */
 /** A desk's green, as on the mock-up it was picked on (`docs/factory/intake.html`): where tickets are born. Paint, on any theme. */
 export const DESK_COLOR = '#4ade80';
@@ -52,6 +53,7 @@ export const KIND_LOOK: Record<RunKind, { hue: string; word: string }> = {
   skill: { hue: '#38bdf8', word: 'SKILL' },
   panel: { hue: '#fb923c', word: 'PANEL' },
   script: { hue: '#a3e635', word: 'SCRIPT' },
+  split: { hue: '#2dd4bf', word: 'SPLITTER' },
 };
 
 /** How far a panel's plates step back from one another, and how tall a script's title bar is. */
@@ -143,7 +145,9 @@ export function lampLines(m: StationSpec, tickets: readonly FactoryTicket[]): st
 export const inRect = (r: Rect, x: number, y: number): boolean => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
 /** What a machine is, as strokes in a 24 by 24 box: drawn on its head plate. */
-export const MACHINE_ICONS: Record<'agent' | 'skill' | 'panel' | 'script' | 'human_gate' | 'dispatch', string[]> = {
+export const MACHINE_ICONS: Record<'agent' | 'skill' | 'panel' | 'script' | 'split' | 'human_gate' | 'dispatch', string[]> = {
+  /* one ticket, and the three it becomes */
+  split: ['M3 8.5h6.5v7H3z', 'M9.5 12h3', 'M12.5 5.500v13', 'M12.5 5.500h2.500', 'M12.5 12h2.500', 'M12.5 18.5h2.500', 'M15 3.500h6v4h-6z', 'M15 10h6v4h-6z', 'M15 16.5h6v4h-6z'],
   script: ['M4.500 5h15a1.500 1.500 0 0 1 1.500 1.500v11a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 17.500v-11A1.500 1.500 0 0 1 4.500 5z', 'M7.500 9.500l3 2.500-3 2.500', 'M12.500 15h4'],
   agent: ['M7.5 8h9a2.5 2.5 0 0 1 2.5 2.5v6a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 16.500v-6A2.5 2.5 0 0 1 7.500 8z', 'M12 8V4.600', 'M11 3.600a1 1 0 1 0 2 0a1 1 0 1 0-2 0', 'M8.400 13a.9.9 0 1 0 1.800 0a.9.9 0 1 0-1.800 0', 'M13.800 13a.9.9 0 1 0 1.800 0a.9.9 0 1 0-1.800 0', 'M9.500 16.200h5', 'M2.500 12v3', 'M21.500 12v3'],
   skill: ['M14.700 6.300a4 4 0 0 0-5.200 5.200L4 17v3h3l5.500-5.500a4 4 0 0 0 5.200-5.200l-2.600 2.600-2.300-.7-.7-2.300z'],

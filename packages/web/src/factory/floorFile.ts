@@ -48,7 +48,7 @@ export interface Known { personas: readonly string[]; skills: readonly string[];
 export interface Dropped { machineId: string; name: string; what: string; nothing?: boolean }
 export type ReadFloor = { ok: true; machines: MachineSpec[]; w: number; h: number; dropped: Dropped[] } | { ok: false; error: string };
 
-const label = (m: MachineSpec): string => ('name' in m && m.name) || (m.kind === 'station' ? `${m.exec === 'agent' ? 'Agent' : m.exec === 'skill' ? 'Skill' : m.exec === 'panel' ? 'Panel' : 'A'} station` : m.kind === 'arm' ? 'An arm' : m.kind === 'belt' ? 'A gantry' : m.kind === 'desk' ? 'A desk' : m.kind === 'webhook' ? 'A webhook' : m.kind === 'github' ? 'A GitHub Intake' : m.kind);
+const label = (m: MachineSpec): string => ('name' in m && m.name) || (m.kind === 'station' ? `${m.exec === 'agent' ? 'Agent' : m.exec === 'skill' ? 'Skill' : m.exec === 'panel' ? 'Panel' : m.exec === 'split' ? 'Splitter' : 'A'} station` : m.kind === 'arm' ? 'An arm' : m.kind === 'belt' ? 'A gantry' : m.kind === 'desk' ? 'A desk' : m.kind === 'webhook' ? 'A webhook' : m.kind === 'github' ? 'A GitHub Intake' : m.kind);
 
 /**
  * Read a file: refused when it is not a floor, or one this Fleex cannot read (a newer layout, or one too old to carry
@@ -83,7 +83,7 @@ export function readFloor(text: string, layoutVersion: number, known: Known): Re
       return { ...c, values };
     });
     if (m.kind === 'station') {
-      const list = m.exec === 'agent' ? known.personas : m.exec === 'skill' ? known.skills : m.exec === 'panel' ? known.panels : null;
+      const list = m.exec === 'agent' || m.exec === 'split' ? known.personas : m.exec === 'skill' ? known.skills : m.exec === 'panel' ? known.panels : null;
       if (list && m.ref && !list.includes(m.ref)) { off(`${m.exec === 'agent' ? 'persona' : m.exec} "${m.ref}"`); m.ref = ''; }
       if (m.exec === 'dispatch' && m.rules) m.rules = m.rules.map((r) => ({ ...r, when: (r.when ?? []).filter(readable) }));
 
@@ -114,10 +114,10 @@ export function readFloor(text: string, layoutVersion: number, known: Known): Re
  */
 export function setupGap(m: MachineSpec, known?: Pick<Known, 'personas' | 'skills' | 'panels'> | null): string | null {
   if (m.kind !== 'station') return null;
-  const what = m.exec === 'agent' ? 'persona' : m.exec === 'skill' ? 'skill' : m.exec === 'panel' ? 'panel' : null;
+  const what = m.exec === 'agent' || m.exec === 'split' ? 'persona' : m.exec === 'skill' ? 'skill' : m.exec === 'panel' ? 'panel' : null;
   if (what) {
     if (!m.ref) return `no ${what}`;
-    const list = known ? (m.exec === 'agent' ? known.personas : m.exec === 'skill' ? known.skills : known.panels) : [];
+    const list = known ? (m.exec === 'agent' || m.exec === 'split' ? known.personas : m.exec === 'skill' ? known.skills : known.panels) : [];
     return list.length && !list.includes(m.ref) ? `no ${what} "${m.ref}" here` : null;
   }
   if (m.exec === 'script') return m.script && (m.script.lines.some((l) => l.value.trim()) || m.script.action) ? null : 'nothing to run';

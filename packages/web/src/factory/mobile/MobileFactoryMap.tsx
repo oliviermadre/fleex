@@ -290,7 +290,7 @@ function MachineSheet({ machine: m, tickets, now, onClose, onTicket, onNewTicket
   const says = station
     ? runs ? `${model ? `${modelTag(model)} · ` : ''}${here.filter((t) => t.phase === 'running').length}/${station.cap} at work${station.off ? ' · switched off: it takes tickets in and starts nothing' : ''}`
       : station.exec === 'human_gate' ? `${here.length} to decide` : 'Sets a status on what goes through'
-    : m.kind === 'zone' ? (m.needsYou ? 'Its tickets wait for you: release one when your part is done.' : m.release === 'auto' ? 'It lets tickets out by itself.' : 'Nothing leaves until it is released.')
+    : m.kind === 'zone' ? (m.needsYou ? 'Its tickets wait for you: release one when your part is done.' : m.release === 'auto' ? 'It lets tickets out by itself.' : m.release === 'batch' ? 'It lets tickets out together, as a lot.' : 'Nothing leaves until it is released.')
     : m.kind === 'desk' ? 'Where a ticket is born on the floor.' : m.kind === 'webhook' ? 'Where tickets come in from another tool.' : m.kind === 'github' ? 'Where tickets come in from a GitHub Project.' : m.kind === 'intake' ? 'Where items come in from their source.' : m.kind === 'scheduler' ? 'Where its agent\'s tickets are born, at the times it is set to.' : `A ticket that reaches it is ${m.kind === 'exit' && exitStatus(m) === 'cancelled' ? 'cancelled' : 'done'}, and leaves the floor.`;
   return (
     <MobileSheet grabber onClose={onClose}>

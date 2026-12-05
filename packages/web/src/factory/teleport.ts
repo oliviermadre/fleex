@@ -66,7 +66,7 @@ export type PortState = 'ok' | 'waiting' | 'no-destination' | 'no-arm';
 export function portState(m: TeleporterSpec, at: { arrival: TeleporterSpec | null; arrivalHolds: boolean; holds: FactoryTicket | null; takers: readonly ArmSpec[] }): PortState {
   if (m.role === 'departure') return !at.arrival ? 'no-destination' : at.holds && at.arrivalHolds ? 'waiting' : 'ok';
   const t = at.holds;
-  return t && !at.takers.some((a) => wants(a, at.takers, t.info, t.outcome)) ? 'no-arm' : 'ok';
+  return t && !at.takers.some((a) => wants(a, at.takers, t.info, t.outcome, t.since)) ? 'no-arm' : 'ok';
 }
 export const portBad = (s: PortState): boolean => s === 'no-destination' || s === 'no-arm';
 

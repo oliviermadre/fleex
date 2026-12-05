@@ -27,7 +27,7 @@ import type { StationExec } from './types';
 const REFRESH_MS = 3000;
 const noop = () => {};
 /** The stations whose run starts an agent execution, so a log to show once its id is known. */
-const LOGGED: readonly StationExec[] = ['agent', 'skill', 'panel'];
+const LOGGED: readonly StationExec[] = ['agent', 'skill', 'panel', 'split'];
 
 function Bubble({ c }: { c: TicketComment }) {
   return (
