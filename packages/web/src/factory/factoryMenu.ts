@@ -11,9 +11,8 @@
  *
  * The card is five columns by three rows, and a command's key is its place on the keyboard (`keys.ts`). A command
  * keeps its place from one menu to the next. The bottom row never moves: Undo and Redo second and third (build mode),
- * Next fourth (the floor), and last the way in and out: Build, Done, Previous, Cancel. The fourth key of the middle
- * row (F on any keyboard) is left empty in every menu: it frames the floor, like the minimap's button. Only the top
- * row and the rest of the middle row change.
+ * Next fourth (the floor), and last the way in and out: Build, Done, Previous, Cancel. Only the top row and the middle
+ * row change. The floor's own keys (H frames it, O, U, N: `FLOOR_CODES`) are outside the card.
  */
 import type { Tool } from './layoutOps';
 import type { TicketGroup } from './pick';
@@ -97,11 +96,8 @@ export interface MenuContext {
   };
 }
 
-/**
- * Where the commands that never move are: Undo, Redo, Next, and the last slot (`BACK_SLOT`). `FIT_SLOT` is the F key:
- * it frames the floor, as the minimap's button does, so no menu puts a command there.
- */
-export const FIT_SLOT = 8, UNDO_SLOT = 11, REDO_SLOT = 12, NEXT_SLOT = 13;
+/** Where the commands that never move are: Undo, Redo, Next, and the last slot (`BACK_SLOT`). */
+export const UNDO_SLOT = 11, REDO_SLOT = 12, NEXT_SLOT = 13;
 
 export function factoryMenu(c: MenuContext): Menu {
   const a = c.act;

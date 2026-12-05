@@ -24,9 +24,9 @@ import { useFactorySkin } from './useFactorySkin';
 import { FactoryFloorPopup } from './FactoryFloorPopup';
 import { FactoryLimitsPopup } from './FactoryLimits';
 import { FactoryConsole } from './FactoryConsole';
-import { factoryMenu, FIT_SLOT } from './factoryMenu';
+import { factoryMenu } from './factoryMenu';
 import { byKey, menuAt, type Command } from './menu';
-import { slotOfCode } from './keys';
+import { FLOOR_CODES, slotOfCode } from './keys';
 import { FactoryView, FRAME_HALL, type DragState, type Ghost, type ViewState } from './renderer';
 import { MAX_STEP_S, frameGap } from './frameRate';
 import { armFacing, canPaste, canPlace, clipAt, copyOf, erase, eraseMany, machineAt, machinesIn, moveMany, newId, paintBelts, pasteAt, place, reshape, resizable, resizedMachine, rotate, setBelt, setSpeed, specFor, update, type Clip, type Tool, gantryAt } from './layoutOps';
@@ -1160,11 +1160,11 @@ function Floor() {
       if (e.code === 'Space') { e.preventDefault(); live.current.space = true; if (canvasRef.current && !press.current) canvasRef.current.style.cursor = 'grab'; return; }
       /* the floors: PgUp and PgDn go to the one above and the one under, O shows them all at once */
       if (e.key === 'PageUp' || e.key === 'PageDown') { e.preventDefault(); stepFloors(e.key === 'PageUp' ? 1 : -1); return; }
-      if (e.code === 'KeyO' && several) { e.preventDefault(); setStackOpen(true); return; }
+      if (e.code === FLOOR_CODES.floors && several) { e.preventDefault(); setStackOpen(true); return; }
       /* N goes to the next ticket that waits for someone, Shift+N to the one before: the arrows only ever move the view */
       /* U puts the console away and brings it back, in any mode */
-      if (e.code === 'KeyU') { e.preventDefault(); flipHud(); return; }
-      if (e.code === 'KeyN' && !live.current.building) { e.preventDefault(); stepWaiting(e.shiftKey ? -1 : 1); return; }
+      if (e.code === FLOOR_CODES.hud) { e.preventDefault(); flipHud(); return; }
+      if (e.code === FLOOR_CODES.next && !live.current.building) { e.preventDefault(); stepWaiting(e.shiftKey ? -1 : 1); return; }
       /* Enter talks: to the ticket selected, or, with nothing selected, to whoever was talked to last; an item opens */
       if (e.key === 'Enter' && selTicket?.item && !live.current.building) { e.preventDefault(); setOpenTicket(selTicket.ticketId); return; }
       if (e.key === 'Enter' && !live.current.building && (selTicket || !selMachine)) { e.preventDefault(); setTalkOpen(true); return; }
@@ -1173,12 +1173,12 @@ function Floor() {
       if (e.key === 'Escape' && peekFor.current) { e.preventDefault(); setPeekOpen(false); return; }
       const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
       if (arrow && viewRef.current) { e.preventDefault(); viewRef.current.cam.x += arrow[0]! * 3; viewRef.current.cam.y += arrow[1]! * 3; return; }
+      /* H frames the floor, as the minimap's button does: a key outside the card, which uses all fifteen of its own */
+      if (e.code === FLOOR_CODES.fit) { e.preventDefault(); fit(); return; }
       const digit = /^Digit([0-9])$/.exec(e.code);
       if (digit) { e.preventDefault(); onGroup((Number(digit[1]) + GROUPS - 1) % GROUPS, e.shiftKey); return; }
       /* the card's keys: the one of a command's place on the keyboard, whatever it types; then the named keys (Escape, Delete) */
       const slot = slotOfCode(e.code), key = e.key === 'Backspace' ? 'Delete' : e.key;
-      /* F frames the floor, as the minimap's button does: the card keeps that key free */
-      if (slot === FIT_SLOT) { e.preventDefault(); fit(); return; }
       const cmd = (slot >= 0 ? card.menu.slots[slot] : null) ?? byKey(card.menu, key);
       if (cmd) { e.preventDefault(); if (!cmd.disabled) runCommand(cmd); }
       else if (key === 'Escape' && selection) setSelection(null);
