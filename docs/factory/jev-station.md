@@ -94,6 +94,14 @@ aside. So, with nothing new:
 | No Jev key | the station starts nothing | tickets held, with a note; the console says where the key goes |
 | No question, or neither rule nor level lane | not set up | held, "Unset" |
 
+On the floor it has an agent's round shoulders in its own hue, its places (ASKING, HELD, FREE), the bay of what is set
+aside, and a board of its lanes: a light per lane (red when no arm takes it) and how many tickets wait on it.
+
+In the console, Activity shows what Jev answered on each visit, and says so when today's table would send the same
+answers to another lane: a threshold can be tuned against past visits without asking Jev again.
+
+Not in this version: the board's counts over the day, a test bench that asks Jev from the console.
+
 ## The key
 
 One key per Fleex instance, in Settings › Connectors, next to Slack: checked with `GET /v1/models` before it is saved,

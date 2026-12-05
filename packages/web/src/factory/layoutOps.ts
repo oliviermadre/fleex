@@ -4,12 +4,13 @@ import { relink } from './teleport';
 import { freeIdentifier, identifiersOf, slugify } from './webhook';
 import { areasOf, fits, nameBox, resize, type Handle, type Rect } from './areas';
 import { DEFAULT_FALLBACK, dispatchOutcomes, STARTER_RULES } from './dispatch';
+import { JEV_STARTER, jevOutcomes, normaliseJev } from './jev';
 import { QUALIFY_PROMPT } from './qualifyPrompt';
 
 /** What takes no tile: a label and an area are written or laid on the floor, machines stand on them. */
 export const decor = (m: Pick<MachineSpec, 'kind'>): boolean => m.kind === 'label' || m.kind === 'area';
 
-export type Tool = 'select' | 'belt' | 'fastbelt' | 'bridge' | 'arm' | 'fastarm' | 'agent' | 'skill' | 'panel' | 'script' | 'gate' | 'dispatch' | 'qualify' | 'native' | 'zone' | 'exit' | 'label' | 'area' | 'teleporter' | 'desk' | 'intake' | 'scheduler' | 'webhook' | 'github' | 'set' | 'toll' | 'erase' | 'paste';
+export type Tool = 'select' | 'belt' | 'fastbelt' | 'bridge' | 'arm' | 'fastarm' | 'agent' | 'skill' | 'panel' | 'script' | 'jev' | 'gate' | 'dispatch' | 'qualify' | 'native' | 'zone' | 'exit' | 'label' | 'area' | 'teleporter' | 'desk' | 'intake' | 'scheduler' | 'webhook' | 'github' | 'set' | 'toll' | 'erase' | 'paste';
 
 export const newId = (): string => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
 
@@ -67,6 +68,7 @@ export function specFor(tool: Tool, x: number, y: number, dir: Dir): MachineSpec
     case 'agent': case 'skill': case 'panel':
       return { id, kind: 'station', x: x - 2, y: y - 2, w: STATION_W, h: STATION_H, name: tool === 'agent' ? 'Agent' : tool === 'skill' ? 'Skill' : 'Panel', exec: tool as StationExec, ref: '', mode: 'edit', outcomes: ['ok'], cap: 2 };
     case 'script': return { id, kind: 'station', x: x - 2, y: y - 2, w: STATION_W, h: STATION_H, name: 'Script', exec: 'script', outcomes: ['ok', 'ko'], cap: 2, script: { lines: [], missing: 'ignore', onFail: 'all' } };
+    case 'jev': { const jev = normaliseJev(JEV_STARTER, 'Jev'); return { id, kind: 'station', x: x - 2, y: y - 2, w: STATION_W, h: STATION_H, name: 'Jev', exec: 'jev', jev, outcomes: jevOutcomes(jev), cap: 2 }; }
     case 'gate': return { id, kind: 'station', x: x - 2, y: y - 2, w: STATION_W, h: STATION_H, name: 'Gate', exec: 'human_gate', outcomes: ['approve', 'reject'], cap: 8 };
     case 'dispatch': return { id, kind: 'station', x: x - 2, y: y - 2, w: STATION_W, h: STATION_H, name: 'Dispatch', exec: 'dispatch', rules: STARTER_RULES.map((r) => ({ ...r, when: r.when.map((c) => ({ ...c, values: [...c.values] })) })), fallback: DEFAULT_FALLBACK, outcomes: dispatchOutcomes(STARTER_RULES, DEFAULT_FALLBACK), cap: 8 };
     /* an agent station with its instructions written: it qualifies the ticket (repositories, complexity, needs) for a dispatch further on */
