@@ -1,4 +1,4 @@
-import type { RunMachineRow, FactoryFloorRow, FactoryItemRow, FactoryRunRow, FactoryTicketRow, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow } from './types.js';
+import type { FactoryLotRow, RunMachineRow, FactoryFloorRow, FactoryItemRow, FactoryRunRow, FactoryTicketRow, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow } from './types.js';
 
 export interface FactoryStorePort {
   getFloor(id: string): Promise<FactoryFloorRow | null>;
@@ -61,6 +61,19 @@ export interface FactoryStorePort {
   listRunMachines(): Promise<RunMachineRow[]>;
   /** Give the runs of a machine that is gone (and the items that left by it) to another one, on its floor. Returns how many runs moved. */
   moveMachineRuns(fromMachineId: string, toMachineId: string, toFloorId: string): Promise<number>;
+}
+
+/** Where the lots of batch zones are kept (`lots.ts`): both factory stores implement it. */
+export interface LotStorePort {
+  /**
+   * Write a lot: created when it forms, then updated as its run goes. Its members are written at creation only. Throws
+   * when the zone already has a lot that is not done: one at most is open per zone, whoever asks.
+   */
+  saveLot(row: FactoryLotRow): Promise<void>;
+  /** The lots of a floor that are not done: what the engine takes up again when it starts. */
+  listOpenLots(floorId: string): Promise<FactoryLotRow[]>;
+  /** A zone's lots, the latest first. */
+  listLots(machineId: string, limit: number): Promise<FactoryLotRow[]>;
 }
 
 /** Where the Factory's Schedulers keep their state and history (`scheduler.ts`): both factory stores implement it. */

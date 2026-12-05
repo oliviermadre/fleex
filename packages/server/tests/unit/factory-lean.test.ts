@@ -1,0 +1,382 @@
+/**
+ * The three lean additions to the Factory: arms that read the clock (`waited`, `clock`), the splitter (a station that
+ * makes several tickets of one) and the zones that let out by lots, whose members are frozen when the lot forms.
+ */
+import { describe, it, expect, beforeEach } from 'vitest';
+import { FactoryEngine, normaliseLayout } from '../../src/factory/engine.js';
+import { evaluate, inClockWindow, normaliseList, durationMs, waitedUntil } from '../../src/factory/conditions.js';
+import { applySplit, readPlan, normaliseSplit, bornOfSplit, type SplitOrigin, type SplitWrites } from '../../src/factory/split.js';
+import { batchGap, batchSlots, dueLot, lotBrief, normaliseBatch } from '../../src/factory/lots.js';
+import { normaliseRules } from '../../src/factory/dispatch.js';
+import type { FactoryStorePort, LotStorePort } from '../../src/factory/factory-store.port.js';
+import type { StationRunResult } from '../../src/factory/station-runner.js';
+import type { ArmCondition, FactoryLayout, FactoryLotRow, FactoryTicketInfo, FactoryTicketRow, MachineSpec, StationSpec, ZoneSpec } from '../../src/factory/types.js';
+
+const at = (iso: string) => Date.parse(iso);
+
+describe('arm conditions on time', () => {
+  it('reads a duration', () => {
+    expect([durationMs('90s'), durationMs('45m'), durationMs('2h'), durationMs('3d'), durationMs('2 h'), durationMs('0m'), durationMs('h')]).toEqual([90_000, 2_700_000, 7_200_000, 259_200_000, null, null, null]);
+  });
+
+  it('waited holds once the ticket has stood long enough, and never without a since', () => {
+    const c: ArmCondition = { field: 'waited', op: 'gte', values: ['1h'] }, since = '2026-03-02T10:00:00.000Z';
+    expect(evaluate(c, null, '', at('2026-03-02T10:59:59Z'), since)).toBe('no');
+    expect(evaluate(c, null, '', at('2026-03-02T11:00:00Z'), since)).toBe('yes');
+    expect(evaluate(c, null, '', at('2026-03-03T11:00:00Z'))).toBe('no');
+    expect(waitedUntil([c], since, at('2026-03-02T10:30:00Z'))).toBe(at('2026-03-02T11:00:00Z'));
+    expect(waitedUntil([c], since, at('2026-03-02T12:00:00Z'))).toBeNull();
+  });
+
+  it('clock holds inside its window, on its days, in its time zone', () => {
+    /* Monday 2 March 2026, 09:30 in Paris (08:30 UTC) */
+    const monday = at('2026-03-02T08:30:00Z');
+    expect(inClockWindow(['mon,tue,wed,thu,fri', '09:00', '18:00', 'Europe/Paris'], monday)).toBe(true);
+    expect(inClockWindow(['mon,tue,wed,thu,fri', '09:00', '18:00', 'UTC'], monday)).toBe(false);
+    expect(inClockWindow(['sat,sun', '09:00', '18:00', 'Europe/Paris'], monday)).toBe(false);
+    expect(inClockWindow(['*', '09:00', '18:00', 'Europe/Paris'], at('2026-03-02T17:00:00Z'))).toBe(false);   // 18:00: shut
+    expect(evaluate({ field: 'clock', op: 'is_not', values: ['*', '09:00', '18:00', 'Europe/Paris'] }, null, '', monday)).toBe('no');
+  });
+
+  it('a window that shuts before it opens runs past midnight, and belongs to the day it opened on', () => {
+    const night = ['fri', '22:00', '06:00', 'UTC'];
+    expect(inClockWindow(night, at('2026-03-06T23:00:00Z'))).toBe(true);    // Friday night
+    expect(inClockWindow(night, at('2026-03-07T05:00:00Z'))).toBe(true);    // Saturday, before it shuts
+    expect(inClockWindow(night, at('2026-03-07T23:00:00Z'))).toBe(false);   // Saturday night
+    expect(inClockWindow(night, at('2026-03-06T05:00:00Z'))).toBe(false);   // Friday morning: Thursday's night is not on
+  });
+
+  it('keeps what can be evaluated', () => {
+    expect(normaliseList([
+      { field: 'waited', op: 'is', values: ['2H'] }, { field: 'waited', op: 'gte', values: ['soon'] },
+      { field: 'clock', op: 'is', values: ['fri,mon,nope', '09:00', '18:00', 'Europe/Paris'] },
+      { field: 'clock', op: 'is', values: ['*', '9h', '18:00', 'UTC'] }, { field: 'clock', op: 'is', values: ['*', '09:00', '18:00', 'Mars/Olympus'] },
+      { field: 'clock', op: 'is_not', values: ['mon,tue,wed,thu,fri,sat,sun', '00:00', '00:00'] },
+    ] as ArmCondition[])).toEqual([
+      { field: 'waited', op: 'gte', values: ['2h'] },
+      { field: 'clock', op: 'is', values: ['mon,fri', '09:00', '18:00', 'Europe/Paris'] },
+      { field: 'clock', op: 'is_not', values: ['*', '00:00', '00:00', 'UTC'] },
+    ]);
+  });
+
+  it('a toll and a dispatch rule cannot wait: waited is dropped from them, the clock is kept', () => {
+    const when = [{ field: 'waited', op: 'gte', values: ['1h'] }, { field: 'clock', op: 'is', values: ['*', '09:00', '18:00', 'UTC'] }] as ArmCondition[];
+    expect(normaliseRules([{ when, to: 'day' }])[0]!.when.map((c) => c.field)).toEqual(['clock']);
+    const layout = normaliseLayout({ w: 10, h: 10, machines: [{ id: 'b', kind: 'belt', x: 1, y: 1, w: 1, h: 1, dir: 0, toll: { when, out: 1 } }] } as FactoryLayout);
+    expect((layout.machines[0] as { toll: { when: ArmCondition[] } }).toll.when.map((c) => c.field)).toEqual(['clock']);
+  });
+});
+
+// ---------- the splitter ----------
+
+const origin: SplitOrigin = { id: 'T1', displayId: 12, boardId: 'b1', title: 'Rebuild billing', description: 'Everything about billing.', type: 'build', priority: 'high', tags: ['billing'], repos: ['acme/api'] };
+const two = [{ title: 'Invoices', description: 'Build invoices.' }, { title: 'Refunds', description: 'Build refunds.', type: 'fix', priority: 'nope' }];
+
+function fakeWrites(over: Partial<SplitWrites> = {}) {
+  const log: string[] = [], tickets = new Map<string, { displayId: number; tags: string[]; repos: string[]; type: string; priority: string; title: string }>(), epics = new Map<string, { name: string; description: string; members: string[] }>(), comments: [string, string][] = [];
+  let n = 100;
+  const w: SplitWrites = {
+    ticketsTagged: async (_b, tag) => [...tickets].filter(([, t]) => t.tags.includes(tag)).map(([id, t]) => ({ id, displayId: t.displayId })),
+    createEpic: async (i) => { const id = `E${epics.size + 1}`; epics.set(id, { name: i.name, description: i.description, members: [] }); log.push(`epic ${i.name}`); return { id, name: i.name }; },
+    removeEpic: async (id) => { epics.delete(id); log.push(`-epic ${id}`); },
+    createTicket: async (i) => { const id = `N${++n}`; tickets.set(id, { displayId: n, tags: i.tags, repos: i.repos, type: i.type, priority: i.priority, title: i.title }); log.push(`ticket ${i.title}`); return { id, displayId: n }; },
+    removeTicket: async (id) => { tickets.delete(id); log.push(`-ticket ${id}`); },
+    addToEpic: async (t, e) => { epics.get(e)!.members.push(t); },
+    comment: async (t, _a, body) => { comments.push([t, body]); },
+    cancel: async (t) => { log.push(`cancel ${t}`); },
+    ...over,
+  };
+  return { w, log, tickets, epics, comments };
+}
+
+describe('the splitter', () => {
+  it('reads a plan whole, or not at all', () => {
+    const s = normaliseSplit({ max: 3 });
+    expect(readPlan({ decision: 'pass', reason: 'small' }, s, origin)).toEqual({ kind: 'pass', reason: 'small' });
+    expect(readPlan({ decision: 'split', tickets: [two[0]] }, s, origin).kind).toBe('invalid');
+    expect(readPlan({ decision: 'split', tickets: [...two, ...two] }, s, origin)).toMatchObject({ kind: 'invalid', reason: expect.stringContaining('3 at most') });
+    expect(readPlan({ decision: 'split', tickets: [two[0], { title: 'No text' }] }, s, origin).kind).toBe('invalid');
+    expect(readPlan({ decision: 'split', tickets: [two[0], two[0]] }, s, origin).kind).toBe('invalid');
+    expect(readPlan({ decision: 'epic', tickets: two }, s, origin)).toMatchObject({ kind: 'invalid', reason: 'the epic has no name' });
+    const plan = readPlan({ decision: 'epic', reason: 'big', epic: { name: 'Billing v2', description: 'Shared context' }, tickets: two }, s, origin);
+    expect(plan).toMatchObject({ kind: 'epic', epic: { name: 'Billing v2' }, tickets: [{ title: 'Invoices', type: null }, { title: 'Refunds', type: 'fix', priority: null }] });
+  });
+
+  it('follows the station: always an epic, or never', () => {
+    expect(readPlan({ decision: 'split', tickets: two }, normaliseSplit({ epic: 'always' }), origin)).toMatchObject({ kind: 'epic', epic: { name: 'Rebuild billing', description: 'Everything about billing.' } });
+    expect(readPlan({ decision: 'epic', epic: { name: 'X' }, tickets: two }, normaliseSplit({ epic: 'never' }), origin).kind).toBe('split');
+    expect(normaliseSplit({ max: 500, epic: 'sometimes' })).toEqual({ max: 20, epic: 'auto' });
+  });
+
+  it('promotes a ticket to an epic: the tickets carry where they come from, the origin is cancelled last', async () => {
+    const f = fakeWrites();
+    const plan = readPlan({ decision: 'epic', reason: 'Too big for one ticket.', epic: { name: 'Billing v2', description: 'Shared context' }, tickets: two }, normaliseSplit({}), origin);
+    const res = await applySplit(f.w, { name: 'Splitter' }, origin, plan as never);
+    expect(res.outcome).toBe('promoted');
+    expect(res.born).toEqual(['N101', 'N102']);
+    expect(f.log).toEqual(['epic Billing v2', 'ticket Invoices', 'ticket Refunds', 'cancel T1']);
+    expect([...f.epics.values()][0]).toMatchObject({ members: ['N101', 'N102'], description: expect.stringContaining('Source: Ticket #12 — Rebuild billing') });
+    expect(f.tickets.get('N101')).toMatchObject({ tags: ['billing', 'from:12'], repos: ['acme/api'], type: 'build', priority: 'high' });
+    expect(f.tickets.get('N102')).toMatchObject({ type: 'fix', priority: 'high' });
+    const [first, , last] = f.comments;
+    expect(first![1]).toContain('Generated by Splitter from ticket #12');
+    expect(first![1]).toContain('source of the epic **Billing v2**');
+    expect(last![0]).toBe('T1');
+    expect(last![1]).toContain('#101 Invoices');
+    expect(bornOfSplit(f.tickets.get('N101')!.tags)).toBe(true);
+  });
+
+  it('a plain split makes no epic', async () => {
+    const f = fakeWrites();
+    const res = await applySplit(f.w, { name: 'S' }, origin, { kind: 'split', reason: '', tickets: two.map((t) => ({ ...t, type: null, priority: null })) });
+    expect(res).toMatchObject({ outcome: 'split', epicId: null });
+    expect(f.epics.size).toBe(0);
+  });
+
+  it('undoes what it created when it cannot finish, and leaves the origin as it was', async () => {
+    let calls = 0;
+    const f = fakeWrites();
+    const create = f.w.createTicket;
+    f.w.createTicket = async (i) => { if (++calls === 2) throw new Error('board is gone'); return create(i); };
+    await expect(applySplit(f.w, { name: 'S' }, origin, readPlan({ decision: 'epic', epic: { name: 'E' }, tickets: two }, normaliseSplit({}), origin) as never)).rejects.toThrow('board is gone');
+    expect(f.tickets.size).toBe(0);
+    expect(f.epics.size).toBe(0);
+    expect(f.log).not.toContain('cancel T1');
+  });
+
+  it('refuses to split again a ticket whose first split left tickets behind', async () => {
+    const f = fakeWrites();
+    f.tickets.set('old', { displayId: 40, tags: ['from:12'], repos: [], type: '', priority: '', title: 'old' });
+    await expect(applySplit(f.w, { name: 'S' }, origin, { kind: 'split', reason: '', tickets: [] })).rejects.toThrow('already split: #40');
+  });
+
+  it('is a station with its own ways out', () => {
+    const layout = normaliseLayout({ w: 20, h: 20, machines: [{ id: 's', kind: 'station', x: 1, y: 1, w: 5, h: 4, name: 'Splitter', exec: 'split', ref: 'architect', outcomes: ['whatever'], cap: 2, split: { max: 4 }, model: 'm' } as StationSpec] });
+    expect(layout.machines[0]).toMatchObject({ exec: 'split', outcomes: ['promoted', 'split', 'pass'], split: { max: 4, epic: 'auto' }, model: 'm' });
+  });
+});
+
+// ---------- a floor to run them on ----------
+
+class Memory implements LotStorePort {
+  tickets = new Map<string, FactoryTicketRow>(); floors = new Map<string, unknown>(); lots = new Map<string, FactoryLotRow>(); refuseLots = false;
+  async getFloor(id: string) { return (this.floors.get(id) as never) ?? null; }
+  async saveFloor(f: { id: string }) { this.floors.set(f.id, structuredClone(f)); }
+  async listTickets() { return [...this.tickets.values()].map((t) => structuredClone(t)); }
+  async saveTicket(t: FactoryTicketRow) { this.tickets.set(t.ticketId, structuredClone(t)); }
+  async removeTicket(id: string) { this.tickets.delete(id); }
+  async saveLot(l: FactoryLotRow) {
+    if (this.refuseLots) throw new Error('a lot is already open for this zone');
+    const kept = this.lots.get(l.id);
+    this.lots.set(l.id, kept ? { ...structuredClone(l), ticketIds: kept.ticketIds } : structuredClone(l));
+  }
+  async listOpenLots() { return [...this.lots.values()].filter((l) => l.status !== 'done').map((l) => structuredClone(l)); }
+  async listLots(machineId: string) { return [...this.lots.values()].filter((l) => l.machineId === machineId); }
+}
+/** Everything the engine reads that these tests do not write answers "nothing". */
+const asStore = (m: Memory): FactoryStorePort & LotStorePort => new Proxy(m, {
+  get: (t, k: string) => (k in t ? (t as never)[k] : k.startsWith('count') ? async () => (k === 'countDropped' ? {} : 0) : k.startsWith('list') || k.startsWith('interrupt') ? async () => [] : async () => null),
+}) as never;
+
+let mem: Memory, clock: number, engine: FactoryEngine, infos: Map<string, FactoryTicketInfo>;
+let pending: { station: string; ticketId: string; resolve: (r: StationRunResult) => void }[];
+let lotRuns: { lot: FactoryLotRow; ticketIds: string[]; resolve: (r: { status: 'completed' | 'failed'; executionId: string | null; error: string | null; reply: string | null }) => void }[];
+const info = (id: string, over: Partial<FactoryTicketInfo> = {}): FactoryTicketInfo => ({ id, displayId: 1, title: id, type: 'build', priority: 'medium', status: 'todo', tags: [], boardId: 'b1', complexity: null, favorite: false, blocked: false, ...over });
+const settle = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+const run = async (seconds: number) => { for (let i = 0; i < seconds * 10; i++) { clock += 100; engine.tick(0.1); await settle(); } };
+const snap = (id: string) => engine.snapshot().tickets.find((t) => t.ticketId === id);
+const where = (id: string) => { const t = snap(id); return t ? `${t.machineId ?? 'floor'}:${t.phase}` : 'gone'; };
+const zone = (id: string, x: number, y: number, over: Partial<ZoneSpec> = {}): MachineSpec => ({ id, kind: 'zone', x, y, w: 2, h: 2, name: id, release: 'manual', ...over });
+const arm = (id: string, x: number, y: number, when: ArmCondition[] = []): MachineSpec => ({ id, kind: 'arm', x, y, w: 1, h: 1, dir: 0, when });
+
+async function boot(machines: MachineSpec[], withLotRuns = true): Promise<void> {
+  engine = new FactoryEngine({
+    store: asStore(mem), lots: asStore(mem), now: () => clock, logger: { warn: () => {}, info: () => {} }, timing: { armSwing: 0.3, stationRestMs: 0, teleportRestMs: 0 },
+    loadTicket: async (id) => infos.get(id) ?? null, setStatus: async () => {},
+    runner: { run: (s, ticketId) => new Promise((resolve) => { pending.push({ station: s.id, ticketId, resolve }); }) },
+    ...(withLotRuns ? { runLot: (_z, lot, ticketIds) => new Promise((resolve) => { lotRuns.push({ lot: structuredClone(lot), ticketIds, resolve }); }) } : {}),
+  });
+  await engine.init();
+  await engine.setLayout({ w: 40, h: 20, machines });
+}
+const put = async (id: string, machineId: string) => { infos.set(id, info(id)); await engine.transfer(id, { machineId }); };
+
+beforeEach(() => { mem = new Memory(); clock = at('2026-03-02T08:00:00Z'); infos = new Map(); pending = []; lotRuns = []; });
+
+describe('an arm that waits', () => {
+  it('takes a ticket from a zone only once it has stood there long enough', async () => {
+    await boot([zone('cool', 1, 1, { release: 'auto' }), arm('a', 3, 1, [{ field: 'waited', op: 'gte', values: ['1h'] }]), zone('next', 4, 1)]);
+    await put('t', 'cool');
+    await run(5);
+    expect(where('t')).toBe('cool:zone');
+    expect(snap('t')!.released).toBe(false);          // an automatic zone lets nothing out that no arm wants yet
+    clock += 3_600_000;
+    await run(3);
+    expect(where('t')).toBe('next:zone');
+  });
+});
+
+describe('a splitter on the floor', () => {
+  it('replaces the ticket by the tickets its run created: born in the station, done, and sent on by its arms', async () => {
+    await boot([zone('in', 1, 1, { release: 'auto' }), arm('a0', 3, 1), { id: 'sp', kind: 'station', x: 4, y: 1, w: 3, h: 3, name: 'Splitter', exec: 'split', ref: 'architect', outcomes: [], cap: 4 } as StationSpec,
+      arm('a1', 7, 1, [{ field: 'outcome', op: 'is', values: ['promoted', 'split'] }]), zone('backlog', 8, 1), arm('a2', 7, 3, [{ field: 'outcome', op: 'is', values: ['pass'] }]), zone('go', 8, 3)]);
+    await put('big', 'in');
+    await run(3);
+    expect(where('big')).toBe('sp:running');
+    infos.set('c1', info('c1', { tags: ['from:1'] })); infos.set('c2', info('c2', { tags: ['from:1'] }));
+    pending.shift()!.resolve({ status: 'completed', outcome: 'promoted', executionId: 'x', error: null, born: ['c1', 'c2'] });
+    await run(1);
+    expect(where('big')).toBe('gone');
+    expect(mem.tickets.has('big')).toBe(false);
+    await run(6);
+    expect([where('c1'), where('c2')]).toEqual(['backlog:zone', 'backlog:zone']);
+  });
+
+  it('lets through what it does not split', async () => {
+    await boot([zone('in', 1, 1, { release: 'auto' }), arm('a0', 3, 1), { id: 'sp', kind: 'station', x: 4, y: 1, w: 3, h: 3, name: 'Splitter', exec: 'split', ref: 'architect', outcomes: [], cap: 4 } as StationSpec,
+      arm('a2', 7, 3, [{ field: 'outcome', op: 'is', values: ['pass'] }]), zone('go', 8, 3)]);
+    await put('small', 'in');
+    await run(3);
+    pending.shift()!.resolve({ status: 'completed', outcome: 'pass', executionId: null, error: null });
+    await run(4);
+    expect(where('small')).toBe('go:zone');
+  });
+});
+
+describe('a zone that lets out by lots', () => {
+  it('reads its settings', () => {
+    expect(normaliseBatch({ size: 10.7, schedule: { mode: 'daily', time: '09:00' }, run: { persona: ' writer ', prompt: 'Sum up' } })).toEqual({ size: 10, schedule: { mode: 'daily', time: '09:00' }, timezone: 'UTC', run: { persona: 'writer', prompt: 'Sum up' } });
+    expect(batchGap({})).toBe('no threshold and no schedule');
+    expect(batchGap({ size: 3 })).toBeNull();
+    expect(batchGap({ size: 3, run: { persona: '', prompt: 'x' } })).toBe('no persona for its action');
+    expect(batchGap({ schedule: { mode: 'cron', cron: 'not a cron' }, timezone: 'UTC' })).not.toBeNull();
+    const layout = normaliseLayout({ w: 20, h: 20, machines: [zone('z', 1, 1, { release: 'batch', batch: { size: 3 } }), zone('y', 5, 1, { release: 'auto', batch: { size: 3 } })] });
+    expect(layout.machines.map((m) => [(m as ZoneSpec).release, (m as ZoneSpec).batch])).toEqual([['batch', { size: 3 }], ['auto', undefined]]);
+  });
+
+  it('knows the slots of its schedule', () => {
+    const s = batchSlots({ mode: 'daily', time: '09:00' }, 'Europe/Paris', at('2026-03-02T10:00:00Z'));
+    expect([new Date(s.last!).toISOString(), new Date(s.next!).toISOString()]).toEqual(['2026-03-02T08:00:00.000Z', '2026-03-03T08:00:00.000Z']);
+  });
+
+  it('forms a lot by size of the oldest, by schedule of what waited at the slot', () => {
+    const w = [{ ticketId: 'a', since: '2026-03-02T07:00:00Z' }, { ticketId: 'b', since: '2026-03-02T07:30:00Z' }, { ticketId: 'c', since: '2026-03-02T09:00:00Z' }];
+    expect(dueLot({ size: 4 }, w, null)).toBeNull();
+    expect(dueLot({ size: 2 }, w, null)).toMatchObject({ trigger: 'size', ticketIds: ['a', 'b'] });
+    expect(dueLot({ schedule: { mode: 'daily', time: '08:00' } }, w, at('2026-03-02T08:00:00Z'))).toMatchObject({ trigger: 'schedule', ticketIds: ['a', 'b'] });
+    expect(dueLot({ schedule: { mode: 'daily', time: '06:00' } }, w, at('2026-03-02T06:00:00Z'))).toBeNull();
+  });
+
+  it('tells its run which tickets, and not to look for others', () => {
+    const brief = lotBrief({ name: 'Weekly' }, { trigger: 'size', createdAt: '2026-03-02T08:00:00Z', attempts: 1 }, [{ displayId: 7, title: 'Seven', description: 'Text of seven', type: 'bug', priority: 'high', status: 'done', tags: ['x'], repos: [] }]);
+    expect(brief).toContain('Ticket #7 — Seven');
+    expect(brief).toContain('Text of seven');
+    expect(brief).toContain('Do not list the zone');
+  });
+
+  it('with no action, lets out exactly the lot: the ticket that comes after belongs to the next', async () => {
+    await boot([zone('z', 1, 1, { release: 'batch', batch: { size: 3 } })]);
+    await put('a', 'z'); clock += 1000; await put('b', 'z');
+    await run(1);
+    expect([snap('a')!.released, snap('b')!.released]).toEqual([false, false]);
+    clock += 1000; await put('c', 'z'); clock += 1000; await put('d', 'z');
+    await run(1);
+    expect(['a', 'b', 'c', 'd'].map((id) => snap(id)!.released)).toEqual([true, true, true, false]);
+    const [lot] = [...mem.lots.values()];
+    expect(lot).toMatchObject({ status: 'done', trigger: 'size', ticketIds: ['a', 'b', 'c'] });
+  });
+
+  it('freezes the lot when it forms: its run gets those tickets only, and only they leave when it is done', async () => {
+    await boot([zone('z', 1, 1, { release: 'batch', batch: { size: 2, run: { persona: 'writer', prompt: 'Sum up' } } })]);
+    await put('a', 'z'); clock += 1000; await put('b', 'z');
+    await run(1);
+    expect(lotRuns).toHaveLength(1);
+    expect(lotRuns[0]!.ticketIds).toEqual(['a', 'b']);
+    /* two more arrive while it runs: enough for a lot of their own, which does not form while this one is open */
+    clock += 1000; await put('c', 'z'); clock += 1000; await put('d', 'z');
+    await run(2);
+    expect(lotRuns).toHaveLength(1);
+    expect(engine.snapshot().lots!['z']!.lot).toMatchObject({ status: 'running', ticketIds: ['a', 'b'] });
+    expect(['a', 'b', 'c', 'd'].map((id) => snap(id)!.released)).toEqual([false, false, false, false]);
+    lotRuns[0]!.resolve({ status: 'completed', executionId: 'e1', error: null, reply: 'Weekly note' });
+    await settle();
+    expect(['a', 'b', 'c', 'd'].map((id) => snap(id)!.released)).toEqual([true, true, false, false]);
+    /* and now the next lot forms, of the two that came meanwhile */
+    await run(1);
+    expect(lotRuns).toHaveLength(2);
+    expect(lotRuns[1]!.ticketIds).toEqual(['c', 'd']);
+    expect([...mem.lots.values()].find((l) => l.status === 'done')).toMatchObject({ ticketIds: ['a', 'b'], reply: 'Weekly note' });
+  });
+
+  it('keeps the lot shut when its run fails, tries again, then waits for a human', async () => {
+    await boot([zone('z', 1, 1, { release: 'batch', batch: { size: 1, run: { persona: 'writer', prompt: 'p' } } })]);
+    await put('a', 'z');
+    await run(1);
+    lotRuns[0]!.resolve({ status: 'failed', executionId: null, error: 'boom', reply: null });
+    await settle(); await run(1);
+    expect(lotRuns).toHaveLength(1);                                   // not at once
+    clock += 31_000; await run(1);
+    expect(lotRuns).toHaveLength(2);
+    expect(lotRuns[1]!.ticketIds).toEqual(['a']);
+    lotRuns[1]!.resolve({ status: 'failed', executionId: null, error: 'boom', reply: null });
+    await settle(); clock += 121_000; await run(1);
+    lotRuns[2]!.resolve({ status: 'failed', executionId: null, error: 'boom again', reply: null });
+    await settle(); clock += 600_000; await run(1);
+    expect(lotRuns).toHaveLength(3);
+    expect(engine.snapshot().lots!['z']!.lot).toMatchObject({ status: 'failed', error: 'boom again', attempts: 3 });
+    expect(snap('a')!.released).toBe(false);
+    await engine.retryLot('z'); await run(1);
+    expect(lotRuns).toHaveLength(4);
+    await engine.releaseLot('z');
+    expect(snap('a')!.released).toBe(true);
+    expect(engine.snapshot().lots!['z']!.lot).toBeNull();
+  });
+
+  it('by schedule, takes what waited at the slot and leaves what came after', async () => {
+    await boot([zone('z', 1, 1, { release: 'batch', batch: { schedule: { mode: 'daily', time: '09:00' }, timezone: 'UTC' } })]);
+    await put('early', 'z');                                            // 08:00
+    await run(1);
+    expect(snap('early')!.released).toBe(false);
+    clock = at('2026-03-02T09:00:05Z'); await put('late', 'z');
+    await run(1);
+    expect([snap('early')!.released, snap('late')!.released]).toEqual([true, false]);
+    expect(engine.snapshot().lots!['z']!.nextAt).toBe('2026-03-03T09:00:00.000Z');
+  });
+
+  it('takes an open lot up again after a restart, with the same tickets', async () => {
+    const machines = [zone('z', 1, 1, { release: 'batch', batch: { size: 2, run: { persona: 'writer', prompt: 'p' } } })];
+    await boot(machines);
+    await put('a', 'z'); clock += 1000; await put('b', 'z');
+    await run(1);
+    expect(lotRuns).toHaveLength(1);
+    await engine.flush();
+    clock += 1000; infos.set('c', info('c'));
+    await engine.transfer('c', { machineId: 'z' });
+    await engine.flush();
+    /* the process dies with the run in flight; another one starts on the same storage */
+    lotRuns = [];
+    await boot(machines);
+    await run(1);
+    expect(lotRuns).toHaveLength(1);
+    expect(lotRuns[0]!.ticketIds).toEqual(['a', 'b']);
+    expect(lotRuns[0]!.lot.attempts).toBe(2);
+  });
+
+  it('lets a lot go when the storage refuses it: another instance holds the zone', async () => {
+    await boot([zone('z', 1, 1, { release: 'batch', batch: { size: 1 } })]);
+    mem.refuseLots = true;
+    await put('a', 'z');
+    await run(1);
+    expect(snap('a')!.released).toBe(false);
+    expect(engine.snapshot().lots!['z']!.lot).toBeNull();
+  });
+
+  it('a human forms a lot of what waits, whatever the threshold', async () => {
+    await boot([zone('z', 1, 1, { release: 'batch', batch: { size: 50 } })]);
+    await put('a', 'z');
+    await run(1);
+    await engine.formLot('z'); await run(1);
+    expect(snap('a')!.released).toBe(true);
+    expect([...mem.lots.values()][0]).toMatchObject({ trigger: 'manual', status: 'done' });
+  });
+});

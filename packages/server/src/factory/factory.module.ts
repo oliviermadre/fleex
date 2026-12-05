@@ -20,6 +20,11 @@ import type { CreateTicketUseCase } from '../application/use-cases/create-ticket
 import { SchedulerService } from './scheduler.js';
 import type { SchedulerStorePort } from './factory-store.port.js';
 import type { EventBus } from '../application/event-bus.js';
+import type { TicketGroupStorePort } from '../application/ports/ticket-group-store.port.js';
+import { TicketGroupEntity } from '../domain/entities/ticket-group.entity.js';
+import type { SplitWrites } from './split.js';
+import { lotBrief, LOT_SCHEMA, type LotMember } from './lots.js';
+import type { LotStorePort } from './factory-store.port.js';
 import { AgentStepExecutor } from '../application/services/step-executors/agent-step-executor.js';
 import { SkillStepExecutor } from '../application/services/step-executors/skill-step-executor.js';
 import { PanelStepExecutor } from '../application/services/step-executors/panel-step-executor.js';
@@ -95,6 +100,10 @@ export interface FactoryModuleDeps {
   githubProjects?: GithubProjectPort | null;
   /** Where a GitHub Intake stores the files an issue cites (`/api/files/<id>`). */
   saveFile?(file: DownloadedFile): Promise<{ id: string }>;
+  /** Where epics are kept: a splitter makes one of the tickets it creates. Without it (or without `createTicket`) splitters cannot run. */
+  ticketGroupStore?: TicketGroupStorePort | null;
+  /** Tells the pages watching tickets what was made outside a route (an epic, its members); set once the sockets are up. */
+  broadcast?: (type: string, data: unknown) => void;
 }
 
 /** Where a floor stands in its factory: which one it is, and what it asks of the whole. */
@@ -184,6 +193,15 @@ export class FactoryFloor {
         panel: new PanelStepExecutor(deps.runPanel, deps.config),
       },
       script: (station, ticketId, item) => this.runScript(station, ticketId, item),
+      ...(deps.createTicket && deps.ticketGroupStore ? { split: {
+        origin: async (ticketId) => {
+          const t = (await deps.ticketStore.getTicketById(ticketId))?.toDTO();
+          if (!t || t.archivedAt) return null;
+          return { id: t.id, displayId: t.displayId, boardId: t.boardId, title: t.title, description: t.description ?? '', type: t.type ?? '', priority: t.priority ?? '', tags: t.tags ?? [],
+            repos: (t.links ?? []).filter((l) => l.type === 'repository').map((l) => l.ref) };
+        },
+        writes: this.splitWrites(deps.createTicket, deps.ticketGroupStore),
+      } } : {}),
       submitDeliverable: deps.submitDeliverable, postComment: deps.postComment, agentEventStore: deps.agentEventStore, eventBus: deps.eventBus,
     });
     this.store = deps.store;
@@ -244,6 +262,42 @@ export class FactoryFloor {
       },
       webhookState: (machineId) => this.webhooks?.state(machineId) ?? { hasKey: false, received24h: 0, refused24h: 0 },
       githubView: (machineId) => this.githubIntakes?.view(machineId) ?? { started: false, lastPullAt: null, lastPullOk: null, lastError: null, rateLimitedUntil: null, nextPullAt: null, pulling: false, created24h: 0, skipped24h: 0, import: null },
+      ...(isLotStore(deps.store) ? { lots: deps.store } : {}),
+      /*
+       * a zone's action on a lot: the tickets are read here, by their ids, and written in the brief. The agent is never
+       * asked to find them: what it works on is what the engine froze. Its answer goes to each of them, then they leave.
+       */
+      runLot: async (zone, lot, ticketIds, started) => {
+        const run = zone.batch?.run, name = zone.name || 'Zone', author = `Factory → ${name}`;
+        if (!run) return { status: 'failed' as const, executionId: null, error: 'The zone has no action', reply: null };
+        const members: (LotMember & { id: string; boardId: string })[] = [];
+        for (const id of ticketIds) {
+          const t = (await deps.ticketStore.getTicketById(id))?.toDTO();
+          if (!t || t.archivedAt) continue;
+          members.push({ id: t.id, boardId: t.boardId, displayId: t.displayId, title: t.title, description: t.description ?? '', type: t.type ?? '', priority: t.priority ?? '', status: t.status, tags: t.tags ?? [],
+            repos: (t.links ?? []).filter((l) => l.type === 'repository').map((l) => l.ref) });
+        }
+        if (!members.length) return { status: 'completed' as const, executionId: null, error: null, reply: null };
+        const res = await runner.runAgent({
+          runId: `${lot.id}:${lot.attempts}`, name, persona: run.persona, model: run.model || null, prompt: run.prompt,
+          heading: `${name}: lot of ${members.length} ticket${members.length > 1 ? 's' : ''}`,
+          brief: lotBrief(zone, lot, members, zone.batch?.timezone || 'UTC'),
+          repos: [...new Set(members.flatMap((m) => m.repos))], boardId: members[0]!.boardId, outputSchema: LOT_SCHEMA,
+        }, started);
+        if (res.status !== 'completed') return { status: 'failed' as const, executionId: res.executionId, error: res.error ?? 'The run failed', reply: null };
+        if (res.reply) {
+          const list = members.map((m) => `#${m.displayId}`).join(', ');
+          for (const m of members) {
+            const body = `**${name}: lot of ${members.length} ticket${members.length > 1 ? 's' : ''}** (${list})\n\n${res.reply}`;
+            try {
+              const { comment } = await deps.postComment.execute({ ticketId: m.id, authorType: 'agent', authorName: author, body });
+              /* no created mentions: the floor routes the tickets, a comment must not start agents */
+              deps.eventBus.emit({ type: 'comment.posted', commentId: comment.id, ticketId: m.id, authorType: 'agent', authorName: author, createdMentions: [], occurredAt: new Date() });
+            } catch (err) { deps.logger.warn('Factory: could not write a lot\'s answer on a ticket', { ticketId: m.id, error: String(err) }); }
+          }
+        }
+        return { status: 'completed' as const, executionId: res.executionId, error: null, reply: res.reply };
+      },
       recordDispatch: async (ticketId, station, lane, why) => {
         const authorName = `Factory → ${station}`;
         const body = `**${station} → ${lane}**${why ? ` · ${why}` : ''}`;
@@ -330,6 +384,60 @@ export class FactoryFloor {
       },
     }) : null;
     if (this.scheduler) { const s = this.scheduler; this.engine.schedulerViews = () => s.views() as unknown as Record<string, unknown>; }
+  }
+
+  /**
+   * What a splitter writes, each by the path plain Fleex takes for it: a ticket as a Scheduler creates one (in `todo`:
+   * the floor's zones give it its status), an epic and its members as the epic routes do, a comment that starts no
+   * agent, a cancellation as any automation's move.
+   */
+  private splitWrites(createTicket: CreateTicketUseCase, groups: TicketGroupStorePort): SplitWrites {
+    const deps = this.deps, tell = (type: string, data: unknown) => { try { deps.broadcast?.(type, data); } catch { /* a page not told reads it at its next load */ } };
+    return {
+      ticketsTagged: async (boardId, tag) => (await deps.ticketStore.getTicketsByBoard(boardId)).map((t) => t.toDTO())
+        .filter((t) => !t.archivedAt && (t.tags ?? []).includes(tag)).map((t) => ({ id: t.id, displayId: t.displayId })),
+      createEpic: async (input) => {
+        const group = TicketGroupEntity.create({ id: randomUUID(), boardIds: [input.boardId], name: input.name, description: input.description, ...(input.emoji ? { emoji: input.emoji } : {}) });
+        await groups.saveTicketGroup(group);
+        deps.eventBus.emit({ type: 'ticketGroup.created', groupId: group.id, boardId: input.boardId, occurredAt: new Date() });
+        tell('ticketGroup:created', group.toDTO());
+        return { id: group.id, name: input.name };
+      },
+      removeEpic: async (id) => {
+        await groups.removeMembershipsByGroup(id).catch(() => undefined);
+        await groups.removeTicketGroup(id);
+        deps.eventBus.emit({ type: 'ticketGroup.deleted', groupId: id, occurredAt: new Date() });
+        tell('ticketGroup:deleted', { id });
+      },
+      createTicket: async (t) => {
+        const ticket = await createTicket.execute({
+          boardId: t.boardId, title: t.title, description: t.description, status: 'todo',
+          ...(t.type ? { type: t.type as never } : {}), ...(t.priority ? { priority: t.priority as never } : {}),
+          tags: t.tags, links: t.repos.map((ref) => ({ type: 'repository' as const, ref, label: ref, url: null })),
+          actor: { actorType: 'agent', actorName: t.author },
+        });
+        const dto = ticket.toDTO();
+        return { id: dto.id, displayId: dto.displayId };
+      },
+      removeTicket: async (id) => {
+        await groups.removeMembershipsByTicket(id).catch(() => undefined);
+        await deps.ticketStore.removeTicket(id);
+        deps.eventBus.emit({ type: 'ticket.deleted', ticketId: id, occurredAt: new Date() });
+      },
+      addToEpic: async (ticketId, epicId) => {
+        await groups.addMembership(ticketId, epicId);
+        deps.eventBus.emit({ type: 'ticketGroup.memberAdded', groupId: epicId, ticketId, occurredAt: new Date() });
+        tell('ticketGroup:memberAdded', { groupId: epicId, ticketId });
+      },
+      /* no created mentions: the floor routes the tickets, a comment must not start agents */
+      comment: async (ticketId, author, body) => {
+        const { comment } = await deps.postComment.execute({ ticketId, authorType: 'agent', authorName: author, body });
+        deps.eventBus.emit({ type: 'comment.posted', commentId: comment.id, ticketId, authorType: 'agent', authorName: author, createdMentions: [], occurredAt: new Date() });
+      },
+      cancel: async (ticketId) => {
+        await deps.applyTicketMutation.execute({ ticketId, move: { status: 'cancelled' }, actor: { actorType: 'agent', actorName: 'Factory' } });
+      },
+    };
   }
 
   private enabled(): boolean { return this.seat.enabled(); }
@@ -459,6 +567,11 @@ export class FactoryFloor {
     return { machineId, days: span, since, exits: [...exits.values()], tickets, items };
   }
 
+  /** A batch zone's lots, the latest first: what it let out, and when. */
+  async lotHistory(machineId: string, limit = 20): Promise<unknown[]> {
+    return isLotStore(this.store) ? this.store.listLots(machineId, Math.max(1, Math.min(100, Math.floor(limit) || 20))) : [];
+  }
+
   /** Start what serves the floor; the engine's own clock is started by the factory (the home floor's is what loads it). */
   startServices(): void {
     this.puller.start(() => this.enabled() && this.loaded);
@@ -484,6 +597,8 @@ const isFloorRow = (r: FactoryFloorRow): boolean => !r.id.includes('@v') && !r.s
  */
 export class FactoryModule {
   readonly store: FactoryStorePort;
+  /** The sockets are up: what the floors make outside a route (an epic) is told to the pages watching tickets. */
+  setTicketBroadcast(fn: (type: string, data: unknown) => void): void { this.deps.broadcast = fn; }
   private readonly floors = new Map<string, FactoryFloor>();
   private readonly home: FactoryFloor;
   private initPromise: Promise<void> | null = null;
@@ -788,6 +903,10 @@ export class FactoryModule {
   }
 
   async stop(): Promise<void> { this.started = false; await Promise.all([...this.floors.values()].map((f) => f.stop())); }
+}
+
+function isLotStore(store: unknown): store is LotStorePort {
+  return !!store && typeof (store as LotStorePort).listOpenLots === 'function';
 }
 
 function isSchedulerStore(store: unknown): store is SchedulerStorePort {
