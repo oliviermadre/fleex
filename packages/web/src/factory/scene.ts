@@ -604,7 +604,7 @@ export class FloorScene {
     if (lot) return { text: lot.status === 'failed' ? `LOT OF ${lot.ticketIds.length} · NEEDS YOU` : lot.status === 'running' ? `LOT OF ${lot.ticketIds.length} · RUNNING` : `LOT OF ${lot.ticketIds.length}`, k: 1, tone: lot.status === 'failed' ? 'bad' : 'run' };
     if (view?.gap) return { text: 'LOT · NOT SET UP', k: 0, tone: 'bad' };
     const at = view?.nextAt ? new Date(view.nextAt) : null;
-    const slot = at && !Number.isNaN(at.getTime()) ? at.toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' }).toUpperCase() : '';
+    const slot = at && !Number.isNaN(at.getTime()) ? at.toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).toUpperCase() : '';
     return { text: size ? `LOT ${Math.min(stock, size)}/${size}${slot ? ` · ${slot}` : ''}` : `LOT · ${slot || 'ON SCHEDULE'}`, k: size ? Math.min(1, stock / size) : 0, tone: 'idle' };
   }
 

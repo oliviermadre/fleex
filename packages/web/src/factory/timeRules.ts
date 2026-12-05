@@ -64,7 +64,7 @@ export function timeShort(c: ArmCondition): string {
   return `${c.op === 'is_not' ? 'not ' : ''}${daysWords(w.days)} ${hoursWords(w)}`;
 }
 export function timeSentence(c: ArmCondition): string {
-  if (c.field === 'waited') return `has waited at least ${durationWords(c.values[0])}`;
+  if (c.field === 'waited') return `it has waited at least ${durationWords(c.values[0])}`;
   const w = readClock(c.values);
   return `the clock is ${c.op === 'is_not' ? 'outside' : 'inside'} ${daysWords(w.days)}, ${hoursWords(w)} (${w.tz})`;
 }
