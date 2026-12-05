@@ -280,7 +280,7 @@ export function describeVerdict(spec: JevSpec, v: Pick<JevVerdict, 'answers' | '
 /** What a Jev station asks, in a few words: under its name on the floor. */
 export const jevSummary = (spec: JevSpec | undefined): string => {
   const n = spec?.questions.length ?? 0;
-  return n ? `${n} question${n > 1 ? 's' : ''} · ${jevOutcomes(spec!).length} lanes` : 'no question yet';
+  return n ? `${n} question${n > 1 ? 's' : ''}` : 'no question yet';
 };
 
 /** A station to start from: what kind of ticket it is, and whether it can be worked on as it is. */
@@ -299,3 +299,21 @@ export const JEV_STARTER: Partial<JevSpec> = {
     { when: [{ q: 'kind', field: 'answer', op: 'is', values: ['feature'] }, { q: 'kind', field: 'confidence', op: 'gte', n: 0.3 }], to: 'feature' },
   ],
 };
+
+/**
+ * Rules made from a question, appended to the table, for what no rule already covers: a choice gives one lane per
+ * option ("kind is bug" → bug), only above `sure` confidence when given; a yes/no gives `<key>-yes` above 0.7 and
+ * `<key>-no` under 0.3. A score's levels name their lanes themselves.
+ */
+export function rulesFrom(spec: JevSpec, key: string, sure?: number): JevRule[] {
+  const q = spec.questions.find((x) => x.key === key);
+  if (!q) return spec.rules;
+  const has = (to: string) => spec.rules.some((r) => r.to === to);
+  const made: JevRule[] = q.type === 'choice'
+    ? q.opts.filter((o) => !spec.rules.some((r) => r.when.some((c) => c.q === key && c.field === 'answer' && c.op === 'is' && (c.values ?? []).includes(o.name))))
+      .map((o) => ({ when: [{ q: key, field: 'answer' as const, op: 'is' as const, values: [o.name] }, ...(sure !== undefined ? [{ q: key, field: 'confidence' as const, op: 'gte' as const, n: sure }] : [])], to: o.name }))
+    : q.type === 'noul'
+      ? [{ when: [{ q: key, field: 'p' as const, op: 'gte' as const, n: 0.7 }], to: `${key}-yes` }, { when: [{ q: key, field: 'p' as const, op: 'lte' as const, n: 0.3 }], to: `${key}-no` }].filter((r) => !has(r.to))
+      : [];
+  return [...spec.rules, ...made].slice(0, MAX_JEV_RULES);
+}

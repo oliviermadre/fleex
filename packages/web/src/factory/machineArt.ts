@@ -74,6 +74,8 @@ export function bodyOf(m: StationSpec): Rect {
   return { x: m.x, y: m.y + s, w: m.w - s, h: m.h - s };
 }
 
+/** Room a Jev station's board keeps from its right edge: an arm's quay, and the tickets waiting behind it, stand there. */
+export const JEV_QUAY_ROOM = 0.85;
 /** Room kept between the light and the machine's right edge: a quay there, on the top row, does not cover it. */
 const LAMP_IN = 0.56;
 
@@ -87,12 +89,16 @@ export function machineParts(m: StationSpec, tray = false): MachineParts {
   const bottom = aside ? aside.y - 0.1 : y + h - EDGE;
   const outW = Math.min(0.86, w * 0.2);
   const out: Rect | null = tray ? { x: x + w - EDGE - outW, y: top, w: outW, h: bottom - top } : null;
-  const right = out ? out.x - 0.1 : x + w - EDGE, lanesW = m.exec === 'jev' ? Math.min(1.5, w * 0.3) : 0;
-  const lanes: Rect | null = lanesW ? { x: right - lanesW, y: top, w: lanesW, h: bottom - top } : null;
-  const work: Rect = { x: x + EDGE, y: top, w: (lanes ? lanes.x - 0.1 : right) - (x + EDGE), h: bottom - top };
+  const right = out ? out.x - 0.1 : x + w - EDGE;
+  /* a Jev station: its places take under half its width (a visit lasts a second), its board of lanes the rest, short of
+     the edge where the arms that take its lanes pick from (their quays, and what waits behind them) */
+  const jev = m.exec === 'jev', inner = (out ? out.x - 0.1 : x + w - JEV_QUAY_ROOM) - (x + EDGE);
+  const placesW = jev ? Math.min(inner * 0.36, placesOf(m) > 1 ? 1.8 : 1.1) : 0;
+  const lanes: Rect | null = jev ? { x: x + EDGE + placesW + 0.1, y: top, w: inner - placesW - 0.1, h: bottom - top } : null;
+  const work: Rect = { x: x + EDGE, y: top, w: (lanes ? placesW : right - (x + EDGE)), h: bottom - top };
   const places: Rect[] = [];
   if (runs) {
-    const n = placesOf(m), rows = n > 3 ? 2 : 1, cols = Math.ceil(n / rows), gap = 0.08;
+    const n = placesOf(m), rows = jev ? Math.min(n, n > 4 ? 3 : 2) : n > 3 ? 2 : 1, cols = Math.ceil(n / rows), gap = 0.08;
     const cw = (work.w - (cols - 1) * gap) / cols, ch = (work.h - (rows - 1) * gap) / rows;
     for (let i = 0; i < n; i++) places.push({ x: work.x + (i % cols) * (cw + gap), y: work.y + Math.floor(i / cols) * (ch + gap), w: cw, h: ch });
   }

@@ -68,7 +68,7 @@ export function specFor(tool: Tool, x: number, y: number, dir: Dir): MachineSpec
     case 'agent': case 'skill': case 'panel':
       return { id, kind: 'station', x: x - 2, y: y - 2, w: STATION_W, h: STATION_H, name: tool === 'agent' ? 'Agent' : tool === 'skill' ? 'Skill' : 'Panel', exec: tool as StationExec, ref: '', mode: 'edit', outcomes: ['ok'], cap: 2 };
     case 'script': return { id, kind: 'station', x: x - 2, y: y - 2, w: STATION_W, h: STATION_H, name: 'Script', exec: 'script', outcomes: ['ok', 'ko'], cap: 2, script: { lines: [], missing: 'ignore', onFail: 'all' } };
-    case 'jev': { const jev = normaliseJev(JEV_STARTER, 'Jev'); return { id, kind: 'station', x: x - 2, y: y - 2, w: STATION_W, h: STATION_H, name: 'Jev', exec: 'jev', jev, outcomes: jevOutcomes(jev), cap: 2 }; }
+    case 'jev': { const jev = normaliseJev(JEV_STARTER, 'Jev'); return { id, kind: 'station', x: x - 3, y: y - 2, w: 7, h: STATION_H, name: 'Jev', exec: 'jev', jev, outcomes: jevOutcomes(jev), cap: 2 }; }
     /* its ways out are its own: what it made of the ticket */
     case 'split': return { id, kind: 'station', x: x - 2, y: y - 2, w: STATION_W, h: STATION_H, name: 'Splitter', exec: 'split', ref: '', outcomes: ['promoted', 'split', 'pass'], cap: 2, split: { max: 8, epic: 'auto' } };
     case 'gate': return { id, kind: 'station', x: x - 2, y: y - 2, w: STATION_W, h: STATION_H, name: 'Gate', exec: 'human_gate', outcomes: ['approve', 'reject'], cap: 8 };

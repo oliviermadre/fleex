@@ -94,13 +94,19 @@ aside. So, with nothing new:
 | No Jev key | the station starts nothing | tickets held, with a note; the console says where the key goes |
 | No question, or neither rule nor level lane | not set up | held, "Unset" |
 
-On the floor it has an agent's round shoulders in its own hue, its places (ASKING, HELD, FREE), the bay of what is set
-aside, and a board of its lanes: a light per lane (red when no arm takes it) and how many tickets wait on it.
+On the floor it has an agent's round shoulders in its own hue, its places (ASKING, HELD, FREE) in under half its
+width (a visit lasts about a second), the bay of what is set aside, and a board of its lanes over the last 7 days: a
+light per lane (red when no arm takes it), a bar against the busiest lane and the count. The board stops short of the
+right edge, where the arms that take the lanes pick from. A ticket that left is counted at once, before the stats
+(asked every minute) count it. A new Jev station is 7 tiles wide.
+
+In Setup, a button writes one rule per option of a choice ("kind is people" → people), optionally only above a
+confidence of 0.30, and another the yes and no lanes of a yes/no: rules no one wrote yet, to change afterwards.
 
 In the console, Activity shows what Jev answered on each visit, and says so when today's table would send the same
 answers to another lane: a threshold can be tuned against past visits without asking Jev again.
 
-Not in this version: the board's counts over the day, a test bench that asks Jev from the console.
+Not in this version: a test bench that asks Jev from the console.
 
 ## The key
 
