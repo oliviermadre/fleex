@@ -15,6 +15,21 @@ export const SLOT_CODES = ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'KeyA', 'KeyS
 export type KeyLayout = 'azerty' | 'qwerty';
 const LABELS: Record<KeyLayout, string[]> = { azerty: 'AZERTQSDFGWXCVB'.split(''), qwerty: 'QWERTASDFGZXCVB'.split('') };
 
+/**
+ * The floor's own keys, outside the card: they work whatever the card shows, so none of them is one of its fifteen
+ * (`floorKeys.test.ts` checks it). By position too, so H frames the floor on any keyboard.
+ */
+export const FLOOR_CODES = {
+  /** Frames the floor, as the minimap's button does. */
+  fit: 'KeyH',
+  /** Every floor at once (in a factory of several). */
+  floors: 'KeyO',
+  /** Puts the console away and brings it back. */
+  hud: 'KeyU',
+  /** The next ticket that waits for someone (Shift: the one before). */
+  next: 'KeyN',
+} as const;
+
 /** The slot a key runs, or -1. */
 export const slotOfCode = (code: string): number => (SLOT_CODES as readonly string[]).indexOf(code);
 export const layoutLabels = (layout: KeyLayout): string[] => LABELS[layout];

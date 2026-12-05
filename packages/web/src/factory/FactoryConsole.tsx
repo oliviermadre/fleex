@@ -259,7 +259,7 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
                 )}
               </div>
               <div className="absolute bottom-1.5 right-1.5 flex overflow-hidden rounded-md border border-[var(--theme-border)] bg-[var(--theme-bg-surface)]" role="group" aria-label="Zoom">
-                {([['Zoom out', 'zoomout', () => zoom(1 / 1.4)], ['Fit the floor (F)', 'fit', onFit], ['Zoom in', 'zoomin', () => zoom(1.4)]] as const).map(([label, k, run], n) => (
+                {([['Zoom out', 'zoomout', () => zoom(1 / 1.4)], ['Fit the floor (H)', 'fit', onFit], ['Zoom in', 'zoomin', () => zoom(1.4)]] as const).map(([label, k, run], n) => (
                   <Tooltip key={k} placement="top" label={label}>
                     <button type="button" aria-label={label} onClick={run} className={cn('grid h-[22px] w-6 place-items-center text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]', n > 0 && 'border-l border-[var(--theme-border)]')}>
                       {k === 'fit' ? <FIcon name="fit" size={13} /> : <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d={k === 'zoomin' ? 'M5 12h14M12 5v14' : 'M5 12h14'} /></svg>}
