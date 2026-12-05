@@ -96,8 +96,8 @@ export interface StationView {
   model: string | null;
   /** What a script station runs, one line a command: only while it is selected or pointed at. */
   plate: string[] | null;
-  /** A Jev station's lanes, in order: whether an arm takes each, and how many of its tickets left by it and wait for that arm. */
-  lanes: { name: string; armed: boolean; waiting: number }[] | null;
+  /** A Jev station's lanes, in order: whether an arm takes each, and how many tickets left by it over the last 7 days. */
+  lanes: { name: string; armed: boolean; count: number }[] | null;
 }
 export interface StatusView {
   kind: 'status'; m: StationSpec; big: boolean; busy: boolean; full: boolean;
@@ -529,7 +529,7 @@ export class FloorScene {
       what: gate ? 'you decide' : m.exec === 'script' ? scriptSummary(m.script) : m.exec === 'jev' ? jevSummary(m.jev) : m.ref || 'nothing chosen',
       deciding: [], decidingMore: 0, places: [], extra: 0, stuck: [], stuckCount: D.stuck.length, stuckMore: 0, aside: [], asideCount: asideT.length, asideMore: 0,
       quays: [], model: null, plate: null,
-      lanes: m.exec === 'jev' ? m.outcomes.map((o) => ({ name: o, armed: armFor(takers, o) !== null, waiting: S.out.filter((t) => t.outcome === o).length })) : null,
+      lanes: null,
     };
     if (gate) {
       const pitch = 0.8, cols = Math.max(1, Math.floor((P.work.w - 0.2) / pitch)), rows = Math.max(1, Math.floor((P.work.h - 0.36) / pitch)), n = cols * rows;
@@ -559,6 +559,12 @@ export class FloorScene {
       v.asideMore = asideT.length - fit;
     }
     v.quays = this.quays(takers, D);
+    if (m.exec === 'jev') {
+      const counts = st.lanesOf?.(m.id) ?? {};
+      v.lanes = m.outcomes.map((o) => ({ name: o, armed: armFor(takers, o) !== null, count: counts[o] ?? 0 }));
+      const week = v.lanes.reduce((s, l) => s + l.count, 0);
+      v.what = `${jevSummary(m.jev)} · ${week} in 7 days`;
+    }
     v.model = m.exec === 'jev' ? m.jev?.model ?? null : st.modelOf?.(m) ?? null;
     if (m.exec === 'script' && (st.selMachine === m.id || st.hoverMachine === m.id)) v.plate = plateLines(scriptPlate(m.script), 9);
     return v;

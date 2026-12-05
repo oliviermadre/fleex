@@ -10,7 +10,7 @@ import { CommitInput } from './FactoryMachinePopup';
 import { FactoryPromptEditor } from './FactoryPromptEditor';
 import { FIcon } from './icons';
 import {
-  DEFAULT_JEV_FALLBACK, DEFAULT_MIN_CONFIDENCE, JEV_MODELS, MAX_JEV_RULES, MAX_LEVELS, MAX_QUESTIONS, jevGap, jevName, jevOutcomes, normaliseJev,
+  DEFAULT_JEV_FALLBACK, DEFAULT_MIN_CONFIDENCE, JEV_MODELS, MAX_JEV_RULES, MAX_LEVELS, MAX_QUESTIONS, jevGap, jevName, jevOutcomes, normaliseJev, rulesFrom,
   type JevCond, type JevField, type JevOp, type JevQuestion, type JevQuestionType, type JevRule, type JevSpec,
 } from './jev';
 import { machineColour } from './stationConsole';
@@ -196,7 +196,23 @@ export function SetupJev({ m, onPatch }: { m: StationSpec; onPatch: Patch }) {
               <div><Button size="sm" variant="secondary" disabled={!firstCond()} onClick={() => { const c = firstCond(); if (c) rule(i, { when: [...r.when, c] }); }}>Add a condition</Button></div>
             </div>
           ))}
-          <div><Button size="sm" disabled={spec.rules.length >= MAX_JEV_RULES} onClick={() => save({ ...spec, rules: [...spec.rules, { when: [], to: `lane-${spec.rules.length + 1}` }] })}>Add a rule</Button></div>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={spec.rules.length >= MAX_JEV_RULES} onClick={() => save({ ...spec, rules: [...spec.rules, { when: [], to: `lane-${spec.rules.length + 1}` }] })}>Add a rule</Button>
+            {spec.questions.filter((q) => q.type !== 'score').map((q) => {
+              const more = rulesFrom(spec, q.key).length - spec.rules.length;
+              if (more <= 0) return null;
+              return q.type === 'choice' ? [
+                <Button key={`${q.key}-all`} size="sm" variant="secondary" title={`Adds "${q.key} is <option>" → <option> for each option no rule covers yet`}
+                  onClick={() => save({ ...spec, rules: rulesFrom(spec, q.key) })}>One lane per option of {q.key}</Button>,
+                <Button key={`${q.key}-sure`} size="sm" variant="secondary" title={`The same, when ${q.key}'s confidence is at least ${DEFAULT_MIN_CONFIDENCE}: the rest goes to ${spec.fallback}`}
+                  onClick={() => save({ ...spec, rules: rulesFrom(spec, q.key, DEFAULT_MIN_CONFIDENCE) })}>…only when sure</Button>,
+              ] : (
+                <Button key={q.key} size="sm" variant="secondary" title={`${q.key}-yes when yes is at least 0.7 likely, ${q.key}-no when at most 0.3`}
+                  onClick={() => save({ ...spec, rules: rulesFrom(spec, q.key) })}>Yes and no lanes for {q.key}</Button>
+              );
+            })}
+          </div>
+          {spec.rules.length === 0 && spec.questions.some((q) => q.type === 'choice') && <Hint>Often each option is its own lane: the buttons above write those rules, to change afterwards.</Hint>}
           <CommitInput id="jev-fallback" label="Lane when no rule holds" value={spec.fallback} onCommit={(v) => save({ ...spec, fallback: jevName(v) || DEFAULT_JEV_FALLBACK })} />
           <Hint>Lanes: {jevOutcomes(spec).join(' · ')}. Each leaves through the arm that takes its outcome (Routing). An answer Jev is not sure of is not a failure: the ticket leaves by this lane, for a human to look at.</Hint>
         </Card>

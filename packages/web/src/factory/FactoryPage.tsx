@@ -1,3 +1,4 @@
+import { LaneTally } from './laneTally';
 import { dropAt, type Drop } from './dropTarget';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Button } from '../components/ui/Button';
@@ -362,6 +363,7 @@ function Floor() {
   const boardName = useCallback((id: string) => useTicketStore.getState().boards.find((b) => b.id === id)?.name ?? 'a board', []);
   const modelOf = useCallback((m: StationSpec) => stationModel(m, { personas: useAgentPersonaStore.getState().personas, skills: useSkillStore.getState().skills, panels: usePanelStore.getState().panels }), []);
   /* the same set for the same selection, frame after frame: the view keeps its picture while its state is the same */
+  const tally = useRef(new LaneTally());
   const picked = useRef<{ of: readonly string[]; set: ReadonlySet<string> } | null>(null);
   const pickedSet = useCallback((ids: readonly string[]): ReadonlySet<string> => {
     if (picked.current?.of !== ids) picked.current = { of: ids, set: new Set(ids) };
@@ -370,6 +372,7 @@ function Floor() {
   const viewState = useCallback((): ViewState | null => {
     const s = useFactoryStore.getState(), l = live.current;
     if (!s.snapshot || !s.layout) return null;
+    tally.current.note(s.snapshot.tickets, s.snapshot.serverTime);
     return {
       layout: s.layout, tickets: s.snapshot.tickets, arms: new Map(s.snapshot.arms.map((a) => [a.id, { p: a.p, state: a.state ?? 'rest' }])),
       /* stopped, an arm stays where the server last had it */
@@ -385,6 +388,7 @@ function Floor() {
       resizeSel: l.building && l.tool === 'select' && l.selection && 'machine' in l.selection ? (() => { const id = (l.selection as { machine: string }).machine, m = s.layout.machines.find((q) => q.id === id); return m && resizable(m) ? id : null; })() : null,
       dim: l.marks.dim, found: l.marks.found, named: l.marks.named,
       allNames: l.show.names, armTags: l.show.arms, numbers: l.show.numbers, grid: l.show.grid,
+      lanesOf: (id) => tally.current.counts(id, s.week),
       exits: s.stats?.exits ?? null, exitDays: s.stats?.days, exitsAt: s.stats?.until, now: s.snapshot.serverTime,
       intakes: s.snapshot.intakes ?? null, schedulers: s.snapshot.schedulers ?? null,
       webhooks: s.snapshot.webhooks ?? null,

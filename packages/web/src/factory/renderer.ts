@@ -77,6 +77,8 @@ export interface ViewState {
   halted?: boolean;
   /** Exit id → how many tickets left by it over the last `exitDays` days. */
   exits?: Readonly<Record<string, number>> | null;
+  /** A Jev station's id → how many tickets left by each of its lanes over the last 7 days (see `laneTally.ts`). */
+  lanesOf?: (machineId: string) => Readonly<Record<string, number>>;
   /** What each intake dropped over the last 24 hours, by its id (the snapshot's `intakes`). */
   intakes?: Readonly<Record<string, IntakeState>> | null;
   /** Where each Scheduler stands, by its id (next slot, runs in flight, pause). */

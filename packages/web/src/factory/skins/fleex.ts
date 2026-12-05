@@ -1053,20 +1053,29 @@ export class FleexSkin implements Skin {
     ctx.restore();
   }
 
-  /** A Jev station's board: its lanes, one a line, each with a light (its hue when an arm takes it, red when none does) and what waits on it. */
+  /**
+   * A Jev station's board: its lanes over the last 7 days, one a line: a light (its hue when an arm takes the lane, red
+   * when none does), the name, a bar against the busiest lane, and the count.
+   */
   protected lanes(r: Rect, lanes: NonNullable<StationView['lanes']>, tint: string, pal: Palette): void {
-    const ctx = this.ctx, row = 0.27, top = r.y + 0.36, room = Math.max(1, Math.floor((r.h - 0.42) / row));
+    const ctx = this.ctx, top = r.y + 0.38, room = Math.max(1, Math.floor((r.h - 0.46) / 0.26));
+    const row = Math.min(0.36, (r.h - 0.46) / Math.max(1, Math.min(room, lanes.length)));
     this.pit(r, pal);
-    this.label('LANES', r.x + 0.1, r.y + 0.17, 0.15, pal.text3, { weight: 700 });
+    this.label('LANES · 7 DAYS', r.x + 0.12, r.y + 0.17, 0.15, pal.text3, { weight: 700, fit: r.w - 0.2 });
     if (0.15 * this.cam.z < 5) return;
-    const shown = lanes.length > room ? lanes.slice(0, room - 1) : lanes;
+    const shown = lanes.length > room ? lanes.slice(0, room - 1) : lanes, max = Math.max(1, ...lanes.map((l) => l.count));
+    const nameW = Math.min(1.5, r.w * 0.42), barX = r.x + 0.3 + nameW, numW = 0.36, barW = Math.max(0, r.x + r.w - 0.12 - numW - barX - 0.08);
     shown.forEach((l, i) => {
-      const y = top + i * row + row / 2;
-      ctx.beginPath(); ctx.arc(r.x + 0.17, y, 0.05, 0, 6.3); ctx.fillStyle = l.armed ? tint : pal.danger; ctx.fill();
-      this.label(l.name, r.x + 0.29, y, 0.16, l.armed ? pal.text2 : pal.danger, { mono: true, fit: r.w - (l.waiting ? 0.66 : 0.38) });
-      if (l.waiting) this.label(String(l.waiting), r.x + r.w - 0.1, y, 0.16, pal.text, { mono: true, align: 'right', weight: 700 });
+      const y = top + i * row + row / 2, ink = l.armed ? tint : pal.danger;
+      ctx.beginPath(); ctx.arc(r.x + 0.19, y, 0.055, 0, 6.3); ctx.fillStyle = ink; ctx.fill();
+      this.label(l.name, r.x + 0.32, y, 0.17, l.armed ? pal.text2 : pal.danger, { mono: true, fit: nameW - 0.06 });
+      if (barW > 0.2) {
+        rr(this.ctx, barX, y - 0.045, barW, 0.09, 0.045); ctx.fillStyle = veil(ink, 0.14); ctx.fill();
+        if (l.count) { rr(this.ctx, barX, y - 0.045, Math.max(0.09, (barW * l.count) / max), 0.09, 0.045); ctx.fillStyle = veil(ink, 0.75); ctx.fill(); }
+      }
+      this.label(String(l.count), r.x + r.w - 0.12, y, 0.17, l.count ? pal.text : pal.text3, { mono: true, align: 'right', weight: 700 });
     });
-    if (shown.length < lanes.length) this.label(`+${lanes.length - shown.length}`, r.x + 0.29, top + shown.length * row + row / 2, 0.16, pal.text3, { mono: true });
+    if (shown.length < lanes.length) this.label(`+${lanes.length - shown.length} lanes`, r.x + 0.32, top + shown.length * row + row / 2, 0.15, pal.text3, { mono: true });
   }
 
   /** The tray of what is done and that no arm takes: a place with a red edge. */
