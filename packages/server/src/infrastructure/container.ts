@@ -492,7 +492,7 @@ export async function createContainer() {
   // Experimental Factory (src/factory), behind `factoryEnabled`. Null where the storage driver has no factory tables.
   const factory = createFactoryModule({
     store: factoryStore, config, ticketStore: ticketStore_, skillStore, personaStore: personaStore_, agentEventStore: agentEventStore_,
-    executeAgent, runPanel, applyTicketMutation, submitDeliverable, postComment, eventBus, logger, createTicket,
+    executeAgent, runPanel, applyTicketMutation, submitDeliverable, postComment, eventBus, logger, createTicket, ticketGroupStore,
     commentStore, deliverableStore,
     jev: { port: typeSafeApi, key: async () => (await jevConnectionStore.get())?.key ?? null, ready: () => jevConnectionStore.peek() !== null },
     /* a Scheduler's repositories: cloned as a run's workspace clones them, but a failure is told instead of skipped */

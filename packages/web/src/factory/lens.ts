@@ -27,7 +27,7 @@ function reason(m: MachineSpec, inside: FactoryTicket[]): { why: string; human: 
   const n = (f: (t: FactoryTicket) => boolean) => inside.filter(f).length;
   if (m.kind === 'zone') {
     const held = n((t) => !t.released);
-    return held >= inside.length - held ? { why: m.release === 'auto' ? 'waiting for their turn' : 'waiting to be released', human: m.release !== 'auto' } : { why: 'released, but no arm takes them', human: false };
+    return held >= inside.length - held ? { why: m.release === 'auto' ? 'waiting for their turn' : m.release === 'batch' ? 'waiting for their lot' : 'waiting to be released', human: m.release === 'manual' } : { why: 'released, but no arm takes them', human: false };
   }
   const counts: [number, string, boolean][] = [
     [n((t) => t.phase === 'review'), 'waiting for your decision', true],

@@ -82,7 +82,11 @@ export type PlateSide = 'above' | 'below' | 'right' | 'left';
 export interface BridgeView { m: MachineSpec; flow: ReturnType<typeof bridgeFlow>; riders: (Placed & { fx: number })[] }
 
 export interface LabelView { kind: 'label'; m: Extract<MachineSpec, { kind: 'label' }> }
-export interface ZoneView { kind: 'zone'; m: ZoneSpec; held: Placed[]; more: number; stock: number; quays: Quay[] }
+export interface ZoneView {
+  kind: 'zone'; m: ZoneSpec; held: Placed[]; more: number; stock: number; quays: Quay[];
+  /** A zone that lets out by lots: what its gauge says (how full the next lot is, or where its open lot stands). */
+  lot?: { text: string; k: number; tone: 'idle' | 'run' | 'bad' };
+}
 export interface StationView {
   kind: 'station'; m: StationSpec; run: RunKind | null; gate: boolean; parts: MachineParts; sorted: Sorted; lamp: Lamp;
   /** What it runs, in words (under its name). */
@@ -596,7 +600,17 @@ export class FloorScene {
       if (i < n) placed.push(this.place(t, ox + (i % cols) * pitch, oy + Math.floor(i / cols) * pitch, 0.38, t.released ? 'out' : ''));
       else this.shown.set(t.ticketId, { x: x + w - 0.5, y: y + h - 0.4 });
     });
-    return { kind: 'zone', m, held: placed, more: held.length - n, stock, quays: this.quays(takers, D) };
+    return { kind: 'zone', m, held: placed, more: held.length - n, stock, quays: this.quays(takers, D), ...(m.release === 'batch' ? { lot: this.lotGauge(m, stock) } : {}) };
+  }
+
+  /** The gauge of a batch zone: its open lot when it has one, else how far it is from its threshold, or its next slot. */
+  private lotGauge(m: ZoneSpec, stock: number): NonNullable<ZoneView['lot']> {
+    const view = this.st.lots?.[m.id], lot = view?.lot, size = m.batch?.size;
+    if (lot) return { text: lot.status === 'failed' ? `LOT OF ${lot.ticketIds.length} · NEEDS YOU` : lot.status === 'running' ? `LOT OF ${lot.ticketIds.length} · RUNNING` : `LOT OF ${lot.ticketIds.length}`, k: 1, tone: lot.status === 'failed' ? 'bad' : 'run' };
+    if (view?.gap) return { text: 'LOT · NOT SET UP', k: 0, tone: 'bad' };
+    const at = view?.nextAt ? new Date(view.nextAt) : null;
+    const slot = at && !Number.isNaN(at.getTime()) ? at.toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).toUpperCase() : '';
+    return { text: size ? `LOT ${Math.min(stock, size)}/${size}${slot ? ` · ${slot}` : ''}` : `LOT · ${slot || 'ON SCHEDULE'}`, k: size ? Math.min(1, stock / size) : 0, tone: 'idle' };
   }
 
   private dock(m: DeskSpec | IntakeSpec | SchedulerSpec | WebhookSpec | GithubIntakeSpec, tickets: FactoryTicket[]): DockView {

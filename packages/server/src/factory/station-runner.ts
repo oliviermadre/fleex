@@ -6,6 +6,7 @@ import type { AgentEventStorePort } from '../application/ports/agent-event-store
 import type { EventBus } from '../application/event-bus.js';
 import type { ConversationEntry, FactoryItemRow, FactoryRunRow, ItemBody, StationSpec } from './types.js';
 import { itemBrief, itemHeading } from './item-brief.js';
+import { applySplit, bornOfSplit, normaliseSplit, readPlan, splitInstructions, SPLIT_SCHEMA, type SplitOrigin, type SplitWrites } from './split.js';
 import type { JevVerdict } from './jev.js';
 
 export interface StationRunResult {
@@ -16,6 +17,8 @@ export interface StationRunResult {
   /** On an item: what the agent answered (it has no thread to post it in), and the deliverable it produced. */
   reply?: string | null;
   deliverableId?: string | null;
+  /** A splitter's run that replaced the ticket: the tickets it created. The ticket it ran on is cancelled, and leaves the floor. */
+  born?: string[];
   /** A Jev station: the `key:value` tags to set on the ticket or the item, and what Jev answered, kept with the run. */
   tags?: string[];
   verdict?: JevVerdict | null;
@@ -52,6 +55,8 @@ export class StationRunner implements StationRunnerPort {
     executors: Partial<Record<'agent' | 'skill' | 'panel', StepExecutor>>;
     /** Runs a script station: shell commands, no agent; on an item, in a folder of its own, the item in the environment. */
     script?: (station: StationSpec, ticketId: string, item?: FactoryItemRow) => Promise<StationRunResult>;
+    /** What a splitter reads of its ticket, and what it writes to carry its agent's plan out (`split.ts`). Without it splitters cannot run. */
+    split?: { origin(ticketId: string): Promise<SplitOrigin | null>; writes: SplitWrites };
     /** Runs a Jev station: one call to Jev, no agent. */
     jev?: (station: StationSpec, ticketId: string, item?: ItemRunTarget) => Promise<StationRunResult>;
     submitDeliverable: SubmitDeliverableUseCase;
@@ -71,6 +76,7 @@ export class StationRunner implements StationRunnerPort {
       try { return await this.deps.jev(station, ticketId, item); }
       catch (err) { return { status: 'failed', outcome: '', executionId: null, error: err instanceof Error ? err.message : String(err) }; }
     }
+    if (station.exec === 'split') return this.runSplit(station, ticketId, runId, onExecutionStarted, !!item);
     const executor = this.deps.executors[station.exec as 'agent' | 'skill' | 'panel'];
     if (!executor) return { status: 'failed', outcome: '', executionId: null, error: `No executor for "${station.exec}"` };
     const name = station.name || 'Station';
@@ -113,6 +119,48 @@ export class StationRunner implements StationRunnerPort {
       return { status: 'completed', outcome: outcomes.includes(declared) ? declared : outcomes[0]!, executionId, error: null, ...kept };
     } catch (err) {
       return { status: 'failed', outcome: '', executionId, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /**
+   * A splitter's run (`split.ts`): its persona reads the ticket and answers with a plan, in plan mode (it writes
+   * nothing); the plan is checked whole, then carried out here. A ticket born of a split goes straight through unless
+   * the station says otherwise, so a splitter never feeds on what it made.
+   */
+  private async runSplit(station: StationSpec, ticketId: string, runId: string, onExecutionStarted: (executionId: string) => void, isItem: boolean): Promise<StationRunResult> {
+    const done = (outcome: string, executionId: string | null = null, born?: string[]): StationRunResult => ({ status: 'completed', outcome, executionId, error: null, ...(born?.length ? { born } : {}) });
+    const failed = (error: string, executionId: string | null = null): StationRunResult => ({ status: 'failed', outcome: '', executionId, error });
+    /* an item is no ticket: there is nothing to make tickets of */
+    if (isItem) return done('pass');
+    const executor = this.deps.executors.agent, split = this.deps.split;
+    if (!executor || !split) return failed('Splitters cannot run here');
+    const settings = normaliseSplit(station.split), name = station.name || 'Splitter';
+    let executionId: string | null = null;
+    try {
+      const origin = await split.origin(ticketId);
+      if (!origin) return failed('Ticket not found, or archived');
+      if (bornOfSplit(origin.tags) && !settings.resplit) return done('pass');
+      const step: WorkflowStep = {
+        id: station.id, name, executorType: 'agent', executorRef: station.ref ?? '', mode: 'plan',
+        prompt: [station.prompt?.trim(), splitInstructions(settings, origin)].filter(Boolean).join('\n\n'),
+        outputSchema: SPLIT_SCHEMA, position: { x: 0, y: 0 },
+      };
+      const result = await executor.execute({
+        ticketId, routineId: null, subject: null, workflowRunId: runId, stepRunId: runId, step, modelOverride: station.model || null,
+        workflowContext: { workflowName: 'Factory', stepName: name, outgoingEdges: [], previousOutputs: {}, attachTo: { ticketId, agentName: `Factory → ${name}` } },
+        onExecutionStarted,
+      });
+      executionId = result.executionId ?? null;
+      const output = result.output;
+      if (output.result === 'ko') return failed('The agent returned no usable output', executionId);
+      await this.persistArtifacts(name, ticketId, output, executionId);
+      if (output.result === 'needs_review') return { status: 'question', outcome: '', executionId, error: null };
+      const plan = readPlan(output.schemaFields, settings, origin);
+      if (plan.kind === 'invalid') return failed(`The agent's plan could not be used: ${plan.reason}`, executionId);
+      const res = await applySplit(split.writes, station, origin, plan);
+      return done(res.outcome, executionId, res.born);
+    } catch (err) {
+      return failed(err instanceof Error ? err.message : String(err), executionId);
     }
   }
 

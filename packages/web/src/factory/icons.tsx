@@ -24,6 +24,7 @@ const PATHS: Record<string, ReactNode> = {
   gate: <><path d="M12 3l8 3.5V12c0 4.7-3.3 7.8-8 9-4.7-1.2-8-4.3-8-9V6.5z" /><path d="M8.7 12l2.3 2.3 4.3-4.6" /></>,
   jev: <><path d="M5 4.500h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9.500L6 16.500V13.500H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z" /><path d="M8.300 7.600a1.800 1.800 0 1 1 2.600 1.600c-.600.300-.900.700-.900 1.300M10 12.300v.100M17 17h4M14.500 20.500h6.500" /></>,
   dispatch: <><path d="M3 12h7" /><path d="M10 12l4-6h6M10 12h10M10 12l4 6h6" /><path d="M18 4l2 2-2 2M18 10l2 2-2 2M18 16l2 2-2 2" /></>,
+  split: <><rect x="3" y="8.5" width="6.5" height="7" rx="1" /><path d="M9.5 12h3M12.5 5.5v13M12.5 5.5H15M12.5 12H15M12.5 18.5H15" /><rect x="15" y="3.5" width="6" height="4" rx="1" /><rect x="15" y="10" width="6" height="4" rx="1" /><rect x="15" y="16.5" width="6" height="4" rx="1" /></>,
   qualify: <><path d="M5 4h10l4 4v12H5z" /><path d="M8.5 13l2.2 2.2 4.3-4.6" /></>,
   status: <><circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" stroke="none" /></>,
   priority: <path d="M6 19v-4M12 19v-8M18 19V5" />,

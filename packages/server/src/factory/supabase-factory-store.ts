@@ -1,7 +1,7 @@
 import type { SupabaseConnection } from '../infrastructure/adapters/supabase/connection.js';
-import type { FactoryStorePort, SchedulerStorePort } from './factory-store.port.js';
-import type { RunMachineRow, FactoryFloorRow, FactoryItemRow, FactoryLayout, FactoryRunRow, FactorySettings, FactoryTicketRow, FactoryTicketState, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow } from './types.js';
-import { callFromRow, callToRow, itemFromRow, itemToRow, keyFromRow, keyToRow, pullFromRow, pullToRow, runFromRow, verdictToRow, statFromRow, schedulerRunFromRow, schedulerRunToRow, schedulerStateFromRow, schedulerStateToRow, type IntakePullDbRow, type ItemDbRow, type WebhookCallDbRow, type WebhookKeyDbRow, type WebhookStatDbRow, type SchedulerRunDbRow, type SchedulerStateDbRow, githubStateFromRow, githubStateToRow, githubLogFromRow, githubLogToRow, githubStatFromRow, githubClaimFromRow, groupRunMachines, MACHINE_STATE_TABLES, RUN_TABLES, type RunMachineDbRow, type GithubStateDbRow, type GithubLogDbRow, type GithubStatDbRow, type GithubClaimDbRow } from './sqlite-factory-store.js';
+import type { FactoryStorePort, LotStorePort, SchedulerStorePort } from './factory-store.port.js';
+import type { FactoryLotRow, RunMachineRow, FactoryFloorRow, FactoryItemRow, FactoryLayout, FactoryRunRow, FactorySettings, FactoryTicketRow, FactoryTicketState, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow } from './types.js';
+import { callFromRow, callToRow, itemFromRow, itemToRow, keyFromRow, keyToRow, pullFromRow, pullToRow, runFromRow, verdictToRow, statFromRow, schedulerRunFromRow, schedulerRunToRow, lotFromRow, lotToRow, type LotDbRow, schedulerStateFromRow, schedulerStateToRow, type IntakePullDbRow, type ItemDbRow, type WebhookCallDbRow, type WebhookKeyDbRow, type WebhookStatDbRow, type SchedulerRunDbRow, type SchedulerStateDbRow, githubStateFromRow, githubStateToRow, githubLogFromRow, githubLogToRow, githubStatFromRow, githubClaimFromRow, groupRunMachines, MACHINE_STATE_TABLES, RUN_TABLES, type RunMachineDbRow, type GithubStateDbRow, type GithubLogDbRow, type GithubStatDbRow, type GithubClaimDbRow } from './sqlite-factory-store.js';
 import type { GithubClaimRow, GithubLogRow, GithubStateRow, GithubStatRow, GithubStorePort } from './github-store.port.js';
 import type { WebhookCallRow, WebhookKeyRow, WebhookStatRow, WebhookStorePort } from './webhook-store.port.js';
 
@@ -12,7 +12,7 @@ type RunRow = Parameters<typeof runFromRow>[0];
 /** A machine-run executor that starts an agent: what the hourly limit counts. */
 const COUNTED = ['agent', 'skill', 'panel'];
 
-export class SupabaseFactoryStore implements FactoryStorePort, SchedulerStorePort, WebhookStorePort, GithubStorePort {
+export class SupabaseFactoryStore implements FactoryStorePort, LotStorePort, SchedulerStorePort, WebhookStorePort, GithubStorePort {
   constructor(private readonly conn: SupabaseConnection) {}
 
   private fail(op: string, message: string): never { throw new Error(`SupabaseFactoryStore.${op} failed: ${message}`); }
@@ -280,6 +280,32 @@ export class SupabaseFactoryStore implements FactoryStorePort, SchedulerStorePor
     const { data, error } = await q.select('machine_id');
     if (error) this.fail('claimSchedulerSlot', error.message);
     return ((data as unknown[] | null)?.length ?? 0) > 0;
+  }
+
+  async saveLot(r: FactoryLotRow): Promise<void> {
+    const row = lotToRow(r);
+    /* created once, with its members; afterwards only its run moves on. The unique index refuses a second open lot for the zone */
+    const { data, error: readError } = await this.conn.client.from('factory_lots').select('id').eq('id', r.id).limit(1);
+    if (readError) this.fail('saveLot', readError.message);
+    if ((data as unknown[] | null)?.length) {
+      const { error } = await this.conn.client.from('factory_lots').update({ status: row.status, attempts: row.attempts, started_at: row.started_at, finished_at: row.finished_at, execution_id: row.execution_id, error: row.error, reply: row.reply }).eq('id', r.id);
+      if (error) this.fail('saveLot', error.message);
+      return;
+    }
+    const { error } = await this.conn.client.from('factory_lots').insert(row);
+    if (error) this.fail('saveLot', error.message);
+  }
+
+  async listOpenLots(floorId: string): Promise<FactoryLotRow[]> {
+    const { data, error } = await this.conn.client.from('factory_lots').select('*').eq('floor_id', floorId).neq('status', 'done').order('created_at');
+    if (error) this.fail('listOpenLots', error.message);
+    return (data as LotDbRow[]).map(lotFromRow);
+  }
+
+  async listLots(machineId: string, limit: number): Promise<FactoryLotRow[]> {
+    const { data, error } = await this.conn.client.from('factory_lots').select('*').eq('machine_id', machineId).order('created_at', { ascending: false }).limit(limit);
+    if (error) this.fail('listLots', error.message);
+    return (data as LotDbRow[]).map(lotFromRow);
   }
 
   async saveSchedulerRun(r: SchedulerRunRow): Promise<void> {

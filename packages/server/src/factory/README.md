@@ -635,6 +635,77 @@ keeps what it takes, and sends it on once it has one. A new one starts with a ta
 
 From the CLI: `fleex factory machine add --exec dispatch --spec '{"rules":[{"when":[…],"to":"direct"}],"fallback":"triage"}'`.
 
+## Arms that read the clock
+
+Two conditions of an arm are about time, not about the ticket.
+
+- **Time waited here** (`waited`, `gte`, one duration: `30s`, `45m`, `2h`, `1d`): how long the ticket has stood where
+  the arm takes it, counted from when it entered the zone or from when the station was done with it. A toll and a
+  dispatch rule do not take this condition: a toll sees tickets go by, a dispatch decides at once.
+- **Day and hour** (`clock`, `is` / `is_not`, values `[days, from, to, time zone]`): the wall clock of a time zone is
+  inside, or outside, a window. Days are `mon,tue,…` or `*`. `from` is included, `to` is not. A window that crosses
+  midnight belongs to the day it opens on; the same hour twice is the whole day.
+
+They combine with the other conditions like any of them (all must hold). The engine reads them at every tick, so a
+ticket that no arm wants yet simply waits where it is, and leaves when the condition comes true: nothing is scheduled,
+and a restart loses nothing. The page evaluates the same rules (`timeRules.ts`) to draw the quay a ticket will take.
+
+## The Splitter
+
+A station whose `exec` is `split` turns a ticket that holds several pieces of work into several tickets. Its persona
+runs in plan mode and writes nothing: it answers with a plan (`SPLIT_SCHEMA` in `split.ts`), and the Factory carries
+it out (`applySplit`). The agent never creates a ticket itself.
+
+Three ways out, which are its outcomes:
+
+- `promoted`: an epic is created, with a description, and the new tickets are attached to it. An epic's description is
+  given to every run of its tickets, which is how what the pieces share stays known.
+- `split`: several tickets, no epic.
+- `pass`: the ticket is fine as it is, and goes on.
+
+On `promoted` and `split`, each ticket created carries the tag `from:<n>` and, at the top of its thread, which ticket
+it comes from and which others were made with it. The ticket it replaces is told which ones, is cancelled and leaves
+the floor. The new tickets are born on the station, done, with its outcome: an arm takes them from there like any
+other. They carry the origin's board, repositories and tags, and its type and priority where the plan gives none.
+They start from the main branch and each must stand alone: nothing orders them. A zone released by hand, behind the
+station, is where a human orders them when that matters.
+
+Settings (`split`): `max` (2 to 20, 8 unless said) caps how many tickets one ticket may become; `epic` is `auto`
+(the agent decides), `always` or `never`; `resplit` lets the station split a ticket that already carries a `from:`
+tag, which it otherwise passes without a run, so that a splitter never feeds on what it made.
+
+A plan is taken whole or not at all: one that names more tickets than `max`, fewer than two, or a ticket without a
+title fails the run, and nothing is created. If creating fails half way, what was created is deleted and the origin is
+left as it was; a second run on a ticket whose tickets already exist (same `from:` tag) refuses rather than doubling
+them. An item cannot be split: it passes.
+
+## Zones that let out by lots
+
+A zone whose `release` is `batch` lets its tickets out together. `batch` holds a threshold (`size`), a schedule
+(`schedule` and `timezone`, read like a Scheduler's) or both, whichever comes first, and optionally an action
+(`run`: a persona, a prompt, a model).
+
+A lot is a row of `factory_lots` (migration 056): the zone, why it formed (`size`, `schedule`, `manual`), and the
+ids of its tickets. The rules that make it safe:
+
+- **The list is written down when the lot forms, in the same tick that chose it, and never changes.** By threshold:
+  the `size` tickets that have waited longest. By schedule: every ticket that was already waiting at the slot. Nothing
+  is done with a lot until its row is saved; if storage refuses, there is no lot and the next tick tries again.
+- **One open lot per zone** (a partial unique index says so too). A ticket that comes in afterwards waits for the next
+  lot, however long the action takes.
+- **The action is given the tickets, it does not look for them.** Its brief (`lotBrief` in `lots.ts`) carries each
+  ticket of the lot in full and says the list is closed. It is one run for the whole lot, on no ticket in particular;
+  what it answers is written in the thread of each ticket of the lot.
+- **Only the tickets of the lot are let out**, once the action is done, or at once when the zone has none.
+- **A run that fails keeps the lot shut.** It is tried three times (at once, after 30 s, after 2 min), then the lot
+  waits for a human, who runs it again or lets it out as it is (`POST /api/factory/zones/:id/lot/retry|release`).
+  `…/lot/form` makes a lot now of everything that waits; `GET …/lots` is the zone's history.
+- **A restart takes the lot up again** with the same tickets; a run that was cut counts as an attempt. A slot missed
+  while the server was down is caught up, since what waited then still waits.
+
+A ticket dragged out of the zone by hand leaves its lot. The padlock of such a zone is amber and does nothing on a
+click: its gauge says how far the next lot is, or that one is open, running, or waiting for someone.
+
 ## Named actions, and the script station
 
 **Its panel** (picked on `docs/factory/script-station.html`: B, A, A) says first what runs, on a ticket and on an item,

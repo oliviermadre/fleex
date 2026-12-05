@@ -26,7 +26,47 @@ const COUNT: ArmOp[] = ['is', 'gte', 'lte', 'between'];
 export const OPS_BY_FIELD: Record<ArmField, readonly ArmOp[]> = {
   type: PLAIN, board: PLAIN, favorite: PLAIN, tag: PLAIN, tagkey: KEYED, outcome: PLAIN, priority: ORDERED, complexity: ORDERED,
   repo: REPO, pr: PR, prcount: COUNT, issue: PLAIN, slack: PLAIN,
+  waited: ['gte'], clock: PLAIN,
 };
+/** The fields read from the clock. `waited` is counted from when the ticket came to stand where it is: only an arm knows that. */
+export const TIME_FIELDS: readonly ArmField[] = ['waited', 'clock'];
+export const WEEK_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
+/** Stands for "every day" in a clock condition. */
+export const ANY_DAY = '*';
+const UNIT_MS: Record<string, number> = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 };
+/** A duration as a condition writes it (`90s`, `45m`, `2h`, `3d`), in milliseconds; null when it is not one. A year at most. */
+export function durationMs(text: string): number | null {
+  const m = /^(\d{1,6})(s|m|h|d)$/.exec(String(text ?? '').trim().toLowerCase());
+  if (!m) return null;
+  const ms = Number(m[1]) * UNIT_MS[m[2]!]!;
+  return ms > 0 && ms <= 366 * UNIT_MS.d! ? ms : null;
+}
+const HOUR = /^([01]\d|2[0-3]):[0-5]\d$/;
+export function validTimeZone(tz: string): boolean {
+  if (!tz) return false;
+  try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch { return false; }
+}
+/** The day of the week and the minute of the day, on the clock of a time zone. */
+export function wallClock(now: number, timeZone: string): { day: string; minute: number } {
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(now));
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
+  return { day: get('weekday').toLowerCase().slice(0, 3), minute: (Number(get('hour')) % 24) * 60 + Number(get('minute')) };
+}
+const minuteOf = (hhmm: string): number => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+/**
+ * Whether the clock is inside a window: `days` (`mon,tue,…` or `*`), from `from` to `to` (shut before it opens: it runs
+ * past midnight, and belongs to the day it opened on; the same hour twice: the whole day).
+ */
+export function inClockWindow(values: readonly string[], now: number): boolean {
+  const [days = ANY_DAY, from = '00:00', to = '00:00', tz = 'UTC'] = values;
+  if (!HOUR.test(from) || !HOUR.test(to) || !validTimeZone(tz)) return false;
+  const on = (d: string) => days === ANY_DAY || days.split(',').includes(d);
+  const { day, minute } = wallClock(now, tz), a = minuteOf(from), b = minuteOf(to);
+  if (a === b) return on(day);
+  if (a < b) return on(day) && minute >= a && minute < b;
+  const before = WEEK_DAYS[(WEEK_DAYS.indexOf(day as (typeof WEEK_DAYS)[number]) + 6) % 7]!;
+  return (on(day) && minute >= a) || (on(before) && minute < b);
+}
 /** The fields read from the ticket's links. A dispatch station does not offer them: it cannot wait for GitHub. */
 export const LINK_FIELDS: readonly ArmField[] = ['repo', 'pr', 'prcount', 'issue', 'slack'];
 /** Stands for "any repository" in a repository condition. */
@@ -60,6 +100,21 @@ export function normaliseList(list: readonly ArmCondition[]): ArmCondition[] {
       /* a key, without its colon, then what its value is compared to: both are needed, and they may be equal */
       const key = (values[0] ?? '').replace(/:.*$/, ''), to = values[1] ?? '';
       if (key && to) out.push({ field: raw.field, op, values: [key, to] });
+      continue;
+    }
+    if (raw.field === 'waited') {
+      const d = (values[0] ?? '').toLowerCase();
+      if (durationMs(d) !== null) out.push({ field: raw.field, op: 'gte', values: [d] });
+      continue;
+    }
+    if (raw.field === 'clock') {
+      /* the days, in the order of the week; the two hours; the time zone: all four are kept, so a reader needs no default */
+      const asked = (values[0] ?? ANY_DAY).toLowerCase().split(',').map((d) => d.trim());
+      const days = WEEK_DAYS.filter((d) => asked.includes(d));
+      const from = values[1] ?? '', to = values[2] ?? '', tz = values[3] ?? 'UTC';
+      if (!HOUR.test(from) || !HOUR.test(to) || !validTimeZone(tz)) continue;
+      if (!days.length && !asked.includes(ANY_DAY)) continue;
+      out.push({ field: raw.field, op, values: [days.length && days.length < 7 ? days.join(',') : ANY_DAY, from, to, tz] });
       continue;
     }
     if (raw.field === 'issue' || raw.field === 'slack') { out.push({ field: raw.field, op, values: ['linked'] }); continue; }
@@ -98,29 +153,52 @@ function ordered(field: ArmField, op: ArmOp, value: string, values: string[]): b
 /**
  * Whether one condition holds: yes, no, or not known yet (a pull request GitHub has not answered for, or whose merge
  * state it is still computing). Only the conditions on pull requests can be unknown. `now` is the clock the 2 minutes
- * a merge state may stay unknown are counted on.
+ * a merge state may stay unknown are counted on, and the one the time conditions read. `since` is when the
+ * ticket came to stand where it is: without it (a toll, a dispatch station) `waited` never holds.
  */
 export type Verdict = 'yes' | 'no' | 'unknown';
-export function evaluate(c: ArmCondition, info: FactoryTicketInfo | null, outcome: string, now = Date.now()): Verdict {
+export function evaluate(c: ArmCondition, info: FactoryTicketInfo | null, outcome: string, now = Date.now(), since?: string | null): Verdict {
+  if (c.field === 'waited') {
+    const need = durationMs(c.values[0] ?? ''), from = since ? Date.parse(since) : NaN;
+    return need !== null && Number.isFinite(from) && now - from >= need ? 'yes' : 'no';
+  }
+  if (c.field === 'clock') return inClockWindow(c.values, now) !== (c.op === 'is_not') ? 'yes' : 'no';
   return c.field === 'pr' || c.field === 'prcount' ? evaluatePrs(c, info, now) : holdsPlain(c, info, outcome) ? 'yes' : 'no';
 }
 /** A condition as a yes or a no, for what cannot wait (a dispatch station): not known yet is a no. */
 export function holds(c: ArmCondition, info: FactoryTicketInfo | null, outcome: string, now = Date.now()): boolean { return evaluate(c, info, outcome, now) === 'yes'; }
 
 /** Conditions that must all hold: one that does not wins over one not known yet, so an arm that is out anyway never waits. */
-export function evaluateAll(list: readonly ArmCondition[], info: FactoryTicketInfo | null, outcome: string, now = Date.now()): Verdict {
+export function evaluateAll(list: readonly ArmCondition[], info: FactoryTicketInfo | null, outcome: string, now = Date.now(), since?: string | null): Verdict {
   let unknown = false;
-  for (const c of list) { const v = evaluate(c, info, outcome, now); if (v === 'no') return 'no'; if (v === 'unknown') unknown = true; }
+  for (const c of list) { const v = evaluate(c, info, outcome, now, since); if (v === 'no') return 'no'; if (v === 'unknown') unknown = true; }
   return unknown ? 'unknown' : 'yes';
 }
 /** Conditions any of which is enough (a toll in reject mode): one that holds wins over one not known yet. */
-export function evaluateAny(list: readonly ArmCondition[], info: FactoryTicketInfo | null, outcome: string, now = Date.now()): Verdict {
+export function evaluateAny(list: readonly ArmCondition[], info: FactoryTicketInfo | null, outcome: string, now = Date.now(), since?: string | null): Verdict {
   let unknown = false;
-  for (const c of list) { const v = evaluate(c, info, outcome, now); if (v === 'yes') return 'yes'; if (v === 'unknown') unknown = true; }
+  for (const c of list) { const v = evaluate(c, info, outcome, now, since); if (v === 'yes') return 'yes'; if (v === 'unknown') unknown = true; }
   return unknown ? 'unknown' : 'no';
 }
 /** Whether a list looks at pull requests (what GitHub must be asked for), and at their merge state (a request per pull request). */
 export const needsGithub = (list: readonly ArmCondition[]): boolean => list.some((c) => c.field === 'pr' || c.field === 'prcount');
+/** Whether a list reads the clock: what waits on it is looked at again as time goes, with nothing else changing. */
+export const needsClock = (list: readonly ArmCondition[]): boolean => list.some((c) => TIME_FIELDS.includes(c.field));
+/**
+ * When a `waited` condition of the list will hold for a ticket standing since `since`: the latest of them, null when
+ * none is pending. What the page counts down to.
+ */
+export function waitedUntil(list: readonly ArmCondition[], since: string | null | undefined, now = Date.now()): number | null {
+  const from = since ? Date.parse(since) : NaN;
+  if (!Number.isFinite(from)) return null;
+  let at: number | null = null;
+  for (const c of list) {
+    if (c.field !== 'waited') continue;
+    const need = durationMs(c.values[0] ?? '');
+    if (need !== null && from + need > now) at = Math.max(at ?? 0, from + need);
+  }
+  return at;
+}
 export const needsMergeState = (list: readonly ArmCondition[]): boolean => list.some((c) => c.field === 'pr' && c.values.some((v) => v.startsWith('merge_')));
 
 function holdsPlain(c: ArmCondition, info: FactoryTicketInfo | null, outcome: string): boolean {

@@ -7,6 +7,7 @@
 import { TICKET_COMPLEXITIES, TICKET_PRIORITIES, TICKET_TYPE_LABELS, TICKET_TYPES } from '@fleex/shared';
 import { compareTag, type TagCompare } from './tags';
 import { ANY_REPO, evaluateLink, isLinkField, linkSentence, linkShort, type Verdict } from './linkRules';
+import { evaluateTime, isTimeField, localZone, timeIncomplete, timeSentence, timeShort } from './timeRules';
 import { QUESTION_OUTCOME, type ArmCondition, type ArmField, type ArmOp, type ArmSpec, type FactoryLayout, type FactoryTicketInfo } from './types';
 
 export const NONE = 'none';
@@ -38,14 +39,16 @@ const SCALES: Partial<Record<ArmField, readonly string[]>> = { priority: TICKET_
  */
 export function holds(c: ArmCondition, info: FactoryTicketInfo | null, outcome: string): boolean { return evaluate(c, info, outcome) === 'yes'; }
 /** Yes, no, or not known yet: only a condition on pull requests can be unknown (GitHub has not answered). */
-export function evaluate(c: ArmCondition, info: FactoryTicketInfo | null, outcome: string, now = Date.now()): Verdict {
+export function evaluate(c: ArmCondition, info: FactoryTicketInfo | null, outcome: string, now = Date.now(), since?: string | null): Verdict {
   if (isLinkField(c.field)) return evaluateLink(c, info, now);
+  /* `since` is when the ticket came to stand where it is: without it, nothing has waited */
+  if (isTimeField(c.field)) return evaluateTime(c, now, since) ? 'yes' : 'no';
   return holdsPlain(c, info, outcome) ? 'yes' : 'no';
 }
 /** All of them: one that does not hold wins over one not known. */
-export function evaluateAll(list: readonly ArmCondition[], info: FactoryTicketInfo | null, outcome: string, now = Date.now()): Verdict {
+export function evaluateAll(list: readonly ArmCondition[], info: FactoryTicketInfo | null, outcome: string, now = Date.now(), since?: string | null): Verdict {
   let unknown = false;
-  for (const c of list) { const v = evaluate(c, info, outcome, now); if (v === 'no') return 'no'; if (v === 'unknown') unknown = true; }
+  for (const c of list) { const v = evaluate(c, info, outcome, now, since); if (v === 'no') return 'no'; if (v === 'unknown') unknown = true; }
   return unknown ? 'unknown' : 'yes';
 }
 function holdsPlain(c: ArmCondition, info: FactoryTicketInfo | null, outcome: string): boolean {
@@ -69,10 +72,10 @@ export const matches = (arm: ArmSpec, info: FactoryTicketInfo | null, outcome: s
  * Whether an arm takes a ticket, among the arms that take from the same place: one with no condition takes only what
  * the conditions of the others leave; and none takes it while one of them cannot tell yet (GitHub has not answered).
  */
-export function wants(arm: ArmSpec, takers: readonly ArmSpec[], info: FactoryTicketInfo | null, outcome: string): boolean {
-  const mine = evaluateAll(conditionsOf(arm), info, outcome);
+export function wants(arm: ArmSpec, takers: readonly ArmSpec[], info: FactoryTicketInfo | null, outcome: string, since?: string | null): boolean {
+  const mine = evaluateAll(conditionsOf(arm), info, outcome, Date.now(), since);
   if (mine === 'no') return false;
-  const theirs = takers.filter((o) => o !== arm && isConditional(o)).map((o) => evaluateAll(conditionsOf(o), info, outcome));
+  const theirs = takers.filter((o) => o !== arm && isConditional(o)).map((o) => evaluateAll(conditionsOf(o), info, outcome, Date.now(), since));
   if (mine === 'unknown' || theirs.includes('unknown')) return false;
   return isConditional(arm) || !theirs.includes('yes');
 }
@@ -80,6 +83,7 @@ export function wants(arm: ArmSpec, takers: readonly ArmSpec[], info: FactoryTic
 export const FIELD_LABEL: Record<ArmField, string> = {
   outcome: 'Outcome of the station', type: 'Type', priority: 'Priority', complexity: 'Complexity', board: 'Board', favorite: 'Favourite', tag: 'Tag', tagkey: 'Tag value',
   repo: 'Repository', pr: 'Pull request', prcount: 'Number of PRs', issue: 'GitHub issue', slack: 'Slack message',
+  waited: 'Time waited here', clock: 'Day and hour',
 };
 /** The fields read from the ticket's links, offered in their own group (not in a dispatch station: it cannot wait for GitHub). */
 export const LINK_FIELD_LIST: ArmField[] = ['repo', 'pr', 'prcount', 'issue', 'slack'];
@@ -91,11 +95,14 @@ const KEYED: ArmOp[] = ['is', 'is_not', 'gte', 'lte', 'gt', 'lt'];
 export const OPS_BY_FIELD: Record<ArmField, readonly ArmOp[]> = {
   type: PLAIN, board: PLAIN, favorite: PLAIN, tag: PLAIN, tagkey: KEYED, outcome: PLAIN, priority: ORDERED, complexity: ORDERED,
   repo: ['any_of', 'all_of', 'exactly', 'none_of', 'count_is', 'count_gte', 'count_lte'], pr: ['some', 'every', 'no'], prcount: ['is', 'gte', 'lte', 'between'], issue: PLAIN, slack: PLAIN,
+  waited: ['gte'], clock: PLAIN,
 };
 
 export function opLabel(field: ArmField, op: ArmOp): string {
   if (field === 'favorite') return op === 'is_not' ? 'is not a favourite' : 'is a favourite';
   if (field === 'tag') return op === 'is_not' ? 'has none of' : 'has any of';
+  if (field === 'waited') return 'is at least (≥)';
+  if (field === 'clock') return op === 'is_not' ? 'is outside' : 'is inside';
   if (field === 'issue' || field === 'slack') return op === 'is_not' ? 'is not linked' : 'is linked';
   if (field === 'repo') return { any_of: 'has any of', all_of: 'has all of', exactly: 'has exactly', none_of: 'has none of', count_is: 'number of repos is (=)', count_gte: 'number of repos is at least (≥)', count_lte: 'number of repos is at most (≤)' }[op as string] ?? op;
   if (field === 'pr') return { some: 'at least one PR', every: 'every PR', no: 'no PR' }[op as string] ?? op;
@@ -103,9 +110,11 @@ export function opLabel(field: ArmField, op: ArmOp): string {
   return ({ is: 'is', is_not: 'is not', gte: 'is at least (≥)', lte: 'is at most (≤)', gt: 'is above (>)', lt: 'is below (<)', between: 'is between' } as Record<string, string>)[op] ?? op;
 }
 /** How many values an operator compares to: any number, exactly one, a pair, none, or a key and what its value is compared to. */
-export type Arity = 'many' | 'one' | 'two' | 'none' | 'keyed' | 'tokens' | 'count' | 'count2';
+export type Arity = 'many' | 'one' | 'two' | 'none' | 'keyed' | 'tokens' | 'count' | 'count2' | 'duration' | 'clock';
 export const arity = (field: ArmField, op: ArmOp): Arity => {
   if (field === 'pr') return 'tokens';
+  if (field === 'waited') return 'duration';
+  if (field === 'clock') return 'clock';
   if (field === 'issue' || field === 'slack') return 'none';
   if (field === 'prcount') return op === 'between' ? 'count2' : 'count';
   if (field === 'repo') return op.startsWith('count_') ? 'count' : 'many';
@@ -146,6 +155,7 @@ export function shortCondition(c: ArmCondition, boardName: (id: string) => strin
   const name = (v: string): string => (c.field === 'board' ? boardName(v) : c.field === 'complexity' ? (v === NONE ? 'no estimate' : v === 'inf' ? '∞' : v) : c.field === 'priority' && v === NONE ? 'no priority' : c.field === 'type' && v === NONE ? 'no type' : c.field === 'tag' ? `#${v}` : v);
   if (c.field === 'favorite') return c.op === 'is_not' ? 'not ★' : '★';
   if (isLinkField(c.field)) return linkShort(c);
+  if (isTimeField(c.field)) return timeShort(c);
   if (c.field === 'tagkey') return `${c.values[0] ?? ''} ${SIGN[c.op] ?? '='} ${c.values[1] ?? ''}`;
   const [a = '', b = ''] = c.values;
   /* an outcome is what arms are mostly sorted on: it is written bare; the rest says what it is about when a bare value would not */
@@ -172,6 +182,7 @@ export function armTag(arm: ArmSpec, siblings: ArmSpec[], boardName?: (id: strin
 export function longCondition(c: ArmCondition, boardName: (id: string) => string = (id) => id): string {
   if (c.field === 'favorite') return opLabel(c.field, c.op);
   if (isLinkField(c.field)) return linkSentence(c);
+  if (isTimeField(c.field)) return timeSentence(c);
   if (c.field === 'tagkey') return `tag ${c.values[0] ?? ''} ${opLabel(c.field, c.op).replace(/ \(.\)$/, '')} ${c.values[1] ?? ''}`;
   const name = (v: string): string => (c.field === 'board' ? boardName(v) : c.field === 'complexity' ? complexityName(v) : c.field === 'priority' ? PRIORITY_NAME[v] ?? v : c.field === 'type' ? (v === NONE ? 'No type' : TICKET_TYPE_LABELS[v] ?? v) : v);
   const values = c.op === 'between' ? `${name(c.values[0] ?? '')} and ${name(c.values[1] ?? '')}` : c.values.map(name).join(' or ');
@@ -184,13 +195,16 @@ export function blank(field: ArmField): ArmCondition {
   if (field === 'repo') return { field, op: 'any_of', values: [] };
   if (field === 'pr') return { field, op: 'some', values: [] };
   if (field === 'prcount') return { field, op: 'gte', values: [] };
+  if (field === 'waited') return { field, op: 'gte', values: ['1h'] };
+  /* office hours where the page is read: the commonest window, ready to be changed */
+  if (field === 'clock') return { field, op: 'is', values: ['mon,tue,wed,thu,fri', '09:00', '18:00', localZone()] };
   return { field, op: 'is', values: field === 'favorite' ? ['true'] : [] };
 }
 
 /** Change a condition's operator, keeping as many of its values as the new one takes. */
 export function withOp(c: ArmCondition, op: ArmOp): ArmCondition {
   const n = arity(c.field, op), was = arity(c.field, c.op);
-  if (n === 'keyed' || n === 'tokens') return { ...c, op };
+  if (n === 'keyed' || n === 'tokens' || n === 'duration' || n === 'clock') return { ...c, op };
   if (n === 'none' && isLinkField(c.field)) return { ...c, op, values: ['linked'] };
   /* a repository list and a count do not carry over to each other; a count keeps its first number */
   if (n === 'count' || n === 'count2') return { ...c, op, values: was === 'count' || was === 'count2' ? c.values.slice(0, n === 'count' ? 1 : 2) : [] };
@@ -203,6 +217,7 @@ export function withOp(c: ArmCondition, op: ArmOp): ArmCondition {
 export const incomplete = (c: ArmCondition): boolean => {
   const n = arity(c.field, c.op), num = (v: string | undefined) => !!v && /^\d+$/.test(v);
   if (n === 'tokens' || n === 'none') return false;
+  if (n === 'duration' || n === 'clock') return timeIncomplete(c);
   if (n === 'count') return !num(c.values[0]);
   if (n === 'count2') return !(num(c.values[0]) && num(c.values[1]));
   if (c.field === 'repo') return !c.values.some((v) => v && (c.op !== 'exactly' || v !== ANY_REPO));

@@ -68,7 +68,7 @@ function Machine({ m, hue }: { m: MachineSpec; hue: string }) {
       <circle cx="34" cy="70" r="13" fill="var(--theme-bg-overlay)" stroke={hue} strokeWidth="3.500" />
     </svg>
   );
-  if (m.kind === 'zone') { const lock = m.release === 'auto' ? 'var(--theme-success)' : 'var(--theme-danger)'; return (
+  if (m.kind === 'zone') { const lock = m.release === 'auto' ? 'var(--theme-success)' : m.release === 'batch' ? 'var(--theme-warning)' : 'var(--theme-danger)'; return (
     <svg width="100" height="100" viewBox="0 0 100 100" aria-hidden="true">
       <rect className="fxav-march" x="12" y="12" width="76" height="76" rx="6" fill="none" stroke={hue} strokeWidth="3" strokeDasharray="12 9" />
       <rect x="38" y="48" width="24" height="20" rx="4" fill={lock} /><path d={m.release === 'auto' ? 'M43 48v-7a7 7 0 0 1 14 0v1' : 'M43 48v-6a7 7 0 0 1 14 0v6'} fill="none" stroke={lock} strokeWidth="4" strokeLinecap="round" />

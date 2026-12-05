@@ -27,7 +27,7 @@ export function normaliseRules(raw: unknown): DispatchRule[] {
     const to = lane((r as { to?: unknown }).to);
     if (!to || to === QUESTION_OUTCOME) continue;
     /* the links of a ticket are left to arms: a dispatch decides at once, it cannot wait for GitHub */
-    out.push({ when: normaliseList(((r as { when?: unknown }).when ?? []) as ArmCondition[]).filter((c) => !LINK_FIELDS.includes(c.field)), to });
+    out.push({ when: normaliseList(((r as { when?: unknown }).when ?? []) as ArmCondition[]).filter((c) => !LINK_FIELDS.includes(c.field) && c.field !== 'waited'), to });
   }
   return out.slice(0, MAX_RULES);
 }
