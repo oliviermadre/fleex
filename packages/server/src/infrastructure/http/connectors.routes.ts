@@ -15,5 +15,14 @@ export function connectorsRoutes(container: Container) {
     );
 
     app.delete('/api/connectors/slack', async () => container.manageSlackConnector.disconnect());
+
+    /* the Jev key is write-only too: a status carries its last four characters */
+    app.get('/api/connectors/jev', async () => container.manageJevConnector.status());
+
+    app.put<{ Body: { key?: unknown } }>('/api/connectors/jev', async (request) =>
+      container.manageJevConnector.connect(request.body?.key),
+    );
+
+    app.delete('/api/connectors/jev', async () => container.manageJevConnector.disconnect());
   };
 }

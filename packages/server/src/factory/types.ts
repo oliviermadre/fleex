@@ -2,6 +2,7 @@ import type { TicketStatus } from '@fleex/shared';
 import type { SetOp } from './set-ops.js';
 import type { ScriptSpec } from './script-runner.js';
 import type { DispatchRule } from './dispatch.js';
+import type { JevSpec, JevVerdict } from './jev.js';
 export type { DispatchRule } from './dispatch.js';
 export type { ScriptSpec, ScriptLine } from './script-runner.js';
 export type { SetOp } from './set-ops.js';
@@ -11,7 +12,7 @@ export type Dir = 0 | 1 | 2 | 3;
 export const DX = [1, 0, -1, 0] as const;
 export const DY = [0, 1, 0, -1] as const;
 
-export type StationExec = 'agent' | 'skill' | 'panel' | 'script' | 'human_gate' | 'native' | 'dispatch';
+export type StationExec = 'agent' | 'skill' | 'panel' | 'script' | 'jev' | 'human_gate' | 'native' | 'dispatch';
 /** What an arm can look at on a ticket, and how it compares it. */
 export type ArmField = 'type' | 'priority' | 'complexity' | 'board' | 'favorite' | 'tag' | 'tagkey' | 'outcome'
   /* the links of the ticket: its repositories, its pull requests (read on GitHub), its GitHub issues, its Slack messages */
@@ -93,6 +94,8 @@ export interface StationSpec extends MachineBase {
    */
   rules?: DispatchRule[];
   fallback?: string;
+  /** A Jev station (see `jev.ts`): what it asks Jev, and the table that turns the answers into a lane. Its `outcomes` follow from it. */
+  jev?: JevSpec;
 }
 /** Where tickets wait. Sets a status on entry; an arm only takes what has been released. */
 export interface ZoneSpec extends MachineBase {
@@ -310,7 +313,7 @@ export interface FactoryFloorSummary extends FactoryFloorInfo {
 export type TicketPhase = 'loose' | 'belt' | 'arm' | 'wait' | 'running' | 'review' | 'question' | 'failed' | 'aside' | 'out' | 'zone' | 'port';
 export const SET_ASIDE: readonly TicketPhase[] = ['question', 'failed', 'aside'];
 /** The stations that run something, and so can be switched off and have tickets set aside in them. */
-export const RUNS: readonly StationExec[] = ['agent', 'skill', 'panel', 'script'];
+export const RUNS: readonly StationExec[] = ['agent', 'skill', 'panel', 'script', 'jev'];
 export interface FactoryTicketState {
   x: number; y: number;
   phase: TicketPhase;
@@ -343,6 +346,8 @@ export interface FactoryRunRow {
    * answered, since an item has no thread, and the deliverable it produced.
    */
   reply?: string | null; deliverableId?: string | null;
+  /** A visit to a Jev station: what Jev answered and where that sent the ticket. */
+  verdict?: JevVerdict | null;
   /** On a visit to an item, as a station's latest runs list it: which item, by its title and source. */
   item?: { title: string; source: ItemSource } | null;
 }
