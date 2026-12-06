@@ -1467,11 +1467,11 @@ export class FleexSkin implements Skin {
   /**
    * A chief: a dock of 3 by 3 in fuchsia that holds no ticket. A badge with a head and a cap, "CHIEF" and its duty over
    * its name, then what it covers, what it spent today against its budget and what waits on it. Out of office, or with
-   * chief mode off, it is drawn faded with a dashed edge: it is there, and does nothing.
+   * chief mode off, or idle (several chiefs off, and another chief was placed first), it is drawn faded with a dashed edge: it is there, and does nothing.
    */
   private chiefDock(v: DockView, pal: Palette): void {
     const ctx = this.ctx, m = v.m as ChiefSpec, { x, y, w, h } = m, z = this.cam.z, col = CHIEF_COLOR, c = v.chief ?? null;
-    const duty = m.duty ?? 'prepare', dim = !v.chiefOn || duty === 'off';
+    const duty = m.duty ?? 'prepare', idle = !!c?.idle, dim = !v.chiefOn || duty === 'off' || idle;
     if (dim) ctx.globalAlpha = 0.6;
     rr(ctx, x + 0.06, y + 0.06, w - 0.12, h - 0.12, 0.22); ctx.fillStyle = pal.body; ctx.fill();
     ctx.strokeStyle = col; ctx.lineWidth = 0.05; if (dim) ctx.setLineDash([0.18, 0.12]); ctx.stroke(); ctx.setLineDash([]);
@@ -1482,10 +1482,10 @@ export class FleexSkin implements Skin {
     ctx.beginPath(); ctx.arc(cx, by + b * 0.42, b * 0.14, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.ellipse(cx, by + b * 0.88, b * 0.26, b * 0.2, 0, Math.PI, 0); ctx.fill();
     ctx.fillRect(cx - b * 0.2, by + b * 0.22, b * 0.4, b * 0.07);
-    const word = !v.chiefOn ? 'CHIEF · MODE OFF' : duty === 'on' ? 'CHIEF · ON DUTY' : duty === 'prepare' ? 'CHIEF · PREPARES' : 'CHIEF · OUT OF OFFICE';
+    const word = !v.chiefOn ? 'CHIEF · MODE OFF' : idle ? 'CHIEF · IDLE' : duty === 'on' ? 'CHIEF · ON DUTY' : duty === 'prepare' ? 'CHIEF · PREPARES' : 'CHIEF · OUT OF OFFICE';
     if (z >= 7) this.label(word, bx + b + 0.16, by + 0.12, 0.17, col, { mono: true, weight: 700, min: 7, max: 10, fit: w - b - 0.6 });
     this.label(m.name || 'Chief', bx + b + 0.16, by + 0.42, 0.28, pal.text, { weight: 650, min: 9, max: 15, fit: w - b - 0.6 });
-    if (c && v.chiefOn && duty !== 'off') {
+    if (c && v.chiefOn && duty !== 'off' && !idle) {
       const lamp = c.overBudget ? pal.danger : c.open > 0 ? pal.warn : pal.ok;
       ctx.beginPath(); ctx.arc(x + w - 0.3, y + 0.3, 0.09, 0, Math.PI * 2); ctx.fillStyle = lamp; ctx.fill();
     }
@@ -1495,7 +1495,8 @@ export class FleexSkin implements Skin {
       this.label(covers, x + 0.26, y + 1.06, 0.18, pal.text2, { mono: true, weight: 700, min: 7, max: 11, fit: w - 0.4 });
       if (spent) this.label(spent, x + 0.26, y + 1.32, 0.15, c?.overBudget ? pal.danger : pal.text3, { mono: true, weight: 700, min: 7, max: 10, fit: w - 0.4 });
       if (c && c.open > 0) this.label(`${c.open} WAITING ON YOU`, x + 0.26, y + 1.58, 0.15, pal.warn, { mono: true, weight: 700, min: 7, max: 10, fit: w - 0.4 });
-      if (c?.gap && z >= 14) this.label(c.gap, x + w / 2, y + h - 0.16, 0.13, pal.warn, { mono: true, align: 'center', fit: w - 0.3 });
+      const note = idle ? 'only the first chief acts' : c?.gap;
+      if (note && z >= 14) this.label(note, x + w / 2, y + h - 0.16, 0.13, pal.warn, { mono: true, align: 'center', fit: w - 0.3 });
     }
     ctx.globalAlpha = 1;
   }
