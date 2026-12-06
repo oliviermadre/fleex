@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { FactoryEngine, normaliseLayout } from '../../src/factory/engine.js';
-import { ChiefService, type ChiefFloor, type ThreadComment } from '../../src/factory/chief.js';
+import { ChiefService, ticketLanguage, type ChiefFloor, type ThreadComment } from '../../src/factory/chief.js';
 import { coverOf, deciders } from '../../src/factory/chief-layout.js';
 import type { FactoryStorePort, ChiefStorePort } from '../../src/factory/factory-store.port.js';
 import type { StationRunResult } from '../../src/factory/station-runner.js';
@@ -70,7 +70,7 @@ let pending: { station: string; ticketId: string; resolve: (r: StationRunResult)
 let decisions: [string, string, string, string, string | undefined][];
 let posts: { ticketId: string; author: string; type: string; body: string }[];
 let agentAnswers: Record<string, unknown>[];
-let agentCalls: { name: string; persona: string; brief: string }[];
+let agentCalls: { name: string; persona: string; brief: string; prompt?: string }[];
 let created: { title: string; tags: string[] }[];
 let clock: number;
 let svc: ChiefService;
@@ -98,7 +98,7 @@ async function boot(machines: MachineSpec[], chiefOn = true): Promise<void> {
   svc = new ChiefService({
     store, logger: { warn: () => {}, info: () => {} }, now: () => clock, random: () => draw,
     floors: () => [floor()], ready: () => true,
-    runAgent: async (r) => { agentCalls.push({ name: r.name, persona: r.persona, brief: r.brief }); const fields = agentAnswers.shift() ?? {}; return { status: 'completed', fields, executionId: `exec-${agentCalls.length}`, error: null, reply: null, deliverableId: null }; },
+    runAgent: async (r) => { agentCalls.push({ name: r.name, persona: r.persona, brief: r.brief, prompt: r.prompt }); const fields = agentAnswers.shift() ?? {}; return { status: 'completed', fields, executionId: `exec-${agentCalls.length}`, error: null, reply: null, deliverableId: null }; },
     executionCost: async () => 0.02,
     readTicket: async (id) => {
       const i = infos.get(id); if (!i) return null;
@@ -273,6 +273,8 @@ describe('piste 2: the delegation ladder', () => {
     /* what the stations produced is read with the thread: the latest plan, not the old one */
     expect(agentCalls[0]!.brief).toContain('SQLite, CSV, unit tests');
     expect(agentCalls[0]!.brief).not.toContain('Old plan');
+    /* the language to write in, said last: the ticket title's, without its type and priority */
+    expect(agentCalls[0]!.prompt).toMatch(/(Write every field of your answer in the language of this ticket title, whatever the language of the brief: "[^"(]+"|The ticket is written in (English|French): write every field of your answer in \2, whatever the language of the brief)\.$/);
   });
   it('ten agreements in shadow make a proposal to go up to sampled; accepted, the gate moves up', async () => {
     await boot(gated('shadow'));
@@ -403,6 +405,14 @@ describe('piste 3 and 7: receipt and deposit', () => {
     await boot([zone('in', 0, 0, { inbound: true }), chief('cos', 20, 10, { mandate: { deposit: false } }), chief('away', 20, 14, { duty: 'off' })]);
     await expect(svc.deposit(floor(), 'cos', { title: 'x' }, async () => 0)).rejects.toThrow(/mandate/);
     await expect(svc.deposit(floor(), 'away', { title: 'x' }, async () => 0)).rejects.toThrow(/out of office/);
+  });
+});
+
+describe('the language a chief writes in', () => {
+  it('is the ticket\'s, told by its words: English, French, or unsure', () => {
+    expect(ticketLanguage('Ticket #19: Add private notes to a booking\n\nDescription:\nAgents want to keep notes on a booking.')).toBe('English');
+    expect(ticketLanguage('Ticket #3: Ajouter des notes privées à une réservation\n\nLes agents veulent garder des notes sur la réservation.')).toBe('French');
+    expect(ticketLanguage('Ticket #4: CSV')).toBeNull();
   });
 });
 

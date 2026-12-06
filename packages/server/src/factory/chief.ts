@@ -102,6 +102,16 @@ const TICK_MS = 2_000;
 const DAY_MS = 86_400_000;
 
 /** How a chief's run is told to it: its persona and prompt, and how this team wants it to act. */
+const FR_WORDS = new Set(['le', 'la', 'les', 'un', 'une', 'des', 'du', 'de', 'et', 'ou', 'que', 'qui', 'dans', 'sur', 'pour', 'par', 'avec', 'sans', 'est', 'sont', 'au', 'aux', 'ce', 'ces', 'cette', 'nous', 'vous', 'pas', 'il', 'elle', 'on']);
+const EN_WORDS = new Set(['the', 'a', 'an', 'of', 'and', 'or', 'in', 'on', 'for', 'by', 'with', 'to', 'is', 'are', 'that', 'this', 'from', 'at', 'it', 'we', 'they', 'not', 'when', 'their', 'our']);
+/** English or French, the two languages a team's tickets mix here, when the words say so clearly; else null. */
+export function ticketLanguage(text: string): 'English' | 'French' | null {
+  const words = text.toLowerCase().split(/[^a-zà-ÿ']+/).filter(Boolean);
+  const fr = words.filter((w) => FR_WORDS.has(w)).length + (text.match(/[éèêàçùâîôû]/gi)?.length ?? 0) / 2, en = words.filter((w) => EN_WORDS.has(w)).length;
+  if (fr + en < 2) return null;
+  return en >= fr * 2 ? 'English' : fr >= en * 2 ? 'French' : null;
+}
+
 function chiefPrompt(chief: ChiefSpec, task: string): string {
   return [
     `You are ${chief.name}, the chief of staff of a team's software factory. You act for the human where they delegated it to you, and only there.`,
@@ -245,8 +255,15 @@ export class ChiefService {
 
   /** Run a chief's agent, its cost counted on the case. Null when it could not run. */
   private async think(chief: ChiefSpec, c: ChiefCaseRow, name: string, task: string, brief: string, heading: string, schema: NonNullable<WorkflowStep['outputSchema']>, boardId?: string): Promise<Record<string, unknown> | null> {
+    /* said last (the step instructions come after the brief in the composed prompt), where it weighs most: a plan in French
+       (a UI copy rule) and French precedents otherwise drag the chief into French on an English ticket */
+    const title = /^Ticket #\d+: (.+?)(?: \(type [^)]*\))?$/m.exec(brief)?.[1];
+    const head = brief.split(/\n\n(?:The gate|How this gate|The thread|What the stations|Said at the workbench|What the workbench|The question)/)[0] ?? '';
+    const lang = ticketLanguage(head);
+    const prompt = chiefPrompt(chief, task) + (lang ? `\n\nThe ticket is written in ${lang}: write every field of your answer in ${lang}, whatever the language of the brief.`
+      : title ? `\n\nWrite every field of your answer in the language of this ticket title, whatever the language of the brief: "${clip(title, 160)}".` : '');
     const res = await this.deps.runAgent({
-      runId: randomUUID(), name, persona: chief.persona!, model: chief.model ?? null, prompt: chiefPrompt(chief, task), heading, brief, repos: [],
+      runId: randomUUID(), name, persona: chief.persona!, model: chief.model ?? null, prompt, heading, brief, repos: [],
       ...(boardId ? { boardId } : {}), outputSchema: schema,
     }, (executionId) => { c.executionId = executionId; });
     c.executionId = res.executionId ?? c.executionId;
