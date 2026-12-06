@@ -238,12 +238,17 @@ export function ReceiptView({ r, compact }: { r: ChiefReceipt; compact?: boolean
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-[var(--theme-text-secondary)]">
         <span><b className="font-semibold">Now:</b> {r.where ? `${r.where.name} (${r.where.phase})` : r.onFloor ? 'on the floor' : 'off the floor'}</span>
         <span><b className="font-semibold">Out in:</b> {r.etaMs == null ? 'unknown yet' : `${r.etaPartial ? '≥ ' : '~'}${span(r.etaMs)}`}</span>
-        <span><b className="font-semibold">Spent:</b> {money(r.costUsd)}</span>
+        <span><b className="font-semibold">Spent:</b> {money(r.costUsd)}{r.chiefUsd ? ` (chiefs ${money(r.chiefUsd)})` : ''}</span>
       </div>
       {r.where?.note && <Hint>{r.where.note}</Hint>}
       {!compact && r.done.length > 0 && (
         <div><FieldLabel>Done</FieldLabel>
           <ol className="mt-1 flex flex-col gap-0.5">{r.done.map((d, i) => <li key={i} className="flex gap-2"><FIcon name="check" size={12} /><span className="flex-1">{d.name}{d.outcome ? ` → ${d.outcome}` : ''}</span><span className="font-mono text-[var(--theme-text-muted)]">{d.ms ? span(d.ms) : ''}</span></li>)}</ol>
+        </div>
+      )}
+      {!compact && (r.byChief?.length ?? 0) > 0 && (
+        <div><FieldLabel>By the chiefs</FieldLabel>
+          <ol className="mt-1 flex flex-col gap-0.5">{r.byChief!.map((d, i) => <li key={i} className="flex gap-2"><span className="inline-block h-2 w-2 flex-none translate-y-1 rounded-full" style={{ background: WHO_COLOR.chief }} /><span className="flex-1">{d.chief}: {d.what}</span><span className="text-[var(--theme-text-muted)]">{d.status}</span></li>)}</ol>
         </div>
       )}
       {r.ahead.length > 0 && (
@@ -437,7 +442,9 @@ export function FactoryChiefChip() {
 export function NeedChief({ ticketId }: { ticketId: string }) {
   const d = useFactoryStore((s) => s.snapshot?.chief?.drafts[ticketId] ?? null), sh = useFactoryStore((s) => s.snapshot?.chief?.shadows[ticketId] ?? null);
   const thinking = useFactoryStore((s) => s.snapshot?.chief?.thinking[ticketId] ?? null), refresh = useFactoryStore((s) => s.refresh);
-  if (!d && !sh && !thinking) return null;
+  const on = useFactoryStore((s) => !!s.snapshot?.chief?.on);
+  /* chief mode off: the needs look as they did before chiefs */
+  if (!on || (!d && !sh && !thinking)) return null;
   const send = async () => { if (!d) return; try { await factoryApi.chiefSend(d.caseId); toast.success('Answer sent', { detail: 'The station runs again with it' }); await refresh(); } catch { /* toasted */ } };
   return (
     <div className="mt-1 flex flex-col gap-1 rounded-lg border border-[var(--theme-border)] bg-[var(--theme-bg-surface)] px-2 py-1.5 text-[11px] shadow-sm" data-need-chief={ticketId} onClick={(e) => e.stopPropagation()}>

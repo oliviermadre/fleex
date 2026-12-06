@@ -13,7 +13,8 @@ const def: CommandDef = {
   action: async (ref: string, opts: { reason?: string }) => {
     const k = await pickCase(ref);
     const res = await apiPost<{ case: { status: string; payload: Record<string, unknown> } }>(fx(`/chief/cases/${enc(k.id)}/contest`), { reason: opts.reason ?? '' });
-    present(res, () => ok(`Contested.${res.case.payload['demoted'] ? ` The gate went down to ${(res.case.payload['demoted'] as { to: string }).to}.` : ''}`));
+    const p = res.case.payload;
+    present(res, () => ok(`Contested.${p['demoted'] ? ` The gate went down to ${(p['demoted'] as { to: string }).to}.` : ''}${p['returned'] === true ? (p['demoted'] ? ' The ticket is back at the gate for you to decide.' : ' The ticket is back at the station that asked, set aside for you.') : p['returned'] === false ? ` The ticket could not be brought back${p['returnError'] ? `: ${String(p['returnError'])}` : ''}.` : ''}`));
   },
 };
 export default def;

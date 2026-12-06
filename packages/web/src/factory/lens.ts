@@ -99,7 +99,7 @@ export function lensLayer(kind: Lens, layout: FactoryLayout, tickets: FactoryTic
       count[d.who] = (count[d.who] ?? 0) + 1;
     }
     const parts = (Object.keys(WHO_COLOR) as Decider[]).filter((k) => count[k]).map((k) => `${WHO_SHORT[k].toLowerCase()} ${count[k]}`);
-    legend = `${chief?.on ? 'Chiefs on' : 'Chiefs off: every decision is yours'} · ${parts.join(' · ') || 'no station'}`;
+    legend = chief?.on ? `Chiefs on · ${parts.join(' · ') || 'no station'}` : 'Chiefs off: all yours';
     return { kind, values, text, max: 1, legend, colors, sub };
   }
   if (kind === 'load') {

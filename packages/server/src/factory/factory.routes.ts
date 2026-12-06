@@ -448,7 +448,11 @@ export function factoryRoutes(factory: FactoryModule | null) {
       if (!ticketId || !personas.length) throw new FactoryError('Say which ticket, and which personas sit at the workbench');
       if (spec.mandate?.atelier === false) throw new FactoryError(`${spec.name} convenes no workbench: its mandate does not allow it`);
       const holder = f.holderOf(ticketId) ?? floor;
-      return { case: await chief.convene(f.chiefFloor(holder), spec, ticketId, personas) };
+      /* a workbench takes minutes: answer as soon as its case is open, the personas speak in the thread meanwhile */
+      const c = await new Promise<import('./types.js').ChiefCaseRow>((resolve, reject) => {
+        chief.convene(f.chiefFloor(holder), spec, ticketId, personas, { onOpen: (opened) => resolve({ ...opened, payload: { ...opened.payload } }) }).then(resolve, reject);
+      });
+      return { case: c };
     }));
     app.post<{ Params: { chiefId: string }; Body: Record<string, unknown> }>('/api/factory/chief/:chiefId/deposit', (request, reply) => chiefOf(reply, async (chief, f) => {
       const floor = floorOfChief(f, request.params.chiefId);

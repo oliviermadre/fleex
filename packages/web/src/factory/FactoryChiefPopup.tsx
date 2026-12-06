@@ -94,7 +94,8 @@ function ChiefSetup({ m, onPatch, gap }: { m: ChiefSpec; onPatch: Patch; gap: st
   useEffect(() => { if (!loaded) void useAgentPersonaStore.getState().loadPersonas(); }, [loaded]);
   const persona = personas.find((p) => p.name === m.persona) ?? null;
   const [editing, setEditing] = useState(false);
-  const desks = useFactoryStore((s) => s.layout?.machines.filter((x) => x.kind === 'desk' || (x.kind === 'zone' && x.inbound)) ?? []);
+  const machines = useFactoryStore((s) => s.layout?.machines);
+  const desks = useMemo(() => (machines ?? []).filter((x) => x.kind === 'desk' || (x.kind === 'zone' && x.inbound)), [machines]);
   const mandate = m.mandate ?? {};
   return (
     <Columns wide="right">

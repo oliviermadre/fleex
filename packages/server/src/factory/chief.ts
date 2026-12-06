@@ -106,7 +106,7 @@ function chiefPrompt(chief: ChiefSpec, task: string): string {
   return [
     `You are ${chief.name}, the chief of staff of a team's software factory. You act for the human where they delegated it to you, and only there.`,
     'Never invent facts. When an answer needs taste, money, people, a risk the human did not take before, or something you cannot read here, you pass it to the human.',
-    'Write in the language the ticket and its thread are written in, whatever language the product itself uses.',
+    'Write in the language of the ticket title and description, even when the thread, what the stations produced or the house rules use another language (a UI copy rule is about the product, not about you).',
     chief.prompt ? `How this team wants you to act:\n${chief.prompt}` : '',
     task,
   ].filter(Boolean).join('\n\n');
@@ -183,6 +183,8 @@ export class ChiefService {
     for (const f of this.deps.floors()) {
       const layout = f.engine.layout();
       if (!layout.machines.some((m) => m.kind === 'chief')) continue;
+      /* what keeps a chief from acting (a persona missing here), for its dock, before a ticket finds out */
+      for (const m of layout.machines) if (m.kind === 'chief') await this.gap(m as ChiefSpec);
       for (const t of f.engine.ticketStates()) {
         if (t.item || !t.machineId) continue;
         const m = f.engine.machineSpec(t.machineId);
@@ -253,10 +255,11 @@ export class ChiefService {
     return res.fields;
   }
 
+  private gaps = new Map<string, string | null>();
   private async gap(chief: ChiefSpec): Promise<string | null> {
-    if (!chief.persona) return 'no persona';
-    if (!(await this.deps.personaExists(chief.persona).catch(() => false))) return `no persona "${chief.persona}" here`;
-    return null;
+    const gap = !chief.persona ? 'no persona' : !(await this.deps.personaExists(chief.persona).catch(() => false)) ? `no persona "${chief.persona}" here` : null;
+    this.gaps.set(chief.id, gap);
+    return gap;
   }
 
   /** The thread, then what the stations produced (a plan, a spec…: deliverables, not comments), the latest of each type. */
@@ -386,7 +389,7 @@ export class ChiefService {
       return;
     }
     const gap = await this.gap(chief);
-    if (gap) { c.status = 'deferred'; c.payload['why'] = gap; await this.save(c); return; }
+    if (gap) { c.status = 'deferred'; c.payload['why'] = gap; await this.save(c); f.engine.setNote(ticketId, `${chief.name} cannot read it (${gap}): you decide`); return; }
     await this.save(c);
     f.engine.setNote(ticketId, chiefDecides ? `${chief.name} is deciding…` : `${chief.name} is reading it (it watches, you decide)`);
     const ticket = await this.deps.readTicket(ticketId);
@@ -490,9 +493,17 @@ export class ChiefService {
     const f = this.deps.floors().find((x) => x.id === c.floorId);
     c.status = 'contested'; c.payload['contest'] = reason.trim() || 'contested'; c.payload['contestedAt'] = new Date(this.now()).toISOString();
     if (f && c.ticketId && c.kind === 'andon') {
-      const t = f.engine.ticketStates().find((x) => x.ticketId === c.ticketId);
-      if (t && t.machineId === c.machineId && ['wait', 'running', 'out'].includes(t.phase)) await f.engine.setAside(c.ticketId, `${c.chiefName}'s answer contested${reason ? `: ${reason}` : ''}`).catch(() => undefined);
-      await this.deps.post(c.ticketId, { type: 'agent', name: `Chief → ${c.chiefName}` }, `_The answer above was contested by ${this.deps.humanName()}${reason ? `: ${reason}` : ''}. It is not to be followed._`).catch(() => undefined);
+      const t = f.engine.ticketStates().find((x) => x.ticketId === c.ticketId), note = `${c.chiefName}'s answer contested${reason ? `: ${reason}` : ''}`;
+      /* what was built on the answer is not to be trusted: the ticket goes back to the station that asked, set aside for you,
+         wherever it went since (further on the floor, or out by an exit) */
+      try {
+        if (!t && c.machineId) await f.engine.transfer(c.ticketId, { machineId: c.machineId });
+        else if (t && c.machineId && t.machineId !== c.machineId) await f.engine.move(c.ticketId, { machineId: c.machineId });
+        const now = f.engine.ticketStates().find((x) => x.ticketId === c.ticketId);
+        if (now && now.machineId === c.machineId && ['wait', 'running', 'out'].includes(now.phase)) await f.engine.setAside(c.ticketId, note);
+        c.payload['returned'] = !!now && now.machineId === c.machineId;
+      } catch (err) { c.payload['returned'] = false; c.payload['returnError'] = err instanceof Error ? err.message : String(err); }
+      await this.deps.post(c.ticketId, { type: 'agent', name: `Chief → ${c.chiefName}` }, `_The answer above was contested by ${this.deps.humanName()}${reason ? `: ${reason}` : ''}. It is not to be followed${c.payload['returned'] ? '; the ticket is back at the station that asked, set aside for you' : ''}._`).catch(() => undefined);
     }
     if (f && c.kind === 'gate' && c.machineId) {
       const gate = f.engine.machineSpec(c.machineId);
@@ -525,13 +536,14 @@ export class ChiefService {
    * A workbench on a ticket: each persona reads it and what was said before, in turn, and writes in the thread; then the
    * chief writes the synthesis and, on duty, splits the work into tickets, landed on the floor's Inbound (or its desk).
    */
-  async convene(f: ChiefFloor, chief: ChiefSpec, ticketId: string, personas: string[], opts: { zone?: ZoneSpec; rounds?: number; budgetUsd?: number | null; split?: boolean } = {}): Promise<ChiefCaseRow> {
+  async convene(f: ChiefFloor, chief: ChiefSpec, ticketId: string, personas: string[], opts: { zone?: ZoneSpec; rounds?: number; budgetUsd?: number | null; split?: boolean; onOpen?: (c: ChiefCaseRow) => void } = {}): Promise<ChiefCaseRow> {
     const started = this.now(), zone = opts.zone ?? null;
     const c = this.open(f.id, chief, 'atelier', ticketId, zone?.id ?? null, 'thinking', { zone: zone?.name ?? null, personas, contributions: [] as unknown[], rounds: opts.rounds ?? 1 });
     const gap = await this.gap(chief);
     const ticket = await this.deps.readTicket(ticketId);
     if (gap || !ticket) { c.status = 'failed'; c.payload['error'] = gap ?? 'the ticket is gone'; await this.save(c); return c; }
     await this.save(c);
+    opts.onOpen?.(c);
     f.engine.setNote(ticketId, `${chief.name} convened the workbench: ${personas.join(', ')}`);
     const said: { persona: string; text: string }[] = [];
     let stopped = '';
@@ -696,6 +708,10 @@ export class ChiefService {
       return { machineId: m.id, name: m.name, kind: m.kind, exec: m.exec ?? null, avgMs: ms, who: m.kind === 'station' ? who[m.id]?.who ?? 'you' : null, chief: who[m.id]?.chief ?? null };
     });
     const known = steps.filter((s) => s.avgMs != null);
+    const mine = this.cache.cases.filter((c) => c.ticketId === ticketId && c.status !== 'thinking' && c.payload['error'] !== RESTART_CUT);
+    const chiefUsd = mine.reduce((a, c) => a + (c.costUsd ?? 0), 0), stationsUsd = await costOf(ticketId).catch(() => 0);
+    const byChief: Receipt['byChief'] = mine.map((c) => ({ kind: c.kind, chief: c.chiefName, status: c.status, at: c.createdAt,
+      what: c.kind === 'atelier' ? `workbench (${((c.payload['personas'] as string[] | undefined) ?? []).join(', ')})` : c.kind === 'gate' ? `${text(c.payload['gate'])}: ${text(c.payload['outcome'])}` : c.kind === 'andon' ? 'answer' : c.kind })).reverse();
     return {
       ticketId, floorId: f.id, floor: f.name, info: t?.info ? { displayId: t.info.displayId, title: t.info.title, type: t.info.type, priority: t.info.priority } : null,
       onFloor: !!t, where: here ? { machineId: here.id, name: here.name ?? here.kind, phase: t!.phase, since: t!.since, note: t!.note } : t ? { machineId: null, name: 'On the floor', phase: t.phase, since: t.since, note: t.note } : null,
@@ -704,7 +720,7 @@ export class ChiefService {
       etaMs: known.length ? known.reduce((a, s) => a + (s.avgMs ?? 0), 0) : null,
       etaPartial: known.length < steps.filter((s) => s.kind === 'station').length,
       gatesAhead: steps.filter((s) => s.exec === 'human_gate').map((s) => ({ name: s.name, who: s.who ?? 'you', chief: s.chief })),
-      costUsd: await costOf(ticketId).catch(() => 0),
+      costUsd: stationsUsd + chiefUsd, chiefUsd, byChief,
       chief: here ? coverOf(layout, here.id).chief?.name ?? null : null,
       handedAt: t?.createdAt ?? null,
     };
@@ -774,10 +790,10 @@ export class ChiefService {
     return {
       on, deciders: deciders(layout, on), drafts, shadows, thinking, trials,
       chiefs: layout.machines.filter((m): m is ChiefSpec => m.kind === 'chief').map((c) => {
-        const mine = floorCases.filter((x) => x.chiefId === c.id && x.createdAt.slice(0, 10) === day), today: Record<string, number> = {};
+        const mine = floorCases.filter((x) => x.chiefId === c.id && x.createdAt.slice(0, 10) === day && x.payload['error'] !== RESTART_CUT), today: Record<string, number> = {};
         for (const x of mine) today[x.status] = (today[x.status] ?? 0) + 1;
         const spent = this.spentToday(c.id);
-        return { id: c.id, name: c.name ?? 'Chief', duty: c.duty ?? 'prepare', covers: coveredBy(layout, c.id), spentToday: Math.round(spent * 10000) / 10000, budget: c.budgetUsdPerDay ?? null, overBudget: !!c.budgetUsdPerDay && spent >= c.budgetUsdPerDay, gap: c.persona ? null : 'no persona', open: floorCases.filter((x) => x.chiefId === c.id && (x.status === 'draft' || x.status === 'open')).length, today };
+        return { id: c.id, name: c.name ?? 'Chief', duty: c.duty ?? 'prepare', covers: coveredBy(layout, c.id), spentToday: Math.round(spent * 10000) / 10000, budget: c.budgetUsdPerDay ?? null, overBudget: !!c.budgetUsdPerDay && spent >= c.budgetUsdPerDay, gap: this.gaps.has(c.id) ? this.gaps.get(c.id) ?? null : c.persona ? null : 'no persona', open: floorCases.filter((x) => x.chiefId === c.id && (x.status === 'draft' || x.status === 'open')).length, today };
       }),
       proposals: floorCases.filter((c) => c.kind === 'proposal' && c.status === 'open').map((c) => ({ id: c.id, type: text(c.payload['type']), machineId: c.machineId, title: text(c.payload['title']), ...(c.payload['type'] === 'capacity' ? { ghost: { cap: num(c.payload['to']) } } : {}) })),
     };
@@ -798,7 +814,9 @@ export interface Receipt {
   ahead: { machineId: string; name: string; kind: string; exec: string | null; avgMs: number | null; who: Decider | null; chief: string | null }[];
   etaMs: number | null; etaPartial: boolean;
   gatesAhead: { name: string; who: Decider; chief: string | null }[];
-  costUsd: number;
+  /** stations and chiefs together; chiefUsd is the chiefs' share (answers, gate decisions, workbenches) */
+  costUsd: number; chiefUsd: number;
+  byChief: { kind: ChiefCaseKind; chief: string; status: ChiefCaseStatus; what: string; at: string }[];
   chief: string | null;
   handedAt: string | null;
 }

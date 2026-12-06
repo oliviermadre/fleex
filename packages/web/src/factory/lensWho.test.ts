@@ -16,7 +16,7 @@ describe('the "Who decides" lens', () => {
       expect(l.colors?.get('a')).toBe(WHO_COLOR.you);
       expect(l.colors?.get('g')).toBe(WHO_COLOR.you);
       expect(l.colors?.has('n')).toBe(false);
-      expect(l.legend).toContain('every decision is yours');
+      expect(l.legend).toBe('Chiefs off: all yours');
     }
   });
   it('paints each station by who decides there, and counts them in the legend', () => {

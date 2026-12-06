@@ -238,6 +238,19 @@ describe('piste 1: Andon', () => {
     expect(posts.at(-1)!.body).toContain('contested');
     expect((await store.getChiefCase(c!.id))!.status).toBe('contested');
   });
+  it('a contested answer whose ticket already went out comes back to the station that asked, set aside', async () => {
+    await question(lane([chief('cos', 20, 10, { cover: { floor: true } })]));
+    agentAnswers.push({ decision: 'answer', answer: 'SQLite.', why: 'desktop', confidence: 0.9 });
+    await tickChief(); await run(0.3);
+    pending.shift()!.resolve({ status: 'completed', outcome: 'ok', executionId: 'e2', error: null });
+    await settle(); await run(6);
+    expect(where('t1')).toBe('gone');
+    const [c] = await store.listChiefCases({ kind: 'andon' });
+    const after = await svc.contest(c!.id, 'we deploy on the server');
+    expect(after.payload).toMatchObject({ returned: true });
+    expect(where('t1')).toBe('build:aside');
+    expect(posts.at(-1)!.body).toContain('back at the station that asked');
+  });
 });
 
 const gated = (level: string, extra: Partial<StationSpec> = {}, chiefOver: Partial<ChiefSpec> = {}): MachineSpec[] => [
@@ -311,6 +324,16 @@ describe('piste 2: the delegation ladder', () => {
     await tickChief();
     expect(decisions).toHaveLength(0);
     expect(where('t1')).toBe('gate:review');
+  });
+  it('a chief whose persona is missing here hands the gate back with a note, and its dock says why before any ticket comes', async () => {
+    await boot(gated('delegated', {}, { persona: 'ghost' }));
+    await tickChief();
+    expect(svc.view(floor()).chiefs[0]!.gap).toBe('no persona "ghost" here');
+    await engine.transfer('t1', { machineId: 'gate' });
+    await tickChief(); await settle();
+    expect(decisions).toHaveLength(0);
+    expect(where('t1')).toBe('gate:review');
+    expect(engine.snapshot().tickets.find((t) => t.ticketId === 't1')!.note).toMatch(/cannot read it \(no persona "ghost" here\): you decide/);
   });
   it('the rule rung decides with no agent by what it learnt; what no rule takes is the human\'s', async () => {
     await boot(gated('rule', { delegate: { level: 'rule', rules: [{ when: [{ field: 'type', op: 'is', values: ['chore'] }], to: 'approve' }] } }));
@@ -396,6 +419,9 @@ describe('piste 4: the workbench', () => {
     const [c] = await store.listChiefCases({ kind: 'atelier' });
     expect(c).toMatchObject({ status: 'done', costUsd: 0.06 });
     expect(engine.snapshot().tickets.find((t) => t.ticketId === 't1')!.released).toBe(true);
+    const r = await svc.receipt(floor(), 't1', async () => 0.5);
+    expect(r).toMatchObject({ chiefUsd: 0.06, byChief: [{ kind: 'atelier', chief: 'cos', status: 'done', what: 'workbench (pm, dev)' }] });
+    expect(r.costUsd).toBeCloseTo(0.56);
   });
 });
 

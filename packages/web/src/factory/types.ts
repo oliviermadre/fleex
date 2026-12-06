@@ -106,7 +106,8 @@ export interface ChiefReceipt {
   ahead: { machineId: string; name: string; kind: string; exec: string | null; avgMs: number | null; who: Decider | null; chief: string | null }[];
   etaMs: number | null; etaPartial: boolean;
   gatesAhead: { name: string; who: Decider; chief: string | null }[];
-  costUsd: number; chief: string | null; handedAt: string | null;
+  costUsd: number; chiefUsd?: number; byChief?: { kind: ChiefCaseKind; chief: string; status: string; what: string; at: string }[];
+  chief: string | null; handedAt: string | null;
 }
 export interface ChiefHandover {
   since: string; at: string; on: boolean;
