@@ -117,6 +117,7 @@ export const factoryApi = {
   /* the chiefs (`chief.ts`): the mode, what they did and hold, what waits on you, the receipt of a ticket */
   chief: () => call<{ on: boolean; floors: (ChiefView & { floorId: string; floor: string })[] }>('/chief', undefined, true),
   chiefMode: (on: boolean) => post<{ on: boolean }>('/chief/mode', { on }),
+  chiefFeatures: (on: string[], off: string[]) => post<{ on: boolean; features: Record<string, boolean> }>('/chief/features', { on, off }),
   chiefCases: (q: { kind?: ChiefCaseKind; ticketId?: string; machineId?: string; limit?: number } = {}) =>
     call<{ cases: ChiefCase[] }>(`/chief/cases?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])).toString()}`, undefined, true),
   chiefSend: (caseId: string, text?: string) => post<{ case: ChiefCase }>(`/chief/cases/${encodeURIComponent(caseId)}/send`, text !== undefined ? { text } : {}),

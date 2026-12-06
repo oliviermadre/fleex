@@ -25,6 +25,7 @@ import { bridgeFlow, flowLabel } from './bridges';
 import type { FactoryView } from './renderer';
 import { useAgentPersonaStore } from '../stores/agentPersonaStore';
 import { useFactoryStore } from './factoryStore';
+import { useChiefFeature } from './FactoryChiefBits';
 import { periodLabel } from './FactoryStatsBits';
 import { money } from './format';
 import { projectLabel } from './githubIntake';
@@ -180,6 +181,7 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
   building?: boolean;
 }) {
   const boards = useTicketStore((s) => s.boards), keys = useKeyLabels();
+  const whoOn = useChiefFeature('who');
   const stats = useFactoryStore((s) => s.stats), period = periodLabel(useFactoryStore((s) => s.statsDays)).toLowerCase();
   const personas = useAgentPersonaStore((s) => s.personas);
   /* the page gets a fresh copy of the layout at every poll: the view must read this one before it is asked about it */
@@ -271,7 +273,7 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
               </div>
             </div>
             <div className="flex w-9 flex-none flex-col overflow-hidden rounded-r-md border border-l-0 bg-[var(--theme-bg-surface)]" style={{ borderColor: SCREEN_EDGE }} role="radiogroup" aria-label="Layer">
-              {LAYERS.map(([l, label, what, ic], n) => (
+              {LAYERS.filter(([l]) => l !== 'who' || whoOn).map(([l, label, what, ic], n) => (
                 <Tooltip key={l} placement="left" label={`${label}: ${what}`}>
                   <button type="button" role="radio" aria-checked={lens === l} aria-label={label} onClick={() => onLens(l)}
                     className={cn('grid min-h-0 flex-1 place-items-center', n > 0 && 'border-t border-[var(--theme-border)]', lens === l ? '' : 'text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)]')}

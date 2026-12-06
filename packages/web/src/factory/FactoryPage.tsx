@@ -65,7 +65,7 @@ import { FactoryTicketsModal } from './FactoryTicketsModal';
 import { FactoryExitLog } from './FactoryExitLog';
 import { FactoryArchivedItemPopup, FactoryArchivedItems } from './FactoryArchivedItems';
 import { loadConsoleHidden, loadShow, saveConsoleHidden, saveShow, type Show } from './viewToggles';
-import { FactoryChiefChip, FactoryChiefPanel } from './FactoryChiefBits';
+import { FactoryChiefChip, FactoryChiefPanel, useChiefFeature } from './FactoryChiefBits';
 import { LENS_LABEL, lensLayer, type LensLayer } from './lens';
 import { canSetAside, hasPopup, humanCall, needsHuman, RUNS, type AreaSpec, type DeskSpec, type Dir, type FactoryLayout, type Lens, type MachineSpec, type Selection, type StationSpec, type Target } from './types';
 
@@ -292,6 +292,9 @@ function Floor() {
   const [show, setShow] = useState<Show>(loadShow);
   const flipShow = useCallback((key: keyof Show) => setShow((s) => { const next = { ...s, [key]: !s[key] }; saveShow(next); return next; }), []);
   const [lens, setLens] = useState<Lens>('none');
+  /* the Who decides lens goes with its feature: switched off, the floor goes back to itself */
+  const whoOn = useChiefFeature('who');
+  useEffect(() => { if (lens === 'who' && !whoOn) setLens('none'); }, [lens, whoOn]);
   const stats = useFactoryStore((s) => s.stats);
   /* the lens is worked out when its inputs change, not at every frame */
   const layer = useMemo<LensLayer | null>(() => (snapshot && layout ? lensLayer(lens, layout, snapshot.tickets, stats, snapshot.serverTime, snapshot.chief ?? null) : null), [lens, layout, snapshot, stats]);

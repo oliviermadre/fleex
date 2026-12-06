@@ -58,6 +58,7 @@ export function FactoryChiefPopup({ m, view, onClose, onPatch, onRemove, onOpenT
   const onKey = useCallback((e: KeyboardEvent) => { const i = Number(e.key) - 1; if (Number.isInteger(i) && TAB_IDS[i]) { e.preventDefault(); change(TAB_IDS[i]!); } }, [change]);
   const tabs: TabSpec<ChiefTab>[] = TAB_IDS.map((id) => ({ id, ...TAB_LABEL[id], badge: id === 'setup' && me?.gap ? '!' : undefined }));
   const status = !on ? <StatusPill text="Chief mode off" tone="var(--theme-text-muted)" shape="rounded-[1px]" title="Chief mode is off: no chief does anything, the floor works as before chiefs." />
+    : me?.idle ? <StatusPill text="Idle" tone="var(--theme-text-muted)" shape="rounded-[1px]" title="Several chiefs is off (Chiefs panel, Features): only the first chief placed acts." />
     : duty === 'off' ? <StatusPill text="Out of office" tone="var(--theme-text-muted)" shape="rounded-[1px]" title="It does nothing: the next chief in line answers, or you." />
     : me?.overBudget ? <StatusPill text="Over budget" tone="var(--theme-danger)" title="Its budget for today is spent: it hands everything back to you until tomorrow." />
     : duty === 'on' ? <StatusPill text="On duty" tone="var(--theme-success)" title="It answers and decides where it covers, within its mandate." />

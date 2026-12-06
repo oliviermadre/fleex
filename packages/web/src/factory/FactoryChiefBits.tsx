@@ -19,15 +19,36 @@ import { FactoryPromptEditor } from './FactoryPromptEditor';
 import { FIcon } from './icons';
 import { money, span } from './format';
 import { WHO_COLOR, WHO_LABEL } from './lens';
+import { CHIEF_FEATURES, type ChiefFeature } from './types';
 import type { ArmScore, ChiefCase, ChiefHandover, ChiefReceipt, DelegationLevel, MachineSpec, StationSpec, ZoneSpec } from './types';
 
 /* ------------------------------------------------------------------ the panel's state */
 
-export type ChiefPanelTab = 'handover' | 'register' | 'proposals' | 'order';
+export type ChiefPanelTab = 'features' | 'handover' | 'register' | 'proposals' | 'order';
 /** Which tab of the chief panel is open, if any: the chief popup, the limits and the console open it. */
 export const useChiefPanel = create<{ tab: ChiefPanelTab | null; open: (tab?: ChiefPanelTab) => void; close: () => void }>((set) => ({
-  tab: null, open: (tab = 'handover') => set({ tab }), close: () => set({ tab: null }),
+  tab: null, open: (tab = 'features') => set({ tab }), close: () => set({ tab: null }),
 }));
+
+/**
+ * Whether a feature of the chiefs acts now: the chief mode is on, and the feature too. What the page shows of a feature
+ * that is off is not shown at all. A server from before the switches says nothing of them: every feature counts as on.
+ */
+export function useChiefFeature(feature: ChiefFeature): boolean {
+  return useFactoryStore((s) => { const c = s.snapshot?.chief; return !!c?.on && (c.features ? c.features[feature] === true : true); });
+}
+
+/** The features, in plain words: what each one does, and what it changes on the floor. */
+export const FEATURE_INFO: Record<ChiefFeature, { label: string; what: string }> = {
+  andon: { label: 'Answer the agents\' questions', what: 'When a station\'s agent asks you something, the chief that covers it answers, or drafts an answer for you to send.' },
+  gates: { label: 'Decide at the gates', what: 'A gate can be handed to its chief step by step: it watches (shadow), decides part of the tickets, then all, then by rules it learnt.' },
+  receipt: { label: 'Orders and receipts', what: 'Hand a ticket to a chief (an order), and see on any ticket the way ahead, who decides there and when it should be out.' },
+  atelier: { label: 'Workbenches', what: 'A zone becomes a workbench: the chief has several personas work on each ticket that enters, then writes a synthesis.' },
+  who: { label: 'Who decides lens', what: 'A layer of the floor that paints, at each station, whether you, a chief or a rule decides.' },
+  handover: { label: 'Handover', what: 'What happened while you were away: what the chiefs decided for you, what waits on you, what was spent.' },
+  kaizen: { label: 'Improvement proposals', what: 'The chiefs propose changes (one more place, other instructions) and can try a variant of a station on part of its runs.' },
+  multi: { label: 'Several chiefs', what: 'Several chiefs share the factory, each over what it covers. Off: only the first chief placed acts.' },
+};
 
 const KIND_TINT: Record<ChiefCase['kind'], TintHue> = { andon: 'pink', gate: 'yellow', atelier: 'indigo', proposal: 'teal', deposit: 'green' };
 const KIND_WORD: Record<ChiefCase['kind'], string> = { andon: 'Andon', gate: 'Gate', atelier: 'Workbench', proposal: 'Proposal', deposit: 'Order' };
@@ -124,11 +145,12 @@ export function WhoDecides({ machineId }: { machineId: string }) {
 
 /** A station's chief settings: its Andon cord, a gate's delegation and its record, an agent station's variant on trial. */
 export function StationChiefCard({ m, onPatch }: { m: StationSpec; onPatch: Patch }) {
-  const gate = m.exec === 'human_gate', runs = m.exec === 'agent' || m.exec === 'skill' || m.exec === 'panel' || m.exec === 'script';
-  if (!gate && !runs) return null;
+  const andon = useChiefFeature('andon'), gates = useChiefFeature('gates'), kaizen = useChiefFeature('kaizen'), who = useChiefFeature('who');
+  const gate = m.exec === 'human_gate' && gates, runs = (m.exec === 'agent' || m.exec === 'skill' || m.exec === 'panel' || m.exec === 'script') && andon, trial = (m.exec === 'agent' || m.exec === 'skill') && kaizen;
+  if (!gate && !runs && !trial) return null;
   return (
     <Card className="mt-3">
-      <SectionHead icon="chief" right={<WhoDecides machineId={m.id} />}>Chief</SectionHead>
+      <SectionHead icon="chief" right={who ? <WhoDecides machineId={m.id} /> : undefined}>Chief</SectionHead>
       {runs && (
         <CardChoice label="Its agents' questions go to" cols={2} value={m.andon === 'human' ? 'human' : 'chief'} onChange={(v) => onPatch({ andon: v === 'human' ? 'human' : undefined } as Partial<StationSpec>)}
           options={[
@@ -137,7 +159,7 @@ export function StationChiefCard({ m, onPatch }: { m: StationSpec; onPatch: Patc
           ]} />
       )}
       {gate && <GateLadder m={m} onPatch={onPatch} />}
-      {(m.exec === 'agent' || m.exec === 'skill') && <VariantTrial m={m} onPatch={onPatch} />}
+      {trial && <VariantTrial m={m} onPatch={onPatch} />}
     </Card>
   );
 }
@@ -200,9 +222,10 @@ function VariantTrial({ m, onPatch }: { m: StationSpec; onPatch: Patch }) {
 
 /** A zone's workbench (Atelier): the personas the chief convenes on each ticket that enters, the rounds, the budget. */
 export function ZoneBenchCard({ m, onPatch }: { m: ZoneSpec; onPatch: Patch }) {
-  const personas = useAgentPersonaStore((s) => s.personas), loaded = useAgentPersonaStore((s) => s.loaded);
-  useEffect(() => { if (!loaded) void useAgentPersonaStore.getState().loadPersonas(); }, [loaded]);
+  const personas = useAgentPersonaStore((s) => s.personas), loaded = useAgentPersonaStore((s) => s.loaded), on = useChiefFeature('atelier');
+  useEffect(() => { if (!loaded && on) void useAgentPersonaStore.getState().loadPersonas(); }, [loaded, on]);
   const b = m.bench;
+  if (!on) return null;
   const set = (x: Partial<NonNullable<ZoneSpec['bench']>> | null) => onPatch({ bench: x === null ? undefined : { personas: [], ...(b ?? {}), ...x } } as Partial<ZoneSpec>);
   return (
     <Card className="mt-3">
@@ -266,9 +289,10 @@ export function ReceiptView({ r, compact }: { r: ChiefReceipt; compact?: boolean
 
 /** The receipt of a ticket, read from the server: in the peek of a ticket on the floor. */
 export function ReceiptCard({ ticketId }: { ticketId: string }) {
-  const [r, setR] = useState<ChiefReceipt | null>(null), [open, setOpen] = useState(false);
+  const [r, setR] = useState<ChiefReceipt | null>(null), [open, setOpen] = useState(false), on = useChiefFeature('receipt');
   const seq = useFactoryStore((s) => s.snapshot?.seq ?? 0);
-  useEffect(() => { if (!open) return; let live = true; factoryApi.receipt(ticketId).then((x) => { if (live) setR(x); }).catch(() => { if (live) setR(null); }); return () => { live = false; }; }, [ticketId, open, seq]);
+  useEffect(() => { if (!open || !on) return; let live = true; factoryApi.receipt(ticketId).then((x) => { if (live) setR(x); }).catch(() => { if (live) setR(null); }); return () => { live = false; }; }, [ticketId, open, seq, on]);
+  if (!on) return null;
   return (
     <div className="flex flex-col gap-1.5">
       <button type="button" className="flex items-center gap-1.5 text-left text-[11px] font-semibold uppercase tracking-wider text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)]" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
@@ -295,13 +319,47 @@ export function ChiefModeSwitch({ compact }: { compact?: boolean }) {
   );
 }
 
+/* ------------------------------------------------------------------ the features */
+
+/** One switch per feature of the chiefs: each one is tried on its own, the others left for later. */
+function Features() {
+  const chief = useFactoryStore((s) => s.snapshot?.chief ?? null), refresh = useFactoryStore((s) => s.refresh);
+  const [busy, setBusy] = useState<ChiefFeature | null>(null);
+  const on = !!chief?.on, features = chief?.features;
+  const flip = async (f: ChiefFeature, next: boolean) => {
+    setBusy(f);
+    try { await factoryApi.chiefFeatures(next ? [f] : [], next ? [] : [f]); await refresh(); toast.success(`${FEATURE_INFO[f].label}: ${next ? 'on' : 'off'}`); } catch { /* toasted */ } finally { setBusy(null); }
+  };
+  return (
+    <div className="flex flex-col gap-3" data-chief-features>
+      <Hint>{on ? 'Each feature acts only once it is on here. Switch on what you want to try; the rest stays as it was before chiefs.' : 'Chief mode is off: no feature acts, whatever is switched on here. Turn chief mode on to try the features that are on.'}</Hint>
+      <ul className="flex flex-col divide-y divide-[var(--theme-border)] rounded-lg border border-[var(--theme-border)]">
+        {CHIEF_FEATURES.map((f) => {
+          const lit = features ? features[f] === true : true;
+          return (
+            <li key={f} className="flex items-start gap-3 px-3 py-2.5" data-feature={f}>
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold text-[var(--theme-text-primary)]">{FEATURE_INFO[f].label}</div>
+                <div className="text-[11px] text-[var(--theme-text-secondary)]">{FEATURE_INFO[f].what}</div>
+              </div>
+              <Button size="sm" variant={lit ? 'primary' : 'secondary'} role="switch" aria-checked={lit} aria-label={FEATURE_INFO[f].label} disabled={busy === f || !features} onClick={() => void flip(f, !lit)}>{lit ? 'On' : 'Off'}</Button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ the panel */
 
 /** The chief panel: the handover (what was decided for you, what waits on you), the register, the proposals, and an order. */
 export function FactoryChiefPanel({ onOpenTicket }: { onOpenTicket: (ticketId: string) => void }) {
   const tab = useChiefPanel((s) => s.tab), open = useChiefPanel((s) => s.open), close = useChiefPanel((s) => s.close);
+  const handover = useChiefFeature('handover'), kaizen = useChiefFeature('kaizen'), gates = useChiefFeature('gates'), order = useChiefFeature('receipt'), proposals = kaizen || gates;
   if (!tab) return null;
-  const tabs: { id: ChiefPanelTab; label: string }[] = [{ id: 'handover', label: 'Handover' }, { id: 'register', label: 'Register' }, { id: 'proposals', label: 'Proposals' }, { id: 'order', label: 'Order' }];
+  const tabs: { id: ChiefPanelTab; label: string }[] = [{ id: 'features', label: 'Features' }, ...(handover ? [{ id: 'handover' as const, label: 'Handover' }] : []), { id: 'register', label: 'Register' }, ...(proposals ? [{ id: 'proposals' as const, label: 'Proposals' }] : []), ...(order ? [{ id: 'order' as const, label: 'Order' }] : [])];
+  const shown = tabs.some((t) => t.id === tab) ? tab : 'features';
   const go = (id: string) => { onOpenTicket(id); close(); };
   return (
     <Modal open onClose={close} maxWidth="max-w-3xl" zIndexClass="z-50">
@@ -314,15 +372,16 @@ export function FactoryChiefPanel({ onOpenTicket }: { onOpenTicket: (ticketId: s
         </div>
         <div role="tablist" className="flex gap-1 border-b border-[var(--theme-border)] px-3">
           {tabs.map((t) => (
-            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => open(t.id)}
-              className={cn('border-b-2 px-3 py-2 text-xs font-semibold', tab === t.id ? 'border-[var(--theme-accent)] text-[var(--theme-text-primary)]' : 'border-transparent text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)]')}>{t.label}</button>
+            <button key={t.id} type="button" role="tab" aria-selected={shown === t.id} onClick={() => open(t.id)}
+              className={cn('border-b-2 px-3 py-2 text-xs font-semibold', shown === t.id ? 'border-[var(--theme-accent)] text-[var(--theme-text-primary)]' : 'border-transparent text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)]')}>{t.label}</button>
           ))}
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-4">
-          {tab === 'handover' && <Handover onOpenTicket={go} />}
-          {tab === 'register' && <Register onOpenTicket={go} />}
-          {tab === 'proposals' && <Proposals onOpenTicket={go} />}
-          {tab === 'order' && <Order />}
+          {shown === 'features' && <Features />}
+          {shown === 'handover' && <Handover onOpenTicket={go} />}
+          {shown === 'register' && <Register onOpenTicket={go} />}
+          {shown === 'proposals' && <Proposals onOpenTicket={go} />}
+          {shown === 'order' && <Order />}
         </div>
       </div>
     </Modal>

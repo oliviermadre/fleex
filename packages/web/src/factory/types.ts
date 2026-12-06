@@ -89,10 +89,15 @@ export interface ChiefSpec extends MachineBase {
 export type Decider = 'you' | 'chief' | 'prepare' | 'rule' | 'shadow';
 export interface ArmScore { runs: number; completed: number; questions: number; failed: number; avgMs: number | null }
 /** What the server says of a floor's chiefs (`chief.ts` `ChiefView`). */
+/** What the chiefs can do, one switch each (`chief.ts`); none is on at first. */
+export type ChiefFeature = 'andon' | 'gates' | 'receipt' | 'atelier' | 'who' | 'handover' | 'kaizen' | 'multi';
+export const CHIEF_FEATURES: readonly ChiefFeature[] = ['andon', 'gates', 'receipt', 'atelier', 'who', 'handover', 'kaizen', 'multi'];
 export interface ChiefView {
   on: boolean;
+  /** Each feature on or off; a server from before the switches says nothing, and every feature then counts as on. */
+  features?: Record<ChiefFeature, boolean>;
   deciders: Record<string, { who: Decider; chief?: string }>;
-  chiefs: { id: string; name: string; duty: ChiefDuty; covers: string[]; spentToday: number; budget: number | null; overBudget: boolean; gap: string | null; open: number; today: Record<string, number> }[];
+  chiefs: { id: string; name: string; duty: ChiefDuty; idle?: boolean; covers: string[]; spentToday: number; budget: number | null; overBudget: boolean; gap: string | null; open: number; today: Record<string, number> }[];
   drafts: Record<string, { caseId: string; chief: string; answer: string; why: string }>;
   shadows: Record<string, { caseId: string; chief: string; outcome: string; why: string }>;
   thinking: Record<string, string>;
