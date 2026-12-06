@@ -287,6 +287,7 @@ export function factoryMenu(c: MenuContext): Menu {
     0: place('zone', 'Zone', 'area', 'Tickets wait here until released'),
     1: place('exit', 'Exit', 'area', 'Hands the ticket back to Fleex, set to done or cancelled'),
     2: place('label', 'Label', 'area', 'A name on the floor'),
+    4: place('chief', 'Chief', 'area', 'A chief: covers its floor, areas or stations you choose; answers agents\' questions, decides gates as far as you delegate, convenes workbenches and proposes improvements. Placed preparing: it drafts, you send'),
     3: place('area', 'Area', 'area', 'Drag a rectangle on the floor: a part of it with a name and a colour, a line or a team. Machines stand on it; nothing runs on it'),
   }, previous);
   /* where tickets and items are born: each puts them on the floor, and an arm takes them out */

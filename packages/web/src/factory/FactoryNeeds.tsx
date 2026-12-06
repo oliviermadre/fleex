@@ -1,5 +1,6 @@
 import { PriorityIndicator } from '../components/tickets/PriorityIndicator';
 import { ComplexityBadge } from '../components/tickets/ComplexityBadge';
+import { NeedChief } from './FactoryChiefBits';
 import { cn } from '../lib/cn';
 import { span } from './format';
 import { complexityOf, priorityOf, TicketToken } from './FactoryTicketMeta';
@@ -57,8 +58,9 @@ export function FactoryNeeds({ needs, unset = [], selected, shownFloor, onPick, 
         {needs.map((n) => {
           const t = n.ticket, info = t.info, on = selected === t.ticketId;
           return (
+            <div key={t.ticketId} className="flex flex-col">
             <button
-              key={t.ticketId} type="button" onClick={() => onPick(t.ticketId)} onDoubleClick={() => { if (!n.floor || n.floor.id === shownFloor) onOpen(t.ticketId); }}
+              type="button" onClick={() => onPick(t.ticketId)} onDoubleClick={() => { if (!n.floor || n.floor.id === shownFloor) onOpen(t.ticketId); }}
               className={cn('relative grid grid-cols-[30px_minmax(0,1fr)] items-center gap-x-2 overflow-hidden rounded-lg border px-2 pb-[7px] pt-1.5 text-left',
                 'bg-[color-mix(in_srgb,var(--theme-bg-base)_94%,transparent)]', on ? 'border-[var(--theme-text-primary)]' : 'border-[var(--theme-border)] hover:border-[var(--theme-border-input)]')}>
               <span className="row-span-2"><TicketToken info={info ? { ...info, favorite: false } : null} size={26} /></span>
@@ -75,6 +77,8 @@ export function FactoryNeeds({ needs, unset = [], selected, shownFloor, onPick, 
               </span>
               <span className={cn('absolute bottom-0 left-0 h-[2.5px]', BAR[n.kind])} style={{ width: `${Math.max(6, Math.round((n.waitMs / longest) * 100))}%` }} />
             </button>
+            <NeedChief ticketId={t.ticketId} />
+            </div>
           );
         })}
         {unset.map((u) => (

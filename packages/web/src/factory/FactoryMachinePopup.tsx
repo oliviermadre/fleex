@@ -19,6 +19,7 @@ import { FactoryPopup } from './FactoryPopup';
 import { FactoryMachineConsole } from './FactoryMachineConsole';
 import { FactoryGantryConsole } from './FactoryGantryConsole';
 import { FactorySchedulerPopup } from './FactorySchedulerPopup';
+import { FactoryChiefPopup } from './FactoryChiefPopup';
 import { FactoryWebhookPopup } from './FactoryWebhookPopup';
 import { FactoryGithubIntakePopup } from './FactoryGithubIntakePopup';
 import { isConsole } from './stationConsole';
@@ -54,6 +55,7 @@ export function machineKind(m: MachineSpec): string {
   if (m.kind === 'teleporter') return m.role === 'arrival' ? 'Arrival teleporter' : 'Departure teleporter';
   if (m.kind === 'intake') return `${SOURCE_LABEL[m.source]} intake`;
   if (m.kind === 'scheduler') return 'Scheduler';
+  if (m.kind === 'chief') return 'Chief';
   if (m.kind === 'github') return 'GitHub Intake';
   return m.kind === 'zone' && m.inbound ? 'Inbound zone' : `${m.kind[0]!.toUpperCase()}${m.kind.slice(1)}`;
 }
@@ -618,6 +620,9 @@ export function FactoryMachinePopup({ machineId, view, onClose, onPatch, onRemov
   }
   if (m.kind === 'scheduler') {
     return <FactorySchedulerPopup key={m.id} m={m} view={view} onClose={onClose} onPatch={(p) => onPatch(m.id, p)} onRemove={() => onRemove(m.id)} onOpenTicket={onOpenTicket} onOpenMachine={onOpenMachine} />;
+  }
+  if (m.kind === 'chief') {
+    return <FactoryChiefPopup key={m.id} m={m} view={view} onClose={onClose} onPatch={(p) => onPatch(m.id, p)} onRemove={() => onRemove(m.id)} onOpenTicket={onOpenTicket} onOpenMachine={onOpenMachine} />;
   }
   if (m.kind === 'belt' && m.set !== undefined) {
     return <FactoryGantryConsole key={m.id} m={m as BeltSpec & { set: SetOp[] }} view={view} onClose={onClose} onPatch={(p) => onPatch(m.id, p)} onRemove={() => onRemove(m.id)} />;

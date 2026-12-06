@@ -12,7 +12,7 @@ import { FloorScene, isBox, type Scene } from './scene';
 import { CHEVRON_PACE, FleexSkin } from './skins/fleex';
 import type { FarPorts } from './teleport';
 import { LAYERS, order, paintPieces, type Piece, type Skin, type Surface } from './skins/skin';
-import type { ArmSpec, FactoryLayout, FactoryTicket, IntakeState, SchedulerState, MachineSpec, StationSpec, WebhookState, GithubIntakeView } from './types';
+import type { ArmSpec, ChiefView, FactoryLayout, FactoryTicket, IntakeState, SchedulerState, MachineSpec, StationSpec, WebhookState, GithubIntakeView } from './types';
 
 /** A ticket's colour on the floor: the hue Fleex gives its type everywhere else. */
 export { TYPE_COLORS } from './skins/fleex';
@@ -81,6 +81,8 @@ export interface ViewState {
   intakes?: Readonly<Record<string, IntakeState>> | null;
   /** Where each Scheduler stands, by its id (next slot, runs in flight, pause). */
   schedulers?: Readonly<Record<string, SchedulerState>> | null;
+  /** What the chiefs say of this floor: who decides where, drafts, shadows, trials, proposals (the snapshot's `chief`). */
+  chief?: ChiefView | null;
   /** Each webhook, by its id: whether it has a key, and its 24-hour counters (the snapshot's `webhooks`). */
   webhooks?: Readonly<Record<string, WebhookState>> | null;
   /** Each GitHub Intake, by its id: started, last pull, counters, import (the snapshot's `githubIntakes`). */

@@ -9,7 +9,7 @@ import { QUALIFY_PROMPT } from './qualifyPrompt';
 /** What takes no tile: a label and an area are written or laid on the floor, machines stand on them. */
 export const decor = (m: Pick<MachineSpec, 'kind'>): boolean => m.kind === 'label' || m.kind === 'area';
 
-export type Tool = 'select' | 'belt' | 'fastbelt' | 'bridge' | 'arm' | 'fastarm' | 'agent' | 'skill' | 'panel' | 'script' | 'gate' | 'dispatch' | 'qualify' | 'native' | 'zone' | 'exit' | 'label' | 'area' | 'teleporter' | 'desk' | 'intake' | 'scheduler' | 'webhook' | 'github' | 'set' | 'toll' | 'erase' | 'paste';
+export type Tool = 'select' | 'belt' | 'fastbelt' | 'bridge' | 'arm' | 'fastarm' | 'agent' | 'skill' | 'panel' | 'script' | 'gate' | 'dispatch' | 'qualify' | 'native' | 'zone' | 'exit' | 'label' | 'area' | 'teleporter' | 'desk' | 'intake' | 'scheduler' | 'webhook' | 'github' | 'chief' | 'set' | 'toll' | 'erase' | 'paste';
 
 export const newId = (): string => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`);
 
@@ -91,6 +91,8 @@ export function specFor(tool: Tool, x: number, y: number, dir: Dir): MachineSpec
     case 'webhook': return { id, kind: 'webhook', x: x - 1, y: y - 1, w: DESK_W, h: DESK_H, name: 'Webhook', identifier: '' };
     /* a dock of 3 by 3, as a webhook is: not set up until it has a project and is started from its popup */
     case 'github': return { id, kind: 'github', x: x - 1, y: y - 1, w: DESK_W, h: DESK_H, name: 'GitHub Intake' };
+    /* a chief: a dock of 3 by 3 that holds no ticket. Placed preparing (it answers nothing by itself), covering its floor */
+    case 'chief': return { id, kind: 'chief', x: x - 1, y: y - 1, w: 3, h: 3, name: 'Chief', duty: 'prepare', cover: { floor: true } };
     default: return null;
   }
 }

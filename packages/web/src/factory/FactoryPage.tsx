@@ -64,6 +64,7 @@ import { FactoryTicketsModal } from './FactoryTicketsModal';
 import { FactoryExitLog } from './FactoryExitLog';
 import { FactoryArchivedItemPopup, FactoryArchivedItems } from './FactoryArchivedItems';
 import { loadConsoleHidden, loadShow, saveConsoleHidden, saveShow, type Show } from './viewToggles';
+import { FactoryChiefChip, FactoryChiefPanel } from './FactoryChiefBits';
 import { LENS_LABEL, lensLayer, type LensLayer } from './lens';
 import { canSetAside, hasPopup, humanCall, needsHuman, RUNS, type AreaSpec, type DeskSpec, type Dir, type FactoryLayout, type Lens, type MachineSpec, type Selection, type StationSpec, type Target } from './types';
 
@@ -116,6 +117,7 @@ const TOOLS: [Tool, string, string, string][] = [
   ['scheduler', '', 'Scheduler', 'A dock with a clock and an agent: at the times you set, its persona proposes one ticket, born here'],
   ['webhook', '', 'Webhook', 'Where tickets come in from another tool: each call to its address, with its key, creates a ticket here'],
   ['github', '', 'GitHub Intake', 'Where tickets come in from a GitHub Project: each issue entering its filter becomes a ticket here'],
+  ['chief', '', 'Chief', 'A chief: answers questions, decides gates, convenes workbenches and proposes improvements where it covers. Placed preparing'],
   ['erase', 'X', 'Erase', 'Click or drag to remove machines'],
 ];
 
@@ -289,7 +291,7 @@ function Floor() {
   const [lens, setLens] = useState<Lens>('none');
   const stats = useFactoryStore((s) => s.stats);
   /* the lens is worked out when its inputs change, not at every frame */
-  const layer = useMemo<LensLayer | null>(() => (snapshot && layout ? lensLayer(lens, layout, snapshot.tickets, stats, snapshot.serverTime) : null), [lens, layout, snapshot, stats]);
+  const layer = useMemo<LensLayer | null>(() => (snapshot && layout ? lensLayer(lens, layout, snapshot.tickets, stats, snapshot.serverTime, snapshot.chief ?? null) : null), [lens, layout, snapshot, stats]);
   /* what the filter keeps; the rest is faded on the floor, never hidden */
   const found = useMemo(() => (snapshot ? find(snapshot.tickets, finder, (t) => humanCall(t) !== null) : null), [snapshot, finder]);
   const marks = useMemo(() => {
@@ -385,7 +387,7 @@ function Floor() {
       dim: l.marks.dim, found: l.marks.found, named: l.marks.named,
       allNames: l.show.names, armTags: l.show.arms, numbers: l.show.numbers, grid: l.show.grid,
       exits: s.stats?.exits ?? null, exitDays: s.stats?.days, exitsAt: s.stats?.until, now: s.snapshot.serverTime,
-      intakes: s.snapshot.intakes ?? null, schedulers: s.snapshot.schedulers ?? null,
+      intakes: s.snapshot.intakes ?? null, schedulers: s.snapshot.schedulers ?? null, chief: s.snapshot.chief ?? null,
       webhooks: s.snapshot.webhooks ?? null,
       githubIntakes: s.snapshot.githubIntakes ?? null,
       unset: l.unset,
@@ -1215,6 +1217,8 @@ function Floor() {
             running: snapshot.running, maxRunning: snapshot.floor.settings.maxConcurrentRuns, runsHour: snapshot.runsLastHour, maxRunsHour: snapshot.floor.settings.maxRunsPerHour,
             waiting: needs.length + unset.length,
           }} />}
+          <FactoryChiefChip />
+          <FactoryChiefPanel onOpenTicket={setOpenTicket} />
           <FactoryTicketTip ref={tipRef} />
           <FactoryLampTip ref={lampTipRef} />
           {several && floorHere && !stackOpen && <FactoryFloorPlate floor={floorHere} count={floorsNow.length} low={halted || !!snapshot?.notice || !!snapshot?.github} onOpen={() => { if (live.current.selection) { keepPath.current = true; setSelection(null); } setTool('select'); setPath(['floors']); }} />}
@@ -1242,7 +1246,7 @@ function Floor() {
           {layer && !building && (
             <div className={cn('absolute top-3 flex max-w-[min(560px,calc(100%-24px))] items-center gap-2 rounded-lg border border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)] px-2.5 py-1.5 shadow-lg', needs.length + unset.length ? 'left-[292px]' : 'left-3')} role="status">
               <span className="flex-none text-xs font-semibold text-[var(--theme-text-primary)]">{LENS_LABEL[layer.kind]}</span>
-              <span className="min-w-0 flex-1 text-[11px] text-[var(--theme-text-secondary)]">{layer.legend}{layer.kind !== 'load' && stats && layer.values.size === 0 ? ' — nothing to show yet.' : ''}</span>
+              <span className="min-w-0 flex-1 text-[11px] text-[var(--theme-text-secondary)]">{layer.legend}{layer.kind !== 'load' && layer.kind !== 'who' && stats && layer.values.size === 0 ? ' — nothing to show yet.' : ''}</span>
               <Button size="sm" variant="ghost" onClick={() => setLens('none')}>Off</Button>
             </div>
           )}

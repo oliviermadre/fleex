@@ -85,7 +85,7 @@ export function MobileFactoryMap({ onNewTicket }: { onNewTicket: (desk: DeskSpec
       selTicket: l.hand ?? (l.sel && 'ticket' in l.sel ? l.sel.ticket : null), hoverMachine: null, edit: false, ghost: null,
       /* the ticket in hand is shown where it would go, with what putting it there does */
       drag: l.hand && l.drop ? { ticketId: l.hand, x: l.drop.x, y: l.drop.y, ok: l.drop.ok, text: l.drop.text } : null,
-      armTags: true, grid: false, exits: s.stats?.exits ?? null, exitDays: s.stats?.days, intakes: s.snapshot.intakes ?? null, schedulers: s.snapshot.schedulers ?? null, webhooks: s.snapshot.webhooks ?? null, githubIntakes: s.snapshot.githubIntakes ?? null,
+      armTags: true, grid: false, exits: s.stats?.exits ?? null, exitDays: s.stats?.days, intakes: s.snapshot.intakes ?? null, schedulers: s.snapshot.schedulers ?? null, chief: s.snapshot.chief ?? null, webhooks: s.snapshot.webhooks ?? null, githubIntakes: s.snapshot.githubIntakes ?? null,
     };
   }, [boardName, modelOf]);
 

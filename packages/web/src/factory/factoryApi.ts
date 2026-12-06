@@ -2,6 +2,7 @@ import { API_URL } from '../lib/constants';
 import { toast } from '../lib/toast';
 import type { ItemSource } from './items';
 import type { ItemFields } from './types';
+import type { ChiefCase, ChiefCaseKind, ChiefHandover, ChiefReceipt, ChiefView, DispatchRule } from './types';
 import type { GithubIntakeView, GithubLogRow, GithubProject, SchedulerRun, SchedulerSchedule, WebhookCalls } from './types';
 import type { ArchivedItem, ExitLog, FactoryFloorInfo, FactoryFloorSummary, FactoryLayout, FactoryRun, FactorySettings, FactorySnapshot, FactoryStats, Target } from './types';
 
@@ -111,4 +112,19 @@ export const factoryApi = {
   schedulerHistory: (machineId: string, limit = 50, before?: string) => call<SchedulerRun[]>(`/schedulers/${encodeURIComponent(machineId)}/history?limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ''}`, undefined, true),
   schedulerPreview: (schedule: SchedulerSchedule | undefined, timezone: string | undefined) => call<{ error: string | null; runs: string[] }>('/schedulers/preview', { method: 'POST', body: JSON.stringify({ schedule, timezone }) }, true),
   stats: (days: number) => call<FactoryStats>(`/stats?days=${days}`, undefined, true),
+  /* the chiefs (`chief.ts`): the mode, what they did and hold, what waits on you, the receipt of a ticket */
+  chief: () => call<{ on: boolean; floors: (ChiefView & { floorId: string; floor: string })[] }>('/chief', undefined, true),
+  chiefMode: (on: boolean) => post<{ on: boolean }>('/chief/mode', { on }),
+  chiefCases: (q: { kind?: ChiefCaseKind; ticketId?: string; machineId?: string; limit?: number } = {}) =>
+    call<{ cases: ChiefCase[] }>(`/chief/cases?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])).toString()}`, undefined, true),
+  chiefSend: (caseId: string, text?: string) => post<{ case: ChiefCase }>(`/chief/cases/${encodeURIComponent(caseId)}/send`, text !== undefined ? { text } : {}),
+  chiefContest: (caseId: string, reason: string) => post<{ case: ChiefCase }>(`/chief/cases/${encodeURIComponent(caseId)}/contest`, { reason }),
+  chiefProposal: (caseId: string, accept: boolean) => post<{ case: ChiefCase }>(`/chief/proposals/${encodeURIComponent(caseId)}/${accept ? 'accept' : 'dismiss'}`),
+  chiefKaizen: () => post<{ proposals: ChiefCase[] }>('/chief/kaizen'),
+  chiefTrial: (machineId: string, adopt: boolean) => post<unknown>(`/chief/trials/${encodeURIComponent(machineId)}/${adopt ? 'adopt' : 'discard'}`),
+  chiefLadder: (machineId: string) => call<{ compared: number; agreed: number; rate: number | null; decided: number; contested: number; deferred: number; level: string; rules: DispatchRule[] }>(`/chief/ladder/${encodeURIComponent(machineId)}`, undefined, true),
+  chiefConvene: (chiefId: string, ticketId: string, personas?: string[]) => post<{ case: ChiefCase }>(`/chief/${encodeURIComponent(chiefId)}/convene`, { ticketId, ...(personas?.length ? { personas } : {}) }),
+  chiefDeposit: (chiefId: string, body: { title: string; description?: string; type?: string; priority?: string; boardId?: string }) => post<{ ticket: { id: string; displayId: number }; receipt: ChiefReceipt; caseId: string }>(`/chief/${encodeURIComponent(chiefId)}/deposit`, body),
+  chiefHandover: (hours = 12) => call<ChiefHandover>(`/chief/handover?hours=${hours}`, undefined, true),
+  receipt: (ticketId: string) => call<ChiefReceipt>(`/tickets/${encodeURIComponent(ticketId)}/receipt`, undefined, true),
 };
