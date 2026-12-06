@@ -11,9 +11,8 @@
  *
  * The card is five columns by three rows, and a command's key is its place on the keyboard (`keys.ts`). A command
  * keeps its place from one menu to the next. The bottom row never moves: Undo and Redo second and third (build mode),
- * Next fourth (the floor), and last the way in and out: Build, Done, Previous, Cancel. The fourth key of the middle
- * row (F on any keyboard) is left empty in every menu: it frames the floor, like the minimap's button. Only the top
- * row and the rest of the middle row change.
+ * Next fourth (the floor), and last the way in and out: Build, Done, Previous, Cancel. Only the top row and the middle
+ * row change. The floor's own keys (H frames it, O, U, N: `FLOOR_CODES`) are outside the card.
  */
 import type { Tool } from './layoutOps';
 import type { TicketGroup } from './pick';
@@ -97,11 +96,8 @@ export interface MenuContext {
   };
 }
 
-/**
- * Where the commands that never move are: Undo, Redo, Next, and the last slot (`BACK_SLOT`). `FIT_SLOT` is the F key:
- * it frames the floor, as the minimap's button does, so no menu puts a command there.
- */
-export const FIT_SLOT = 8, UNDO_SLOT = 11, REDO_SLOT = 12, NEXT_SLOT = 13;
+/** Where the commands that never move are: Undo, Redo, Next, and the last slot (`BACK_SLOT`). */
+export const UNDO_SLOT = 11, REDO_SLOT = 12, NEXT_SLOT = 13;
 
 export function factoryMenu(c: MenuContext): Menu {
   const a = c.act;
@@ -281,6 +277,8 @@ export function factoryMenu(c: MenuContext): Menu {
     4: place('gate', 'Gate', 'station', 'Waits for your decision; each outcome leaves by its own arm'),
     5: place('qualify', 'Qualify', 'station', 'An agent station, its instructions written: it links the repositories, estimates the complexity on history and tags what the ticket needs, for a Dispatch further on. Choose its persona'),
     6: place('dispatch', 'Dispatch', 'station', 'Sends each ticket to a lane by rules on what it is (complexity, type, tags, the outcome before): the first rule that holds wins. No agent runs'),
+    7: place('jev', 'Jev', 'station', 'Asks Jev closed questions about the ticket (a choice, a yes or no, a score) and sends it to a lane from the answers: its own table decides, Jev never names an arm'),
+    8: place('split', 'Splitter', 'station', 'Makes several tickets of one. Its agent reads the ticket and proposes; the Factory creates the tickets (gathered in an epic, or not), says in each where it comes from, and cancels the ticket they replace. Choose its persona'),
     /* no status station any more: a Set gantry on a belt does it (one already built still works) */
   }, previous);
   const where = frame('Place', {

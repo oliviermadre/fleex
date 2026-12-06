@@ -1,7 +1,8 @@
 /**
  * The padlock of a zone, stencilled in its top-right corner: shut and red, nothing leaves without you (`release:
  * manual`); open and green with two chevrons after it, what it holds leaves by itself (`auto`). In build mode a click
- * on it turns one into the other. Where it is drawn and where it answers the pointer are worked out here, once.
+ * on it turns one into the other. A zone that lets out by lots (`batch`) has it shut and amber: it opens by itself,
+ * for a lot at a time, and a click does nothing to it (its settings are in its console). Where it is drawn and where it answers the pointer are worked out here, once.
  */
 import type { MachineSpec, ZoneSpec } from './types';
 import type { Rect } from './machineArt';
@@ -27,7 +28,7 @@ export function lockBox(m: ZoneSpec): Rect {
 export function lockAt(machines: readonly MachineSpec[], px: number, py: number, reach: number): ZoneSpec | null {
   let hit: ZoneSpec | null = null;
   for (const m of machines) {
-    if (!isZone(m)) continue;
+    if (!isZone(m) || m.release === 'batch') continue;
     const b = lockBox(m);
     if (px >= b.x - reach && px <= b.x + b.w + reach && py >= b.y - reach && py <= b.y + b.h + reach) hit = m;
   }

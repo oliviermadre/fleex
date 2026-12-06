@@ -5,6 +5,7 @@
  */
 import type { SetOp } from './setOps';
 import type { ScriptSpec } from './script';
+import type { JevSpec, JevVerdict } from './jev';
 export type { SetOp } from './setOps';
 import type { ItemSource } from './items';
 import type { TicketStatus } from '@fleex/shared';
@@ -13,11 +14,13 @@ export type Dir = 0 | 1 | 2 | 3;
 export const DX = [1, 0, -1, 0] as const;
 export const DY = [0, 1, 0, -1] as const;
 
-export type StationExec = 'agent' | 'skill' | 'panel' | 'script' | 'human_gate' | 'native' | 'dispatch';
+export type StationExec = 'agent' | 'skill' | 'panel' | 'script' | 'jev' | 'human_gate' | 'native' | 'dispatch' | 'split';
 /** What an arm can look at on a ticket, and how it compares it. Mirrors the server's `types.ts`. */
 export type ArmField = 'type' | 'priority' | 'complexity' | 'board' | 'favorite' | 'tag' | 'tagkey' | 'outcome'
   /* the links of the ticket: repositories, pull requests (read on GitHub), GitHub issues, Slack messages */
-  | 'repo' | 'pr' | 'prcount' | 'issue' | 'slack';
+  | 'repo' | 'pr' | 'prcount' | 'issue' | 'slack'
+  /* time: how long the ticket has waited where it stands (`2h`), and the clock on the wall (days, from, to, time zone) */
+  | 'waited' | 'clock';
 export type ArmOp = 'is' | 'is_not' | 'gte' | 'lte' | 'gt' | 'lt' | 'between'
   | 'any_of' | 'all_of' | 'exactly' | 'none_of' | 'count_is' | 'count_gte' | 'count_lte'
   | 'some' | 'every' | 'no';
@@ -65,6 +68,10 @@ export interface StationSpec extends MachineBase {
   delegate?: GateDelegation;
   /** An agent station on trial (Kaizen): a share of its runs goes to this variant, named "<name> · B". */
   variant?: StationVariant;
+  /** A Jev station: what Jev reads, the questions it is asked, and the table that turns its answers into a lane (see `jev.ts`). */
+  jev?: JevSpec;
+  /** A splitter: how many tickets it may make of one, and whether it gathers them in an epic. */
+  split?: SplitSettings;
 }
 export type DelegationLevel = 'manual' | 'shadow' | 'sampled' | 'delegated' | 'rule';
 export const DELEGATION_LEVELS: readonly DelegationLevel[] = ['manual', 'shadow', 'sampled', 'delegated', 'rule'];
@@ -119,8 +126,28 @@ export interface ChiefHandover {
   proposal: { caseId: string; title: string; why: string; chief: string } | null;
   proposals: number;
 }
+/** `max` tickets from one (2 to 20, 8 unless said); `epic`: its agent decides, always, or never; `resplit`: a ticket born of a split may be split again. */
+export interface SplitSettings { max?: number; epic?: 'auto' | 'always' | 'never'; resplit?: boolean }
+/**
+ * When a zone forms a lot (`size` tickets waiting, or each slot of `schedule`, whichever comes first), and what runs
+ * once on the whole lot before it leaves. Mirrors the server's `types.ts`.
+ */
+export interface ZoneBatch {
+  size?: number;
+  schedule?: SchedulerSchedule;
+  timezone?: string;
+  run?: { persona: string; model?: string; prompt: string };
+}
+/** Where a batch zone stands: its open lot (its members are fixed when it forms), and its next slot. */
+export interface ZoneLotView {
+  lot: { id: string; status: 'open' | 'running' | 'failed' | 'done'; trigger: 'size' | 'schedule' | 'manual'; ticketIds: string[]; attempts: number; createdAt: string; startedAt: string | null; error: string | null; executionId: string | null } | null;
+  nextAt: string | null;
+  gap: string | null;
+}
 export interface ZoneSpec extends MachineBase {
-  kind: 'zone'; status?: TicketStatus | ''; release: 'manual' | 'auto'; limit?: number; inbound?: boolean;
+  kind: 'zone'; status?: TicketStatus | ''; release: 'manual' | 'auto' | 'batch'; limit?: number; inbound?: boolean;
+  /** What forms its lots, and what is done on one before it leaves (`release: 'batch'`). */
+  batch?: ZoneBatch;
   /** Its tickets wait for someone: they are listed under Needs you while they are in it. */
   needsYou?: boolean;
   /** A workbench (Atelier): the chief convenes these personas on each ticket that enters. */
@@ -288,7 +315,7 @@ export type TicketPhase = 'loose' | 'belt' | 'arm' | 'wait' | 'running' | 'revie
 /** The three ways a ticket is set aside in its station: the agent asked, the run failed, or a human took it. It waits there to be put back. */
 export const SET_ASIDE: readonly TicketPhase[] = ['question', 'failed', 'aside'];
 /** The stations that run something: they have a switch, and tickets can be set aside in them. */
-export const RUNS: readonly StationExec[] = ['agent', 'skill', 'panel', 'script'];
+export const RUNS: readonly StationExec[] = ['agent', 'skill', 'panel', 'script', 'jev', 'split'];
 export interface FactoryTicketInfo {
   id: string; displayId: number; title: string; type: string; priority: string; status: TicketStatus; tags: string[];
   boardId: string; complexity: string | null; favorite: boolean;
@@ -342,6 +369,8 @@ export interface FactorySnapshot {
   intakes?: Record<string, IntakeState>;
   /** Where each Scheduler stands, by its id. */
   schedulers?: Record<string, SchedulerState>;
+  /** Each batch zone, by its id: its open lot and its next slot. */
+  lots?: Record<string, ZoneLotView>;
   /** Each webhook, by its id: whether it has a key, and its 24-hour counters. */
   webhooks?: Record<string, WebhookState>;
   /** Each GitHub Intake, by its id: whether it was started, its last pull, its 24-hour counters, an import in progress. */
@@ -376,6 +405,8 @@ export interface FactoryPatch {
   /** What each intake dropped over the last 24 hours, by its id: every intake's, when one count changed. */
   intakes?: Record<string, IntakeState>;
   schedulers?: Record<string, SchedulerState>;
+  /** Each batch zone, by its id: its open lot and its next slot. */
+  lots?: Record<string, ZoneLotView>;
   webhooks?: Record<string, WebhookState>;
   /** Each GitHub Intake, by its id: whether it was started, its last pull, its 24-hour counters, an import in progress. */
   githubIntakes?: Record<string, GithubIntakeView>;
@@ -392,6 +423,8 @@ export interface FactoryRun {
   reply?: string | null; deliverableId?: string | null;
   /** On a visit to an item, in a station's latest runs: which item, by its title and source. */
   item?: { title: string; source: ItemSource } | null;
+  /** A visit to a Jev station: what Jev answered, and the lane the station's table chose. */
+  verdict?: JevVerdict | null;
 }
 /** What one machine did over the period. Mirrors `MachineStats` in the server's `factory/stats.ts`. */
 export interface MachineStats {

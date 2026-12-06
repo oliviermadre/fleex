@@ -1,6 +1,6 @@
 import { create } from 'zustand';
-import type { SlackConnectorStatus } from '@fleex/shared';
-import { connectSlackConnector, disconnectSlackConnector, fetchSlackConnector } from '../services/api';
+import type { JevConnectorStatus, SlackConnectorStatus } from '@fleex/shared';
+import { connectJevConnector, connectSlackConnector, disconnectJevConnector, disconnectSlackConnector, fetchJevConnector, fetchSlackConnector } from '../services/api';
 
 interface ConnectorState {
   /** `null` until first loaded. Holds WHO is connected — the token never reaches the browser again once saved. */
@@ -9,6 +9,11 @@ interface ConnectorState {
   loadSlack: (force?: boolean) => Promise<void>;
   connectSlack: (token: string) => Promise<void>;
   disconnectSlack: () => Promise<void>;
+  /** The Jev key (TypeSafe), for the Factory's Jev stations: `null` until first loaded; the key itself never comes back. */
+  jev: JevConnectorStatus | null;
+  loadJev: (force?: boolean) => Promise<void>;
+  connectJev: (key: string) => Promise<void>;
+  disconnectJev: () => Promise<void>;
 }
 
 export const useConnectorStore = create<ConnectorState>((set, get) => ({
@@ -25,6 +30,13 @@ export const useConnectorStore = create<ConnectorState>((set, get) => ({
   },
   connectSlack: async (token) => set({ slack: await connectSlackConnector(token) }),
   disconnectSlack: async () => set({ slack: await disconnectSlackConnector() }),
+  jev: null,
+  loadJev: async (force = false) => {
+    if (!force && get().jev !== null) return;
+    try { set({ jev: await fetchJevConnector() }); } catch { set({ jev: { connected: false } }); }
+  },
+  connectJev: async (key) => set({ jev: await connectJevConnector(key) }),
+  disconnectJev: async () => set({ jev: await disconnectJevConnector() }),
 }));
 
 /**

@@ -29,19 +29,23 @@ export interface MachineParts {
   out: Rect | null;
   /** Machines that run something only: a gate has nothing to set aside. */
   aside: Rect | null;
+  /** A Jev station only: the board of its lanes, to the right of its places. */
+  lanes: Rect | null;
 }
 
 const EDGE = 0.22, HEAD = 1.14;
 
 /** A station that runs something. */
-export type RunKind = 'agent' | 'skill' | 'panel' | 'script';
+export type RunKind = 'agent' | 'skill' | 'panel' | 'script' | 'jev' | 'split';
 export const kindOf = (m: StationSpec): RunKind | null => (RUNS.includes(m.exec) ? (m.exec as RunKind) : null);
 
 /**
  * What tells the kinds apart: a hue (none of them the gate's amber, the green of "it works", the pink of a Set gantry
  * or the cyan of a teleporter), the word written over the name, and a body:
  * an agent has round shoulders and an antenna, a skill cut corners (a tool), a panel is a stack of plates (several
- * personas), a script a terminal window with its title bar.
+ * personas), a script a terminal window with its title bar, a Jev station an agent's shoulders with a board of its
+ * lanes (it asks a model, and what leaves it is sorted), a splitter a plate with three chutes on its right side (one
+ * ticket goes in, several come out).
  */
 /** A desk's green, as on the mock-up it was picked on (`docs/factory/intake.html`): where tickets are born. Paint, on any theme. */
 export const DESK_COLOR = '#4ade80';
@@ -54,6 +58,8 @@ export const KIND_LOOK: Record<RunKind, { hue: string; word: string }> = {
   skill: { hue: '#38bdf8', word: 'SKILL' },
   panel: { hue: '#fb923c', word: 'PANEL' },
   script: { hue: '#a3e635', word: 'SCRIPT' },
+  jev: { hue: '#2dd4bf', word: 'JEV' },
+  split: { hue: '#f472b6', word: 'SPLITTER' },
 };
 
 /** How far a panel's plates step back from one another, and how tall a script's title bar is. */
@@ -70,6 +76,8 @@ export function bodyOf(m: StationSpec): Rect {
   return { x: m.x, y: m.y + s, w: m.w - s, h: m.h - s };
 }
 
+/** Room a Jev station's board keeps from its right edge: an arm's quay, and the tickets waiting behind it, stand there. */
+export const JEV_QUAY_ROOM = 0.85;
 /** Room kept between the light and the machine's right edge: a quay there, on the top row, does not cover it. */
 const LAMP_IN = 0.56;
 
@@ -83,17 +91,23 @@ export function machineParts(m: StationSpec, tray = false): MachineParts {
   const bottom = aside ? aside.y - 0.1 : y + h - EDGE;
   const outW = Math.min(0.86, w * 0.2);
   const out: Rect | null = tray ? { x: x + w - EDGE - outW, y: top, w: outW, h: bottom - top } : null;
-  const work: Rect = { x: x + EDGE, y: top, w: (out ? out.x - 0.1 : x + w - EDGE) - (x + EDGE), h: bottom - top };
+  const right = out ? out.x - 0.1 : x + w - EDGE;
+  /* a Jev station: its places take under half its width (a visit lasts a second), its board of lanes the rest, short of
+     the edge where the arms that take its lanes pick from (their quays, and what waits behind them) */
+  const jev = m.exec === 'jev', inner = (out ? out.x - 0.1 : x + w - JEV_QUAY_ROOM) - (x + EDGE);
+  const placesW = jev ? Math.min(inner * 0.36, placesOf(m) > 1 ? 1.8 : 1.1) : 0;
+  const lanes: Rect | null = jev ? { x: x + EDGE + placesW + 0.1, y: top, w: inner - placesW - 0.1, h: bottom - top } : null;
+  const work: Rect = { x: x + EDGE, y: top, w: (lanes ? placesW : right - (x + EDGE)), h: bottom - top };
   const places: Rect[] = [];
   if (runs) {
-    const n = placesOf(m), rows = n > 3 ? 2 : 1, cols = Math.ceil(n / rows), gap = 0.08;
+    const n = placesOf(m), rows = jev ? Math.min(n, n > 4 ? 3 : 2) : n > 3 ? 2 : 1, cols = Math.ceil(n / rows), gap = 0.08;
     const cw = (work.w - (cols - 1) * gap) / cols, ch = (work.h - (rows - 1) * gap) / rows;
     for (let i = 0; i < n; i++) places.push({ x: work.x + (i % cols) * (cw + gap), y: work.y + Math.floor(i / cols) * (ch + gap), w: cw, h: ch });
   }
   return {
     badge: { x: x + EDGE + 0.02, y: y + 0.22, w: 0.72, h: 0.72 }, name: { x: x + EDGE + 0.9, y: y + 0.44 },
     lamp, lights: [0, 1, 2].map((i) => ({ x: lamp.x + lamp.w / 2, y: lamp.y + 0.19 + i * 0.26, r: 0.095 })),
-    work, places, out, aside,
+    work, places, out, aside, lanes,
   };
 }
 
@@ -145,7 +159,11 @@ export function lampLines(m: StationSpec, tickets: readonly FactoryTicket[]): st
 export const inRect = (r: Rect, x: number, y: number): boolean => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h;
 
 /** What a machine is, as strokes in a 24 by 24 box: drawn on its head plate. */
-export const MACHINE_ICONS: Record<'agent' | 'skill' | 'panel' | 'script' | 'human_gate' | 'dispatch', string[]> = {
+export const MACHINE_ICONS: Record<'agent' | 'skill' | 'panel' | 'script' | 'jev' | 'split' | 'human_gate' | 'dispatch', string[]> = {
+  /* a question in a bubble, and the lanes it opens on */
+  jev: ['M5 4.500h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9.500L6 16.500V13.500H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z', 'M8.300 7.600a1.800 1.800 0 1 1 2.600 1.600c-.600.300-.900.700-.900 1.300', 'M10 12.300v.100', 'M17 17h4', 'M14.500 20.500h6.500'],
+  /* one ticket, and the three it becomes */
+  split: ['M3 8.5h6.5v7H3z', 'M9.5 12h3', 'M12.5 5.500v13', 'M12.5 5.500h2.500', 'M12.5 12h2.500', 'M12.5 18.5h2.500', 'M15 3.500h6v4h-6z', 'M15 10h6v4h-6z', 'M15 16.5h6v4h-6z'],
   script: ['M4.500 5h15a1.500 1.500 0 0 1 1.500 1.500v11a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 17.500v-11A1.500 1.500 0 0 1 4.500 5z', 'M7.500 9.500l3 2.500-3 2.500', 'M12.500 15h4'],
   agent: ['M7.5 8h9a2.5 2.5 0 0 1 2.5 2.5v6a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 16.500v-6A2.5 2.5 0 0 1 7.500 8z', 'M12 8V4.600', 'M11 3.600a1 1 0 1 0 2 0a1 1 0 1 0-2 0', 'M8.400 13a.9.9 0 1 0 1.800 0a.9.9 0 1 0-1.800 0', 'M13.800 13a.9.9 0 1 0 1.800 0a.9.9 0 1 0-1.800 0', 'M9.500 16.200h5', 'M2.500 12v3', 'M21.500 12v3'],
   skill: ['M14.700 6.300a4 4 0 0 0-5.200 5.200L4 17v3h3l5.500-5.500a4 4 0 0 0 5.200-5.200l-2.600 2.600-2.300-.7-.7-2.300z'],

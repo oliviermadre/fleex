@@ -2,6 +2,7 @@ import type { TicketStatus } from '@fleex/shared';
 import type { SetOp } from './set-ops.js';
 import type { ScriptSpec } from './script-runner.js';
 import type { DispatchRule } from './dispatch.js';
+import type { JevSpec, JevVerdict } from './jev.js';
 export type { DispatchRule } from './dispatch.js';
 export type { ScriptSpec, ScriptLine } from './script-runner.js';
 export type { SetOp } from './set-ops.js';
@@ -11,11 +12,13 @@ export type Dir = 0 | 1 | 2 | 3;
 export const DX = [1, 0, -1, 0] as const;
 export const DY = [0, 1, 0, -1] as const;
 
-export type StationExec = 'agent' | 'skill' | 'panel' | 'script' | 'human_gate' | 'native' | 'dispatch';
+export type StationExec = 'agent' | 'skill' | 'panel' | 'script' | 'jev' | 'human_gate' | 'native' | 'dispatch' | 'split';
 /** What an arm can look at on a ticket, and how it compares it. */
 export type ArmField = 'type' | 'priority' | 'complexity' | 'board' | 'favorite' | 'tag' | 'tagkey' | 'outcome'
   /* the links of the ticket: its repositories, its pull requests (read on GitHub), its GitHub issues, its Slack messages */
-  | 'repo' | 'pr' | 'prcount' | 'issue' | 'slack';
+  | 'repo' | 'pr' | 'prcount' | 'issue' | 'slack'
+  /* time: how long the ticket has waited where it stands, and the clock on the wall (days of the week, hours, a time zone) */
+  | 'waited' | 'clock';
 export type ArmOp = 'is' | 'is_not' | 'gte' | 'lte' | 'gt' | 'lt' | 'between'
   /* repositories, as a set: `values` are `org/name` refs, or `*` for any repository */
   | 'any_of' | 'all_of' | 'exactly' | 'none_of' | 'count_is' | 'count_gte' | 'count_lte'
@@ -26,6 +29,10 @@ export type ArmOp = 'is' | 'is_not' | 'gte' | 'lte' | 'gt' | 'lt' | 'between'
  * station outcomes; `none` stands for no type, no priority or not estimated. `between` takes two, the ordered
  * operators one, `is` and `is_not` any number (any of them). A favourite condition carries no value that matters.
  * `tagkey` compares the value of a `key:value` tag: its values are the key, then what to compare to (see `tags.ts`).
+ * `waited` (`gte` only) takes one duration, a whole number and a unit (`90s`, `45m`, `2h`, `3d`): it holds once the
+ * ticket has stood that long where it is (in its zone, or done in its station). `clock` (`is`, `is_not`) takes the days
+ * (`mon,tue,…`, or `*`), the hour it opens, the hour it shuts (`HH:MM`; shutting before it opens runs past midnight)
+ * and an IANA time zone: it holds while the clock on the wall is inside that window.
  */
 export interface ArmCondition { field: ArmField; op: ArmOp; values: string[] }
 
@@ -105,6 +112,10 @@ export interface StationSpec extends MachineBase {
    * model), named "<station> · B" in its runs, so the two can be compared before one is kept.
    */
   variant?: StationVariant;
+  /** A Jev station (see `jev.ts`): what it asks Jev, and the table that turns the answers into a lane. Its `outcomes` follow from it. */
+  jev?: JevSpec;
+  /** A splitter (see `split.ts`): how many tickets it may create from one, and whether it makes an epic of them. */
+  split?: SplitSettings;
 }
 /** The five rungs of the delegation ladder of a gate. */
 export type DelegationLevel = 'manual' | 'shadow' | 'sampled' | 'delegated' | 'rule';
@@ -119,9 +130,17 @@ export interface GateDelegation {
 export interface StationVariant { prompt?: string; model?: string; share: number; label?: string; since?: string }
 /** What a zone does when it is a workbench (piste 4, Atelier): the chief convenes these personas on what enters it. */
 export interface BenchSpec { personas: string[]; rounds?: number; budgetUsd?: number; split?: boolean }
+/**
+ * What a splitter is allowed: `max` tickets from one (2 to 20, 8 unless said); `epic` says whether the tickets it
+ * creates are gathered in an epic (`auto`: its agent decides; `always`; `never`); `resplit` lets a ticket that was itself
+ * born of a split be split again (off unless said: such a ticket goes straight through, by `pass`).
+ */
+export interface SplitSettings { max?: number; epic?: 'auto' | 'always' | 'never'; resplit?: boolean }
 /** Where tickets wait. Sets a status on entry; an arm only takes what has been released. */
 export interface ZoneSpec extends MachineBase {
-  kind: 'zone'; status?: TicketStatus | ''; release: 'manual' | 'auto'; limit?: number;
+  kind: 'zone'; status?: TicketStatus | ''; release: 'manual' | 'auto' | 'batch'; limit?: number;
+  /** A zone that lets its tickets out together, as a lot (`release: 'batch'`, see `lots.ts`). */
+  batch?: ZoneBatch;
   /** Where a ticket lands when it is handed over without saying where. One per floor. */
   inbound?: boolean;
   /** Its tickets wait for someone (a zone of work done by hand): the page lists them under Needs you while they are in it. */
@@ -130,6 +149,18 @@ export interface ZoneSpec extends MachineBase {
   bench?: BenchSpec;
 }
 /** Sets the ticket to its `status` (done by default) and hands it back to plain Fleex. Items are archived either way. */
+/**
+ * When a zone forms a lot, and what is done on it before it leaves. A lot forms when `size` tickets wait, or at each
+ * slot of `schedule` (read in `timezone`) for what was already waiting then; with both, whichever comes first. With
+ * `run`, a persona runs once on the whole lot (the tickets are given to it by the Factory, never read by it), what it
+ * answers is written in the thread of each, and only then do they leave.
+ */
+export interface ZoneBatch {
+  size?: number;
+  schedule?: SchedulerSchedule;
+  timezone?: string;
+  run?: { persona: string; model?: string; prompt: string };
+}
 export interface ExitSpec extends MachineBase { kind: 'exit'; status?: 'done' | 'cancelled' }
 export interface LabelSpec extends MachineBase { kind: 'label'; text: string; color?: string }
 /**
@@ -369,7 +400,7 @@ export interface FactoryFloorSummary extends FactoryFloorInfo {
 export type TicketPhase = 'loose' | 'belt' | 'arm' | 'wait' | 'running' | 'review' | 'question' | 'failed' | 'aside' | 'out' | 'zone' | 'port';
 export const SET_ASIDE: readonly TicketPhase[] = ['question', 'failed', 'aside'];
 /** The stations that run something, and so can be switched off and have tickets set aside in them. */
-export const RUNS: readonly StationExec[] = ['agent', 'skill', 'panel', 'script'];
+export const RUNS: readonly StationExec[] = ['agent', 'skill', 'panel', 'script', 'jev', 'split'];
 export interface FactoryTicketState {
   x: number; y: number;
   phase: TicketPhase;
@@ -402,6 +433,8 @@ export interface FactoryRunRow {
    * answered, since an item has no thread, and the deliverable it produced.
    */
   reply?: string | null; deliverableId?: string | null;
+  /** A visit to a Jev station: what Jev answered and where that sent the ticket. */
+  verdict?: JevVerdict | null;
   /** On a visit to an item, as a station's latest runs list it: which item, by its title and source. */
   item?: { title: string; source: ItemSource } | null;
 }
@@ -451,6 +484,33 @@ export interface ConversationEntry { from: string; at: string; text: string }
 export interface ItemReading { body: ItemBody; conversation: ConversationEntry[] }
 /** Where a pulled intake stands: its last pull, and what went wrong with it if anything did. */
 export interface IntakePullRow { intakeId: string; floorId: string; lastPulledAt: string | null; error: string | null; updatedAt: string }
+
+/** What formed a lot: enough tickets waited, a slot of the zone's schedule came, or a human asked. */
+export type LotTrigger = 'size' | 'schedule' | 'manual';
+/** `open`: formed, its run not started (or to start again); `running`; `failed`: its run failed too often, a human decides; `done`. */
+export type LotStatus = 'open' | 'running' | 'failed' | 'done';
+/**
+ * A lot: the tickets a zone froze together at one instant (`lots.ts`). Its members never change once it is written:
+ * what arrives in the zone afterwards belongs to the next lot. One lot at most is open per zone.
+ */
+export interface FactoryLotRow {
+  id: string; floorId: string; machineId: string; machineName: string;
+  trigger: LotTrigger; status: LotStatus;
+  /** The members, in the order they had waited; and the slot it was formed for, for a scheduled one. */
+  ticketIds: string[]; dueAt: string | null;
+  attempts: number;
+  createdAt: string; startedAt: string | null; finishedAt: string | null;
+  executionId: string | null; error: string | null;
+  /** What the run answered: written in each member's thread. */
+  reply: string | null;
+}
+/** Where a batch zone stands, as the page is told: its open lot if any, and when its next slot is. */
+export interface ZoneLotView {
+  lot: Pick<FactoryLotRow, 'id' | 'status' | 'trigger' | 'ticketIds' | 'attempts' | 'createdAt' | 'startedAt' | 'error' | 'executionId'> | null;
+  nextAt: string | null;
+  /** What it lacks to form lots, in a few words; null when it is set up. */
+  gap: string | null;
+}
 
 /** What started a Scheduler's run: a slot of its schedule, a click on Run now, or the catch-up of a slot missed while the server was off. */
 export type SchedulerTrigger = 'scheduled' | 'run_now' | 'catch_up';

@@ -42,10 +42,10 @@ describe('the parts of a machine', () => {
 
 describe('what tells the kinds apart', () => {
   it('each kind that runs something has a hue and a word of its own; a gate and a status station have neither', () => {
-    const kinds = ['agent', 'skill', 'panel', 'script'] as const;
+    const kinds = ['agent', 'skill', 'panel', 'script', 'jev'] as const;
     expect(kinds.map((exec) => kindOf(station({ exec })))).toEqual([...kinds]);
-    expect(new Set(kinds.map((k) => KIND_LOOK[k].hue)).size).toBe(4);
-    expect(kinds.map((k) => KIND_LOOK[k].word)).toEqual(['AGENT', 'SKILL', 'PANEL', 'SCRIPT']);
+    expect(new Set(kinds.map((k) => KIND_LOOK[k].hue)).size).toBe(5);
+    expect(kinds.map((k) => KIND_LOOK[k].word)).toEqual(['AGENT', 'SKILL', 'PANEL', 'SCRIPT', 'JEV']);
     expect(kindOf(station({ exec: 'human_gate' }))).toBeNull();
     expect(kindOf(station({ exec: 'native' }))).toBeNull();
   });

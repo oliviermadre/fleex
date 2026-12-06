@@ -51,7 +51,7 @@ export const when = (iso: string) => { const d = new Date(iso); return Number.is
 export function machineKind(m: MachineSpec): string {
   if (m.kind === 'belt' && m.toll) return 'Toll';
   if (m.kind === 'belt' && m.set !== undefined) return 'Set gantry';
-  if (m.kind === 'station') return m.exec === 'human_gate' ? 'Gate' : m.exec === 'native' ? 'Status station' : m.exec === 'dispatch' ? 'Dispatch' : `${m.exec[0]!.toUpperCase()}${m.exec.slice(1)} station`;
+  if (m.kind === 'station') return m.exec === 'human_gate' ? 'Gate' : m.exec === 'native' ? 'Status station' : m.exec === 'dispatch' ? 'Dispatch' : m.exec === 'split' ? 'Splitter' : `${m.exec[0]!.toUpperCase()}${m.exec.slice(1)} station`;
   if (m.kind === 'teleporter') return m.role === 'arrival' ? 'Arrival teleporter' : 'Departure teleporter';
   if (m.kind === 'intake') return `${SOURCE_LABEL[m.source]} intake`;
   if (m.kind === 'scheduler') return 'Scheduler';

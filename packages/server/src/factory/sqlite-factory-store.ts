@@ -1,8 +1,8 @@
 import type { SqliteConnection } from '../infrastructure/adapters/sqlite/connection.js';
-import type { ChiefStorePort, FactoryStorePort, SchedulerStorePort } from './factory-store.port.js';
+import type { ChiefStorePort, FactoryStorePort, LotStorePort, SchedulerStorePort } from './factory-store.port.js';
 import type { WebhookCallRow, WebhookKeyRow, WebhookStatRow, WebhookStorePort } from './webhook-store.port.js';
 import type { GithubClaimRow, GithubLogKind, GithubLogRow, GithubStateRow, GithubStatRow, GithubStorePort } from './github-store.port.js';
-import type { ChiefCaseQuery, ChiefCaseRow, ChiefCaseKind, ChiefCaseStatus, RunMachineRow, FactoryFloorRow, FactoryItemRow, FactoryRunRow, FactoryTicketRow, ItemSource, RunExecutor, FactoryRunStatus, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow, SchedulerOutcome, SchedulerTrigger } from './types.js';
+import type { ChiefCaseQuery, ChiefCaseRow, ChiefCaseKind, ChiefCaseStatus, FactoryLotRow, LotStatus, LotTrigger, RunMachineRow, FactoryFloorRow, FactoryItemRow, FactoryRunRow, FactoryTicketRow, ItemSource, RunExecutor, FactoryRunStatus, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow, SchedulerOutcome, SchedulerTrigger } from './types.js';
 
 interface FloorRow { id: string; name: string; layout: string; settings: string; created_at: string; updated_at: string }
 interface TicketRow { ticket_id: string; floor_id: string; machine_id: string | null; state: string; created_at: string; updated_at: string }
@@ -83,8 +83,15 @@ export const githubStatFromRow = (r: GithubStatDbRow): GithubStatRow => ({ machi
 export interface GithubClaimDbRow { issue_key: string; machine_id: string; ticket_id: string; created_at: string }
 export const githubClaimFromRow = (r: GithubClaimDbRow): GithubClaimRow => ({ issueKey: r.issue_key, machineId: r.machine_id, ticketId: r.ticket_id, createdAt: iso(r.created_at)! });
 
-export function runFromRow(r: RunRow & { item_id?: string; reply?: string | null; deliverable_id?: string | null }): FactoryRunRow {
+/** A run's verdict as it is stored (JSON text), and read back; what cannot be read is no verdict. */
+export const verdictToRow = (r: FactoryRunRow): string | null => (r.verdict ? JSON.stringify(r.verdict) : null);
+function verdictFromRow(v: unknown): FactoryRunRow['verdict'] {
+  if (typeof v !== 'string' || !v) return null;
+  try { return JSON.parse(v) as FactoryRunRow['verdict']; } catch { return null; }
+}
+export function runFromRow(r: RunRow & { item_id?: string; reply?: string | null; deliverable_id?: string | null; verdict?: string | null }): FactoryRunRow {
   return {
+    ...(r.verdict ? { verdict: verdictFromRow(r.verdict) } : {}),
     ...(r.item_id ? { reply: r.reply ?? null, deliverableId: r.deliverable_id ?? null } : {}),
     id: r.id, ticketId: r.item_id ?? r.ticket_id, floorId: r.floor_id, machineId: r.machine_id, machineName: r.machine_name,
     executor: r.executor as RunExecutor, status: r.status as FactoryRunStatus, outcome: r.outcome, executionId: r.execution_id,
@@ -104,6 +111,23 @@ export interface SchedulerRunDbRow {
   id: string; floor_id: string; machine_id: string; trigger: string; outcome: string; due_at: string | null; started_at: string; finished_at: string | null;
   ticket_id: string | null; reason: string | null; execution_id: string | null; deliverable_id: string | null;
 }
+export interface LotDbRow {
+  id: string; floor_id: string; machine_id: string; machine_name: string; trigger: string; status: string; ticket_ids: string;
+  due_at: string | null; attempts: number; created_at: string; started_at: string | null; finished_at: string | null;
+  execution_id: string | null; error: string | null; reply: string | null;
+}
+export const lotFromRow = (r: LotDbRow): FactoryLotRow => {
+  let ids: unknown = []; try { ids = JSON.parse(r.ticket_ids); } catch { ids = []; }
+  return {
+    id: r.id, floorId: r.floor_id, machineId: r.machine_id, machineName: r.machine_name ?? '', trigger: r.trigger as LotTrigger, status: r.status as LotStatus,
+    ticketIds: Array.isArray(ids) ? ids.map(String) : [], dueAt: iso(r.due_at), attempts: Number(r.attempts) || 0,
+    createdAt: iso(r.created_at)!, startedAt: iso(r.started_at), finishedAt: iso(r.finished_at), executionId: r.execution_id, error: r.error, reply: r.reply,
+  };
+};
+export const lotToRow = (r: FactoryLotRow): LotDbRow => ({
+  id: r.id, floor_id: r.floorId, machine_id: r.machineId, machine_name: r.machineName, trigger: r.trigger, status: r.status, ticket_ids: JSON.stringify(r.ticketIds),
+  due_at: r.dueAt, attempts: r.attempts, created_at: r.createdAt, started_at: r.startedAt, finished_at: r.finishedAt, execution_id: r.executionId, error: r.error, reply: r.reply,
+});
 export const schedulerRunFromRow = (r: SchedulerRunDbRow): SchedulerRunRow => ({
   id: r.id, floorId: r.floor_id, machineId: r.machine_id, trigger: r.trigger as SchedulerTrigger, outcome: r.outcome as SchedulerOutcome, dueAt: iso(r.due_at),
   startedAt: iso(r.started_at)!, finishedAt: iso(r.finished_at), ticketId: r.ticket_id, reason: r.reason, executionId: r.execution_id, deliverableId: r.deliverable_id,
@@ -127,7 +151,7 @@ export const chiefCaseToRow = (c: ChiefCaseRow, json: (v: unknown) => unknown): 
   payload: json(c.payload ?? {}), cost_usd: c.costUsd, execution_id: c.executionId, created_at: c.createdAt, updated_at: c.updatedAt,
 });
 
-export class SqliteFactoryStore implements FactoryStorePort, SchedulerStorePort, WebhookStorePort, GithubStorePort, ChiefStorePort {
+export class SqliteFactoryStore implements FactoryStorePort, LotStorePort, SchedulerStorePort, WebhookStorePort, GithubStorePort, ChiefStorePort {
   constructor(private readonly conn: SqliteConnection) {}
 
   async getFloor(id: string): Promise<FactoryFloorRow | null> {
@@ -235,24 +259,24 @@ export class SqliteFactoryStore implements FactoryStorePort, SchedulerStorePort,
 
   async saveRun(r: FactoryRunRow): Promise<void> {
     this.conn.db.prepare(`
-      INSERT INTO factory_runs (id, ticket_id, floor_id, machine_id, machine_name, executor, status, outcome, execution_id, error, started_at, finished_at)
-      VALUES (@id, @ticket_id, @floor_id, @machine_id, @machine_name, @executor, @status, @outcome, @execution_id, @error, @started_at, @finished_at)
-      ON CONFLICT(id) DO UPDATE SET status = excluded.status, outcome = excluded.outcome, execution_id = excluded.execution_id, error = excluded.error, finished_at = excluded.finished_at
+      INSERT INTO factory_runs (id, ticket_id, floor_id, machine_id, machine_name, executor, status, outcome, execution_id, error, verdict, started_at, finished_at)
+      VALUES (@id, @ticket_id, @floor_id, @machine_id, @machine_name, @executor, @status, @outcome, @execution_id, @error, @verdict, @started_at, @finished_at)
+      ON CONFLICT(id) DO UPDATE SET status = excluded.status, outcome = excluded.outcome, execution_id = excluded.execution_id, error = excluded.error, verdict = excluded.verdict, finished_at = excluded.finished_at
     `).run({
       id: r.id, ticket_id: r.ticketId, floor_id: r.floorId, machine_id: r.machineId, machine_name: r.machineName, executor: r.executor, status: r.status,
-      outcome: r.outcome, execution_id: r.executionId, error: r.error, started_at: r.startedAt, finished_at: r.finishedAt,
+      outcome: r.outcome, execution_id: r.executionId, error: r.error, verdict: verdictToRow(r), started_at: r.startedAt, finished_at: r.finishedAt,
     });
   }
 
   async saveItemRun(r: FactoryRunRow): Promise<void> {
     this.conn.db.prepare(`
-      INSERT INTO factory_item_runs (id, item_id, floor_id, machine_id, machine_name, executor, status, outcome, execution_id, error, reply, deliverable_id, started_at, finished_at)
-      VALUES (@id, @item_id, @floor_id, @machine_id, @machine_name, @executor, @status, @outcome, @execution_id, @error, @reply, @deliverable_id, @started_at, @finished_at)
+      INSERT INTO factory_item_runs (id, item_id, floor_id, machine_id, machine_name, executor, status, outcome, execution_id, error, reply, deliverable_id, verdict, started_at, finished_at)
+      VALUES (@id, @item_id, @floor_id, @machine_id, @machine_name, @executor, @status, @outcome, @execution_id, @error, @reply, @deliverable_id, @verdict, @started_at, @finished_at)
       ON CONFLICT(id) DO UPDATE SET status = excluded.status, outcome = excluded.outcome, execution_id = excluded.execution_id, error = excluded.error,
-        reply = excluded.reply, deliverable_id = excluded.deliverable_id, finished_at = excluded.finished_at
+        reply = excluded.reply, deliverable_id = excluded.deliverable_id, verdict = excluded.verdict, finished_at = excluded.finished_at
     `).run({
       id: r.id, item_id: r.ticketId, floor_id: r.floorId, machine_id: r.machineId, machine_name: r.machineName, executor: r.executor, status: r.status,
-      outcome: r.outcome, execution_id: r.executionId, error: r.error, reply: r.reply ?? null, deliverable_id: r.deliverableId ?? null, started_at: r.startedAt, finished_at: r.finishedAt,
+      outcome: r.outcome, execution_id: r.executionId, error: r.error, reply: r.reply ?? null, deliverable_id: r.deliverableId ?? null, verdict: verdictToRow(r), started_at: r.startedAt, finished_at: r.finishedAt,
     });
   }
 
@@ -360,6 +384,24 @@ export class SqliteFactoryStore implements FactoryStorePort, SchedulerStorePort,
     const moved = this.conn.db.prepare('UPDATE factory_scheduler_states SET next_run_at = @next_run_at, updated_at = @updated_at WHERE machine_id = @machine_id AND next_run_at IS @expected RETURNING machine_id')
       .get({ next_run_at: row['next_run_at'], updated_at: row['updated_at'], machine_id: row['machine_id'], expected });
     return moved !== undefined && moved !== null;
+  }
+
+  async saveLot(r: FactoryLotRow): Promise<void> {
+    /* the members, the trigger and the zone are written once: an update only moves the run on */
+    this.conn.db.prepare(`
+      INSERT INTO factory_lots (id, floor_id, machine_id, machine_name, trigger, status, ticket_ids, due_at, attempts, created_at, started_at, finished_at, execution_id, error, reply)
+      VALUES (@id, @floor_id, @machine_id, @machine_name, @trigger, @status, @ticket_ids, @due_at, @attempts, @created_at, @started_at, @finished_at, @execution_id, @error, @reply)
+      ON CONFLICT(id) DO UPDATE SET status = excluded.status, attempts = excluded.attempts, started_at = excluded.started_at, finished_at = excluded.finished_at,
+        execution_id = excluded.execution_id, error = excluded.error, reply = excluded.reply
+    `).run(lotToRow(r) as unknown as Record<string, unknown>);
+  }
+
+  async listOpenLots(floorId: string): Promise<FactoryLotRow[]> {
+    return (this.conn.db.prepare("SELECT * FROM factory_lots WHERE floor_id = ? AND status <> 'done' ORDER BY created_at").all(floorId) as LotDbRow[]).map(lotFromRow);
+  }
+
+  async listLots(machineId: string, limit: number): Promise<FactoryLotRow[]> {
+    return (this.conn.db.prepare('SELECT * FROM factory_lots WHERE machine_id = ? ORDER BY created_at DESC LIMIT ?').all(machineId, limit) as LotDbRow[]).map(lotFromRow);
   }
 
   async saveSchedulerRun(r: SchedulerRunRow): Promise<void> {
@@ -557,7 +599,7 @@ export class SqliteFactoryStore implements FactoryStorePort, SchedulerStorePort,
 /** Where a machine's visits are written: a ticket's, an item's, a Scheduler's. Each row names its floor and its machine. */
 export const RUN_TABLES = ['factory_runs', 'factory_item_runs', 'factory_scheduler_runs'] as const;
 /** What a machine keeps outside the layout, one row a machine, with the floor it stands on. */
-export const MACHINE_STATE_TABLES = ['factory_scheduler_states', 'factory_webhook_keys', 'factory_github_state'] as const;
+export const MACHINE_STATE_TABLES = ['factory_scheduler_states', 'factory_webhook_keys', 'factory_github_state', 'factory_lots'] as const;
 
 /** A run as `listRunMachines` reads it; a Scheduler's has neither name nor executor. */
 export interface RunMachineDbRow { floor_id: string; machine_id: string; machine_name?: string | null; executor?: string | null; started_at: string }

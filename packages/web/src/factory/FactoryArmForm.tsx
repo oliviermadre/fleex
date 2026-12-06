@@ -9,6 +9,7 @@ import { TagInput } from '../components/ui/TagInput';
 import { cn } from '../lib/cn';
 import { arity, blank, conditionsOf, FIELD_LABEL, FIELDS, incomplete, LINK_FIELD_LIST, opLabel, OPS_BY_FIELD, optionsFor, withOp } from './armRules';
 import { contradiction, linkSentence, PR_GROUPS } from './linkRules';
+import { DAY_LABEL, readClock, readDuration, TIME_FIELD_LIST, timeSentence, UNITS, validZone, WEEK_DAYS, writeClock } from './timeRules';
 import type { FactoryView } from './renderer';
 import { DX, DY, type ArmCondition, type ArmField, type ArmOp, type ArmSpec, type FactoryLayout, type TollMode } from './types';
 
@@ -43,6 +44,20 @@ function Count({ id, value, label, onChange }: { id: string; value: string; labe
   return <Input id={id} aria-label={label} type="number" min={0} step={1} inputMode="numeric" placeholder="0" value={value} onChange={(e) => onChange(e.target.value.replace(/\D/g, ''))} />;
 }
 
+/** A time zone, by its IANA name: saved when left, if it is one the browser knows. */
+function ZoneInput({ id, value, onCommit }: { id: string; value: string; onCommit: (tz: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const bad = !validZone(draft.trim());
+  return (
+    <div className="flex flex-col gap-1">
+      <Input id={id} aria-label="Time zone" placeholder="Europe/Paris" value={draft} aria-invalid={bad} onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => { const tz = draft.trim(); if (validZone(tz) && tz !== value) onCommit(tz); }} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
+      {bad && <div className="text-[11px] text-[var(--theme-warning)]">Not a time zone: use a name such as Europe/Paris or UTC.</div>}
+    </div>
+  );
+}
+
 /**
  * What an arm takes: a list of conditions, all of which must hold. Each one is
  * a field, an operator the field makes sense with, and values picked from the
@@ -72,7 +87,10 @@ export function FactoryArmForm({ arm, view, layout, onChange, heading: ownHeadin
   const src = view.at(arm.x - DX[arm.dir], arm.y - DY[arm.dir]);
   const source = useMemo(() => (src?.kind === 'station' ? src.outcomes : []), [src]);
   const ctx = useMemo(() => ({ boards: boards.map((b) => ({ id: b.id, name: b.name })), layout, source, repos }), [boards, layout, source, repos]);
-  const fieldOptions = [...FIELDS.map((f) => ({ value: f, label: FIELD_LABEL[f], ...(links ? { group: 'Ticket' } : {}) })), ...(links ? LINK_FIELD_LIST.map((f) => ({ value: f, label: FIELD_LABEL[f], group: 'Links of the ticket' })) : [])];
+  /* how long a ticket has waited is known where it stands: an arm reads it, a toll (it sees tickets go by) and a dispatch station (it decides at once) do not */
+  const timeFields = TIME_FIELD_LIST.filter((f) => f !== 'waited' || (!toll && links));
+  const fieldOptions = [...FIELDS.map((f) => ({ value: f, label: FIELD_LABEL[f], ...(links ? { group: 'Ticket' } : {}) })), ...(links ? LINK_FIELD_LIST.map((f) => ({ value: f, label: FIELD_LABEL[f], group: 'Links of the ticket' })) : []),
+    ...timeFields.map((f) => ({ value: f, label: FIELD_LABEL[f], ...(links ? { group: 'Time' } : {}) }))];
   const nIncomplete = rows.filter(incomplete).length;
 
   const commit = (next: ArmCondition[]) => {
@@ -113,7 +131,38 @@ export function FactoryArmForm({ arm, view, layout, onChange, heading: ownHeadin
               </div>
               <Button size="sm" variant="ghost" aria-label={`Remove condition ${i + 1}`} title="Remove this condition" onClick={() => commit(rows.filter((_, k) => k !== i))}>×</Button>
             </div>
-            <Select id={`f-cond-op-${i}`} aria-label="How it compares" value={c.op} onChange={(e) => patch(i, withOp(c, e.target.value as ArmOp))} options={OPS_BY_FIELD[c.field].map((op) => ({ value: op, label: opLabel(c.field, op) }))} />
+            {n !== 'duration' && <Select id={`f-cond-op-${i}`} aria-label="How it compares" value={c.op} onChange={(e) => patch(i, withOp(c, e.target.value as ArmOp))} options={OPS_BY_FIELD[c.field].map((op) => ({ value: op, label: opLabel(c.field, op) }))} />}
+            {n === 'duration' && (() => {
+              const d = readDuration(c.values[0]);
+              return (
+                <>
+                  <div className="grid grid-cols-[auto_1fr_1fr] items-center gap-1.5">
+                    <span className="text-xs text-[var(--theme-text-secondary)]">at least</span>
+                    <Count id={`f-cond-wait-${i}`} label="How long" value={d.n} onChange={(v) => patch(i, { ...c, values: [`${v}${d.unit}`] })} />
+                    <Select id={`f-cond-unit-${i}`} aria-label="Unit" value={d.unit} onChange={(e) => patch(i, { ...c, values: [`${d.n}${e.target.value}`] })} options={UNITS.map((u) => ({ value: u.value, label: u.label }))} />
+                  </div>
+                  <Help>Counted from when the ticket came to stand where the arm takes it: when it entered the zone, or when the station was done with it. The arm leaves it there until then.</Help>
+                </>
+              );
+            })()}
+            {n === 'clock' && (() => {
+              const w = readClock(c.values), set = (next: Partial<typeof w>) => patch(i, { ...c, values: writeClock({ ...w, ...next }) });
+              return (
+                <>
+                  <div className="flex flex-wrap gap-1" role="group" aria-label="Days">
+                    {WEEK_DAYS.map((d) => <Chip key={d} on={w.days.includes(d)} onClick={() => set({ days: WEEK_DAYS.filter((x) => (x === d ? !w.days.includes(d) : w.days.includes(x))) })}>{DAY_LABEL[d]}</Chip>)}
+                  </div>
+                  <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
+                    <Input id={`f-cond-open-${i}`} aria-label="From" type="time" value={w.from} onChange={(e) => set({ from: e.target.value })} />
+                    <span className="text-xs text-[var(--theme-text-muted)]">to</span>
+                    <Input id={`f-cond-shut-${i}`} aria-label="To" type="time" value={w.to} onChange={(e) => set({ to: e.target.value })} />
+                  </div>
+                  <ZoneInput id={`f-cond-tz-${i}`} value={w.tz} onCommit={(tz) => set({ tz })} />
+                  <div className="text-[11px] text-[var(--theme-text-secondary)]">{timeSentence(c)}</div>
+                  <Help>{w.from === w.to ? 'The same hour twice: the whole day.' : w.from > w.to ? 'It shuts before it opens: the window runs past midnight, and belongs to the day it opened on.' : 'From the first hour, up to the second, not included.'}{toll || !links ? '' : ' Outside it, the ticket waits where it is.'}</Help>
+                </>
+              );
+            })()}
             {c.field === 'repo' && n === 'many' && (
               <>
                 <div className="flex flex-wrap gap-1" role="group" aria-label="Repositories">
@@ -171,7 +220,7 @@ export function FactoryArmForm({ arm, view, layout, onChange, heading: ownHeadin
                 {pick(`f-cond-to-${i}`, c.values[1] ?? '', (v) => patch(i, { ...c, values: [c.values[0] ?? '', v] }), 'To')}
               </div>
             )}
-            {incomplete(c) && <div className="text-[11px] text-[var(--theme-warning)]">Choose what to compare to: until then this condition is not applied.</div>}
+            {incomplete(c) && <div className="text-[11px] text-[var(--theme-warning)]">{n === 'duration' ? 'Give a duration' : n === 'clock' ? 'Choose at least one day, two hours and a time zone' : 'Choose what to compare to'}: until then this condition is not applied.</div>}
             {c.field === 'tagkey' && <div className="text-[11px] text-[var(--theme-text-muted)]">The value of a tag written key:value. Compared as numbers when both are; a ticket without that key counts as 0.</div>}
             {(c.field === 'complexity' && c.op !== 'is' && c.op !== 'is_not') && <div className="text-[11px] text-[var(--theme-text-muted)]">A ticket that is not estimated is neither above nor below: it does not pass.</div>}
           </div>

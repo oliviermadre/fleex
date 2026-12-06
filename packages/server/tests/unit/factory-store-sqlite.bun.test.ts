@@ -18,7 +18,8 @@ import bodiesMigration from '../../src/infrastructure/migrations/migrations/051_
 import schedulersMigration from '../../src/infrastructure/migrations/migrations/052_factory_schedulers.js';
 import webhooksMigration from '../../src/infrastructure/migrations/migrations/053_factory_webhooks.js';
 import githubMigration from '../../src/infrastructure/migrations/migrations/054_factory_github_intakes.js';
-import { DEFAULT_SETTINGS, type FactoryItemRow, type FactoryRunRow, type FactoryTicketRow } from '../../src/factory/types.js';
+import lotsMigration from '../../src/infrastructure/migrations/migrations/056_factory_lots.js';
+import { DEFAULT_SETTINGS, type FactoryItemRow, type FactoryLotRow, type FactoryRunRow, type FactoryTicketRow } from '../../src/factory/types.js';
 
 const silent = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
 const NOW = '2026-11-15T10:00:00.000Z';
@@ -86,6 +87,15 @@ describe('SqliteFactoryStore', () => {
     const runs = await store.listRunsByTicket('t-1');
     expect(runs.map((r) => [r.id, r.status])).toEqual([['r3', 'completed'], ['r1', 'interrupted'], ['r2', 'needs_review']]);
     expect((await store.listRecentRuns('default', 1))[0]?.id).toMatch(/r[12]/);
+  });
+
+  it('keeps what a Jev station concluded with its run, and no verdict where there is none', async () => {
+    const verdict = { model: 'jev-1.14.0', answers: { kind: { type: 'choice' as const, answer: 'bug', prob: 0.9, confidence: 0.8, margin: 0.8, probs: { bug: 0.9 } } }, lane: 'fix', rule: 0, tokens: 12, cut: false };
+    await store.saveRun(runRow('j1', { executor: 'jev', status: 'completed', outcome: 'fix', verdict }));
+    await store.saveRun(runRow('j2', { executor: 'agent' }));
+    const runs = await store.listRunsByTicket(runRow('j1').ticketId);
+    expect(runs.find((r) => r.id === 'j1')!.verdict).toEqual(verdict);
+    expect(runs.find((r) => r.id === 'j2')!.verdict).toBeUndefined();
   });
 
   it("lists one machine's latest runs, newest first, in SQL", async () => {
@@ -185,10 +195,28 @@ describe('SqliteFactoryStore', () => {
     expect(await store.listIntakePulls('other')).toEqual([{ intakeId: 'in2', floorId: 'other', lastPulledAt: null, error: null, updatedAt: NOW }]);
   });
 
-  it('down() removes the seventeen tables and nothing else', async () => {
+  it('keeps a lot whole: its members as written, its run moving on, and one open lot at most per zone', async () => {
+    const lot = (id: string, over: Partial<FactoryLotRow> = {}): FactoryLotRow => ({
+      id, floorId: 'default', machineId: 'z1', machineName: 'Release train', trigger: 'size', status: 'open', ticketIds: ['t-1', 't-2', 't-3'],
+      dueAt: null, attempts: 0, createdAt: NOW, startedAt: null, finishedAt: null, executionId: null, error: null, reply: null, ...over,
+    });
+    await store.saveLot(lot('l1'));
+    await store.saveLot(lot('l1', { status: 'running', attempts: 1, startedAt: NOW, ticketIds: ['t-9'] }));
+    expect(await store.listOpenLots('default')).toEqual([lot('l1', { status: 'running', attempts: 1, startedAt: NOW })]);
+    /* the unique index on the lots that are not done: a second instance cannot open another lot on the same zone */
+    await expect(store.saveLot(lot('l2', { createdAt: '2026-11-15T10:05:00.000Z' }))).rejects.toThrow();
+    await store.saveLot(lot('l1', { status: 'done', attempts: 1, startedAt: NOW, finishedAt: NOW, reply: 'Release note' }));
+    expect(await store.listOpenLots('default')).toEqual([]);
+    await store.saveLot(lot('l2', { createdAt: '2026-11-15T10:05:00.000Z', trigger: 'schedule', dueAt: '2026-11-15T10:00:00.000Z' }));
+    expect((await store.listLots('z1', 10)).map((l) => [l.id, l.status, l.trigger, l.dueAt])).toEqual([['l2', 'open', 'schedule', '2026-11-15T10:00:00.000Z'], ['l1', 'done', 'size', null]]);
+    expect((await store.listOpenLots('other'))).toEqual([]);
+  });
+
+  it('down() removes the eighteen tables and nothing else', async () => {
     const tables = () => (conn.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'factory_%' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
-    expect(tables()).toEqual(['factory_floors', 'factory_github_claims', 'factory_github_log', 'factory_github_state', 'factory_github_stats', 'factory_intake_pulls', 'factory_item_bodies', 'factory_item_runs', 'factory_items', 'factory_runs', 'factory_scheduler_runs', 'factory_scheduler_states', 'factory_tickets', 'factory_webhook_calls', 'factory_webhook_keys', 'factory_webhook_stats', 'factory_webhook_tickets']);
+    expect(tables()).toEqual(['factory_floors', 'factory_github_claims', 'factory_github_log', 'factory_github_state', 'factory_github_stats', 'factory_intake_pulls', 'factory_item_bodies', 'factory_item_runs', 'factory_items', 'factory_lots', 'factory_runs', 'factory_scheduler_runs', 'factory_scheduler_states', 'factory_tickets', 'factory_webhook_calls', 'factory_webhook_keys', 'factory_webhook_stats', 'factory_webhook_tickets']);
     const before = (conn.db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table'").get() as { n: number }).n;
+    await lotsMigration.down({ adapter: 'sqlite', exec: async (sql: string) => { conn.db.exec(sql); }, query: async () => [], dialect: (d: { sqlite: unknown }) => d.sqlite } as never);
     await githubMigration.down({ adapter: 'sqlite', exec: async (sql: string) => { conn.db.exec(sql); }, query: async () => [], dialect: (d: { sqlite: unknown }) => d.sqlite } as never);
     await schedulersMigration.down({ adapter: 'sqlite', exec: async (sql: string) => { conn.db.exec(sql); }, query: async () => [], dialect: (d: { sqlite: unknown }) => d.sqlite } as never);
     await webhooksMigration.down({ adapter: 'sqlite', exec: async (sql: string) => { conn.db.exec(sql); }, query: async () => [], dialect: (d: { sqlite: unknown }) => d.sqlite } as never);
@@ -198,7 +226,7 @@ describe('SqliteFactoryStore', () => {
     await itemsMigration.down({ adapter: 'sqlite', exec: async (sql: string) => { conn.db.exec(sql); }, query: async () => [], dialect: (d: { sqlite: unknown }) => d.sqlite } as never);
     await factoryMigration.down({ adapter: 'sqlite', exec: async (sql: string) => { conn.db.exec(sql); }, query: async () => [], dialect: (d: { sqlite: unknown }) => d.sqlite } as never);
     expect(tables()).toEqual([]);
-    expect((conn.db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table'").get() as { n: number }).n).toBe(before - 17);
+    expect((conn.db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table'").get() as { n: number }).n).toBe(before - 18);
   });
 });
 

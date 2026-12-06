@@ -207,6 +207,7 @@ export function unifiedWsPlugin(container: Container, fileWatcher: JsonlFileWatc
     // Wire up ticket broadcast
     const ticketBroadcast = (type: string, data: unknown) => channelBroadcast('tickets', type, data);
     container.ticketBroadcast = ticketBroadcast;
+    container.factory?.setTicketBroadcast(ticketBroadcast);
     container.domainEventListener.setTicketBroadcast(ticketBroadcast);
 
     // Mirror the SDK execution lifecycle onto the board-wide `tickets` channel so

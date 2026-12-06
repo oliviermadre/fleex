@@ -229,7 +229,7 @@ export class FleexSkin implements Skin {
       if (v.kind !== 'station' || !v.run || v.gate) continue;
       const m = v.m, state = workerState(v, o.hands), cx = m.x + m.w - 0.45, cy = m.y + m.h - 0.4, id = m.x * 31 + m.y;
       out.push({ layer: 'standing', depth: standing ? m.y + m.h + 0.5 : 6.6, box: () => ({ x: cx - 1.2, y: cy - 2, w: 2.6, h: 2.8 }), draw: () => {
-        flatWorker(this.ctx, cx, cy, state, this.clock, pal, neon, id, ['agent', 'skill', 'panel', 'script'].indexOf(v.run!) + 1);
+        flatWorker(this.ctx, cx, cy, state, this.clock, pal, neon, id, ['agent', 'skill', 'panel', 'script', 'split'].indexOf(v.run!) + 1);
         if (state === 'sleep') for (const { k, size } of zees(this.clock)) this.label(size > 0.24 ? 'Z' : 'z', cx + 0.2 + k * 0.3, cy - 0.3 - k * 0.6, size, neon ? `rgba(167,163,214,${(1 - k).toFixed(2)})` : pal.light ? `rgba(75,70,85,${(1 - k).toFixed(2)})` : `rgba(210,204,219,${(1 - k).toFixed(2)})`, { weight: 800, mono: true, min: 7, max: 16, dark: true });
         if (state !== 'call' && state !== 'ask') return;
         const ctx = this.ctx, bx = cx + 0.36, by = cy - 0.8, col = state === 'call' ? pal.danger : pal.amber, pulse = 0.17 + 0.02 * Math.sin(this.clock * 6);
@@ -998,19 +998,20 @@ export class FleexSkin implements Skin {
     this.lamp(v, st.hoverLamp === m.id, pal);
     /* places, or what a gate decides on */
     if (gate) {
-      pit(P.work); tiny(`TO DECIDE · ${S.deciding.length}`, P.work);
+      pit(P.work); this.stamp(P.work, pal); tiny(`TO DECIDE · ${S.deciding.length}`, P.work);
       for (const p of v.deciding) this.ticket(p, st);
       if (v.decidingMore > 0) this.label(`+${v.decidingMore}`, P.work.x + P.work.w - 0.1, P.work.y + P.work.h - 0.2, 0.22, pal.text2, { mono: true, align: 'right' });
     } else {
       for (const { c, t: p, size, cx, cy } of v.places) {
         pit(c);
         const t = p?.t;
-        tiny(t ? (t.phase === 'running' ? 'RUNNING' : 'HELD') : 'FREE', c, t?.phase === 'running' ? pal.ok : pal.text3);
+        tiny(t ? (t.phase === 'running' ? (kind === 'jev' ? 'ASKING' : 'RUNNING') : 'HELD') : 'FREE', c, t?.phase === 'running' ? pal.ok : pal.text3);
         if (!t && kind && c.w * z >= 38) this.idle(kind, cx, cy, size, c, pal.light ? mix(tint, '#000000', 0.3) : tint);
         if (p) this.ticket(p, st);
       }
       if (v.extra) this.label(`+${v.extra}`, P.work.x + P.work.w - 0.1, P.work.y + 0.2, 0.22, pal.text2, { mono: true, align: 'right', plate: 'rgba(9,9,11,0.84)' });
     }
+    if (P.lanes && v.lanes) this.lanes(P.lanes, v.lanes, tint, pal);
     /* what is done and that no arm takes: it will not leave by itself, and says so in red */
     if (P.out) {
       const o = P.out;
@@ -1039,6 +1040,52 @@ export class FleexSkin implements Skin {
       this.boards.push({ lift: this.lifted, lines, inks: lines.map((l) => (l.startsWith('no command') || l.endsWith(' yet') ? pal.text3 : col)), col, side: above ? 'above' : 'below', wx: x + w / 2, wy: above ? y : y + h });
     }
     if (L === 'off') { ctx.globalAlpha = 0.28; this.trace(m); ctx.fillStyle = '#000'; ctx.fill(); ctx.globalAlpha = 1; }
+  }
+
+  /**
+   * A gate's mark, faint behind what it decides on: a rubber stamp come down at a slant — a double ring of ink and a
+   * tick, no word. It tells a gate from a zone or a machine at a glance: here, someone judges.
+   */
+  protected stamp(r: Rect, pal: Palette): void {
+    const ctx = this.ctx, R = Math.min(r.w, r.h) * 0.34;
+    if (R < 0.25) return;
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2, ink = veil(pal.amber, pal.light ? 0.16 : 0.2);
+    ctx.save();
+    rr(ctx, r.x, r.y, r.w, r.h, 0.14); ctx.clip();
+    ctx.translate(cx, cy); ctx.rotate(-0.21);
+    ctx.strokeStyle = ink; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    /* a thick outer ring and a thin inner one, as a rubber stamp has */
+    ctx.lineWidth = R * 0.11; ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = R * 0.035; ctx.beginPath(); ctx.arc(0, 0, R * 0.8, 0, Math.PI * 2); ctx.stroke();
+    /* the tick, struck hard */
+    ctx.lineWidth = R * 0.16; ctx.beginPath();
+    ctx.moveTo(-R * 0.4, R * 0.01); ctx.lineTo(-R * 0.12, R * 0.29); ctx.lineTo(R * 0.4, -R * 0.29); ctx.stroke();
+    ctx.restore();
+  }
+
+  /**
+   * A Jev station's board: its lanes over the last 7 days, one a line: a light (its hue when an arm takes the lane, red
+   * when none does), the name, a bar against the busiest lane, and the count.
+   */
+  protected lanes(r: Rect, lanes: NonNullable<StationView['lanes']>, tint: string, pal: Palette): void {
+    const ctx = this.ctx, top = r.y + 0.38, room = Math.max(1, Math.floor((r.h - 0.46) / 0.26));
+    const row = Math.min(0.36, (r.h - 0.46) / Math.max(1, Math.min(room, lanes.length)));
+    this.pit(r, pal);
+    this.label('LANES · 7 DAYS', r.x + 0.12, r.y + 0.17, 0.15, pal.text3, { weight: 700, fit: r.w - 0.2 });
+    if (0.15 * this.cam.z < 5) return;
+    const shown = lanes.length > room ? lanes.slice(0, room - 1) : lanes, max = Math.max(1, ...lanes.map((l) => l.count));
+    const nameW = Math.min(1.5, r.w * 0.42), barX = r.x + 0.3 + nameW, numW = 0.36, barW = Math.max(0, r.x + r.w - 0.12 - numW - barX - 0.08);
+    shown.forEach((l, i) => {
+      const y = top + i * row + row / 2, ink = l.armed ? tint : pal.danger;
+      ctx.beginPath(); ctx.arc(r.x + 0.19, y, 0.055, 0, 6.3); ctx.fillStyle = ink; ctx.fill();
+      this.label(l.name, r.x + 0.32, y, 0.17, l.armed ? pal.text2 : pal.danger, { mono: true, fit: nameW - 0.06 });
+      if (barW > 0.2) {
+        rr(this.ctx, barX, y - 0.045, barW, 0.09, 0.045); ctx.fillStyle = veil(ink, 0.14); ctx.fill();
+        if (l.count) { rr(this.ctx, barX, y - 0.045, Math.max(0.09, (barW * l.count) / max), 0.09, 0.045); ctx.fillStyle = veil(ink, 0.75); ctx.fill(); }
+      }
+      this.label(String(l.count), r.x + r.w - 0.12, y, 0.17, l.count ? pal.text : pal.text3, { mono: true, align: 'right', weight: 700 });
+    });
+    if (shown.length < lanes.length) this.label(`+${lanes.length - shown.length} lanes`, r.x + 0.32, top + shown.length * row + row / 2, 0.15, pal.text3, { mono: true });
   }
 
   /** The tray of what is done and that no arm takes: a place with a red edge. */
@@ -1117,7 +1164,7 @@ export class FleexSkin implements Skin {
   /** The outline of a machine's body, as a path: each kind that runs something has its own (see `machineArt.ts`). */
   protected trace(m: StationSpec): void {
     const ctx = this.ctx, b = bodyOf(m), x = b.x + 0.07, y = b.y + 0.07, w = b.w - 0.14, h = b.h - 0.14;
-    if (m.exec !== 'skill') { rr(ctx, x, y, w, h, m.exec === 'agent' ? SHOULDER : m.exec === 'script' ? 0.07 : ROUND); return; }
+    if (m.exec !== 'skill') { rr(ctx, x, y, w, h, m.exec === 'agent' || m.exec === 'jev' ? SHOULDER : m.exec === 'script' ? 0.07 : ROUND); return; }
     const c = Math.min(CUT, w / 4, h / 4);
     ctx.beginPath(); ctx.moveTo(x + c, y); ctx.lineTo(x + w - c, y); ctx.lineTo(x + w, y + c); ctx.lineTo(x + w, y + h - c);
     ctx.lineTo(x + w - c, y + h); ctx.lineTo(x + c, y + h); ctx.lineTo(x, y + h - c); ctx.lineTo(x, y + c); ctx.closePath();
@@ -1130,6 +1177,13 @@ export class FleexSkin implements Skin {
       const ax = b.x + 0.92;
       ctx.strokeStyle = tint; ctx.lineWidth = 0.055; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(ax, b.y + 0.1); ctx.lineTo(ax, b.y - 0.1); ctx.stroke(); ctx.lineCap = 'butt';
       ctx.beginPath(); ctx.arc(ax, b.y - 0.13, 0.08, 0, 6.3); ctx.fillStyle = tint; ctx.fill();
+    } else if (kind === 'split') {
+      /* three chutes on its right side: one ticket goes in, several come out */
+      const n = 3, ch = Math.min(0.5, (b.h - 0.9) / n - 0.12);
+      for (let i = 0; i < n; i++) {
+        const cy = b.y + b.h * ((i + 1) / (n + 1));
+        rr(ctx, b.x + b.w - 0.16, cy - ch / 2, 0.3, ch, 0.07); ctx.fillStyle = pal.body; ctx.fill(); ctx.lineWidth = 0.05; ctx.strokeStyle = veil(tint, 0.75); ctx.stroke();
+      }
     } else if (kind === 'panel') {
       for (const [k, a] of [[1, 0.35], [0.5, 0.6]] as const) {
         rr(ctx, b.x + 0.07 + STACK * k, b.y + 0.07 - STACK * k, b.w - 0.14, b.h - 0.14, ROUND);
@@ -1157,7 +1211,7 @@ export class FleexSkin implements Skin {
 
   /**
    * A free place says what will work there, faintly: a robot's head (agent), a tool in its holder (skill), three
-   * seats (panel), a prompt (script). A ticket that comes in covers it.
+   * seats (panel), a prompt (script), a question (Jev). A ticket that comes in covers it.
    */
   protected idle(kind: RunKind, cx: number, cy: number, size: number, c: Rect, tint: string): void {
     const ctx = this.ctx, s = Math.min(size, 0.7);
@@ -1165,9 +1219,11 @@ export class FleexSkin implements Skin {
     else if (kind === 'skill') {
       ctx.setLineDash([0.09, 0.09]); ctx.lineWidth = 0.04; ctx.strokeStyle = veil(tint, 0.3); ctx.beginPath(); ctx.arc(cx, cy, s * 0.46, 0, 6.3); ctx.stroke(); ctx.setLineDash([]);
       this.glyph('skill', cx - s * 0.3, cy - s * 0.3, s * 0.6, veil(tint, 0.4), 1.8);
-    } else if (kind === 'panel') {
+    } else if (kind === 'split') this.glyph('split', cx - s / 2, cy - s / 2, s, veil(tint, 0.35), 1.6);
+    else if (kind === 'panel') {
       for (const [dx, dy] of [[-0.36, -0.2], [0.36, -0.2], [0, 0.32]] as const) { ctx.beginPath(); ctx.arc(cx + dx * s, cy + dy * s, s * 0.21, 0, 6.3); ctx.fillStyle = veil(tint, 0.2); ctx.fill(); ctx.lineWidth = 0.03; ctx.strokeStyle = veil(tint, 0.5); ctx.stroke(); }
-    } else {
+    } else if (kind === 'jev') this.glyph('jev', cx - s / 2, cy - s / 2, s, veil(tint, 0.3), 1.6);
+    else {
       const sx = c.x + 0.12, sy = c.y + 0.34, sw = c.w - 0.24, sh = c.h - 0.46;
       if (sh < 0.3) return;
       rr(ctx, sx, sy, sw, sh, 0.05); ctx.fillStyle = this.pal?.light ? 'rgba(0,0,0,0.1)' : 'rgba(0,0,0,0.45)'; ctx.fill();
@@ -1214,7 +1270,7 @@ export class FleexSkin implements Skin {
     for (const [cx, cy, sx, sy] of [[x, y, 1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1]] as const) { ctx.moveTo(cx + sx * 0.4, cy + sy * 0.055); ctx.lineTo(cx + sx * 0.055, cy + sy * 0.055); ctx.lineTo(cx + sx * 0.055, cy + sy * 0.4); }
     ctx.stroke(); ctx.lineCap = 'butt';
     this.label((m.name || 'Zone').toUpperCase(), x + 0.26, y + 0.42, 0.26, c, { mono: true, weight: 700, min: 9, max: 15, fit: w - (auto ? 1.25 : 0.95) });
-    const lock = lockAnchor(m), col = auto ? pal.ok : pal.danger;
+    const lock = lockAnchor(m), col = auto ? pal.ok : m.release === 'batch' ? pal.warn : pal.danger;
     if (st.edit && st.hoverLock === m.id) {
       /* build mode, the pointer on it: the shackle going to and fro towards what a click makes of it, in its colour */
       const t = (1 - Math.cos(this.clock * 5)) / 2, to = auto ? pal.danger : pal.ok;
@@ -1230,6 +1286,15 @@ export class FleexSkin implements Skin {
       if (k > 0) { ctx.strokeStyle = cc; ctx.beginPath(); ctx.moveTo(x0, ly); ctx.lineTo(x0 + (x1 - x0) * k, ly); ctx.stroke(); }
       ctx.lineCap = 'butt';
       if (w >= 3) this.label(`IN WORK ${wip}/${limit}`, x1 + 0.04, y + h - 0.42, 0.19, cc, { mono: true, weight: 700, align: 'right', min: 8, max: 11 });
+    }
+    if (v.lot) {
+      /* a zone that lets out by lots: how full the next one is, or where the open one stands */
+      const g = v.lot, cc = g.tone === 'bad' ? pal.danger : g.tone === 'run' ? pal.ok : pal.warn, x0 = x + 0.24, x1 = x + w - 0.24, ly = y + h - 0.17;
+      ctx.lineCap = 'round'; ctx.lineWidth = 0.09;
+      ctx.strokeStyle = c; ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.moveTo(x0, ly); ctx.lineTo(x1, ly); ctx.stroke(); ctx.globalAlpha = 1;
+      if (g.k > 0) { ctx.strokeStyle = cc; ctx.beginPath(); ctx.moveTo(x0, ly); ctx.lineTo(x0 + (x1 - x0) * g.k, ly); ctx.stroke(); }
+      ctx.lineCap = 'butt';
+      if (w >= 3) this.label(g.text, x1 + 0.04, y + h - 0.42, 0.19, cc, { mono: true, weight: 700, align: 'right', min: 8, max: 11, fit: w - 1.5 });
     }
     for (const p of v.held) this.ticket(p, st);
     if (v.more > 0) this.label(`+${v.more}`, x + w - 0.28, y + h - 0.72, 0.26, pal.text2, { align: 'right', mono: true, plate: 'rgba(9,9,11,0.84)' });

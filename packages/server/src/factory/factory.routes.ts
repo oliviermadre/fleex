@@ -211,6 +211,11 @@ export function factoryRoutes(factory: FactoryModule | null) {
     /** A station's switch: off, it takes tickets in but starts nothing on them. */
     app.post<{ Params: { machineId: string }; Body: { on?: boolean } }>('/api/factory/machines/:machineId/power', (request, reply) => guard(request, reply, (f) => f.engine.setPower(request.params.machineId, request.body?.on !== false)));
     app.delete<{ Params: { ticketId: string } }>('/api/factory/tickets/:ticketId', (request, reply) => guard(request, reply, (f) => f.engine.giveBack(request.params.ticketId)));
+    /** A batch zone's lot: form one now of what waits, run again the action of one that failed, or let one out as it is. */
+    app.post<{ Params: { machineId: string } }>('/api/factory/zones/:machineId/lot/form', (request, reply) => guard(request, reply, (f) => f.engine.formLot(request.params.machineId)));
+    app.post<{ Params: { machineId: string } }>('/api/factory/zones/:machineId/lot/retry', (request, reply) => guard(request, reply, (f) => f.engine.retryLot(request.params.machineId)));
+    app.post<{ Params: { machineId: string } }>('/api/factory/zones/:machineId/lot/release', (request, reply) => guard(request, reply, (f) => f.engine.releaseLot(request.params.machineId)));
+    app.get<{ Params: { machineId: string }; Querystring: { limit?: string } }>('/api/factory/zones/:machineId/lots', async (request) => ({ lots: await (await ready(request)).lotHistory(request.params.machineId, Number(request.query.limit) || 20) }));
 
     /**
      * A conversation moved in a source: a new item, or a new message on a known one (see `FactoryEngine.ingest`). What

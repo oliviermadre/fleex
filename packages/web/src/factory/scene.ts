@@ -13,6 +13,8 @@ import { armTag, isConditional, shortCondition } from './armRules';
 import { armDue, armShown, easeSwing } from './armMotion';
 import { bridgeFlow } from './bridges';
 import { follow, type Track, type TrackPos } from './ticketMotion';
+import { armFor } from './stationConsole';
+import { jevSummary } from './jev';
 import { kindOf, lampOf, machineParts, sortInto, type Lamp, type MachineParts, type Rect, type RunKind, type Sorted } from './machineArt';
 import { dispatch, entryOf, QUAY_ROOM, quayRect, quaySpot, reachOf, type Dispatch, type EdgePoint } from './quays';
 import { arrivalOf, departuresOf, isArrival, isDeparture, isPort, leadsAway, portBad, portColor, portLine, portName, portState, type PortState } from './teleport';
@@ -80,7 +82,11 @@ export type PlateSide = 'above' | 'below' | 'right' | 'left';
 export interface BridgeView { m: MachineSpec; flow: ReturnType<typeof bridgeFlow>; riders: (Placed & { fx: number })[] }
 
 export interface LabelView { kind: 'label'; m: Extract<MachineSpec, { kind: 'label' }> }
-export interface ZoneView { kind: 'zone'; m: ZoneSpec; held: Placed[]; more: number; stock: number; quays: Quay[] }
+export interface ZoneView {
+  kind: 'zone'; m: ZoneSpec; held: Placed[]; more: number; stock: number; quays: Quay[];
+  /** A zone that lets out by lots: what its gauge says (how full the next lot is, or where its open lot stands). */
+  lot?: { text: string; k: number; tone: 'idle' | 'run' | 'bad' };
+}
 export interface StationView {
   kind: 'station'; m: StationSpec; run: RunKind | null; gate: boolean; parts: MachineParts; sorted: Sorted; lamp: Lamp;
   /** What it runs, in words (under its name). */
@@ -94,6 +100,8 @@ export interface StationView {
   model: string | null;
   /** What a script station runs, one line a command: only while it is selected or pointed at. */
   plate: string[] | null;
+  /** A Jev station's lanes, in order: whether an arm takes each, and how many tickets left by it over the last 7 days. */
+  lanes: { name: string; armed: boolean; count: number }[] | null;
 }
 export interface StatusView {
   kind: 'status'; m: StationSpec; big: boolean; busy: boolean; full: boolean;
@@ -525,9 +533,10 @@ export class FloorScene {
     const asideT = S.aside.filter((t) => !D.quay.has(t.ticketId));
     const v: StationView = {
       kind: 'station', m, run, gate, parts: P, sorted: S, lamp: lampOf(m, tickets),
-      what: gate ? 'you decide' : m.exec === 'script' ? scriptSummary(m.script) : m.ref || 'nothing chosen',
+      what: gate ? 'you decide' : m.exec === 'script' ? scriptSummary(m.script) : m.exec === 'jev' ? jevSummary(m.jev) : m.ref || 'nothing chosen',
       deciding: [], decidingMore: 0, places: [], extra: 0, stuck: [], stuckCount: D.stuck.length, stuckMore: 0, aside: [], asideCount: asideT.length, asideMore: 0,
       quays: [], model: null, plate: null,
+      lanes: null,
     };
     if (gate) {
       const pitch = 0.8, cols = Math.max(1, Math.floor((P.work.w - 0.2) / pitch)), rows = Math.max(1, Math.floor((P.work.h - 0.36) / pitch)), n = cols * rows;
@@ -557,7 +566,13 @@ export class FloorScene {
       v.asideMore = asideT.length - fit;
     }
     v.quays = this.quays(takers, D);
-    v.model = st.modelOf?.(m) ?? null;
+    if (m.exec === 'jev') {
+      const counts = st.lanesOf?.(m.id) ?? {};
+      v.lanes = m.outcomes.map((o) => ({ name: o, armed: armFor(takers, o) !== null, count: counts[o] ?? 0 }));
+      const week = v.lanes.reduce((s, l) => s + l.count, 0);
+      v.what = `${jevSummary(m.jev)} · ${week} in 7 days`;
+    }
+    v.model = m.exec === 'jev' ? m.jev?.model ?? null : st.modelOf?.(m) ?? null;
     if (m.exec === 'script' && (st.selMachine === m.id || st.hoverMachine === m.id)) v.plate = plateLines(scriptPlate(m.script), 9);
     return v;
   }
@@ -594,7 +609,17 @@ export class FloorScene {
       if (i < n) placed.push(this.place(t, ox + (i % cols) * pitch, oy + Math.floor(i / cols) * pitch, 0.38, t.released ? 'out' : ''));
       else this.shown.set(t.ticketId, { x: x + w - 0.5, y: y + h - 0.4 });
     });
-    return { kind: 'zone', m, held: placed, more: held.length - n, stock, quays: this.quays(takers, D) };
+    return { kind: 'zone', m, held: placed, more: held.length - n, stock, quays: this.quays(takers, D), ...(m.release === 'batch' ? { lot: this.lotGauge(m, stock) } : {}) };
+  }
+
+  /** The gauge of a batch zone: its open lot when it has one, else how far it is from its threshold, or its next slot. */
+  private lotGauge(m: ZoneSpec, stock: number): NonNullable<ZoneView['lot']> {
+    const view = this.st.lots?.[m.id], lot = view?.lot, size = m.batch?.size;
+    if (lot) return { text: lot.status === 'failed' ? `LOT OF ${lot.ticketIds.length} · NEEDS YOU` : lot.status === 'running' ? `LOT OF ${lot.ticketIds.length} · RUNNING` : `LOT OF ${lot.ticketIds.length}`, k: 1, tone: lot.status === 'failed' ? 'bad' : 'run' };
+    if (view?.gap) return { text: 'LOT · NOT SET UP', k: 0, tone: 'bad' };
+    const at = view?.nextAt ? new Date(view.nextAt) : null;
+    const slot = at && !Number.isNaN(at.getTime()) ? at.toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).toUpperCase() : '';
+    return { text: size ? `LOT ${Math.min(stock, size)}/${size}${slot ? ` · ${slot}` : ''}` : `LOT · ${slot || 'ON SCHEDULE'}`, k: size ? Math.min(1, stock / size) : 0, tone: 'idle' };
   }
 
   private dock(m: DeskSpec | IntakeSpec | SchedulerSpec | WebhookSpec | GithubIntakeSpec | ChiefSpec, tickets: FactoryTicket[]): DockView {

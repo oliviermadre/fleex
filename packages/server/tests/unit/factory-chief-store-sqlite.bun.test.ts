@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { SqliteConnection } from '../../src/infrastructure/adapters/sqlite/connection.js';
 import { SqliteFactoryStore } from '../../src/factory/sqlite-factory-store.js';
 import { runPendingMigrations } from '../../src/infrastructure/migrations/run-migrations.js';
-import chiefMigration from '../../src/infrastructure/migrations/migrations/055_factory_chief_cases.js';
+import chiefMigration from '../../src/infrastructure/migrations/migrations/057_factory_chief_cases.js';
 import type { ChiefCaseRow } from '../../src/factory/types.js';
 
 let conn: SqliteConnection;

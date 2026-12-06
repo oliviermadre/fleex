@@ -14,7 +14,7 @@ import type { Migration } from '../types.js';
  * The registry of cases is what makes precedents: a chief reads how the same station's questions were answered before.
  */
 const migration: Migration = {
-  name: '055_factory_chief_cases',
+  name: '057_factory_chief_cases',
 
   async up(ctx) {
     const ts = ctx.adapter === 'sqlite' ? 'TEXT' : 'TIMESTAMPTZ';

@@ -72,7 +72,7 @@ export function dispatch(box: MachineSpec, takers: readonly ArmSpec[], tickets: 
     return true;
   };
   for (const t of tickets) {
-    const takes = (a: ArmSpec) => wants(a, takers, t.info, t.outcome);
+    const takes = (a: ArmSpec) => wants(a, takers, t.info, t.outcome, t.since);
     if (box.kind === 'station') {
       if (t.phase === 'out') { if (!give(t, takers.filter(takes))) stuck.push(t); }
       else if (t.phase === 'question') give(t, takers.filter((a) => takesQuestions(a) && takes(a)));

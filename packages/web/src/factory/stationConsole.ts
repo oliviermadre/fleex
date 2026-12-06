@@ -6,10 +6,11 @@
 import { acceptsOutcome, isConditional } from './armRules';
 import { humanCall, QUESTION_OUTCOME, RUNS, type ArmSpec, type FactoryRun, type FactoryTicket, type MachineSpec, type StationSpec } from './types';
 import { incompleteLine, scriptOf } from './script';
+import { jevGap } from './jev';
 
 /** A machine's own colour in its popup (`--mc`): the one it was given, else one per kind. */
 const KIND_COLOUR: Record<string, string> = {
-  agent: '#5a5ad8', skill: '#5a5ad8', panel: '#5a5ad8', script: '#2f8f9d', human_gate: '#c07a12', dispatch: '#c98a1a',
+  agent: '#5a5ad8', skill: '#5a5ad8', panel: '#5a5ad8', script: '#2f8f9d', jev: '#14a08f', split: '#c0407e', human_gate: '#c07a12', dispatch: '#c98a1a',
   zone: '#1f9a78', intake: '#a252c9', arm: '#c98a1a', teleporter: '#17a3c4', exit: '#2e9d5b', desk: '#c07a12', scheduler: '#7c5cd6', chief: '#c026d3',
 };
 export function machineColour(m: MachineSpec): string {
@@ -21,10 +22,11 @@ export function machineColour(m: MachineSpec): string {
 /** The machines whose popup is the console: the stations that run or decide, and the zones. The others keep theirs (lot B). */
 export const isConsole = (m: MachineSpec): boolean => m.kind === 'zone' || (m.kind === 'station' && m.exec !== 'native');
 
-/** A station is unset while it has nothing to run: an agent, a skill or a panel with none chosen, a script with no complete line, a dispatch with no rule. */
+/** A station is unset while it has nothing to run: an agent, a skill or a panel with none chosen, a script with no complete line, a dispatch with no rule, a Jev station with no question or no lane. */
 export function isUnset(m: MachineSpec): boolean {
   if (m.kind === 'station' && m.exec === 'dispatch') return !m.rules?.length;
   if (m.kind !== 'station' || !RUNS.includes(m.exec)) return false;
+  if (m.exec === 'jev') return jevGap(m.jev) !== null;
   if (m.exec === 'script') return !scriptOf(m.script).lines.some((l) => !incompleteLine(l));
   return !m.ref;
 }

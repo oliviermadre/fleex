@@ -5,7 +5,7 @@ import { fx, parseDir, parseInteger, parseObject, type MachineDetail } from '../
 
 /** Every kind the floor holds (`MachineSpec` in the web's `factory/types.ts`): a kind missing here cannot be added or listed. */
 export const MACHINE_KINDS = ['belt', 'arm', 'station', 'zone', 'exit', 'label', 'bridge', 'teleporter', 'area', 'desk', 'intake', 'scheduler', 'webhook', 'github', 'chief'] as const;
-export const STATION_EXECS = ['agent', 'skill', 'panel', 'script', 'human_gate', 'native', 'dispatch'] as const;
+export const STATION_EXECS = ['agent', 'skill', 'panel', 'script', 'human_gate', 'native', 'dispatch', 'split'] as const;
 
 /** The settings most machines are built with, as flags; anything else a machine has goes through `--spec`. */
 export interface SpecOptions {
@@ -66,10 +66,20 @@ export const SPEC_NOTES = `  --spec takes the machine's settings as the layout h
                              open draft ready merged closed ci_passing ci_failing ci_running ci_none
                              merge_clean merge_conflicting merge_behind merge_blocked)
                            · issue|slack "is|is_not" (linked or not). Not in dispatch rules.
+                time:      {"field":"waited","op":"gte","values":["45m"]} (how long it has stood there: 30s, 45m, 2h, 1d;
+                             not on a toll nor in dispatch rules)
+                           · {"field":"clock","op":"is|is_not","values":["mon,tue,wed,thu,fri","09:00","18:00","Europe/Paris"]}
+                             (days or "*", from, to, time zone; a window that crosses midnight belongs to the day it opens)
     station     "off": true · "sets": "doing" (exec native) · "script": {"lines":[{"target":"workspace","value":"make test"}]}
                 · exec dispatch: "rules": [{"when":[<condition>],"to":"direct"}] (first that holds names the lane;
                   its outcomes are the lanes) · "fallback": "triage" (where what no rule takes goes)
-    zone        "status": "todo" (set on entry, "" for none) · "release": "manual|auto" · "limit": 5 · "needsYou": true
+                · exec split (with --ref <persona>): "split": {"max": 8, "epic": "auto|always|never", "resplit": true}
+                  (the persona proposes, the Factory creates: the ticket is cancelled, an epic and its tickets take its
+                  place, each tagged from:<n>; outcomes are promoted, split, pass)
+    zone        "status": "todo" (set on entry, "" for none) · "release": "manual|auto|batch" · "limit": 5 · "needsYou": true
+                · release batch: "batch": {"size": 5, "schedule": {"mode":"daily","time":"18:00"}, "timezone": "Europe/Paris",
+                  "run": {"persona":"…","prompt":"…","model":"…"}} (a lot forms at the threshold or at the schedule; its
+                  tickets are fixed then, the action runs once on them, and only they are let out)
     exit        "status": "cancelled" (done unless said)
     intake      "source": "slack|gmail|github|manual" · "quietSec": 120 · "query": "from:@acme.com" · "everySec": 300
                 · "rules": [{"field":"channel","op":"contains|is|is_not","value":"#ops","keep":true}]

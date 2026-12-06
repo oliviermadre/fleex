@@ -1,3 +1,4 @@
+import { LaneTally } from './laneTally';
 import { dropAt, type Drop } from './dropTarget';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Button } from '../components/ui/Button';
@@ -24,9 +25,9 @@ import { useFactorySkin } from './useFactorySkin';
 import { FactoryFloorPopup } from './FactoryFloorPopup';
 import { FactoryLimitsPopup } from './FactoryLimits';
 import { FactoryConsole } from './FactoryConsole';
-import { factoryMenu, FIT_SLOT } from './factoryMenu';
+import { factoryMenu } from './factoryMenu';
 import { byKey, menuAt, type Command } from './menu';
-import { slotOfCode } from './keys';
+import { FLOOR_CODES, slotOfCode } from './keys';
 import { FactoryView, FRAME_HALL, type DragState, type Ghost, type ViewState } from './renderer';
 import { MAX_STEP_S, frameGap } from './frameRate';
 import { armFacing, canPaste, canPlace, clipAt, copyOf, erase, eraseMany, machineAt, machinesIn, moveMany, newId, paintBelts, pasteAt, place, reshape, resizable, resizedMachine, rotate, setBelt, setSpeed, specFor, update, type Clip, type Tool, gantryAt } from './layoutOps';
@@ -107,6 +108,8 @@ const TOOLS: [Tool, string, string, string][] = [
   ['gate', 'G', 'Gate', 'Waits for your decision; each outcome leaves by its own arm'],
   ['qualify', '', 'Qualify', 'An agent station with instructions to qualify the ticket: repositories, complexity on history, needs'],
   ['dispatch', '', 'Dispatch', 'Sends each ticket to a lane by rules on what it is; the first rule that holds wins'],
+  ['jev', '', 'Jev', 'Asks Jev closed questions about the ticket and sends it to a lane from the answers'],
+  ['split', '', 'Splitter', 'Makes several tickets of one: its agent proposes, the Factory creates them (in an epic or not) and cancels the ticket they replace'],
   ['native', 'T', 'Status', 'Sets a status on the ticket and lets it through'],
   ['zone', 'D', 'Zone', 'Tickets wait here until released'],
   ['exit', 'O', 'Exit', 'Hands the ticket back to Fleex, set to done or cancelled'],
@@ -363,6 +366,7 @@ function Floor() {
   const boardName = useCallback((id: string) => useTicketStore.getState().boards.find((b) => b.id === id)?.name ?? 'a board', []);
   const modelOf = useCallback((m: StationSpec) => stationModel(m, { personas: useAgentPersonaStore.getState().personas, skills: useSkillStore.getState().skills, panels: usePanelStore.getState().panels }), []);
   /* the same set for the same selection, frame after frame: the view keeps its picture while its state is the same */
+  const tally = useRef(new LaneTally());
   const picked = useRef<{ of: readonly string[]; set: ReadonlySet<string> } | null>(null);
   const pickedSet = useCallback((ids: readonly string[]): ReadonlySet<string> => {
     if (picked.current?.of !== ids) picked.current = { of: ids, set: new Set(ids) };
@@ -371,6 +375,7 @@ function Floor() {
   const viewState = useCallback((): ViewState | null => {
     const s = useFactoryStore.getState(), l = live.current;
     if (!s.snapshot || !s.layout) return null;
+    tally.current.note(s.snapshot.tickets, s.snapshot.serverTime);
     return {
       layout: s.layout, tickets: s.snapshot.tickets, arms: new Map(s.snapshot.arms.map((a) => [a.id, { p: a.p, state: a.state ?? 'rest' }])),
       /* stopped, an arm stays where the server last had it */
@@ -386,8 +391,9 @@ function Floor() {
       resizeSel: l.building && l.tool === 'select' && l.selection && 'machine' in l.selection ? (() => { const id = (l.selection as { machine: string }).machine, m = s.layout.machines.find((q) => q.id === id); return m && resizable(m) ? id : null; })() : null,
       dim: l.marks.dim, found: l.marks.found, named: l.marks.named,
       allNames: l.show.names, armTags: l.show.arms, numbers: l.show.numbers, grid: l.show.grid,
+      lanesOf: (id) => tally.current.counts(id, s.week),
       exits: s.stats?.exits ?? null, exitDays: s.stats?.days, exitsAt: s.stats?.until, now: s.snapshot.serverTime,
-      intakes: s.snapshot.intakes ?? null, schedulers: s.snapshot.schedulers ?? null, chief: s.snapshot.chief ?? null,
+      intakes: s.snapshot.intakes ?? null, schedulers: s.snapshot.schedulers ?? null, lots: s.snapshot.lots ?? null, chief: s.snapshot.chief ?? null,
       webhooks: s.snapshot.webhooks ?? null,
       githubIntakes: s.snapshot.githubIntakes ?? null,
       unset: l.unset,
@@ -1160,11 +1166,11 @@ function Floor() {
       if (e.code === 'Space') { e.preventDefault(); live.current.space = true; if (canvasRef.current && !press.current) canvasRef.current.style.cursor = 'grab'; return; }
       /* the floors: PgUp and PgDn go to the one above and the one under, O shows them all at once */
       if (e.key === 'PageUp' || e.key === 'PageDown') { e.preventDefault(); stepFloors(e.key === 'PageUp' ? 1 : -1); return; }
-      if (e.code === 'KeyO' && several) { e.preventDefault(); setStackOpen(true); return; }
+      if (e.code === FLOOR_CODES.floors && several) { e.preventDefault(); setStackOpen(true); return; }
       /* N goes to the next ticket that waits for someone, Shift+N to the one before: the arrows only ever move the view */
       /* U puts the console away and brings it back, in any mode */
-      if (e.code === 'KeyU') { e.preventDefault(); flipHud(); return; }
-      if (e.code === 'KeyN' && !live.current.building) { e.preventDefault(); stepWaiting(e.shiftKey ? -1 : 1); return; }
+      if (e.code === FLOOR_CODES.hud) { e.preventDefault(); flipHud(); return; }
+      if (e.code === FLOOR_CODES.next && !live.current.building) { e.preventDefault(); stepWaiting(e.shiftKey ? -1 : 1); return; }
       /* Enter talks: to the ticket selected, or, with nothing selected, to whoever was talked to last; an item opens */
       if (e.key === 'Enter' && selTicket?.item && !live.current.building) { e.preventDefault(); setOpenTicket(selTicket.ticketId); return; }
       if (e.key === 'Enter' && !live.current.building && (selTicket || !selMachine)) { e.preventDefault(); setTalkOpen(true); return; }
@@ -1173,12 +1179,12 @@ function Floor() {
       if (e.key === 'Escape' && peekFor.current) { e.preventDefault(); setPeekOpen(false); return; }
       const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
       if (arrow && viewRef.current) { e.preventDefault(); viewRef.current.cam.x += arrow[0]! * 3; viewRef.current.cam.y += arrow[1]! * 3; return; }
+      /* H frames the floor, as the minimap's button does: a key outside the card, which uses all fifteen of its own */
+      if (e.code === FLOOR_CODES.fit) { e.preventDefault(); fit(); return; }
       const digit = /^Digit([0-9])$/.exec(e.code);
       if (digit) { e.preventDefault(); onGroup((Number(digit[1]) + GROUPS - 1) % GROUPS, e.shiftKey); return; }
       /* the card's keys: the one of a command's place on the keyboard, whatever it types; then the named keys (Escape, Delete) */
       const slot = slotOfCode(e.code), key = e.key === 'Backspace' ? 'Delete' : e.key;
-      /* F frames the floor, as the minimap's button does: the card keeps that key free */
-      if (slot === FIT_SLOT) { e.preventDefault(); fit(); return; }
       const cmd = (slot >= 0 ? card.menu.slots[slot] : null) ?? byKey(card.menu, key);
       if (cmd) { e.preventDefault(); if (!cmd.disabled) runCommand(cmd); }
       else if (key === 'Escape' && selection) setSelection(null);

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { factoryMenu, FIT_SLOT, NEXT_SLOT, REDO_SLOT, UNDO_SLOT, type MenuContext } from './factoryMenu';
+import { factoryMenu, NEXT_SLOT, REDO_SLOT, UNDO_SLOT, type MenuContext } from './factoryMenu';
 import { BACK_SLOT, byKey, COLS, depth, menu, menuAt, problems, ROWS, SLOTS, type Menu } from './menu';
 import type { Tool } from './layoutOps';
 
@@ -61,9 +61,8 @@ describe('the command card', () => {
   });
 
   it('the commands that never move are where they are in every menu: Undo, Redo, Next and the last slot', () => {
-    expect([FIT_SLOT, UNDO_SLOT, REDO_SLOT, NEXT_SLOT, BACK_SLOT]).toEqual([8, 11, 12, 13, 14]);
-    /* the fourth key of the middle row, F on any keyboard, frames the floor (as the minimap's button): no menu takes it */
-    for (const [name, m] of everyMenu()) expect([name, at(m, FIT_SLOT)]).toEqual([name, null]);
+    expect([UNDO_SLOT, REDO_SLOT, NEXT_SLOT, BACK_SLOT]).toEqual([11, 12, 13, 14]);
+    /* framing the floor is a key of the floor's own (H), not a command of the card */
     expect(everyMenu().some(([, m]) => m.slots.some((c) => c?.id === 'fit'))).toBe(false);
   });
 
@@ -137,7 +136,7 @@ describe('the command card', () => {
     expect(rows(build)).toEqual([['Move', 'Station', 'Place', 'Inbound', null], ['Plan', 'Export', 'Import', null, 'Floor'], [null, 'Undo', 'Redo', 'Erase', 'Done']]);
     /* what goes on a line of belts is in Move: the Set gantry is there, next to the toll */
     expect(rows(menuAt(build, ['move']).menu)).toEqual([['Belt', 'Arm', 'Bridge', 'Teleporter', 'Set'], ['Fast belt', 'Fast arm', 'Toll', null, 'Face →'], [null, 'Undo', 'Redo', null, 'Previous']]);
-    expect(rows(menuAt(build, ['station']).menu).slice(0, 2)).toEqual([['Agent', 'Skill', 'Panel', 'Script', 'Gate'], ['Qualify', 'Dispatch', null, null, null]]);
+    expect(rows(menuAt(build, ['station']).menu).slice(0, 2)).toEqual([['Agent', 'Skill', 'Panel', 'Script', 'Gate'], ['Qualify', 'Dispatch', 'Jev', 'Splitter', null]]);
     expect(rows(menuAt(build, ['place']).menu).slice(0, 2)).toEqual([['Zone', 'Exit', 'Label', 'Area', 'Chief'], [null, null, null, null, null]]);
     /* what puts tickets and items on the floor has its own menu */
     expect(rows(menuAt(build, ['inbound']).menu).slice(0, 2)).toEqual([['Desk', 'Intake', 'Scheduler', 'Webhook', 'GitHub'], [null, null, null, null, null]]);
@@ -328,7 +327,6 @@ describe('the floors of the factory', () => {
       floor.slots[slot]!.run!();
       expect(c.act[name]).toHaveBeenCalledTimes(1);
     }
-    expect(floor.slots[FIT_SLOT]).toBeNull();
   });
 
   it('with one floor there is nowhere to go, but a floor can be added and this one named', () => {
@@ -356,7 +354,7 @@ describe('the floors of the factory', () => {
     const many = factoryMenu(ctx({ floors: { ...SEVERAL, others: Array.from({ length: 20 }, (_, i) => ({ id: `f-${i}`, label: `Floor ${i + 2}`, name: `Floor ${i + 2}` })) }, ticket: { phase: 'zone', released: false, favorite: false, outcomes: [] } }));
     const all = menuAt(many, ['send']).menu;
     expect(all.slots.filter((s) => s && s.id.startsWith('to-'))).toHaveLength(12);
-    expect([all.slots[FIT_SLOT], all.slots[NEXT_SLOT]?.id ?? null, all.slots[BACK_SLOT]!.label]).toEqual([null, null, 'Previous']);
+    expect([all.slots[NEXT_SLOT]?.id ?? null, all.slots[BACK_SLOT]!.label]).toEqual([null, 'Previous']);
   });
 
   it('several tickets selected together are sent to another floor at once', () => {

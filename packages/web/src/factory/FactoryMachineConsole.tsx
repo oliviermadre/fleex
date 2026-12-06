@@ -19,6 +19,8 @@ import { CommitInput, DX, DY, machineIcon, machineKind, PHASE, ScriptSettings, s
 import { FactoryPromptEditor } from './FactoryPromptEditor';
 import { FactoryArmForm } from './FactoryArmForm';
 import { StationChiefCard, ZoneBenchCard } from './FactoryChiefBits';
+import { SetupJev } from './FactoryJevSetup';
+import { describeVerdict, jevRoute } from './jev';
 import { DEFAULT_FALLBACK, dispatchOutcomes, STARTER_RULES } from './dispatch';
 import { PeriodSelect, periodLabel } from './FactoryStatsBits';
 import { TicketGlyphs, TicketToken } from './FactoryTicketMeta';
@@ -30,7 +32,8 @@ import { scriptOutcomes, whatRuns, scriptOf } from './script';
 import {
   armFor, badgesOf, familyOf, lampOf, machineColour, normalizeOutcome, openingTab, outcomeSuggestions, rememberTab, runBars, TABS, waitingOnYou, type TabId,
 } from './stationConsole';
-import { canSetAside, humanCall, QUESTION_OUTCOME, RUNS, SET_ASIDE, type ArmSpec, type FactoryRun, type FactoryTicket, type MachineSpec, type MachineStats, type StationExec, type StationSpec, type ZoneSpec, type DispatchRule } from './types';
+import { canSetAside, humanCall, QUESTION_OUTCOME, RUNS, SET_ASIDE, type ArmSpec, type FactoryRun, type FactoryTicket, type MachineSpec, type MachineStats, type StationExec, type StationSpec, type ZoneSpec, type DispatchRule, type SchedulerSchedule, type ZoneBatch } from './types';
+import { localZone } from './timeRules';
 
 const REFRESH_MS = 4000;
 const TAB_LABEL: Record<TabId, { label: string; icon: string }> = {
@@ -150,7 +153,7 @@ function InsideTab({ m, tickets, now, onOpenTicket }: { m: Box; tickets: Factory
 }
 
 /** The size of a station that has one to choose. */
-function SizeField({ m, onPatch }: { m: MachineSpec; onPatch: Patch }) {
+export function SizeField({ m, onPatch }: { m: MachineSpec; onPatch: Patch }) {
   const list = sizesOf(m);
   if (!list) return null;
   const now = `${m.w}x${m.h}`, known = list.some(([w, h]) => `${w}x${h}` === now);
@@ -210,6 +213,79 @@ function SetupRuns({ m, onPatch }: { m: StationSpec; onPatch: Patch }) {
           <Button size="sm" onClick={() => setEditing(true)}>Edit in a large window</Button>
         </div>
         {editing && <FactoryPromptEditor title={m.name || 'Station'} value={m.prompt ?? ''} onSave={(v) => onPatch({ prompt: v } as Partial<StationSpec>)} onClose={() => setEditing(false)} colour={machineColour(m)} />}
+      </Card>
+    </Columns>
+  );
+}
+
+/** A prompt, shown cut short: it is written in the large editor. */
+function PromptField({ title, value, placeholder, colour, onSave }: { title: string; value: string; placeholder: string; colour: string; onSave: (v: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const prompt = value.trim() ? value : '';
+  return (
+    <>
+      <button type="button" onClick={() => setEditing(true)} title="Open the editor"
+        className="relative max-h-[210px] overflow-hidden rounded-lg border border-[var(--theme-border-input)] bg-[var(--theme-bg-base)] px-3 py-2 text-left font-mono text-xs leading-relaxed hover:border-[var(--mc)]">
+        {prompt ? <span className="whitespace-pre-wrap break-words">{prompt}</span> : <span className="font-sans text-[var(--theme-text-muted)]">{placeholder}</span>}
+        {prompt && <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-[var(--theme-bg-base)] to-transparent" />}
+      </button>
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-mono text-[11px] text-[var(--theme-text-muted)]">{prompt ? `${prompt.split('\n').length} lines · ${prompt.length.toLocaleString('en-US')} characters` : 'None yet'}</span>
+        <Button size="sm" onClick={() => setEditing(true)}>Edit in a large window</Button>
+      </div>
+      {editing && <FactoryPromptEditor title={title} value={value} onSave={onSave} onClose={() => setEditing(false)} colour={colour} />}
+    </>
+  );
+}
+
+/**
+ * A splitter: the persona that reads the ticket and proposes, what it is allowed (how many tickets, an epic or not),
+ * and what it is told to look for. What it proposes is created by the Factory, never by the agent.
+ */
+function SetupSplit({ m, onPatch }: { m: StationSpec; onPatch: Patch }) {
+  const personas = useAgentPersonaStore((s) => s.personas);
+  const persona = personas.find((p) => p.name === m.ref) ?? null;
+  const refs = [...new Set([m.ref ?? '', ...personas.map((p) => p.name)])].filter(Boolean);
+  const split = m.split ?? {}, max = split.max ?? 8, epic = split.epic ?? 'auto';
+  const set = (next: Partial<NonNullable<StationSpec['split']>>) => onPatch({ split: { ...split, ...next } } as Partial<StationSpec>);
+  return (
+    <Columns>
+      <Card>
+        <SectionHead icon="split">Who splits</SectionHead>
+        <CommitInput id="f-name" label="Name" value={m.name ?? ''} onCommit={(v) => onPatch({ name: v })} />
+        <div className={cn('flex flex-col gap-1', !m.ref && '[&_select]:border-[var(--theme-warning)]')}>
+          <Select id="f-ref" label="Persona" value={m.ref ?? ''} onChange={(e) => onPatch({ ref: e.target.value } as Partial<StationSpec>)}
+            options={[{ value: '', label: 'choose' }, ...refs.map((r) => ({ value: r, label: r }))]} />
+          {!m.ref && <Hint tone="warning">No persona chosen: this splitter takes tickets in and starts nothing on them.</Hint>}
+        </div>
+        <div className="flex flex-col gap-1">
+          <FieldLabel>Model</FieldLabel>
+          <ModelSelect id="f-model" ariaLabel="Model this splitter runs on" value={m.model ?? ''} onChange={(v) => onPatch({ model: v || undefined } as Partial<StationSpec>)}
+            leadingOption={{ value: '', label: persona?.model ? `The persona's own (${persona.model})` : "The persona's own" }} />
+        </div>
+        <Hint>It runs in plan mode: it reads the ticket and its repositories, and writes nothing. It answers with a plan; the Factory carries it out.</Hint>
+        <SizeField m={m} onPatch={onPatch} />
+      </Card>
+      <Card>
+        <SectionHead icon="list">What it may do</SectionHead>
+        <CardChoice label="An epic" value={epic} onChange={(v) => set({ epic: v })}
+          options={[{ value: 'auto', label: 'Its agent decides', sub: 'an epic when the tickets serve one goal', icon: 'agent' }, { value: 'always', label: 'Always', sub: 'every split makes an epic', icon: 'list' }, { value: 'never', label: 'Never', sub: 'tickets only', icon: 'split' }]} />
+        <CommitInput id="f-split-max" label="At most this many tickets from one (2 to 20)" value={String(max)} onCommit={(v) => set({ max: Math.max(2, Math.min(20, Math.floor(Number(v)) || 8)) })} />
+        <label className="flex cursor-pointer items-start gap-2 text-xs">
+          <input type="checkbox" checked={split.resplit === true} onChange={(e) => set({ resplit: e.target.checked || undefined })} className="mt-0.5 accent-[var(--theme-accent)]" />
+          <span>Split again a ticket born of a split<span className="block text-[var(--theme-text-muted)]">Off: a ticket tagged from:… goes straight through, by pass, without a run. A splitter then never feeds on what it made.</span></span>
+        </label>
+        <div className="flex flex-col gap-1 rounded-lg border border-[var(--theme-border)] bg-[var(--theme-bg-base)] p-2.5 text-xs leading-relaxed">
+          <div><span className="font-mono text-[var(--mc)]">promoted</span> · the ticket became an epic{epic === 'never' ? ' (never here)' : ''}: its description is given to every run of the tickets created.</div>
+          <div><span className="font-mono text-[var(--mc)]">split</span> · the ticket was replaced by several{epic === 'always' ? ' (never here: always an epic)' : ''}, with no epic.</div>
+          <div><span className="font-mono text-[var(--mc)]">pass</span> · it stays as it is and goes on.</div>
+        </div>
+        <Hint>Every ticket created carries the tag from:&lt;number&gt; and, at the top of its thread, which ticket it comes from. The ticket they replace is told which ones, then cancelled, and leaves the floor. The new tickets are born here, done: an arm on promoted and split sends them on. They start from the main branch and must each stand alone; put a zone released by hand behind this station to order them yourself.</Hint>
+      </Card>
+      <Card>
+        <SectionHead icon="edit">What to look for</SectionHead>
+        <PromptField title={m.name || 'Splitter'} value={m.prompt ?? ''} placeholder="When a ticket should be split here, and along which lines (by repository, by user-visible slice, by risk…)" colour={machineColour(m)} onSave={(v) => onPatch({ prompt: v } as Partial<StationSpec>)} />
+        <Hint>How to answer (pass, split or epic; independent tickets; never create them itself) is told to the agent after this, whatever you write.</Hint>
       </Card>
     </Columns>
   );
@@ -351,7 +427,7 @@ function Places({ m, tickets, onPatch }: { m: StationSpec; tickets: FactoryTicke
 function Doors({ m, takers, view, onPatch, onOpenMachine }: { m: StationSpec; takers: ArmSpec[]; view: FactoryView; onPatch: Patch; onOpenMachine: (id: string) => void }) {
   const machines = useFactoryStore((s) => s.layout?.machines) ?? [];
   const [typed, setTyped] = useState('');
-  const fixed = m.exec === 'script' || m.exec === 'dispatch', asks = m.exec !== 'script' && m.exec !== 'human_gate' && m.exec !== 'dispatch';
+  const fixed = m.exec === 'script' || m.exec === 'dispatch' || m.exec === 'jev' || m.exec === 'split', asks = m.exec !== 'script' && m.exec !== 'human_gate' && m.exec !== 'dispatch' && m.exec !== 'jev';
   const beyond = (a: ArmSpec) => view.leadsTo(view.at(a.x + DX[a.dir]!, a.y + DY[a.dir]!));
   const save = (outcomes: string[]) => onPatch({ outcomes } as Partial<StationSpec>);
   const add = (raw: string) => {
@@ -429,7 +505,7 @@ function Doors({ m, takers, view, onPatch, onOpenMachine }: { m: StationSpec; ta
           ];
         })}
       </div>
-      {fixed ? <Hint>{m.exec === 'dispatch' ? 'The lanes of its rules, then its fallback: change them in Setup. A lane no arm takes is one to build.' : 'Deduced from the script: not edited by hand.'}</Hint> : (
+      {fixed ? <Hint>{m.exec === 'dispatch' || m.exec === 'jev' ? 'The lanes of its rules, then its fallback: change them in Setup. A lane no arm takes is one to build.' : m.exec === 'split' ? 'A splitter\'s own: promoted and split carry the tickets it created, pass the ticket it left as it was.' : 'Deduced from the script: not edited by hand.'}</Hint> : (
         <div className="flex flex-col gap-2 rounded-lg border border-dashed border-[var(--theme-border-input)] p-2.5">
           <Input id="f-outcome-add" aria-label="Add an outcome" placeholder="Add an outcome: type a name, or pick one already used" value={typed} onChange={(e) => setTyped(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); add(typed); } }} />
@@ -473,6 +549,102 @@ function SetupGate({ m, tickets, takers, view, onPatch, onOpenMachine }: { m: St
   );
 }
 
+const TIME_ZONES = (() => { try { return (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? []; } catch { return []; } })();
+const lotWhen = (iso: string, tz: string) => { try { return new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso)); } catch { return when(iso); } };
+
+/**
+ * A zone that lets out by lots: when a lot forms (a threshold, a schedule, whichever comes first), where its open lot
+ * stands, and what a human can do about it.
+ */
+function ZoneLots({ m, onPatch }: { m: ZoneSpec; onPatch: Patch }) {
+  const view = useFactoryStore((s) => s.snapshot?.lots?.[m.id]) ?? null, tickets = useFactoryStore((s) => s.snapshot?.tickets) ?? [], act = useFactoryStore((s) => s.lot);
+  const batch: ZoneBatch = m.batch ?? {}, tz = batch.timezone || localZone(), sc = batch.schedule;
+  const save = (next: ZoneBatch) => onPatch({ batch: next } as Partial<ZoneSpec>);
+  const [cron, setCron] = useState(sc?.mode === 'cron' ? sc.cron : '0 9 * * 1');
+  useEffect(() => { if (sc?.mode === 'cron') setCron(sc.cron); }, [sc]);
+  const setSchedule = (schedule: SchedulerSchedule | undefined) => { const { schedule: _s, timezone: _t, ...rest } = batch; save(schedule ? { ...rest, schedule, timezone: tz } : rest); };
+  const lot = view?.lot ?? null, waiting = tickets.filter((t) => t.machineId === m.id && !t.released).length;
+  const number = (id: string) => { const t = tickets.find((x) => x.ticketId === id); return t?.info ? `#${t.info.displayId}` : 'gone'; };
+  const tone = lot?.status === 'failed' ? 'var(--theme-danger)' : lot?.status === 'running' ? 'var(--theme-success)' : 'var(--theme-warning)';
+  return (
+    <Card>
+      <SectionHead icon="list">A lot forms</SectionHead>
+      <CommitInput id="f-lot-size" label="When this many tickets wait (empty: no threshold)" value={batch.size ? String(batch.size) : ''} onCommit={(v) => { const n = Math.floor(Number(v)); const { size: _n, ...rest } = batch; save(n >= 1 ? { ...rest, size: Math.min(200, n) } : rest); }} />
+      <label className="flex cursor-pointer items-center gap-2 text-xs">
+        <input type="checkbox" checked={!!sc} onChange={(e) => setSchedule(e.target.checked ? { mode: 'daily', time: '09:00' } : undefined)} className="accent-[var(--theme-accent)]" />
+        On a schedule, of what was already waiting
+      </label>
+      {sc && (
+        <>
+          <CardChoice label="Schedule" cols={2} value={sc.mode} onChange={(v) => setSchedule(v === 'cron' ? { mode: 'cron', cron } : { mode: 'daily', time: '09:00' })}
+            options={[{ value: 'daily', label: 'Every day at', sub: 'one time a day', icon: 'clock' }, { value: 'cron', label: 'Cron', sub: 'five fields, any rhythm', icon: 'script' }]} />
+          {sc.mode === 'daily'
+            ? <Input id="f-lot-time" type="time" label="Time" value={sc.time} onChange={(e) => { if (/^\d\d:\d\d$/.test(e.target.value)) setSchedule({ mode: 'daily', time: e.target.value }); }} />
+            : <Input id="f-lot-cron" label="Cron (minute hour day month weekday)" value={cron} className="font-mono" onChange={(e) => setCron(e.target.value)} onBlur={() => setSchedule({ mode: 'cron', cron: cron.trim() })} onKeyDown={(e) => { if (e.key === 'Enter') setSchedule({ mode: 'cron', cron: cron.trim() }); }} />}
+          <Select id="f-lot-tz" label="Time zone" value={tz} onChange={(e) => save({ ...batch, timezone: e.target.value })} options={[...new Set([tz, ...TIME_ZONES])].map((z) => ({ value: z, label: z }))} />
+        </>
+      )}
+      {view?.gap && <Hint tone="warning">Not set up yet ({view.gap}): no lot forms until it is.</Hint>}
+      <Hint>{batch.size && sc ? 'Whichever comes first. ' : ''}The tickets of a lot are written down the instant it forms: one that arrives afterwards waits for the next lot, and no second lot forms while one is open.{sc ? ' A slot missed while the server was down is caught up when it is back.' : ''}</Hint>
+      <div className="flex flex-col gap-1.5 rounded-lg border border-[var(--theme-border)] bg-[var(--theme-bg-base)] p-2.5 text-xs" role="status" aria-label="Lot">
+        {lot ? (
+          <>
+            <div className="flex items-center gap-2 font-semibold"><span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ background: tone }} />
+              {lot.status === 'running' ? 'A lot is being worked on' : lot.status === 'failed' ? 'A lot waits for you' : 'A lot is open'} · {lot.ticketIds.length} ticket{lot.ticketIds.length > 1 ? 's' : ''}
+            </div>
+            <div className="font-mono text-[11px] text-[var(--theme-text-secondary)]">{lot.ticketIds.map(number).join(' · ')}</div>
+            <div className="text-[var(--theme-text-muted)]">Formed {lotWhen(lot.createdAt, tz)} {lot.trigger === 'size' ? 'by its threshold' : lot.trigger === 'schedule' ? 'by its schedule' : 'by hand'}{lot.attempts ? ` · run ${lot.attempts} of 3` : ''}</div>
+            {lot.error && <div className="text-[var(--theme-danger)]">{lot.error}</div>}
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {lot.status === 'failed' && <Button size="sm" variant="primary" onClick={() => act(m.id, 'retry')}>Run its action again</Button>}
+              <Button size="sm" onClick={() => act(m.id, 'release')} title="Lets the tickets of this lot out now, without its action">Let it out as it is</Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="font-semibold">No lot open · {waiting} waiting{batch.size ? ` of ${batch.size}` : ''}</div>
+            {view?.nextAt && <div className="text-[var(--theme-text-muted)]">Next slot: {lotWhen(view.nextAt, tz)} ({tz})</div>}
+            <div><Button size="sm" disabled={!waiting} onClick={() => act(m.id, 'form')} title="Forms a lot now of everything that waits here, whatever its threshold and schedule say">Form a lot now</Button></div>
+          </>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+/** What runs once on a whole lot before it leaves: a persona, given the tickets of the lot and nothing else. */
+function ZoneLotAction({ m, onPatch }: { m: ZoneSpec; onPatch: Patch }) {
+  const personas = useAgentPersonaStore((s) => s.personas);
+  const batch: ZoneBatch = m.batch ?? {}, run = batch.run;
+  const persona = personas.find((p) => p.name === run?.persona) ?? null;
+  const refs = [...new Set([run?.persona ?? '', ...personas.map((p) => p.name)])].filter(Boolean);
+  const save = (next: ZoneBatch['run']) => { const { run: _r, ...rest } = batch; onPatch({ batch: next ? { ...rest, run: next } : rest } as Partial<ZoneSpec>); };
+  return (
+    <Card>
+      <SectionHead icon="agent">On each lot</SectionHead>
+      <label className="flex cursor-pointer items-start gap-2 text-xs">
+        <input type="checkbox" checked={!!run} onChange={(e) => save(e.target.checked ? { persona: '', prompt: '' } : undefined)} className="mt-0.5 accent-[var(--theme-accent)]" />
+        <span>Run an agent on the lot before it leaves<span className="block text-[var(--theme-text-muted)]">Off: the lot leaves as soon as it forms.</span></span>
+      </label>
+      {run && (
+        <>
+          <div className={cn('flex flex-col gap-1', !run.persona && '[&_select]:border-[var(--theme-warning)]')}>
+            <Select id="f-lot-persona" label="Persona" value={run.persona} onChange={(e) => save({ ...run, persona: e.target.value })} options={[{ value: '', label: 'choose' }, ...refs.map((r) => ({ value: r, label: r }))]} />
+          </div>
+          <div className="flex flex-col gap-1">
+            <FieldLabel>Model</FieldLabel>
+            <ModelSelect id="f-lot-model" ariaLabel="Model the lot's run uses" value={run.model ?? ''} onChange={(v) => { const { model: _m, ...rest } = run; save(v ? { ...rest, model: v } : rest); }}
+              leadingOption={{ value: '', label: persona?.model ? `The persona's own (${persona.model})` : "The persona's own" }} />
+          </div>
+          <FieldLabel>What to do with the lot</FieldLabel>
+          <PromptField title={`${m.name || 'Zone'} · on each lot`} value={run.prompt} placeholder="What the agent does with the tickets of the lot: a weekly note, a release summary, a check before they ship…" colour={machineColour(m)} onSave={(v) => save({ ...run, prompt: v })} />
+          <Hint>One run for the whole lot. The Factory gives the agent the tickets of the lot, in full, in its brief: it is told not to list the zone, which may hold more by then. What it answers is written in the thread of each of those tickets, then they leave together, and only they. A run that fails keeps the lot shut: three tries, then it waits for you.</Hint>
+        </>
+      )}
+    </Card>
+  );
+}
+
 /** A zone: every field it has, in two columns. */
 function SetupZone({ m, takers, onPatch, onOpenMachine }: { m: ZoneSpec; takers: ArmSpec[]; onPatch: Patch; onOpenMachine: (id: string) => void }) {
   return (
@@ -493,8 +665,9 @@ function SetupZone({ m, takers, onPatch, onOpenMachine }: { m: ZoneSpec; takers:
       <Card>
         <SectionHead icon="exit">Tickets leave</SectionHead>
         <Select id="f-status" label="Sets the ticket status to" value={m.status ?? ''} onChange={(e) => onPatch({ status: e.target.value as TicketStatus | '' })} options={STATUS_OPTIONS} />
-        <Select id="f-release" label="Tickets leave" value={m.release} onChange={(e) => onPatch({ release: e.target.value as 'manual' | 'auto' })}
-          options={[{ value: 'manual', label: 'when you release them' }, { value: 'auto', label: 'automatically, one at a time' }]} />
+        <Select id="f-release" label="Tickets leave" value={m.release} onChange={(e) => { const release = e.target.value as ZoneSpec['release']; onPatch({ release, ...(release === 'batch' && !m.batch ? { batch: { size: 5 } } : {}) } as Partial<ZoneSpec>); }}
+          options={[{ value: 'manual', label: 'when you release them' }, { value: 'auto', label: 'automatically, one at a time' }, { value: 'batch', label: 'together, as a lot' }]} />
+        {m.release === 'batch' && <Hint>A lot is a closed list of tickets: it forms at a threshold or on a schedule, and its tickets leave together.</Hint>}
         {m.release === 'auto' && m.status === 'todo' && <CommitInput id="f-limit" label="Stop releasing above this many tickets in doing or reviewing" value={String(m.limit ?? 12)} onCommit={(v) => onPatch({ limit: Math.max(1, Number(v) || 12) })} />}
         <div className="grid grid-cols-2 gap-2">
           <CommitInput id="f-w" label="Width" value={String(m.w)} onCommit={(v) => onPatch({ w: Math.max(1, Math.min(30, Number(v) || m.w)) })} />
@@ -502,6 +675,8 @@ function SetupZone({ m, takers, onPatch, onOpenMachine }: { m: ZoneSpec; takers:
         </div>
         <Takers m={m} takers={takers} onOpenMachine={onOpenMachine} />
       </Card>
+      {m.release === 'batch' && <ZoneLots m={m} onPatch={onPatch} />}
+      {m.release === 'batch' && <ZoneLotAction m={m} onPatch={onPatch} />}
     </Columns>
   );
 }
@@ -638,6 +813,7 @@ function ActivityTab({ m, onOpenTicket }: { m: StationSpec; onOpenTicket: (ticke
                   </button>
                   <div className="pl-4 text-[11px] text-[var(--theme-text-muted)]">{when(r.startedAt)}</div>
                   {r.error && <div className="whitespace-pre-wrap break-all pl-4 font-mono text-[11px] text-[var(--theme-danger)]">{r.error}</div>}
+                  {r.verdict && m.jev && <JevVerdictLine m={m} run={r} />}
                 </li>
               );
             })}
@@ -645,6 +821,17 @@ function ActivityTab({ m, onOpenTicket }: { m: StationSpec; onOpenTicket: (ticke
         )}
       </Card>
     </Columns>
+  );
+}
+
+/** What Jev answered on a visit, and where today's table would send the same answers when that is somewhere else. */
+function JevVerdictLine({ m, run }: { m: StationSpec; run: FactoryRun }) {
+  const v = run.verdict!, today = jevRoute(m.jev!, v.answers).lane;
+  return (
+    <div className="pl-4 text-[11px] text-[var(--theme-text-muted)]">
+      <div className="break-words font-mono">{describeVerdict(m.jev!, v)}</div>
+      <div>{v.model} · {v.tokens.toLocaleString('en-US')} tokens{today !== v.lane && <span className="text-[var(--theme-warning)]"> · today's table would send it to {today}</span>}</div>
+    </div>
   );
 }
 
@@ -710,6 +897,8 @@ export function FactoryMachineConsole({ m, view, onClose, onPatch, onRemove, onO
           : m.exec === 'human_gate' ? <SetupGate m={m} tickets={tickets} takers={takers} view={view} onPatch={onPatch} onOpenMachine={onOpenMachine} />
           : m.exec === 'script' ? <SetupScript m={m} onPatch={onPatch} />
           : m.exec === 'dispatch' ? <SetupDispatch m={m} view={view} onPatch={onPatch} />
+          : m.exec === 'jev' ? <SetupJev m={m} onPatch={onPatch} />
+          : m.exec === 'split' ? <SetupSplit m={m} onPatch={onPatch} />
           : <SetupRuns m={m} onPatch={onPatch} />)}
         {tab === 'setup' && hasChief && (m.kind === 'zone' ? <ZoneBenchCard m={m} onPatch={onPatch} /> : <StationChiefCard m={m} onPatch={onPatch} />)}
         {tab === 'routing' && station && (

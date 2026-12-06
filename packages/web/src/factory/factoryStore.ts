@@ -46,6 +46,8 @@ interface FactoryState {
   /** What the floor did over the last `statsDays` days; null until first loaded. */
   stats: FactoryStats | null;
   statsDays: number;
+  /** What the floor did over the last 7 days, whatever period the stats are shown for: a Jev station's lanes count over it. */
+  week: FactoryStats | null;
   loadStats: (days?: number) => Promise<void>;
   loadStatus: () => Promise<void>;
   loadManaged: () => Promise<void>;
@@ -68,6 +70,8 @@ interface FactoryState {
   transfer: (ticketId: string, target: Target) => Promise<void>;
   move: (ticketId: string, target: Target) => Promise<void>;
   release: (ticketId: string) => Promise<void>;
+  /** A batch zone's lot: form one now, run its action again, or let it out as it is. */
+  lot: (machineId: string, what: 'form' | 'retry' | 'release') => Promise<void>;
   resolve: (ticketId: string, outcome: string, reason?: string) => Promise<void>;
   setAside: (ticketId: string) => Promise<void>;
   /** With an outcome the ticket leaves its station by that arm; without, the station runs again. */
@@ -141,7 +145,7 @@ export function patched(s: FactorySnapshot, p: FactoryPatch): FactorySnapshot {
   return {
     ...s, tickets, arms: p.arms, armSwing: p.armSwing, beltSpeed: p.beltSpeed, fastBelt: p.fastBelt,
     runsLastHour: p.runsLastHour, running: p.running, serverTime: p.serverTime, epoch: p.epoch, seq: p.seq,
-    ...(p.floor ? { floor: p.floor } : {}), ...(p.notice !== undefined ? { notice: p.notice } : {}), ...(p.github !== undefined ? { github: p.github } : {}), ...(p.intakes ? { intakes: p.intakes } : {}), ...(p.schedulers ? { schedulers: p.schedulers } : {}), ...(p.webhooks ? { webhooks: p.webhooks } : {}), ...(p.githubIntakes ? { githubIntakes: p.githubIntakes } : {}), ...(p.chief ? { chief: p.chief } : {}),
+    ...(p.floor ? { floor: p.floor } : {}), ...(p.notice !== undefined ? { notice: p.notice } : {}), ...(p.github !== undefined ? { github: p.github } : {}), ...(p.intakes ? { intakes: p.intakes } : {}), ...(p.schedulers ? { schedulers: p.schedulers } : {}), ...(p.chief ? { chief: p.chief } : {}), ...(p.webhooks ? { webhooks: p.webhooks } : {}), ...(p.githubIntakes ? { githubIntakes: p.githubIntakes } : {}), ...(p.lots ? { lots: p.lots } : {}),
   };
 }
 /** Every ticket and item the factory holds, over all its floors: the one shown as it is now, the others as last known. */
@@ -181,7 +185,7 @@ export const useFactoryStore = create<FactoryState>((set, get) => {
   const save = (layout: FactoryLayout) => { const sent = send(layout); saving = Promise.all([saving, sent]).then(() => undefined); return sent; };
   const act = async (fn: () => Promise<FactorySnapshot>) => { try { apply(await fn()); } catch { /* the API call already raised a toast */ } };
   return {
-    supported: false, enabled: false, snapshot: null, receivedAt: 0, layout: null, managed: new Set<string>(), stats: null, statsDays: 7,
+    supported: false, enabled: false, snapshot: null, receivedAt: 0, layout: null, managed: new Set<string>(), stats: null, statsDays: 7, week: null,
     focus: null,
     floorId: null, floors: [], floorStates: {},
     loadFloors: async (force = false) => {
@@ -211,7 +215,7 @@ export const useFactoryStore = create<FactoryState>((set, get) => {
       setApiFloor(id); keepFloor(id);
       feed = null; reading = null; lastPolled = ''; committed = null; past = []; future = []; pendingLayoutSaves = 0;
       set({
-        floorId: id, undoable: 0, redoable: 0, stats: null,
+        floorId: id, undoable: 0, redoable: 0, stats: null, week: null,
         floorStates: left ? { ...s.floorStates, [left.floor.id]: left } : s.floorStates,
         ...(held ? {} : { snapshot: null, layout: null }),
       });
@@ -249,7 +253,11 @@ export const useFactoryStore = create<FactoryState>((set, get) => {
     loadStats: async (days) => {
       const span = days ?? get().statsDays;
       if (span !== get().statsDays) set({ statsDays: span, stats: null });
-      try { const stats = await factoryApi.stats(span); if (get().statsDays === span) set({ stats }); } catch { /* keep what we had */ }
+      try {
+        const stats = await factoryApi.stats(span);
+        if (get().statsDays === span) set(span === 7 ? { stats, week: stats } : { stats });
+        if (span !== 7) set({ week: await factoryApi.stats(7) });
+      } catch { /* keep what we had */ }
     },
     loadStatus: async () => {
       try { set(await factoryApi.status()); } catch { set({ supported: false, enabled: false }); }
@@ -320,6 +328,7 @@ export const useFactoryStore = create<FactoryState>((set, get) => {
     transfer: (ticketId, target) => act(() => factoryApi.transfer(ticketId, target)),
     move: (ticketId, target) => act(() => factoryApi.move(ticketId, target)),
     release: (ticketId) => act(() => factoryApi.release(ticketId)),
+    lot: (machineId, what) => act(() => factoryApi.lot(machineId, what)),
     resolve: (ticketId, outcome, reason) => act(() => factoryApi.resolve(ticketId, outcome, reason)),
     setAside: (ticketId) => act(() => factoryApi.setAside(ticketId)),
     putBack: (ticketId, outcome) => act(() => factoryApi.putBack(ticketId, outcome)),

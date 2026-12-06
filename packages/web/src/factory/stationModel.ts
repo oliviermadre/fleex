@@ -13,7 +13,7 @@ export interface ModelSources {
 }
 
 export function stationModel(m: Pick<StationSpec, 'exec' | 'ref' | 'model'>, src: ModelSources): string | null {
-  if (m.exec === 'agent') return m.model || src.personas.find((p) => p.name === m.ref)?.model || null;
+  if (m.exec === 'agent' || m.exec === 'split') return m.model || src.personas.find((p) => p.name === m.ref)?.model || null;
   if (m.exec === 'skill') {
     const skill = src.skills.find((s) => s.commandName === m.ref);
     return m.model || (skill && src.personas.find((p) => p.id === skill.personaId)?.model) || null;

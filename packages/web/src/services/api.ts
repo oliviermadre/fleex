@@ -110,8 +110,8 @@ export function fetchImportBrowseRepo(
  * Slack's refusal right under the field it concerns. The token only ever travels
  * IN — no response carries it back.
  */
-async function connectorRequest<T>(method: 'GET' | 'PUT' | 'DELETE', body?: unknown): Promise<T> {
-  const res = await fetch(`${API_URL}/connectors/slack`, {
+async function connectorRequest<T>(method: 'GET' | 'PUT' | 'DELETE', body?: unknown, connector: 'slack' | 'jev' = 'slack'): Promise<T> {
+  const res = await fetch(`${API_URL}/connectors/${connector}`, {
     method,
     ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
   });
@@ -126,6 +126,9 @@ export const fetchSlackConnector = () => connectorRequest<import('@fleex/shared'
 export const connectSlackConnector = (token: string) =>
   connectorRequest<import('@fleex/shared').SlackConnectorStatus>('PUT', { token });
 export const disconnectSlackConnector = () => connectorRequest<import('@fleex/shared').SlackConnectorStatus>('DELETE');
+export const fetchJevConnector = () => connectorRequest<import('@fleex/shared').JevConnectorStatus>('GET', undefined, 'jev');
+export const connectJevConnector = (key: string) => connectorRequest<import('@fleex/shared').JevConnectorStatus>('PUT', { key }, 'jev');
+export const disconnectJevConnector = () => connectorRequest<import('@fleex/shared').JevConnectorStatus>('DELETE', undefined, 'jev');
 
 /**
  * A failed import preview. Unlike a generic API error it does NOT raise a toast —
