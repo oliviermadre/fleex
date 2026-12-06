@@ -93,7 +93,32 @@ export interface StationSpec extends MachineBase {
    */
   rules?: DispatchRule[];
   fallback?: string;
+  /**
+   * Who answers the questions of this station's agent (piste 1, Andon): the chief that covers it (the default, when the
+   * chief mode is on and one covers it), or always the human (`human`), whatever the chiefs cover.
+   */
+  andon?: 'chief' | 'human';
+  /** A gate: how far its decisions are handed to the chief that covers it (piste 2). Without it, manual. */
+  delegate?: GateDelegation;
+  /**
+   * An agent station on trial (piste 6, Kaizen): a share of its runs goes to this variant (another prompt, another
+   * model), named "<station> · B" in its runs, so the two can be compared before one is kept.
+   */
+  variant?: StationVariant;
 }
+/** The five rungs of the delegation ladder of a gate. */
+export type DelegationLevel = 'manual' | 'shadow' | 'sampled' | 'delegated' | 'rule';
+export const DELEGATION_LEVELS: readonly DelegationLevel[] = ['manual', 'shadow', 'sampled', 'delegated', 'rule'];
+export interface GateDelegation {
+  level: DelegationLevel;
+  /** Sampled: the share of tickets the chief decides (0..1); the others stay the human's, and teach it. */
+  sample?: number;
+  /** Rule: what the chief learnt, applied with no agent; a ticket no rule takes waits for the human. */
+  rules?: DispatchRule[];
+}
+export interface StationVariant { prompt?: string; model?: string; share: number; label?: string; since?: string }
+/** What a zone does when it is a workbench (piste 4, Atelier): the chief convenes these personas on what enters it. */
+export interface BenchSpec { personas: string[]; rounds?: number; budgetUsd?: number; split?: boolean }
 /** Where tickets wait. Sets a status on entry; an arm only takes what has been released. */
 export interface ZoneSpec extends MachineBase {
   kind: 'zone'; status?: TicketStatus | ''; release: 'manual' | 'auto'; limit?: number;
@@ -101,6 +126,8 @@ export interface ZoneSpec extends MachineBase {
   inbound?: boolean;
   /** Its tickets wait for someone (a zone of work done by hand): the page lists them under Needs you while they are in it. */
   needsYou?: boolean;
+  /** A workbench (Atelier): the chief convenes personas on each ticket that enters, then lets it go. */
+  bench?: BenchSpec;
 }
 /** Sets the ticket to its `status` (done by default) and hands it back to plain Fleex. Items are archived either way. */
 export interface ExitSpec extends MachineBase { kind: 'exit'; status?: 'done' | 'cancelled' }
@@ -253,7 +280,34 @@ export const AREA_LABELS: readonly AreaLabel[] = ['tl', 'tr', 'bl', 'br', 'above
  * wholly inside the other, or they do not meet.
  */
 export interface AreaSpec extends MachineBase { kind: 'area'; name: string; color: string; label?: AreaLabel }
-export type MachineSpec = BeltSpec | ArmSpec | StationSpec | ZoneSpec | ExitSpec | LabelSpec | BridgeSpec | TeleporterSpec | AreaSpec | DeskSpec | IntakeSpec | SchedulerSpec | WebhookSpec | GithubIntakeSpec;
+/**
+ * A chief (`chief.ts`): a dock of 3 by 3 that runs no ticket itself. It covers part of the factory (a floor, areas,
+ * stations), and there it answers the agents' questions, decides at the gates it is delegated, convenes workbenches,
+ * proposes improvements and takes deposits, each as its mandate allows. Its duty says how much it does:
+ * `on` acts, `prepare` only drafts for the human to send (and watches the gates in shadow), `off` is out of office.
+ * Nothing on the floor can put a ticket into it, and it never moves one: it acts where the ticket is.
+ */
+export interface ChiefSpec extends MachineBase {
+  kind: 'chief';
+  persona?: string;
+  model?: string;
+  /** What it is told beyond its persona: how this team wants things decided. */
+  prompt?: string;
+  duty?: ChiefDuty;
+  cover?: ChiefCover;
+  mandate?: ChiefMandate;
+  /** What it may spend a day, in dollars; past it, it only prepares. 0 or none: no cap. */
+  budgetUsdPerDay?: number;
+  /** Where what is deposited with it lands (a desk or a zone of this floor); the Inbound without one. */
+  desk?: string;
+}
+export type ChiefDuty = 'on' | 'prepare' | 'off';
+export const CHIEF_DUTIES: readonly ChiefDuty[] = ['on', 'prepare', 'off'];
+/** Where a chief intervenes: its whole floor, areas (by id), stations (by id), less the machines and areas excepted. */
+export interface ChiefCover { floor?: boolean; areas?: string[]; stations?: string[]; except?: string[] }
+export interface ChiefMandate { andon?: boolean; gates?: boolean; atelier?: boolean; kaizen?: boolean; deposit?: boolean }
+export const CHIEF_MANDATES: readonly (keyof ChiefMandate)[] = ['andon', 'gates', 'atelier', 'kaizen', 'deposit'];
+export type MachineSpec = ChiefSpec | BeltSpec | ArmSpec | StationSpec | ZoneSpec | ExitSpec | LabelSpec | BridgeSpec | TeleporterSpec | AreaSpec | DeskSpec | IntakeSpec | SchedulerSpec | WebhookSpec | GithubIntakeSpec;
 
 /**
  * `w` and `h` are the extent of what is built, kept for reference: the floor itself has no edge. `version` says what
@@ -278,6 +332,11 @@ export interface FactorySettings {
   position?: number;
   /** When the floor was removed: it is kept, with its runs, and no longer runs. */
   archivedAt?: string;
+  /**
+   * The chief mode, factory-wide (`chief.ts`): on, the chiefs act where they cover; off (the default), no chief does
+   * anything and the factory behaves exactly as it did before chiefs existed. Nothing of the lanes changes either way.
+   */
+  chief?: boolean;
 }
 /** A saved selection: one or several machines, or one or several tickets; null for an empty slot. */
 export type FactoryGroup = { machine: string } | { machines: string[] } | { ticket: string } | { tickets: string[] } | null;
@@ -471,3 +530,23 @@ export interface ExitLog {
  * A Scheduler's runs keep no name and no executor: `executor` is then `scheduler`, and `machineName` empty.
  */
 export interface RunMachineRow { floorId: string; machineId: string; machineName: string; executor: string; runs: number; firstAt: string; lastAt: string }
+
+/** What a chief's case is about (`chief.ts`, table `factory_chief_cases`). */
+export type ChiefCaseKind = 'andon' | 'gate' | 'atelier' | 'proposal' | 'deposit';
+/**
+ * Where a case stands. Andon: `thinking`, `draft` (prepared, the human sends), `answered` (the chief sent it), `sent`
+ * (the human sent the draft as it was), `replaced` (the human answered otherwise), `passed` (left to the human),
+ * `contested`. Gate: `shadow` (it said what it would decide), `agreed`/`disagreed` (once the human decided), `decided`
+ * (it decided), `deferred` (left to the human), `contested`. Atelier: `thinking`, `done`, `failed`. Proposal: `open`,
+ * `accepted`, `dismissed`. Deposit: `done`. Any: `failed`.
+ */
+export type ChiefCaseStatus = 'thinking' | 'draft' | 'answered' | 'sent' | 'replaced' | 'passed' | 'contested'
+  | 'shadow' | 'agreed' | 'disagreed' | 'decided' | 'deferred' | 'done' | 'failed' | 'open' | 'accepted' | 'dismissed';
+export interface ChiefCaseRow {
+  id: string; floorId: string; chiefId: string; chiefName: string; kind: ChiefCaseKind;
+  ticketId: string | null; machineId: string | null; status: ChiefCaseStatus;
+  payload: Record<string, unknown>;
+  costUsd: number | null; executionId: string | null;
+  createdAt: string; updatedAt: string;
+}
+export interface ChiefCaseQuery { floorId?: string; chiefId?: string; kind?: ChiefCaseKind; ticketId?: string; machineId?: string; sinceIso?: string; limit?: number }

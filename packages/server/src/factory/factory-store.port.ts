@@ -1,4 +1,4 @@
-import type { RunMachineRow, FactoryFloorRow, FactoryItemRow, FactoryRunRow, FactoryTicketRow, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow } from './types.js';
+import type { ChiefCaseQuery, ChiefCaseRow, RunMachineRow, FactoryFloorRow, FactoryItemRow, FactoryRunRow, FactoryTicketRow, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow } from './types.js';
 
 export interface FactoryStorePort {
   getFloor(id: string): Promise<FactoryFloorRow | null>;
@@ -85,4 +85,12 @@ export interface SchedulerStorePort {
   listSchedulerRunsSince(floorId: string, sinceIso: string): Promise<SchedulerRunRow[]>;
   /** After a restart no Scheduler run of this floor is in flight any more: the ones left `running` become failures. Returns how many. */
   interruptSchedulerRuns(floorId: string, nowIso: string, reason: string): Promise<number>;
+}
+
+/** Where the chiefs keep their cases (`chief.ts`): both factory stores implement it. */
+export interface ChiefStorePort {
+  saveChiefCase(row: ChiefCaseRow): Promise<void>;
+  getChiefCase(id: string): Promise<ChiefCaseRow | null>;
+  /** The cases that match, the latest first (500 at most unless `limit` says otherwise). */
+  listChiefCases(q: ChiefCaseQuery): Promise<ChiefCaseRow[]>;
 }

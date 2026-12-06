@@ -1,4 +1,5 @@
 import { normaliseScript, scriptOutcomes } from './script-runner.js';
+import { normaliseBench, normaliseChief, normaliseStationChief } from './chief-layout.js';
 import { describeChoice, dispatch, dispatchOutcomes, normaliseFallback, normaliseRules } from './dispatch.js';
 import { applyOps, normaliseOps, type TicketChange } from './set-ops.js';
 import { randomUUID } from 'node:crypto';
@@ -11,7 +12,7 @@ import { acceptsOutcome, conditionsOf, evaluateAll, evaluateAny, isConditional, 
 import {
   AREA_LABELS, DEFAULT_FLOOR_ID, DEFAULT_SETTINGS, DX, DY, GROUP_SLOTS, ITEM_SOURCES, RUNS, SET_ASIDE,
   type AreaLabel, type ArmSpec, type BeltSpec, type ItemFields, type ItemRule, type FactoryFloorRow, type FactoryGroup, type FactoryItemInfo, type FactoryItemRow, type FactoryLayout, type FactoryRunRow, type FactorySettings,
-  type FactoryTicketInfo, type FactoryTicketState, type GithubSnapshot, type PrSnapshot, type ArmCondition, type IntakeSpec, type IntakePullRow, type ItemBody, type ItemInput, type ItemReading, type MachineSpec, type SchedulerSpec, type TeleporterSpec, type WebhookSpec, type WebhookState, type GithubIntakeSpec, type GithubIntakeView, GITHUB_EVERY, type StationSpec, type ZoneSpec,
+  type FactoryTicketInfo, type FactoryTicketState, type GithubSnapshot, type PrSnapshot, type ArmCondition, type IntakeSpec, type IntakePullRow, type ItemBody, type ItemInput, type ItemReading, type MachineSpec, type SchedulerSpec, type TeleporterSpec, type WebhookSpec, type WebhookState, type GithubIntakeSpec, type GithubIntakeView, GITHUB_EVERY, type StationSpec, type ZoneSpec, type TicketPhase,
 } from './types.js';
 
 /** Tiles per second on a belt. */
@@ -147,6 +148,8 @@ export interface FactorySnapshot {
   running: number;
   /** Where each Scheduler stands (next slot, runs in flight, last outcome, pause), by its id (`scheduler.ts`). */
   schedulers?: Record<string, unknown>;
+  /** What the chiefs say of this floor (`chief.ts`): the mode, who decides where, the chiefs' day. */
+  chief?: unknown;
   serverTime: string;
   /** Something to tell the human once (the floor was started over for a new layout version), or null. */
   notice: string | null;
@@ -166,10 +169,14 @@ export interface FactoryEngineDeps {
   now?: () => number;
   /** Stop the agent execution a run started: a human took the ticket off the station while it ran. */
   cancelExecution?(executionId: string): Promise<unknown>;
-  /** Write a gate decision in the ticket's thread, in the human's name. */
-  recordDecision?(ticketId: string, gate: string, outcome: string, reason: string): Promise<void>;
+  /** Write a gate decision in the ticket's thread: in the human's name, or signed by the chief that took it (`by`). */
+  recordDecision?(ticketId: string, gate: string, outcome: string, reason: string, by?: string): Promise<void>;
+  /** A gate was decided (by a human, or by a chief with `by`): what the chief learns from (`chief.ts`). */
+  gateResolved?(e: { floorId: string; ticketId: string; machineId: string; outcome: string; reason: string; by: string | null }): void;
   /** A dispatch station sent a ticket to a lane: a line in its thread says where and by which rule. */
   recordDispatch?(ticketId: string, station: string, lane: string, why: string): Promise<void>;
+  /** What draws a Kaizen trial's share (0..1): `Math.random` unless a test fixes it. */
+  random?: () => number;
   /** Paces of the floor, for tests that do not want to wait for them. */
   timing?: { armSwing?: number; stationRestMs?: number; teleportRestMs?: number };
   /**
@@ -236,6 +243,8 @@ export function setupGap(spec: StationSpec): string | null {
 }
 
 export class FactoryError extends Error {}
+/** What a run of a station's variant on trial is named after: "<station> · B". */
+export const VARIANT_SUFFIX = ' · B';
 
 /** The zone a handed-over ticket lands in: it sets no status and keeps tickets until they are moved or released. */
 function inboundZone(x: number, y: number): ZoneSpec {
@@ -420,11 +429,13 @@ export function normaliseLayout(input: FactoryLayout, among?: { floorId: string;
       m.model = (m.exec === 'agent' || m.exec === 'skill') && typeof m.model === 'string' && m.model.trim() ? m.model.trim().slice(0, 120) : undefined;
       if (m.off === true && RUNS.includes(m.exec)) m.off = true; else delete m.off;
       if (typeof m.prompt === 'string' && m.prompt.length > 60_000) throw new FactoryError(`the instructions of ${m.name || 'a station'} are too long`);
+      normaliseStationChief(m);
     } else if (m.kind === 'zone') {
       m.w = Math.max(2, Math.min(30, Math.floor(m.w || 4))); m.h = Math.max(2, Math.min(30, Math.floor(m.h || 4)));
       m.release = m.release === 'auto' ? 'auto' : 'manual';
       m.inbound = m.inbound === true && !machines.some((o) => o.kind === 'zone' && o.inbound);
       if (m.needsYou === true) m.needsYou = true; else delete m.needsYou;
+      const bench = normaliseBench(m.bench); if (bench) m.bench = bench; else delete m.bench;
     } else if (m.kind === 'exit') {
       m.w = Math.max(1, Math.min(60, Math.floor(m.w || 3))); m.h = Math.max(1, Math.min(60, Math.floor(m.h || 3)));
       /* done is the default, and is kept as no field at all: an exit set before this option was stays as it was saved */
@@ -472,6 +483,7 @@ export function normaliseLayout(input: FactoryLayout, among?: { floorId: string;
       delete m.drop;
     }
     else if (m.kind === 'scheduler') normaliseScheduler(m, machines);
+    else if (m.kind === 'chief') normaliseChief(m);
     else if (m.kind === 'area') {
       m.w = Math.max(1, Math.min(AREA_MAX, Math.floor(m.w || 1))); m.h = Math.max(1, Math.min(AREA_MAX, Math.floor(m.h || 1)));
       m.name = typeof m.name === 'string' && m.name.trim() ? m.name.trim().slice(0, 40) : 'Area';
@@ -564,7 +576,11 @@ export class FactoryEngine {
   /** GitHub could not be asked the last time: what went wrong, and when. */
   private ghError: { error: string; at: string } | null = null;
 
+  /** What decides a Kaizen trial's share: random, unless a test fixes it. */
+  private readonly pick: () => number;
+
   constructor(private readonly deps: FactoryEngineDeps) {
+    this.pick = deps.random ?? Math.random;
     if (deps.floorId) this.floor = { ...this.floor, id: deps.floorId };
     if (deps.fresh) this.floor = { ...this.floor, name: deps.fresh.name, settings: { ...DEFAULT_SETTINGS, ...deps.fresh.settings } };
     this.now = deps.now ?? (() => Date.now());
@@ -717,6 +733,8 @@ export class FactoryEngine {
     if (patch.maxRunsPerHour != null) s.maxRunsPerHour = Math.max(0, Math.min(500, Math.floor(patch.maxRunsPerHour)));
     if (patch.maxConcurrentRuns != null) s.maxConcurrentRuns = Math.max(1, Math.min(50, Math.floor(patch.maxConcurrentRuns)));
     if (patch.groups !== undefined) s.groups = cleanGroups(patch.groups);
+    /* the chief mode: on is written, off is no field at all, as before chiefs existed */
+    if (patch.chief === true) s.chief = true; else if (patch.chief === false) delete s.chief;
     this.floor = { ...this.floor, settings: s, updatedAt: new Date(this.now()).toISOString() };
     await this.deps.store.saveFloor(this.floor);
   }
@@ -1175,6 +1193,8 @@ export class FactoryEngine {
   waitingOn(machineId: string): number { let n = 0; for (const t of this.tickets.values()) if (t.machineId === machineId) n++; return n; }
   /** What the page is told of each Scheduler beside the layout (`scheduler.ts`); set once the Scheduler service exists. */
   schedulerViews: (() => Record<string, unknown>) | null = null;
+  /** What the chiefs say of this floor (who decides where, what they did): set by the factory (`chief.ts`). */
+  chiefView: (() => unknown) | null = null;
 
   private runsLastHour(): number {
     const cutoff = this.now() - HOUR_MS;
@@ -1212,10 +1232,14 @@ export class FactoryEngine {
   }
 
   private startRun(m: Machine, t: Ticket): void {
-    const spec = m.spec as StationSpec;
+    const base = m.spec as StationSpec;
+    /* a station on trial (Kaizen): a share of its runs goes to the variant, named apart so the two can be compared */
+    const trial = !!base.variant && this.pick() < base.variant.share;
+    const spec: StationSpec = trial ? { ...base, ...(base.variant!.prompt ? { prompt: base.variant!.prompt } : {}), ...(base.variant!.model ? { model: base.variant!.model } : {}), name: `${base.name || 'Station'}${VARIANT_SUFFIX}` } : base;
     t.s.phase = 'running'; t.s.note = ''; this.dirty.add(t.ticketId);
     this.runStarts.push(this.now());
     const run = this.openRun(spec, t, 'running');
+    if (trial) run.machineName = spec.name!;
     this.openRuns.set(run.id, run);
     /* where each outcome leads, so the agent is told what its answer does */
     const targets: Record<string, string> = {};
@@ -1237,7 +1261,7 @@ export class FactoryEngine {
         this.openRuns.delete(run.id);
         run.finishedAt = new Date(this.now()).toISOString(); run.executionId = res.executionId ?? run.executionId; run.error = res.error;
         if ('reply' in run) { run.reply = res.reply ?? null; run.deliverableId = res.deliverableId ?? null; }
-        const still = this.tickets.get(t.ticketId) === t && t.machineId === spec.id && t.s.runId === run.id;
+        const still = this.tickets.get(t.ticketId) === t && t.machineId === base.id && t.s.runId === run.id;
         if (!still) { run.status = res.status === 'failed' ? 'failed' : 'interrupted'; this.saveRun(run); return; }
         if (res.status === 'completed') { run.status = 'completed'; run.outcome = res.outcome; t.s.phase = 'out'; t.s.outcome = res.outcome; t.s.since = run.finishedAt; }
         else if (res.status === 'question') { run.status = 'question'; t.s.phase = 'question'; t.s.outcome = QUESTION_OUTCOME; t.s.note = t.item ? 'The agent asked a question: read it on the item, then run it again or send it on' : 'The agent asked a question in the ticket thread'; }
@@ -1756,7 +1780,7 @@ export class FactoryEngine {
   }
 
   /** A human decides at a gate: the ticket leaves by the arm that takes this outcome. The decision, and the reason given for it, go in the ticket's thread. */
-  async resolveGate(ticketId: string, outcome: string, reason = ''): Promise<void> {
+  async resolveGate(ticketId: string, outcome: string, reason = '', by: string | null = null): Promise<void> {
     const t = this.get(ticketId), m = t.machineId ? this.byId.get(t.machineId) : null;
     if (!m || m.spec.kind !== 'station' || t.s.phase !== 'review') throw new FactoryError('This ticket is not waiting at a gate');
     if (!m.spec.outcomes.includes(outcome)) throw new FactoryError(`"${outcome}" is not an outcome of ${m.spec.name || 'this gate'}`);
@@ -1767,8 +1791,10 @@ export class FactoryEngine {
       ...(t.item ? { reply: reason.trim() ? `${m.spec.name || 'Gate'}: ${reason.trim().slice(0, 4000)}` : null, deliverableId: null } : {}),
     });
     t.s.phase = 'out'; t.s.outcome = outcome; t.s.since = nowIso; this.dirty.add(ticketId);
-    if (this.deps.recordDecision && !t.item) void this.deps.recordDecision(ticketId, m.spec.name || 'Gate', outcome, reason.trim().slice(0, 4000))
+    if (this.deps.recordDecision && !t.item) void this.deps.recordDecision(ticketId, m.spec.name || 'Gate', outcome, reason.trim().slice(0, 4000), by ?? undefined)
       .catch((err) => this.deps.logger.warn('Factory: could not write a decision in the thread', { ticketId, error: String(err) }));
+    try { this.deps.gateResolved?.({ floorId: this.floor.id, ticketId, machineId: m.spec.id, outcome, reason: reason.trim(), by }); }
+    catch (err) { this.deps.logger.warn('Factory: a gate listener failed', { ticketId, error: String(err) }); }
     await this.flush();
   }
 
@@ -1887,6 +1913,73 @@ export class FactoryEngine {
     return { ...info, github: { ...info.github, waiting: t.ghWaitAt !== undefined && this.now() - t.ghWaitAt < GITHUB_WANTED_MS } };
   }
 
+  /**
+   * Where a ticket goes from a machine, if every station concludes its first outcome and every zone lets it go: the
+   * machines it will meet, in order, up to an exit (or as far as the lanes are known). What a receipt reads ahead.
+   */
+  routeFrom(machineId: string, max = 40): { id: string; kind: string; name: string; exec?: string }[] {
+    const out: { id: string; kind: string; name: string; exec?: string }[] = [], seen = new Set<string>();
+    let m = this.byId.get(machineId) ?? null;
+    while (m && out.length < max && !seen.has(m.spec.id)) {
+      seen.add(m.spec.id);
+      if (m.spec.id !== machineId) out.push({ id: m.spec.id, kind: m.spec.kind, name: m.spec.name || m.spec.kind, ...(m.spec.kind === 'station' ? { exec: m.spec.exec } : {}) });
+      if (m.spec.kind === 'exit') break;
+      /* a departure of this floor jumps to its arrival, which an arm empties as any machine */
+      if (m.spec.kind === 'teleporter' && m.spec.role === 'departure') {
+        const to = m.spec.to && !m.spec.toFloor ? this.byId.get(m.spec.to) ?? null : null;
+        if (!to || seen.has(to.spec.id)) break;
+        seen.add(to.spec.id); m = to;
+      }
+      const first = m.spec.kind === 'station' ? m.spec.outcomes[0] ?? 'ok' : '';
+      const arm = m.takers.find((a) => first && acceptsOutcome(a.spec as ArmSpec, first)) ?? m.takers.find((a) => !isConditional(a.spec as ArmSpec)) ?? m.takers[0];
+      if (!arm) break;
+      m = this.leadsTo(arm.dst, (arm.spec as ArmSpec).dir);
+    }
+    return out;
+  }
+
+  /** The tickets of the floor as they stand, for those that act on them from outside (`chief.ts`). */
+  ticketStates(): { ticketId: string; machineId: string | null; phase: TicketPhase; since: string; runId: string | null; outcome: string; note: string; item: boolean; info: FactoryTicketInfo | null; createdAt: string }[] {
+    return [...this.tickets.values()].map((t) => ({ ticketId: t.ticketId, machineId: t.machineId, phase: t.s.phase, since: t.s.since, runId: t.s.runId, outcome: t.s.outcome, note: t.s.note, item: !!t.item, info: t.info, createdAt: t.createdAt }));
+  }
+
+  /**
+   * How many tickets wait in line for a station: on the belts that feed the arms dropping into it, counted back from
+   * each arm while the tiles hold one. What a Kaizen proposal of capacity reads.
+   */
+  backlog(machineId: string): number {
+    const m = this.byId.get(machineId);
+    if (!m) return 0;
+    let n = 0;
+    for (const a of this.machines) {
+      if (a.spec.kind !== 'arm' || a.dst !== m) continue;
+      let cur: Machine | null = a.src, guard = 0;
+      while (cur && cur.spec.kind === 'belt' && cur.item && guard++ < 50) {
+        n++;
+        const here = cur;
+        cur = this.machines.find((b) => b.spec.kind === 'belt' && this.at(b.spec.x + DX[b.spec.dir], b.spec.y + DY[b.spec.dir]) === here) ?? null;
+      }
+    }
+    return n;
+  }
+
+  /** Whether an arm takes the questions of this station away: then a question goes where the floor sends it, not to a chief. */
+  hasQuestionArm(machineId: string): boolean { return !!this.byId.get(machineId)?.takers.some((a) => takesQuestions(a.spec as ArmSpec)); }
+
+  /** A machine of the floor by its id, as the layout holds it. */
+  machineSpec(machineId: string): MachineSpec | null { return this.byId.get(machineId)?.spec ?? null; }
+
+  /** Write a note on a ticket (what the page shows under it), e.g. "the chief is reading the question". */
+  setNote(ticketId: string, note: string): void { const t = this.tickets.get(ticketId); if (t && t.s.note !== note) { t.s.note = note; this.dirty.add(ticketId); } }
+
+  /** Change one machine's spec in place and save the floor (a chief's proposal adopted, a gate's level moved). */
+  async patchMachine(machineId: string, patch: (spec: MachineSpec) => MachineSpec): Promise<void> {
+    const layout = this.floor.layout;
+    const machines = layout.machines.map((m) => (m.id === machineId ? patch(structuredClone(m)) : m));
+    if (!layout.machines.some((m) => m.id === machineId)) throw new FactoryError(`No machine ${machineId} on this floor`);
+    await this.setLayout({ ...layout, machines });
+  }
+
   /** The page has shown the notice. */
   ackNotice(): void { this.notice = null; }
 
@@ -1907,6 +2000,7 @@ export class FactoryEngine {
       arms: this.machines.filter((m) => m.spec.kind === 'arm' || (m.spec.kind === 'belt' && !!m.spec.toll)).map((m) => ({ id: m.spec.id, p: m.armP, state: m.armState, carrying: (m.spec.kind === 'arm' ? m.item : m.item2)?.ticketId ?? null })),
       armSwing: this.armSwing, beltSpeed: BELT_SPEED, fastBelt: FAST_BELT,
       ...(this.schedulerViews ? { schedulers: this.schedulerViews() } : {}),
+      ...(this.chiefView ? { chief: this.chiefView() } : {}),
       runsLastHour: this.allRunsLastHour(), running: this.allRunning(), serverTime: new Date(this.now()).toISOString(),
     };
   }

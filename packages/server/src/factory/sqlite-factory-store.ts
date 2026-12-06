@@ -1,8 +1,8 @@
 import type { SqliteConnection } from '../infrastructure/adapters/sqlite/connection.js';
-import type { FactoryStorePort, SchedulerStorePort } from './factory-store.port.js';
+import type { ChiefStorePort, FactoryStorePort, SchedulerStorePort } from './factory-store.port.js';
 import type { WebhookCallRow, WebhookKeyRow, WebhookStatRow, WebhookStorePort } from './webhook-store.port.js';
 import type { GithubClaimRow, GithubLogKind, GithubLogRow, GithubStateRow, GithubStatRow, GithubStorePort } from './github-store.port.js';
-import type { RunMachineRow, FactoryFloorRow, FactoryItemRow, FactoryRunRow, FactoryTicketRow, ItemSource, RunExecutor, FactoryRunStatus, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow, SchedulerOutcome, SchedulerTrigger } from './types.js';
+import type { ChiefCaseQuery, ChiefCaseRow, ChiefCaseKind, ChiefCaseStatus, RunMachineRow, FactoryFloorRow, FactoryItemRow, FactoryRunRow, FactoryTicketRow, ItemSource, RunExecutor, FactoryRunStatus, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow, SchedulerOutcome, SchedulerTrigger } from './types.js';
 
 interface FloorRow { id: string; name: string; layout: string; settings: string; created_at: string; updated_at: string }
 interface TicketRow { ticket_id: string; floor_id: string; machine_id: string | null; state: string; created_at: string; updated_at: string }
@@ -113,7 +113,21 @@ export const schedulerRunToRow = (r: SchedulerRunRow): SchedulerRunDbRow => ({
   ticket_id: r.ticketId, reason: r.reason, execution_id: r.executionId, deliverable_id: r.deliverableId,
 });
 
-export class SqliteFactoryStore implements FactoryStorePort, SchedulerStorePort, WebhookStorePort, GithubStorePort {
+export interface ChiefCaseDbRow {
+  id: string; floor_id: string; chief_id: string; chief_name: string; kind: string; ticket_id: string | null; machine_id: string | null; status: string;
+  payload: unknown; cost_usd: number | null; execution_id: string | null; created_at: string; updated_at: string;
+}
+export const chiefCaseFromRow = (r: ChiefCaseDbRow): ChiefCaseRow => ({
+  id: r.id, floorId: r.floor_id, chiefId: r.chief_id, chiefName: r.chief_name, kind: r.kind as ChiefCaseKind, ticketId: r.ticket_id, machineId: r.machine_id,
+  status: r.status as ChiefCaseStatus, payload: (typeof r.payload === 'string' ? JSON.parse(r.payload) : r.payload) as Record<string, unknown> ?? {},
+  costUsd: r.cost_usd == null ? null : Number(r.cost_usd), executionId: r.execution_id, createdAt: iso(r.created_at)!, updatedAt: iso(r.updated_at)!,
+});
+export const chiefCaseToRow = (c: ChiefCaseRow, json: (v: unknown) => unknown): ChiefCaseDbRow => ({
+  id: c.id, floor_id: c.floorId, chief_id: c.chiefId, chief_name: c.chiefName, kind: c.kind, ticket_id: c.ticketId, machine_id: c.machineId, status: c.status,
+  payload: json(c.payload ?? {}), cost_usd: c.costUsd, execution_id: c.executionId, created_at: c.createdAt, updated_at: c.updatedAt,
+});
+
+export class SqliteFactoryStore implements FactoryStorePort, SchedulerStorePort, WebhookStorePort, GithubStorePort, ChiefStorePort {
   constructor(private readonly conn: SqliteConnection) {}
 
   async getFloor(id: string): Promise<FactoryFloorRow | null> {
@@ -370,6 +384,34 @@ export class SqliteFactoryStore implements FactoryStorePort, SchedulerStorePort,
 
   async interruptSchedulerRuns(floorId: string, nowIso: string, reason: string): Promise<number> {
     return (this.conn.db.prepare("UPDATE factory_scheduler_runs SET outcome = 'failed', finished_at = ?, reason = ? WHERE floor_id = ? AND outcome = 'running' RETURNING id").all(nowIso, reason, floorId) as unknown[]).length;
+  }
+
+  // ---------- chiefs ----------
+
+  async saveChiefCase(c: ChiefCaseRow): Promise<void> {
+    this.conn.db.prepare(`
+      INSERT INTO factory_chief_cases (id, floor_id, chief_id, chief_name, kind, ticket_id, machine_id, status, payload, cost_usd, execution_id, created_at, updated_at)
+      VALUES (@id, @floor_id, @chief_id, @chief_name, @kind, @ticket_id, @machine_id, @status, @payload, @cost_usd, @execution_id, @created_at, @updated_at)
+      ON CONFLICT(id) DO UPDATE SET status = excluded.status, payload = excluded.payload, cost_usd = excluded.cost_usd, execution_id = excluded.execution_id,
+        chief_name = excluded.chief_name, machine_id = excluded.machine_id, updated_at = excluded.updated_at
+    `).run(chiefCaseToRow(c, (v) => JSON.stringify(v)) as unknown as Record<string, unknown>);
+  }
+
+  async getChiefCase(id: string): Promise<ChiefCaseRow | null> {
+    const r = this.conn.db.prepare('SELECT * FROM factory_chief_cases WHERE id = ?').get(id) as ChiefCaseDbRow | undefined;
+    return r ? chiefCaseFromRow(r) : null;
+  }
+
+  async listChiefCases(q: ChiefCaseQuery): Promise<ChiefCaseRow[]> {
+    const where: string[] = [], args: unknown[] = [];
+    if (q.floorId) { where.push('floor_id = ?'); args.push(q.floorId); }
+    if (q.chiefId) { where.push('chief_id = ?'); args.push(q.chiefId); }
+    if (q.kind) { where.push('kind = ?'); args.push(q.kind); }
+    if (q.ticketId) { where.push('ticket_id = ?'); args.push(q.ticketId); }
+    if (q.machineId) { where.push('machine_id = ?'); args.push(q.machineId); }
+    if (q.sinceIso) { where.push('created_at >= ?'); args.push(q.sinceIso); }
+    const sql = `SELECT * FROM factory_chief_cases${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY created_at DESC, id DESC LIMIT ?`;
+    return (this.conn.db.prepare(sql).all(...args, Math.max(1, Math.min(5000, q.limit ?? 500))) as ChiefCaseDbRow[]).map(chiefCaseFromRow);
   }
 
   // ---------- webhooks ----------
