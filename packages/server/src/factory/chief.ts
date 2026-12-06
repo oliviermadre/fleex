@@ -726,11 +726,13 @@ export class ChiefService {
     });
     const known = steps.filter((s) => s.avgMs != null);
     const mine = this.cache.cases.filter((c) => c.ticketId === ticketId && c.status !== 'thinking' && c.payload['error'] !== RESTART_CUT);
+    /* a ticket that already went out: its number and title are read from the ticket itself */
+    const off = t ? null : await this.deps.readTicket(ticketId).catch(() => null);
     const chiefUsd = mine.reduce((a, c) => a + (c.costUsd ?? 0), 0), stationsUsd = await costOf(ticketId).catch(() => 0);
     const byChief: Receipt['byChief'] = mine.map((c) => ({ kind: c.kind, chief: c.chiefName, status: c.status, at: c.createdAt,
       what: c.kind === 'atelier' ? `workbench (${((c.payload['personas'] as string[] | undefined) ?? []).join(', ')})` : c.kind === 'gate' ? `${text(c.payload['gate'])}: ${text(c.payload['outcome'])}` : c.kind === 'andon' ? 'answer' : c.kind })).reverse();
     return {
-      ticketId, floorId: f.id, floor: f.name, info: t?.info ? { displayId: t.info.displayId, title: t.info.title, type: t.info.type, priority: t.info.priority } : null,
+      ticketId, floorId: f.id, floor: f.name, info: t?.info ? { displayId: t.info.displayId, title: t.info.title, type: t.info.type, priority: t.info.priority } : off ? { displayId: off.displayId, title: off.title, type: off.type ?? '', priority: off.priority ?? '' } : null,
       onFloor: !!t, where: here ? { machineId: here.id, name: here.name ?? here.kind, phase: t!.phase, since: t!.since, note: t!.note } : t ? { machineId: null, name: 'On the floor', phase: t.phase, since: t.since, note: t.note } : null,
       done: runs.filter((r) => r.executor !== 'exit' || r.finishedAt).map((r) => ({ machineId: r.machineId, name: r.machineName, executor: r.executor, status: r.status, outcome: r.outcome, at: r.startedAt, ms: r.finishedAt ? Date.parse(r.finishedAt) - Date.parse(r.startedAt) : null })),
       ahead: steps,
