@@ -46,7 +46,7 @@ export interface ChiefDeps {
   runAgent(run: { runId: string; name: string; persona: string; model: string | null; prompt: string; heading: string; brief: string; repos: string[]; boardId?: string; outputSchema: NonNullable<WorkflowStep['outputSchema']> }, started: (executionId: string) => void): Promise<AgentRunResult>;
   executionCost(executionId: string): Promise<number | null>;
   /** What a ticket says: its fields, and its thread, the oldest first. */
-  readTicket(ticketId: string): Promise<{ id: string; displayId: number; title: string; description: string; boardId: string; type: string; priority: string; comments: ThreadComment[] } | null>;
+  readTicket(ticketId: string): Promise<{ id: string; displayId: number; title: string; description: string; boardId: string; type: string; priority: string; comments: ThreadComment[]; deliverables?: { type: string; title: string; content: string; at: string }[] } | null>;
   /** Write in a ticket's thread: as an agent (no station runs on it), or as the human (it counts as their answer). */
   post(ticketId: string, author: { type: 'agent' | 'user'; name: string }, body: string): Promise<void>;
   humanName(): string;
@@ -106,11 +106,13 @@ function chiefPrompt(chief: ChiefSpec, task: string): string {
   return [
     `You are ${chief.name}, the chief of staff of a team's software factory. You act for the human where they delegated it to you, and only there.`,
     'Never invent facts. When an answer needs taste, money, people, a risk the human did not take before, or something you cannot read here, you pass it to the human.',
+    'Write in the language the ticket and its thread are written in, whatever language the product itself uses.',
     chief.prompt ? `How this team wants you to act:\n${chief.prompt}` : '',
     task,
   ].filter(Boolean).join('\n\n');
 }
 
+const RESTART_CUT = 'interrupted by a server restart';
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 const same = (a: string, b: string) => a.replace(/\s+/g, ' ').trim().toLowerCase() === b.replace(/\s+/g, ' ').trim().toLowerCase();
 const num = (v: unknown, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && Number.isFinite(Number(v)) ? Number(v) : d);
@@ -161,9 +163,17 @@ export class ChiefService {
 
   start(): void {
     if (this.timer) return;
+    void this.sweep().catch(() => undefined);
     this.timer = setInterval(() => { void this.tick().catch((err) => this.deps.logger.warn('Chief: tick failed', { error: String(err) })); }, TICK_MS);
   }
   stop(): void { if (this.timer) clearInterval(this.timer); this.timer = null; }
+
+  /** At start nothing is in flight: a case still thinking was cut by a restart. It is closed as failed, and its ticket is looked at again. */
+  async sweep(): Promise<number> {
+    const cut = (await this.deps.store.listChiefCases({ sinceIso: new Date(this.now() - 14 * DAY_MS).toISOString(), limit: 2000 })).filter((c) => c.status === 'thinking' && !this.busy.has(this.keyOf(c)));
+    for (const c of cut) { c.status = 'failed'; c.payload['error'] = RESTART_CUT; await this.save(c); }
+    return cut.length;
+  }
 
   /** One look at every floor: what a chief can take on now. Exposed for the tests. */
   async tick(): Promise<void> {
@@ -192,7 +202,8 @@ export class ChiefService {
     this.cache = { cases, at: this.now() };
     if (!this.loadedKeys) {
       this.loadedKeys = true;
-      for (const c of cases) if (c.ticketId && c.status !== 'thinking') this.handled.add(this.keyOf(c));
+      /* a case a restart cut is taken up again (`sweep`), as if it had never started */
+      for (const c of cases) if (c.ticketId && c.status !== 'thinking' && c.payload['error'] !== RESTART_CUT) this.handled.add(this.keyOf(c));
     }
   }
 
@@ -202,7 +213,7 @@ export class ChiefService {
   }
 
   private benchDone(ticketId: string, zoneId: string): boolean {
-    return this.handled.has(`atelier:${ticketId}:${zoneId}`) || this.cache.cases.some((c) => c.kind === 'atelier' && c.ticketId === ticketId && c.machineId === zoneId && c.status !== 'thinking');
+    return this.handled.has(`atelier:${ticketId}:${zoneId}`) || this.cache.cases.some((c) => c.kind === 'atelier' && c.ticketId === ticketId && c.machineId === zoneId && c.status !== 'thinking' && c.payload['error'] !== RESTART_CUT);
   }
 
   private launch(key: string, fn: () => Promise<void>): void {
@@ -248,8 +259,13 @@ export class ChiefService {
     return null;
   }
 
+  /** The thread, then what the stations produced (a plan, a spec…: deliverables, not comments), the latest of each type. */
   private threadText(t: NonNullable<Awaited<ReturnType<ChiefDeps['readTicket']>>>, last = 14): string {
-    return t.comments.slice(-last).map((c) => `— ${c.author} (${c.authorType}, ${c.at}):\n${clip(c.body, 2500)}`).join('\n\n');
+    const thread = t.comments.slice(-last).map((c) => `— ${c.author} (${c.authorType}, ${c.at}):\n${clip(c.body, 2500)}`).join('\n\n');
+    const latest = new Map<string, { type: string; title: string; content: string; at: string }>();
+    for (const d of [...(t.deliverables ?? [])].sort((a, b) => a.at.localeCompare(b.at))) latest.set(d.type, d);
+    const made = [...latest.values()].slice(-4).map((d) => `— Deliverable "${d.title}" (${d.type}, ${d.at}):\n${clip(d.content, 4000)}`).join('\n\n');
+    return made ? `${thread}\n\nWhat the stations produced on this ticket:\n\n${made}` : thread;
   }
 
   // ---------- piste 1: Andon ----------
@@ -362,8 +378,9 @@ export class ChiefService {
       return;
     }
     /* who decides this one: the human (the chief watches), or the chief */
-    const chiefDecides = chief.duty === 'on' && !this.overBudget(chief) && (level === 'delegated' || (level === 'sampled' && this.random() < (gate.delegate?.sample ?? 0.3)));
-    if (level === 'delegated' && info?.priority === 'urgent') {
+    /* sampled: `sample` is the share the human checks; the chief decides the rest */
+    const chiefDecides = chief.duty === 'on' && !this.overBudget(chief) && (level === 'delegated' || (level === 'sampled' && this.random() >= (gate.delegate?.sample ?? 0.3)));
+    if (chiefDecides && info?.priority === 'urgent') {
       c.status = 'deferred'; c.payload['why'] = 'an urgent ticket stays yours'; await this.save(c);
       f.engine.setNote(ticketId, `${chief.name} leaves it to you: urgent`);
       return;
@@ -397,6 +414,8 @@ export class ChiefService {
     if (chiefDecides && confidence >= DECIDE_CONFIDENCE) {
       c.status = 'decided'; await this.save(c);
       await f.engine.resolveGate(ticketId, outcome, `${why} (${Math.round(confidence * 100)}% sure)`, chief.name);
+      /* ten decisions without a contest may have earned the rule rung */
+      await this.propose(f, gate);
       return;
     }
     c.status = 'shadow';
@@ -482,8 +501,11 @@ export class ChiefService {
         c.payload['demoted'] = { from: level, to: down[level] };
         await f.engine.patchMachine(gate.id, (m) => ({ ...(m as StationSpec), delegate: { ...(m as StationSpec).delegate, level: down[level] } }));
         if (c.ticketId) {
-          try { await f.engine.move(c.ticketId, { machineId: gate.id }); c.payload['returned'] = true; }
+          /* still on the floor: moved back to the gate; already gone out by an exit: handed back to the floor, at the gate */
+          const here = f.engine.ticketStates().some((x) => x.ticketId === c.ticketId);
+          try { if (here) await f.engine.move(c.ticketId, { machineId: gate.id }); else await f.engine.transfer(c.ticketId, { machineId: gate.id }); c.payload['returned'] = true; }
           catch (err) { c.payload['returned'] = false; c.payload['returnError'] = err instanceof Error ? err.message : String(err); }
+          await this.deps.post(c.ticketId, { type: 'agent', name: `Chief → ${c.chiefName}` }, `_${c.chiefName}'s decision at ${gate.name} was contested by ${this.deps.humanName()}${reason ? `: ${reason}` : ''}. ${c.payload['returned'] ? 'The ticket is back at the gate for you to decide' : 'The ticket could not be brought back'}; the gate goes down to ${down[level]}._`).catch(() => undefined);
         }
       }
     }
@@ -577,12 +599,13 @@ export class ChiefService {
     const stats = await f.stats(7).catch(() => null);
     const opened = (machineId: string, type: string) => this.cache.cases.some((c) => c.kind === 'proposal' && c.machineId === machineId && c.payload['type'] === type && c.status === 'open');
     for (const m of layout.machines) {
+      if (m.kind === 'station' && m.exec === 'human_gate' && levelOf(m) !== 'manual') { await this.propose(f, m); continue; }
       if (m.kind !== 'station' || !RUNS.includes(m.exec) || m.exec === 'script') continue;
       const chief = coverOf(layout, m.id, 'kaizen').chief;
       if (!chief) continue;
       const busy = states.filter((t) => t.machineId === m.id && (t.phase === 'running' || t.phase === 'wait')).length, waiting = f.engine.backlog(m.id);
       if (busy >= m.cap && waiting >= 2 && !m.off && !opened(m.id, 'capacity')) {
-        const c = this.open(f.id, chief, 'proposal', null, m.id, 'open', { type: 'capacity', from: m.cap, to: m.cap + 1, title: `${m.name}: one more place`, why: `${waiting} tickets wait in line on the belts for its ${m.cap} place(s), all busy` });
+        const c = this.open(f.id, chief, 'proposal', null, m.id, 'open', { type: 'capacity', from: m.cap, to: m.cap + 1, title: `${m.name}: one more place`, why: `${waiting} tickets wait in line for its ${m.cap} place(s), all busy` });
         await this.save(c); out.push(c);
       }
       const ms = stats?.machines.find((x) => x.machineId === m.id);

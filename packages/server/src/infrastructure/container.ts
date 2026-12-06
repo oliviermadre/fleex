@@ -483,7 +483,7 @@ export async function createContainer() {
   // Experimental Factory (src/factory), behind `factoryEnabled`. Null where the storage driver has no factory tables.
   const factory = createFactoryModule({
     store: factoryStore, config, ticketStore: ticketStore_, skillStore, personaStore: personaStore_, agentEventStore: agentEventStore_,
-    executeAgent, runPanel, applyTicketMutation, submitDeliverable, postComment, eventBus, logger, createTicket, commentStore,
+    executeAgent, runPanel, applyTicketMutation, submitDeliverable, postComment, eventBus, logger, createTicket, commentStore, deliverableStore,
     /* a Scheduler's repositories: cloned as a run's workspace clones them, but a failure is told instead of skipped */
     readRepository: async (ref) => {
       const repo = parseRepoRef(ref);

@@ -1945,7 +1945,8 @@ export class FactoryEngine {
 
   /**
    * How many tickets wait in line for a station: on the belts that feed the arms dropping into it, counted back from
-   * each arm while the tiles hold one. What a Kaizen proposal of capacity reads.
+   * each arm while the tiles hold one, and in a zone an arm takes from straight into it (an Inbound in front of a
+   * station). What a Kaizen proposal of capacity reads.
    */
   backlog(machineId: string): number {
     const m = this.byId.get(machineId);
@@ -1953,6 +1954,7 @@ export class FactoryEngine {
     let n = 0;
     for (const a of this.machines) {
       if (a.spec.kind !== 'arm' || a.dst !== m) continue;
+      if (a.src?.spec.kind === 'zone') { n += this.waitingOn(a.src.spec.id); continue; }
       let cur: Machine | null = a.src, guard = 0;
       while (cur && cur.spec.kind === 'belt' && cur.item && guard++ < 50) {
         n++;

@@ -285,7 +285,7 @@ export function ChiefModeSwitch({ compact }: { compact?: boolean }) {
   return (
     <Button size="sm" variant={on ? 'primary' : 'secondary'} role="switch" aria-checked={on} aria-label="Chief mode" onClick={() => void flip()}
       title={on ? 'Chiefs act where they cover. Off: every decision is yours, as before chiefs; chiefs and settings are kept.' : 'Off: every decision is yours. On: chiefs act where they cover, as their duty allows.'}>
-      <FIcon name="chief" size={13} />{compact ? (on ? 'On' : 'Off') : `Chief mode ${on ? 'on' : 'off'}`}
+      <FIcon name="chief" size={13} />{compact ? `Chiefs ${on ? 'on' : 'off'}` : `Chief mode ${on ? 'on' : 'off'}`}
     </Button>
   );
 }
@@ -440,7 +440,7 @@ export function NeedChief({ ticketId }: { ticketId: string }) {
   if (!d && !sh && !thinking) return null;
   const send = async () => { if (!d) return; try { await factoryApi.chiefSend(d.caseId); toast.success('Answer sent', { detail: 'The station runs again with it' }); await refresh(); } catch { /* toasted */ } };
   return (
-    <div className="mt-1 flex flex-col gap-1 rounded border border-[var(--theme-border)] px-1.5 py-1 text-[11px]" data-need-chief={ticketId} onClick={(e) => e.stopPropagation()}>
+    <div className="mt-1 flex flex-col gap-1 rounded-lg border border-[var(--theme-border)] bg-[var(--theme-bg-surface)] px-2 py-1.5 text-[11px] shadow-sm" data-need-chief={ticketId} onClick={(e) => e.stopPropagation()}>
       {thinking && !d && !sh && <span className="text-[var(--theme-text-muted)]">{thinking} is thinking…</span>}
       {d && <><span className="text-[var(--theme-text-secondary)]"><b className="font-semibold">{d.chief} drafted:</b> {d.answer.length > 160 ? `${d.answer.slice(0, 160)}…` : d.answer}</span>
         <span className="flex gap-1"><Button size="sm" variant="primary" onClick={() => void send()}>Send</Button><Button size="sm" variant="ghost" onClick={() => useChiefPanel.getState().open('register')}>Edit</Button></span></>}

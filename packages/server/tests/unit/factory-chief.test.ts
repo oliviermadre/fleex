@@ -103,7 +103,7 @@ async function boot(machines: MachineSpec[], chiefOn = true): Promise<void> {
     readTicket: async (id) => {
       const i = infos.get(id); if (!i) return null;
       const comments: ThreadComment[] = [{ authorType: 'agent', author: 'Factory → build', body: 'Which database should I use, SQLite or Postgres?', at: new Date(clock).toISOString() }];
-      return { id, displayId: i.displayId, title: i.title, description: 'Add the export', boardId: 'b1', type: i.type, priority: i.priority, comments };
+      return { id, displayId: i.displayId, title: i.title, description: 'Add the export', boardId: 'b1', type: i.type, priority: i.priority, comments, deliverables: [{ type: 'plan', title: 'Plan v1', content: 'Old plan', at: '2026-01-01T00:00:00Z' }, { type: 'plan', title: 'Plan v2', content: 'SQLite, CSV, unit tests', at: '2026-01-02T00:00:00Z' }] };
     },
     post: async (ticketId, author, body) => { posts.push({ ticketId, author: author.name, type: author.type, body }); },
     humanName: () => 'Olivia',
@@ -257,6 +257,9 @@ describe('piste 2: the delegation ladder', () => {
     await settle();
     expect((await store.listChiefCases({ kind: 'gate' }))[0]!.status).toBe('agreed');
     expect(decisions[0]![4]).toBeUndefined();
+    /* what the stations produced is read with the thread: the latest plan, not the old one */
+    expect(agentCalls[0]!.brief).toContain('SQLite, CSV, unit tests');
+    expect(agentCalls[0]!.brief).not.toContain('Old plan');
   });
   it('ten agreements in shadow make a proposal to go up to sampled; accepted, the gate moves up', async () => {
     await boot(gated('shadow'));
@@ -283,18 +286,23 @@ describe('piste 2: the delegation ladder', () => {
     expect(where('t2')).toBe('gate:review');
     expect((await store.listChiefCases({ kind: 'gate', ticketId: 't2' }))[0]!.status).toBe('deferred');
   });
-  it('sampled: the draw says who decides', async () => {
+  it('sampled: the human checks the share `sample` says, the chief decides the rest; urgent stays the human\'s', async () => {
     await boot(gated('sampled', { delegate: { level: 'sampled', sample: 0.3 } }));
-    draw = 0.9;
+    draw = 0.1;
     await engine.transfer('t1', { machineId: 'gate' });
     agentAnswers.push({ outcome: 'approve', why: 'ok', confidence: 0.9 });
     await tickChief();
     expect(where('t1')).toBe('gate:review');
-    draw = 0.1;
+    draw = 0.9;
     await engine.transfer('t2', { machineId: 'gate' });
     agentAnswers.push({ outcome: 'approve', why: 'ok', confidence: 0.9 });
     await tickChief();
     expect(decisions.map((d) => d[0])).toEqual(['t2']);
+    infos.set('u9', info('u9', { priority: 'urgent' }));
+    await engine.transfer('u9', { machineId: 'gate' });
+    await tickChief();
+    expect(where('u9')).toBe('gate:review');
+    expect((await store.listChiefCases({ ticketId: 'u9' }))[0]).toMatchObject({ status: 'deferred' });
   });
   it('a chief that only prepares never decides, whatever the rung', async () => {
     await boot(gated('delegated', {}, { duty: 'prepare' }));
@@ -326,6 +334,18 @@ describe('piste 2: the delegation ladder', () => {
     expect(where('t1')).toBe('gate:review');
     expect((engine.layout().machines.find((m) => m.id === 'gate') as StationSpec).delegate?.level).toBe('sampled');
   });
+  it('a contested decision whose ticket already went out by an exit hands it back to the floor, at the gate', async () => {
+    await boot([station('gate', 0, 0, { exec: 'human_gate', outcomes: ['approve', 'reject'], delegate: { level: 'delegated' } }), arm('a1', 3, 1, 0), { id: 'x', kind: 'exit', x: 4, y: 0, w: 3, h: 3, name: 'Shipped' } as MachineSpec, chief('cos', 20, 10, { cover: { floor: true } })]);
+    await engine.transfer('t1', { machineId: 'gate' });
+    agentAnswers.push({ outcome: 'approve', why: 'fine', confidence: 0.9 });
+    await tickChief(); await run(4);
+    expect(where('t1')).toBe('gone');
+    const [c] = await store.listChiefCases({ kind: 'gate' });
+    const after = await svc.contest(c!.id, 'PDF goes through design review');
+    expect(after.payload).toMatchObject({ demoted: { from: 'delegated', to: 'sampled' }, returned: true });
+    expect(where('t1')).toBe('gate:review');
+    expect(posts.at(-1)!.body).toContain('back at the gate');
+  });
   it('the rules a gate learnt: one per type that always ended the same way, three times at least', async () => {
     await boot(gated('delegated'));
     const add = async (i: number, type: string, out: string) => store.saveChiefCase({ id: `r${i}`, floorId: 'default', chiefId: 'cos', chiefName: 'cos', kind: 'gate', ticketId: `x${i}`, machineId: 'gate', status: 'decided', payload: { outcome: out, type }, costUsd: 0, executionId: null, createdAt: new Date(clock - i).toISOString(), updatedAt: new Date(clock).toISOString() });
@@ -333,6 +353,16 @@ describe('piste 2: the delegation ladder', () => {
     for (let i = 3; i < 6; i++) await add(i, 'feature', i === 5 ? 'reject' : 'approve');
     await svc.refresh();
     expect(svc.deriveRules('gate', ['approve', 'reject'])).toEqual([{ when: [{ field: 'type', op: 'is', values: ['chore'] }], to: 'approve' }]);
+  });
+  it('ten decisions without a contest at delegated: Kaizen proposes the rule rung with the rules it learnt', async () => {
+    await boot(gated('delegated'));
+    for (let i = 0; i < 10; i++) await store.saveChiefCase({ id: `r${i}`, floorId: 'default', chiefId: 'cos', chiefName: 'cos', kind: 'gate', ticketId: `x${i}`, machineId: 'gate', status: 'decided', payload: { outcome: i < 5 ? 'approve' : 'reject', type: i < 5 ? 'fix' : 'ops' }, costUsd: 0, executionId: null, createdAt: new Date(clock - i).toISOString(), updatedAt: new Date(clock).toISOString() });
+    await svc.kaizen('default');
+    const [p] = (await store.listChiefCases({ kind: 'proposal' }));
+    expect(p).toMatchObject({ status: 'open', payload: expect.objectContaining({ type: 'promote', from: 'delegated', to: 'rule' }) });
+    expect((p!.payload['rules'] as unknown[]).length).toBe(2);
+    await svc.decideProposal(p!.id, true);
+    expect((engine.layout().machines.find((m) => m.id === 'gate') as StationSpec).delegate).toMatchObject({ level: 'rule', rules: expect.any(Array) });
   });
 });
 
@@ -381,6 +411,14 @@ describe('piste 6: Kaizen', () => {
     await svc.decideProposal(p!.id, true);
     expect((engine.layout().machines.find((m) => m.id === 'build') as StationSpec).cap).toBe(2);
   });
+  it('tickets waiting in a zone that feeds a full station straight count as its line too', async () => {
+    await boot([zone('in', 0, 0, { release: 'auto' }), arm('a1', 2, 1, 0), station('build', 3, 0, { cap: 1 }), chief('cos', 20, 10, { cover: { floor: true } })]);
+    for (const id of ['t1', 't2', 't3', 'u4']) { infos.set(id, info(id)); await engine.transfer(id, { machineId: 'in' }); }
+    await run(6);
+    expect(engine.backlog('build')).toBe(3);
+    const [p] = await svc.kaizen('default');
+    expect(p).toMatchObject({ payload: expect.objectContaining({ type: 'capacity', from: 1, to: 2 }) });
+  });
   it('a variant on trial takes its share of runs, named apart; adopted, it becomes the station', async () => {
     await boot([station('build', 0, 0, { prompt: 'Old', variant: { prompt: 'New', share: 0.5 } }), chief('cos', 20, 10)]);
     draw = 0.2;
@@ -392,6 +430,19 @@ describe('piste 6: Kaizen', () => {
     await svc.endTrial('default', 'build', true);
     expect(engine.layout().machines.find((m) => m.id === 'build')).toMatchObject({ prompt: 'New' });
     expect((engine.layout().machines.find((m) => m.id === 'build') as StationSpec).variant).toBeUndefined();
+  });
+});
+
+describe('a restart', () => {
+  it('closes the cases a restart cut while they were thinking, and takes their ticket up again', async () => {
+    await question(lane([chief('cos', 20, 10, { cover: { floor: true } })]));
+    const runId = engine.ticketStates().find((t) => t.ticketId === 't1')!.runId;
+    await store.saveChiefCase({ id: 'k1', floorId: 'default', chiefId: 'cos', chiefName: 'cos', kind: 'andon', ticketId: 't1', machineId: 'build', status: 'thinking', payload: { runId }, costUsd: null, executionId: null, createdAt: new Date(clock).toISOString(), updatedAt: new Date(clock).toISOString() });
+    expect(await svc.sweep()).toBe(1);
+    expect(await store.getChiefCase('k1')).toMatchObject({ status: 'failed', payload: expect.objectContaining({ error: 'interrupted by a server restart' }) });
+    agentAnswers.push({ decision: 'answer', answer: 'SQLite', why: 'on record', confidence: 0.9 });
+    await tickChief(); await settle();
+    expect((await store.listChiefCases({ ticketId: 't1', kind: 'andon' })).map((c) => c.status).sort()).toEqual(['answered', 'failed']);
   });
 });
 

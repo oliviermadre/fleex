@@ -676,7 +676,12 @@ export class FleexSkin implements Skin {
         ctx.fillStyle = `hsla(${hue}, 95%, 55%, ${(0.16 + 0.5 * k).toFixed(2)})`; ctx.fill();
         ctx.strokeStyle = `hsl(${hue}, 95%, 60%)`; ctx.lineWidth = 0.05 + 0.08 * k; ctx.stroke();
       }
-      const text = layer.text.get(m.id);
+      const text = layer.text.get(m.id), sub = layer.sub?.get(m.id);
+      if (own) {
+        this.label(text ?? '–', m.x + m.w / 2, m.y + m.h / 2 + (sub ? -0.05 : 0.15), 0.36, '#ffffff', { align: 'center', weight: 700, mono: true, min: 9, max: 18, fit: m.w - 0.3, dark: true });
+        if (sub) this.label(sub, m.x + m.w / 2, m.y + m.h / 2 + 0.42, 0.26, '#ffffff', { align: 'center', weight: 600, min: 8, max: 14, fit: m.w - 0.3, dark: true });
+        continue;
+      }
       this.label(text ?? '–', m.x + m.w / 2, m.y + m.h / 2 + 0.2, 0.44, text ? '#ffffff' : pal.light ? '#a1a1aa' : pal.text3, { align: 'center', weight: 700, mono: true, min: 9, max: 22, fit: m.w - 0.2, dark: true });
     }
   }

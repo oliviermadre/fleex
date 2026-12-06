@@ -44,6 +44,7 @@ import { itemEnv } from './item-env.js';
 import type { StationRunResult } from './station-runner.js';
 import type { CommentPostedEvent } from '../domain/events.js';
 import type { CommentStorePort } from '../application/ports/comment-store.port.js';
+import type { DeliverableStorePort } from '../application/ports/deliverable-store.port.js';
 import { ChiefService, type ChiefFloor, type TrialScore } from './chief.js';
 import type { ChiefStorePort } from './factory-store.port.js';
 
@@ -100,6 +101,8 @@ export interface FactoryModuleDeps {
   saveFile?(file: DownloadedFile): Promise<{ id: string }>;
   /** What the chiefs read of a ticket's thread. Without it, a chief reads the ticket alone. */
   commentStore?: CommentStorePort;
+  /** What the stations produced on a ticket (plans, specs): the chiefs read them with the thread. */
+  deliverableStore?: Pick<DeliverableStorePort, 'getByTicket'>;
 }
 
 /** Where a floor stands in its factory: which one it is, and what it asks of the whole. */
@@ -557,7 +560,8 @@ export class FactoryModule {
         const comments = deps.commentStore ? (await deps.commentStore.getByTicket(ticketId).catch(() => []))
           .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
           .map((c) => ({ authorType: c.authorType, author: c.authorName, body: c.body, at: c.createdAt.toISOString() })) : [];
-        return { id: t.id, displayId: t.displayId, title: t.title, description: t.description ?? '', boardId: t.boardId, type: t.type ?? '', priority: t.priority ?? '', comments };
+        const deliverables = deps.deliverableStore ? (await deps.deliverableStore.getByTicket(ticketId).catch(() => [])).map((d) => { const x = d.toDTO(); return { type: x.type, title: x.title, content: x.content ?? '', at: String(x.updatedAt ?? x.createdAt ?? '') }; }) : [];
+        return { id: t.id, displayId: t.displayId, title: t.title, description: t.description ?? '', boardId: t.boardId, type: t.type ?? '', priority: t.priority ?? '', comments, deliverables };
       },
       humanName: () => { const c = deps.config.get(); return c.humanDisplayName || c.humanMentionName || 'user'; },
       createTicket: async (input) => {

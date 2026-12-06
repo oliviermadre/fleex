@@ -23,7 +23,8 @@ describe('the "Who decides" lens', () => {
     const l = lensLayer('who', layout, [], null, '2026-01-01T00:00:00Z', view(true, { a: { who: 'chief', chief: 'Ada' }, g: { who: 'shadow', chief: 'Ada' } }))!;
     expect(l.colors?.get('a')).toBe(WHO_COLOR.chief);
     expect(l.colors?.get('g')).toBe(WHO_COLOR.shadow);
-    expect(l.text.get('a')).toBe('Chief decides · Ada');
-    expect(l.legend).toMatch(/Chief mode on · Chief decides 1 · Chief in shadow 1/);
+    expect(l.text.get('a')).toBe('CHIEF');
+    expect(l.sub?.get('a')).toBe('Ada');
+    expect(l.legend).toMatch(/Chiefs on · chief 1 · shadow 1/);
   });
 });
