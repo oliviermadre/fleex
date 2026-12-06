@@ -11,6 +11,7 @@ const def: CommandDef = {
   isParent: true,
   extraHelp: `\n${SECTION('Examples:')}
   ${DIM('$')} fleex factory chief mode on                ${DIM('# the chiefs act where they cover; `off` = the floor as before chiefs')}
+  ${DIM('$')} fleex factory chief features --on andon,gates ${DIM('# one switch per feature; none is on at first')}
   ${DIM('$')} fleex factory chief list                   ${DIM('# each chief: duty, what it covers, its day')}
   ${DIM('$')} fleex factory chief cases --kind andon     ${DIM('# its registry: answers, drafts, passes')}
   ${DIM('$')} fleex factory chief send <case>            ${DIM('# send a draft as yours (--text to change it)')}

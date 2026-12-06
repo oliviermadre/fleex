@@ -9,6 +9,7 @@ import { ChiefService, ticketLanguage, type ChiefFloor, type ThreadComment } fro
 import { coverOf, deciders } from '../../src/factory/chief-layout.js';
 import type { FactoryStorePort, ChiefStorePort } from '../../src/factory/factory-store.port.js';
 import type { StationRunResult } from '../../src/factory/station-runner.js';
+import { CHIEF_FEATURES, type ChiefFeatures } from '../../src/factory/types.js';
 import type { ChiefCaseQuery, ChiefCaseRow, ChiefSpec, FactoryFloorRow, FactoryItemRow, FactoryLayout, FactoryRunRow, FactoryTicketInfo, FactoryTicketRow, MachineSpec, StationSpec } from '../../src/factory/types.js';
 
 class MemoryStore implements FactoryStorePort, ChiefStorePort {
@@ -83,7 +84,10 @@ const where = (id: string) => { const t = engine.snapshot().tickets.find((x) => 
 const floor = (): ChiefFloor => ({ id: 'default', name: 'Factory', engine, stats: async () => ({ since: '', until: '', days: 7, machines: [], totals: { runs: 0, failed: 0, questions: 0, costUsd: 0, shipped: 0, avgLeadMs: null } } as never), runsByTicket: (id) => store.listRunsByTicket(id), recentRuns: (m, l) => store.listRecentRuns('default', l, m) });
 const tickChief = async () => { await svc.tick(); for (let i = 0; i < 5; i++) await settle(); };
 
-async function boot(machines: MachineSpec[], chiefOn = true): Promise<void> {
+/** Every feature on: what the tests of each piste run with (each feature has its own switch, tested apart). */
+const ALL: ChiefFeatures = Object.fromEntries(CHIEF_FEATURES.map((k) => [k, true]));
+
+async function boot(machines: MachineSpec[], chiefOn = true, features: ChiefFeatures = ALL): Promise<void> {
   engine = new FactoryEngine({
     store, now: () => clock, logger: { warn: () => {}, info: () => {} }, timing: { armSwing: 0.45, stationRestMs: 0, teleportRestMs: 0 }, random: () => draw,
     loadTicket: async (id) => infos.get(id) ?? null,
@@ -94,7 +98,7 @@ async function boot(machines: MachineSpec[], chiefOn = true): Promise<void> {
   });
   await engine.init();
   await engine.setLayout({ w: 40, h: 20, machines } as FactoryLayout);
-  if (chiefOn) await engine.setSettings({ chief: true });
+  if (chiefOn) await engine.setSettings({ chief: true, chiefFeatures: features });
   svc = new ChiefService({
     store, logger: { warn: () => {}, info: () => {} }, now: () => clock, random: () => draw,
     floors: () => [floor()], ready: () => true,
@@ -114,9 +118,9 @@ async function boot(machines: MachineSpec[], chiefOn = true): Promise<void> {
 }
 
 /** A floor where `build` asks a question: the ticket is set aside in it. */
-async function question(machines: MachineSpec[], ticketId = 't1'): Promise<void> {
+async function question(machines: MachineSpec[], ticketId = 't1', features: ChiefFeatures = ALL): Promise<void> {
   store = new MemoryStore(); pending = []; agentCalls = []; posts = [];
-  await boot(machines);
+  await boot(machines, true, features);
   await engine.transfer(ticketId, { machineId: 'build' });
   await run(0.5);
   pending.shift()!.resolve({ status: 'question', outcome: '', executionId: 'e1', error: null });
@@ -497,5 +501,76 @@ describe('the switch', () => {
     expect(off).toEqual({ where: 'gate:review', decisions: 0, calls: 0 });
     const on = await trace(true, true);
     expect(on.decisions).toBe(1);
+  });
+});
+
+describe('one switch per feature', () => {
+  const gated = (): MachineSpec[] => [station('gate', 0, 0, { exec: 'human_gate', outcomes: ['approve', 'reject'], delegate: { level: 'delegated' } }), arm('a1', 3, 1, 0), belt('b1', 4, 1), exit('out', 5, 1), chief('cos', 20, 10, { cover: { floor: true } })];
+  it('with the mode on and no feature on, no chief does anything', async () => {
+    await question(lane([chief('cos', 20, 10, { cover: { floor: true } })]), 't1', {});
+    agentAnswers.push({ decision: 'answer', answer: 'SQLite', why: 'x', confidence: 0.9 });
+    await tickChief();
+    expect(agentCalls).toHaveLength(0);
+    expect(where('t1')).toBe('build:question');
+    expect(svc.view(floor())).toMatchObject({ on: true, features: { andon: false, gates: false, multi: false } });
+    expect(Object.values(svc.view(floor()).deciders).every((d) => d.who === 'you')).toBe(true);
+  });
+  it('Andon alone: the chief answers the questions and leaves the gates to the human', async () => {
+    await question(lane([chief('cos', 20, 10, { cover: { floor: true } })]), 't1', { andon: true });
+    agentAnswers.push({ decision: 'answer', answer: 'SQLite', why: 'x', confidence: 0.9 });
+    await tickChief();
+    expect(posts[0]).toMatchObject({ author: 'Chief → cos' });
+    store = new MemoryStore(); decisions = []; agentCalls = [];
+    await boot(gated(), true, { andon: true });
+    await engine.transfer('t1', { machineId: 'gate' });
+    agentAnswers.push({ outcome: 'approve', why: 'ok', confidence: 0.9 });
+    await tickChief(); await run(1);
+    expect({ where: where('t1'), decisions: decisions.length, calls: agentCalls.length }).toEqual({ where: 'gate:review', decisions: 0, calls: 0 });
+    expect(svc.view(floor()).deciders['gate']).toEqual({ who: 'you' });
+  });
+  it('the gates alone: the chief decides where it is delegated, and leaves the questions to the human', async () => {
+    await boot(gated(), true, { gates: true });
+    await engine.transfer('t1', { machineId: 'gate' });
+    agentAnswers.push({ outcome: 'approve', why: 'ok', confidence: 0.9 });
+    await tickChief(); await run(1);
+    expect(decisions).toHaveLength(1);
+    await question(lane([chief('cos', 20, 10, { cover: { floor: true } })]), 't2', { gates: true });
+    await tickChief();
+    expect(agentCalls.filter((c) => c.name.includes('Andon'))).toHaveLength(0);
+    expect(where('t2')).toBe('build:question');
+  });
+  it('receipt, workbench, handover and Kaizen off: what they would do is refused, said rather than done', async () => {
+    await boot([zone('in', 0, 0, { inbound: true }), chief('cos', 20, 10, { cover: { floor: true } })], true, { andon: true });
+    await expect(svc.deposit(floor(), 'cos', { title: 'x' }, async () => 0)).rejects.toThrow(/"receipt" feature is off/);
+    for (const f of ['atelier', 'handover', 'kaizen'] as const) expect(() => svc.need(f)).toThrow(new RegExp(`"${f}" feature is off`));
+    expect(await svc.kaizen('default')).toEqual([]);
+    store = new MemoryStore();
+    await boot([zone('in', 0, 0, { inbound: true }), chief('cos', 20, 10, { cover: { floor: true } })], false, ALL);
+    expect(() => svc.need('receipt')).toThrow(/chief mode is off/);
+  });
+  it('Kaizen off: a variant on trial takes no run, the station runs as it is', async () => {
+    await boot([station('build', 0, 0, { prompt: 'Old', variant: { prompt: 'New', share: 0.5 } }), chief('cos', 20, 10)], true, { andon: true });
+    draw = 0.2;
+    await engine.transfer('t1', { machineId: 'build' }); await run(0.5);
+    expect([...store.runs.values()][0]!.machineName).toBe('build');
+  });
+  it('several chiefs off: the first chief placed is the only one that acts, the others are idle', async () => {
+    const two = lane([chief('first', 20, 10, { cover: { floor: true } }), chief('second', 20, 14, { cover: { stations: ['build'] } })]);
+    await question(two, 't1', { andon: true });
+    agentAnswers.push({ decision: 'answer', answer: 'SQLite', why: 'x', confidence: 0.9 });
+    await tickChief();
+    expect(posts[0]).toMatchObject({ author: 'Chief → first' });
+    expect(svc.view(floor()).chiefs.map((c) => [c.id, c.idle])).toEqual([['first', false], ['second', true]]);
+    await question(two, 't2', { andon: true, multi: true });
+    agentAnswers.push({ decision: 'answer', answer: 'SQLite', why: 'x', confidence: 0.9 });
+    await tickChief();
+    expect(posts[0]).toMatchObject({ author: 'Chief → second' });
+    expect(svc.view(floor()).chiefs.every((c) => !c.idle)).toBe(true);
+  });
+  it('the features are kept on the floor: those on, and nothing for the rest', async () => {
+    await boot([], true, { andon: true, nope: true, gates: false } as ChiefFeatures);
+    expect(engine.identity().settings.chiefFeatures).toEqual({ andon: true });
+    await engine.setSettings({ chiefFeatures: {} });
+    expect(engine.identity().settings.chiefFeatures).toBeUndefined();
   });
 });

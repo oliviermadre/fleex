@@ -368,6 +368,26 @@ export interface FactorySettings {
    * anything and the factory behaves exactly as it did before chiefs existed. Nothing of the lanes changes either way.
    */
   chief?: boolean;
+  /**
+   * The chiefs' features, each switched on its own (`chief.ts`). A feature acts only when the chief mode is on and it is
+   * on here; none is on until it is switched on. Off is no field at all.
+   */
+  chiefFeatures?: ChiefFeatures;
+}
+/**
+ * What the chiefs can do, one switch each: answer the agents' questions (`andon`), take decisions at the gates they are
+ * delegated (`gates`), take deposits and give receipts (`receipt`), convene workbenches (`atelier`), paint who decides
+ * where (`who`), tell what happened while the human was away (`handover`), propose improvements and try variants
+ * (`kaizen`), and let several chiefs share the factory (`multi`: off, the first chief placed is the only one that acts).
+ */
+export type ChiefFeature = 'andon' | 'gates' | 'receipt' | 'atelier' | 'who' | 'handover' | 'kaizen' | 'multi';
+export const CHIEF_FEATURES: readonly ChiefFeature[] = ['andon', 'gates', 'receipt', 'atelier', 'who', 'handover', 'kaizen', 'multi'];
+export type ChiefFeatures = Partial<Record<ChiefFeature, boolean>>;
+/** The features as a save keeps them: those on, and nothing else. */
+export function cleanChiefFeatures(raw: unknown): ChiefFeatures {
+  const out: ChiefFeatures = {};
+  if (raw && typeof raw === 'object') for (const k of CHIEF_FEATURES) if ((raw as ChiefFeatures)[k] === true) out[k] = true;
+  return out;
 }
 /** A saved selection: one or several machines, or one or several tickets; null for an empty slot. */
 export type FactoryGroup = { machine: string } | { machines: string[] } | { ticket: string } | { tickets: string[] } | null;

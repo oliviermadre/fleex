@@ -15,7 +15,7 @@ import type { StationRunnerPort } from './station-runner.js';
 import { normaliseSplit, SPLIT_OUTCOMES } from './split.js';
 import { acceptsOutcome, conditionsOf, evaluateAll, evaluateAny, isConditional, needsGithub, needsMergeState, normaliseConditions, normaliseList, QUESTION_OUTCOME, takesQuestions, type Verdict } from './conditions.js';
 import {
-  AREA_LABELS, DEFAULT_FLOOR_ID, DEFAULT_SETTINGS, DX, DY, GROUP_SLOTS, ITEM_SOURCES, RUNS, SET_ASIDE,
+  AREA_LABELS, cleanChiefFeatures, DEFAULT_FLOOR_ID, DEFAULT_SETTINGS, DX, DY, GROUP_SLOTS, ITEM_SOURCES, RUNS, SET_ASIDE,
   type AreaLabel, type ArmSpec, type BeltSpec, type ItemFields, type ItemRule, type FactoryFloorRow, type FactoryGroup, type FactoryItemInfo, type FactoryItemRow, type FactoryLayout, type FactoryRunRow, type FactorySettings,
   type FactoryTicketInfo, type FactoryTicketState, type GithubSnapshot, type PrSnapshot, type ArmCondition, type IntakeSpec, type IntakePullRow, type ItemBody, type ItemInput, type ItemReading, type MachineSpec, type SchedulerSpec, type TeleporterSpec, type WebhookSpec, type WebhookState, type GithubIntakeSpec, type GithubIntakeView, GITHUB_EVERY, type StationSpec, type ZoneSpec, type FactoryLotRow, type ZoneLotView, type TicketPhase,
 } from './types.js';
@@ -778,6 +778,8 @@ export class FactoryEngine {
     if (patch.groups !== undefined) s.groups = cleanGroups(patch.groups);
     /* the chief mode: on is written, off is no field at all, as before chiefs existed */
     if (patch.chief === true) s.chief = true; else if (patch.chief === false) delete s.chief;
+    /* the chiefs' features: those on are written, the rest is no field */
+    if (patch.chiefFeatures !== undefined) { const on = cleanChiefFeatures(patch.chiefFeatures); if (Object.keys(on).length) s.chiefFeatures = on; else delete s.chiefFeatures; }
     this.floor = { ...this.floor, settings: s, updatedAt: new Date(this.now()).toISOString() };
     await this.deps.store.saveFloor(this.floor);
   }
@@ -1279,7 +1281,7 @@ export class FactoryEngine {
   private startRun(m: Machine, t: Ticket): void {
     const base = m.spec as StationSpec;
     /* a station on trial (Kaizen): a share of its runs goes to the variant, named apart so the two can be compared */
-    const trial = !!base.variant && this.pick() < base.variant.share;
+    const trial = !!base.variant && this.floor.settings.chief === true && this.floor.settings.chiefFeatures?.kaizen === true && this.pick() < base.variant.share;
     const spec: StationSpec = trial ? { ...base, ...(base.variant!.prompt ? { prompt: base.variant!.prompt } : {}), ...(base.variant!.model ? { model: base.variant!.model } : {}), name: `${base.name || 'Station'}${VARIANT_SUFFIX}` } : base;
     t.s.phase = 'running'; t.s.note = ''; this.dirty.add(t.ticketId);
     this.runStarts.push(this.now());

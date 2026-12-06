@@ -6,7 +6,7 @@ import { GithubError } from './github-project.port.js';
 import { ForbiddenError } from '../domain/errors.js';
 import type { FactoryFloor, FactoryModule } from './factory.module.js';
 import { FactoryError } from './engine.js';
-import type { FactoryLayout, FactorySettings, ItemInput, SchedulerSchedule } from './types.js';
+import { CHIEF_FEATURES, type ChiefFeature, type ChiefFeatures, type FactoryLayout, type FactorySettings, type ItemInput, type SchedulerSchedule } from './types.js';
 import { previewRuns, scheduleError } from './scheduler.js';
 import { machine, machines, needs, overview, overviewOf, token, tokens, withMachinePatched, withMachines, withoutMachine } from './operate.js';
 
@@ -422,7 +422,19 @@ export function factoryRoutes(factory: FactoryModule | null) {
       const floors = await listed(request);
       return { on: chief.isOn(), floors: floors.map((x) => ({ floorId: x.id, floor: x.engine.identity().name, ...chief.view(f.chiefFloor(x), (x.state().chief as { trials?: Record<string, never> } | undefined)?.trials ?? {}) })) };
     }));
-    app.post<{ Body: { on?: boolean } }>('/api/factory/chief/mode', (request, reply) => chiefOf(reply, async (chief, f) => { await f.setChief(request.body?.on !== false); return { on: chief.isOn() }; }));
+    app.post<{ Body: { on?: boolean } }>('/api/factory/chief/mode', (request, reply) => chiefOf(reply, async (chief, f) => { await f.setChief(request.body?.on !== false); return { on: chief.isOn(), features: chief.features() }; }));
+    /* the chiefs' features, one switch each: `on` and `off` name those to switch, the others stay as they are */
+    app.get('/api/factory/chief/features', (request, reply) => chiefOf(reply, async (chief) => ({ on: chief.isOn(), features: chief.features() })));
+    app.post<{ Body: { on?: unknown; off?: unknown } }>('/api/factory/chief/features', (request, reply) => chiefOf(reply, async (chief, f) => {
+      const list = (v: unknown) => (Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : []).map((x) => String(x).trim()).filter(Boolean);
+      const on = list(request.body?.on), off = list(request.body?.off), bad = [...on, ...off].filter((k) => !(CHIEF_FEATURES as readonly string[]).includes(k));
+      if (bad.length) throw new FactoryError(`No such feature: ${bad.join(', ')} (features: ${CHIEF_FEATURES.join(', ')})`);
+      const next: ChiefFeatures = { ...chief.features() };
+      for (const k of on) next[k as ChiefFeature] = true;
+      for (const k of off) delete next[k as ChiefFeature];
+      await f.setChiefFeatures(next);
+      return { on: chief.isOn(), features: chief.features() };
+    }));
     app.get<{ Querystring: { kind?: string; ticketId?: string; machineId?: string; limit?: string } }>('/api/factory/chief/cases', (request, reply) => chiefOf(reply, async (chief) => {
       const q = request.query, kind = ['andon', 'gate', 'atelier', 'proposal', 'deposit'].includes(q.kind ?? '') ? q.kind as 'andon' : undefined;
       return { cases: await chief.cases({ ...(named(request) ? { floorId: named(request)! } : {}), ...(kind ? { kind } : {}), ...(q.ticketId ? { ticketId: q.ticketId } : {}), ...(q.machineId ? { machineId: q.machineId } : {}), limit: Math.min(1000, Number(q.limit) || 200) }) };
@@ -432,22 +444,26 @@ export function factoryRoutes(factory: FactoryModule | null) {
     app.post<{ Params: { caseId: string } }>('/api/factory/chief/proposals/:caseId/accept', (request, reply) => chiefOf(reply, async (chief) => ({ case: await chief.decideProposal(request.params.caseId, true) })));
     app.post<{ Params: { caseId: string } }>('/api/factory/chief/proposals/:caseId/dismiss', (request, reply) => chiefOf(reply, async (chief) => ({ case: await chief.decideProposal(request.params.caseId, false) })));
     app.post('/api/factory/chief/kaizen', (request, reply) => chiefOf(reply, async (chief) => {
+      chief.need('kaizen');
       const floors = await listed(request);
       return { proposals: (await Promise.all(floors.map((x) => chief.kaizen(x.id)))).flat() };
     }));
     app.post<{ Params: { machineId: string; how: string } }>('/api/factory/chief/trials/:machineId/:how', (request, reply) => chiefOf(reply, async (chief, f) => {
+      chief.need('kaizen');
       const floor = f.floorOfMachine(request.params.machineId);
       if (!floor) throw new FactoryError('No such station');
       await chief.endTrial(floor.id, request.params.machineId, request.params.how === 'adopt');
       return floor.state();
     }));
     app.get<{ Params: { machineId: string } }>('/api/factory/chief/ladder/:machineId', (request, reply) => chiefOf(reply, async (chief, f) => {
+      chief.need('gates');
       await chief.refresh();
       const floor = f.floorOfMachine(request.params.machineId), gate = floor?.engine.machineSpec(request.params.machineId);
       if (!floor || gate?.kind !== 'station') throw new FactoryError('No such gate');
       return { ...chief.ladder(gate.id), level: gate.delegate?.level ?? 'manual', rules: chief.deriveRules(gate.id, gate.outcomes) };
     }));
     app.post<{ Params: { chiefId: string }; Body: { ticketId?: string; personas?: string[] } }>('/api/factory/chief/:chiefId/convene', (request, reply) => chiefOf(reply, async (chief, f) => {
+      chief.need('atelier');
       const floor = floorOfChief(f, request.params.chiefId), spec = floor.engine.machineSpec(request.params.chiefId) as import('./types.js').ChiefSpec;
       const ticketId = String(request.body?.ticketId ?? ''), personas = (Array.isArray(request.body?.personas) ? request.body!.personas : []).map(String).filter(Boolean).slice(0, 6);
       if (!ticketId || !personas.length) throw new FactoryError('Say which ticket, and which personas sit at the workbench');
@@ -460,10 +476,12 @@ export function factoryRoutes(factory: FactoryModule | null) {
       return { case: c };
     }));
     app.post<{ Params: { chiefId: string }; Body: Record<string, unknown> }>('/api/factory/chief/:chiefId/deposit', (request, reply) => chiefOf(reply, async (chief, f) => {
+      chief.need('receipt');
       const floor = floorOfChief(f, request.params.chiefId);
       return chief.deposit(f.chiefFloor(floor), request.params.chiefId, request.body ?? {}, (id) => f.ticketCost(id));
     }));
     app.get<{ Querystring: { since?: string; hours?: string } }>('/api/factory/chief/handover', (request, reply) => chiefOf(reply, async (chief, f) => {
+      chief.need('handover');
       const hours = Math.max(1, Math.min(24 * 14, Number(request.query.hours) || 12));
       const since = request.query.since && !Number.isNaN(Date.parse(request.query.since)) ? new Date(request.query.since).toISOString() : new Date(Date.now() - hours * 3_600_000).toISOString();
       return chief.handover(since, {
@@ -479,6 +497,7 @@ export function factoryRoutes(factory: FactoryModule | null) {
       try {
         const f = await on(), floor = await ready(request);
         if (!f.chief) return reply.code(404).send({ error: 'NOT_FOUND', message: 'This storage keeps no receipt' });
+        f.chief.need('receipt');
         if (!f.holderOf(request.params.ticketId) && !(await f.store.listRunsByTicket(request.params.ticketId)).length) return reply.code(404).send({ error: 'NOT_FOUND', message: 'This ticket never was on the factory floor' });
         return await f.chief.receipt(f.chiefFloor(floor), request.params.ticketId, (id) => f.ticketCost(id));
       } catch (err) { return refused(reply, err); }

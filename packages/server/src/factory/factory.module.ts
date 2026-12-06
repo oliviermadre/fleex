@@ -46,7 +46,7 @@ import { buildTicketWorkspaceId } from '@fleex/shared';
 import { basename } from 'node:path';
 import { computeStats, type ExecutionCost, type FactoryStats } from './stats.js';
 import { planRunRepair, type RepairMachine, type RunRepairPlan } from './run-repair.js';
-import { DEFAULT_FLOOR_ID, FLOOR_COLORS, type ExitLog, type FactoryFloorInfo, type FactoryFloorRow, type FactoryFloorSummary, type FactoryItemRow, type FactorySettings, type FactoryTicketInfo, type StationSpec } from './types.js';
+import { DEFAULT_FLOOR_ID, FLOOR_COLORS, type ExitLog, type FactoryFloorInfo, type FactoryFloorRow, type FactoryFloorSummary, type FactoryItemRow, type FactorySettings, type FactoryTicketInfo, type StationSpec, type ChiefFeatures } from './types.js';
 import { randomUUID } from 'node:crypto';
 import type { PrRead } from './engine.js';
 import type { PrCiDetail, PrCiSummary } from '@fleex/shared';
@@ -767,6 +767,11 @@ export class FactoryModule {
     for (const f of this.ordered()) await f.engine.setSettings({ chief: on });
     this.deps.logger.info(on ? 'Factory: chief mode on' : 'Factory: chief mode off');
   }
+  /** The chiefs' features are the factory's too: set on every floor at once. */
+  async setChiefFeatures(features: ChiefFeatures): Promise<void> {
+    for (const f of this.ordered()) await f.engine.setSettings({ chiefFeatures: features });
+    this.deps.logger.info(`Factory: chief features ${Object.keys(features).join(', ') || 'none'}`);
+  }
 
   /** A ticket's number and title, for the lists that name it. */
   async ticketInfo(ticketId: string): Promise<{ displayId: number; title: string } | null> {
@@ -888,9 +893,9 @@ export class FactoryModule {
     if (input.color != null && (typeof input.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(input.color))) throw new FactoryError('A floor colour is written #rrggbb');
     const used = new Set(floors.map((f, i) => this.infoOf(f, i).color));
     const color = typeof input.color === 'string' ? input.color.toLowerCase() : FLOOR_COLORS.find((c) => !used.has(c)) ?? FLOOR_COLORS[floors.length % FLOOR_COLORS.length]!;
-    const { maxRunsPerHour, maxConcurrentRuns, halted, chief } = this.home.engine.identity().settings;
+    const { maxRunsPerHour, maxConcurrentRuns, halted, chief, chiefFeatures } = this.home.engine.identity().settings;
     await this.renumber(floors);
-    const floor = this.open(`f-${randomUUID().slice(0, 8)}`, { name, settings: { maxRunsPerHour, maxConcurrentRuns, ...(halted ? { halted } : {}), ...(chief ? { chief } : {}), color, position: floors.length + 1 } });
+    const floor = this.open(`f-${randomUUID().slice(0, 8)}`, { name, settings: { maxRunsPerHour, maxConcurrentRuns, ...(halted ? { halted } : {}), ...(chief ? { chief } : {}), ...(chiefFeatures ? { chiefFeatures } : {}), color, position: floors.length + 1 } });
     try { await floor.init(); } catch (err) { this.floors.delete(floor.id); throw err; }
     if (this.started) this.run(floor);
     return this.infoOf(floor, floors.length);

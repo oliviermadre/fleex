@@ -9,7 +9,7 @@ import type { FactoryStats } from './stats.js';
 import { needs, type Need } from './operate.js';
 import { dispatch, describeChoice } from './dispatch.js';
 import { coverOf, deciders, levelOf, coveredBy, type Decider } from './chief-layout.js';
-import { RUNS, type ChiefCaseKind, type ChiefCaseRow, type ChiefCaseStatus, type ChiefSpec, type DelegationLevel, type DispatchRule, type FactoryRunRow, type MachineSpec, type StationSpec, type ZoneSpec } from './types.js';
+import { CHIEF_FEATURES, RUNS, type ChiefCaseKind, type ChiefFeature, type ChiefFeatures, type FactoryLayout, type ChiefCaseRow, type ChiefCaseStatus, type ChiefSpec, type DelegationLevel, type DispatchRule, type FactoryRunRow, type MachineSpec, type StationSpec, type ZoneSpec } from './types.js';
 
 /**
  * The chiefs of the factory: what a chief does, where it covers, when the chief mode is on.
@@ -130,8 +130,11 @@ const text = (v: unknown) => (typeof v === 'string' ? v : '');
 
 export interface ChiefView {
   on: boolean;
+  /** The features, each on or off (`ChiefFeature`): what the page shows of the chiefs follows them. */
+  features: Record<ChiefFeature, boolean>;
   deciders: Record<string, { who: Decider; chief?: string }>;
-  chiefs: { id: string; name: string; duty: string; covers: string[]; spentToday: number; budget: number | null; overBudget: boolean; gap: string | null; open: number; today: Record<string, number> }[];
+  /** `idle`: a chief that does not act, several chiefs being off and another placed first. */
+  chiefs: { id: string; name: string; duty: string; idle: boolean; covers: string[]; spentToday: number; budget: number | null; overBudget: boolean; gap: string | null; open: number; today: Record<string, number> }[];
   /** Drafts waiting for the human to send, by ticket. */
   drafts: Record<string, { caseId: string; chief: string; answer: string; why: string }>;
   /** What a chief said at a gate it watches, by ticket. */
@@ -171,6 +174,32 @@ export class ChiefService {
     return this.deps.ready() && floors.length > 0 && floors[0]!.engine.identity().settings.chief === true;
   }
 
+  /** The features switched on, factory-wide: the home floor's, as the mode (every floor is set at once). */
+  features(): ChiefFeatures {
+    const floors = this.deps.floors();
+    return floors[0]?.engine.identity().settings.chiefFeatures ?? {};
+  }
+  /** Whether a feature acts now: the mode is on, and the feature too. */
+  has(feature: ChiefFeature): boolean { return this.isOn() && this.features()[feature] === true; }
+  /** Refuse what a feature off would do (a route asked for it): said, rather than done. */
+  need(feature: ChiefFeature): void { if (!this.has(feature)) throw new FactoryError(!this.isOn() ? 'The chief mode is off' : `The chiefs' "${feature}" feature is off: \`fleex factory chief features --on ${feature}\``); }
+
+  /**
+   * The first chief placed in the factory (the home floor first, then the floors in their order): the only one that acts
+   * while several chiefs (`multi`) is off.
+   */
+  private firstChief(): string | null {
+    for (const f of this.deps.floors()) { const c = f.engine.layout().machines.find((m) => m.kind === 'chief'); if (c) return c.id; }
+    return null;
+  }
+  /** A floor's layout as the chiefs act on it: without the chiefs that do not act (all but the first, while `multi` is off). */
+  layoutOf(f: ChiefFloor): FactoryLayout {
+    const layout = f.engine.layout();
+    if (this.features().multi === true) return layout;
+    const first = this.firstChief();
+    return { ...layout, machines: layout.machines.filter((m) => m.kind !== 'chief' || m.id === first) };
+  }
+
   start(): void {
     if (this.timer) return;
     void this.sweep().catch(() => undefined);
@@ -190,21 +219,22 @@ export class ChiefService {
     if (!this.deps.ready()) return;
     await this.refresh();
     if (!this.isOn()) return;
+    const andon = this.has('andon'), gates = this.has('gates'), atelier = this.has('atelier');
     for (const f of this.deps.floors()) {
-      const layout = f.engine.layout();
+      const layout = this.layoutOf(f);
       if (!layout.machines.some((m) => m.kind === 'chief')) continue;
       /* what keeps a chief from acting (a persona missing here), for its dock, before a ticket finds out */
-      for (const m of layout.machines) if (m.kind === 'chief') await this.gap(m as ChiefSpec);
+      for (const m of f.engine.layout().machines) if (m.kind === 'chief') await this.gap(m as ChiefSpec);
       for (const t of f.engine.ticketStates()) {
         if (t.item || !t.machineId) continue;
         const m = f.engine.machineSpec(t.machineId);
         if (!m) continue;
-        if (t.phase === 'question' && m.kind === 'station' && RUNS.includes(m.exec) && m.andon !== 'human' && !f.engine.hasQuestionArm(m.id)) this.launch(`andon:${t.ticketId}:${t.runId}`, () => this.andon(f, m, t.ticketId, t.runId ?? ''));
-        else if (t.phase === 'review' && m.kind === 'station' && m.exec === 'human_gate' && levelOf(m) !== 'manual') this.launch(`gate:${t.ticketId}:${t.runId}`, () => this.gate(f, m, t.ticketId, t.runId ?? ''));
-        else if (t.phase === 'zone' && m.kind === 'zone' && m.bench && !this.benchDone(t.ticketId, m.id)) this.launch(`atelier:${t.ticketId}:${m.id}`, () => this.bench(f, m, t.ticketId));
+        if (andon && t.phase === 'question' && m.kind === 'station' && RUNS.includes(m.exec) && m.andon !== 'human' && !f.engine.hasQuestionArm(m.id)) this.launch(`andon:${t.ticketId}:${t.runId}`, () => this.andon(f, m, t.ticketId, t.runId ?? ''));
+        else if (gates && t.phase === 'review' && m.kind === 'station' && m.exec === 'human_gate' && levelOf(m) !== 'manual') this.launch(`gate:${t.ticketId}:${t.runId}`, () => this.gate(f, m, t.ticketId, t.runId ?? ''));
+        else if (atelier && t.phase === 'zone' && m.kind === 'zone' && m.bench && !this.benchDone(t.ticketId, m.id)) this.launch(`atelier:${t.ticketId}:${m.id}`, () => this.bench(f, m, t.ticketId));
       }
     }
-    if (this.now() - this.lastKaizen > KAIZEN_EVERY_MS) { this.lastKaizen = this.now(); for (const f of this.deps.floors()) void this.kaizen(f.id).catch(() => undefined); }
+    if ((this.has('kaizen') || gates) && this.now() - this.lastKaizen > KAIZEN_EVERY_MS) { this.lastKaizen = this.now(); for (const f of this.deps.floors()) void this.kaizen(f.id).catch(() => undefined); }
   }
 
   /** Read the registry again: what the views and the next decisions see. */
@@ -300,7 +330,7 @@ export class ChiefService {
 
   private async andon(f: ChiefFloor, station: StationSpec, ticketId: string, runId: string): Promise<void> {
     if (station.andon === 'human') return;
-    const layout = f.engine.layout(), cov = coverOf(layout, station.id, 'andon');
+    const layout = this.layoutOf(f), cov = coverOf(layout, station.id, 'andon');
     const chief = cov.chief;
     if (!chief) return;
     const ticket = await this.deps.readTicket(ticketId);
@@ -377,7 +407,7 @@ export class ChiefService {
   // ---------- piste 2: the delegation ladder ----------
 
   private async gate(f: ChiefFloor, gate: StationSpec, ticketId: string, runId: string): Promise<void> {
-    const layout = f.engine.layout(), cov = coverOf(layout, gate.id, 'gates'), chief = cov.chief;
+    const layout = this.layoutOf(f), cov = coverOf(layout, gate.id, 'gates'), chief = cov.chief;
     if (!chief) return;
     const level = levelOf(gate);
     const state = f.engine.ticketStates().find((t) => t.ticketId === ticketId);
@@ -482,8 +512,8 @@ export class ChiefService {
   /** Propose the next rung once the gate earned it: no proposal is open for it, and the numbers say so. */
   private async propose(f: ChiefFloor, gate: StationSpec): Promise<void> {
     const level = levelOf(gate), stats = this.ladder(gate.id);
-    if (this.cache.cases.some((c) => c.kind === 'proposal' && c.machineId === gate.id && c.status === 'open')) return;
-    const chief = coverOf(f.engine.layout(), gate.id, 'gates').chief;
+    if (!this.has('gates') || this.cache.cases.some((c) => c.kind === 'proposal' && c.machineId === gate.id && c.status === 'open')) return;
+    const chief = coverOf(this.layoutOf(f), gate.id, 'gates').chief;
     if (!chief || chief.mandate?.kaizen === false) return;
     let to: DelegationLevel | null = null, rules: DispatchRule[] = [];
     if (level === 'shadow' && stats.compared >= 10 && (stats.rate ?? 0) >= 0.9) to = 'sampled';
@@ -544,7 +574,7 @@ export class ChiefService {
   // ---------- piste 4: the workbench ----------
 
   private async bench(f: ChiefFloor, zone: ZoneSpec, ticketId: string): Promise<void> {
-    const cov = coverOf(f.engine.layout(), zone.id, 'atelier'), chief = cov.chief;
+    const cov = coverOf(this.layoutOf(f), zone.id, 'atelier'), chief = cov.chief;
     if (!chief || !zone.bench) return;
     await this.convene(f, chief, ticketId, zone.bench.personas, { zone, rounds: zone.bench.rounds ?? 1, budgetUsd: zone.bench.budgetUsd ?? null, split: zone.bench.split !== false });
   }
@@ -624,12 +654,12 @@ export class ChiefService {
     const f = this.deps.floors().find((x) => x.id === floorId);
     if (!f) return [];
     await this.refresh();
-    const layout = f.engine.layout(), out: ChiefCaseRow[] = [], states = f.engine.ticketStates();
+    const layout = this.layoutOf(f), out: ChiefCaseRow[] = [], states = f.engine.ticketStates(), kaizen = this.has('kaizen');
     const stats = await f.stats(7).catch(() => null);
     const opened = (machineId: string, type: string) => this.cache.cases.some((c) => c.kind === 'proposal' && c.machineId === machineId && c.payload['type'] === type && c.status === 'open');
     for (const m of layout.machines) {
       if (m.kind === 'station' && m.exec === 'human_gate' && levelOf(m) !== 'manual') { await this.propose(f, m); continue; }
-      if (m.kind !== 'station' || !RUNS.includes(m.exec) || m.exec === 'script') continue;
+      if (!kaizen || m.kind !== 'station' || !RUNS.includes(m.exec) || m.exec === 'script') continue;
       const chief = coverOf(layout, m.id, 'kaizen').chief;
       if (!chief) continue;
       const busy = states.filter((t) => t.machineId === m.id && (t.phase === 'running' || t.phase === 'wait')).length, waiting = f.engine.backlog(m.id);
@@ -716,7 +746,7 @@ export class ChiefService {
     const t = f.engine.ticketStates().find((x) => x.ticketId === ticketId);
     const runs = await f.runsByTicket(ticketId).catch(() => []);
     const stats = await f.stats(7).catch(() => null), avg = (id: string) => stats?.machines.find((m) => m.machineId === id);
-    const layout = f.engine.layout(), on = this.isOn(), who = deciders(layout, on);
+    const layout = this.layoutOf(f), on = this.isOn(), who = deciders(layout, on, (x) => this.has(x));
     const here = t?.machineId ? f.engine.machineSpec(t.machineId) : null;
     const ahead = t?.machineId ? f.engine.routeFrom(t.machineId).filter((m) => m.kind === 'station' || m.kind === 'zone' || m.kind === 'exit') : [];
     const steps: Receipt['ahead'] = ahead.map((m) => {
@@ -749,6 +779,8 @@ export class ChiefService {
   async deposit(f: ChiefFloor, chiefId: string, input: { title?: unknown; description?: unknown; boardId?: unknown; type?: unknown; priority?: unknown }, costOf: (ticketId: string) => Promise<number>): Promise<{ ticket: { id: string; displayId: number }; receipt: Receipt; caseId: string }> {
     const chief = f.engine.layout().machines.find((m): m is ChiefSpec => m.kind === 'chief' && m.id === chiefId);
     if (!chief) throw new FactoryError('No such chief on this floor');
+    this.need('receipt');
+    if (!this.layoutOf(f).machines.some((m) => m.id === chief.id)) throw new FactoryError(`${chief.name} does not act: several chiefs is off, and another chief was placed first`);
     if (chief.mandate?.deposit === false) throw new FactoryError(`${chief.name} takes no deposit: its mandate does not allow it`);
     if (chief.duty === 'off') throw new FactoryError(`${chief.name} is out of office`);
     const title = text(input.title).trim();
@@ -793,28 +825,28 @@ export class ChiefService {
 
   /** What the snapshot of a floor tells the page of its chiefs (`chief` in the snapshot). */
   view(f: ChiefFloor, trials: Record<string, TrialScore> = {}): ChiefView {
-    const layout = f.engine.layout(), on = this.isOn(), day = new Date(this.now()).toISOString().slice(0, 10);
+    const layout = this.layoutOf(f), on = this.isOn(), day = new Date(this.now()).toISOString().slice(0, 10), features = Object.fromEntries(CHIEF_FEATURES.map((k) => [k, this.features()[k] === true])) as Record<ChiefFeature, boolean>;
     const floorCases = this.cache.cases.filter((c) => c.floorId === f.id);
     const open = (st: ChiefCaseStatus[]) => (id: string) => floorCases.find((c) => c.ticketId === id && st.includes(c.status));
     const drafts: ChiefView['drafts'] = {}, shadows: ChiefView['shadows'] = {}, thinking: ChiefView['thinking'] = {};
     const tickets = f.engine.ticketStates();
     for (const t of tickets) {
       const d = open(['draft'])(t.ticketId);
-      if (d && t.phase === 'question') drafts[t.ticketId] = { caseId: d.id, chief: d.chiefName, answer: text(d.payload['answer']), why: text(d.payload['why']) };
+      if (d && t.phase === 'question' && features.andon) drafts[t.ticketId] = { caseId: d.id, chief: d.chiefName, answer: text(d.payload['answer']), why: text(d.payload['why']) };
       const s = floorCases.find((c) => c.ticketId === t.ticketId && c.kind === 'gate' && c.status === 'shadow' && c.payload['runId'] === t.runId);
-      if (s && t.phase === 'review') shadows[t.ticketId] = { caseId: s.id, chief: s.chiefName, outcome: text(s.payload['outcome']), why: text(s.payload['why']) };
+      if (s && t.phase === 'review' && features.gates) shadows[t.ticketId] = { caseId: s.id, chief: s.chiefName, outcome: text(s.payload['outcome']), why: text(s.payload['why']) };
       const k = floorCases.find((c) => c.ticketId === t.ticketId && c.status === 'thinking');
       if (k) thinking[t.ticketId] = k.chiefName;
     }
     return {
-      on, deciders: deciders(layout, on), drafts, shadows, thinking, trials,
-      chiefs: layout.machines.filter((m): m is ChiefSpec => m.kind === 'chief').map((c) => {
+      on, features, deciders: deciders(layout, on, (x) => this.has(x)), drafts, shadows, thinking, trials,
+      chiefs: f.engine.layout().machines.filter((m): m is ChiefSpec => m.kind === 'chief').map((c) => {
         const mine = floorCases.filter((x) => x.chiefId === c.id && x.createdAt.slice(0, 10) === day && x.payload['error'] !== RESTART_CUT), today: Record<string, number> = {};
         for (const x of mine) today[x.status] = (today[x.status] ?? 0) + 1;
         const spent = this.spentToday(c.id);
-        return { id: c.id, name: c.name ?? 'Chief', duty: c.duty ?? 'prepare', covers: coveredBy(layout, c.id), spentToday: Math.round(spent * 10000) / 10000, budget: c.budgetUsdPerDay ?? null, overBudget: !!c.budgetUsdPerDay && spent >= c.budgetUsdPerDay, gap: this.gaps.has(c.id) ? this.gaps.get(c.id) ?? null : c.persona ? null : 'no persona', open: floorCases.filter((x) => x.chiefId === c.id && (x.status === 'draft' || x.status === 'open')).length, today };
+        return { id: c.id, name: c.name ?? 'Chief', duty: c.duty ?? 'prepare', idle: !layout.machines.some((m) => m.id === c.id), covers: coveredBy(layout, c.id), spentToday: Math.round(spent * 10000) / 10000, budget: c.budgetUsdPerDay ?? null, overBudget: !!c.budgetUsdPerDay && spent >= c.budgetUsdPerDay, gap: this.gaps.has(c.id) ? this.gaps.get(c.id) ?? null : c.persona ? null : 'no persona', open: floorCases.filter((x) => x.chiefId === c.id && (x.status === 'draft' || x.status === 'open')).length, today };
       }),
-      proposals: floorCases.filter((c) => c.kind === 'proposal' && c.status === 'open').map((c) => ({ id: c.id, type: text(c.payload['type']), machineId: c.machineId, title: text(c.payload['title']), ...(c.payload['type'] === 'capacity' ? { ghost: { cap: num(c.payload['to']) } } : {}) })),
+      proposals: floorCases.filter((c) => c.kind === 'proposal' && c.status === 'open' && (c.payload['type'] === 'promote' ? features.gates : features.kaizen)).map((c) => ({ id: c.id, type: text(c.payload['type']), machineId: c.machineId, title: text(c.payload['title']), ...(c.payload['type'] === 'capacity' ? { ghost: { cap: num(c.payload['to']) } } : {}) })),
     };
   }
 

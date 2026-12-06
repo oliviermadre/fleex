@@ -109,19 +109,20 @@ export function coverOf(layout: FactoryLayout, machineId: string, mandate?: keyo
 
 /** Who decides at each station and gate of a floor, as the "Who decides" lens paints it. */
 export type Decider = 'you' | 'chief' | 'prepare' | 'rule' | 'shadow';
-export function deciders(layout: FactoryLayout, chiefOn: boolean): Record<string, { who: Decider; chief?: string }> {
+export function deciders(layout: FactoryLayout, chiefOn: boolean, has: (f: 'andon' | 'gates') => boolean = () => true): Record<string, { who: Decider; chief?: string }> {
   const out: Record<string, { who: Decider; chief?: string }> = {};
   for (const m of layout.machines) {
     if (m.kind !== 'station' || m.exec === 'native' || m.exec === 'dispatch' || m.exec === 'script') { if (m.kind === 'station' && m.exec === 'dispatch') out[m.id] = { who: 'rule' }; continue; }
     if (!chiefOn) { out[m.id] = { who: 'you' }; continue; }
     if (m.exec === 'human_gate') {
+      if (!has('gates')) { out[m.id] = { who: 'you' }; continue; }
       const level = levelOf(m), cov = coverOf(layout, m.id, 'gates');
       if (!cov.chief || level === 'manual') out[m.id] = { who: 'you' };
       else if (level === 'shadow' || cov.chief.duty === 'prepare') out[m.id] = { who: 'shadow', chief: cov.chief.name };
       else if (level === 'rule') out[m.id] = { who: 'rule', chief: cov.chief.name };
       else out[m.id] = { who: 'chief', chief: cov.chief.name };
     } else {
-      const cov = m.andon === 'human' ? { chief: null } : coverOf(layout, m.id, 'andon');
+      const cov = m.andon === 'human' || !has('andon') ? { chief: null } : coverOf(layout, m.id, 'andon');
       out[m.id] = !cov.chief ? { who: 'you' } : { who: cov.chief.duty === 'on' ? 'chief' : 'prepare', chief: cov.chief.name };
     }
   }
