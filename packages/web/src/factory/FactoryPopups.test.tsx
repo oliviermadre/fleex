@@ -249,7 +249,7 @@ describe('<FactoryMachinePopup/>', () => {
     expect(pullIntake).toHaveBeenCalledWith('internal');
   });
 
-  it('an item opens in a popup: what every item has, edited; its source\'s fields; the raw item; what stations said', () => {
+  it('an item opens in a popup: its source\'s fields read on the side and edited under Edit; its tags; the raw item in a popup of its own', () => {
     const slack: MachineSpec = { id: 'in', kind: 'intake', x: 20, y: 1, w: 3, h: 2, name: '', source: 'slack' };
     const item = ticket('i1', 'in', 'zone', { info: { id: 'i1', displayId: 0, title: 'Cart broken', type: 'src:slack', priority: 'none', status: 'todo', tags: ['team:shop', 'source:slack'], boardId: '', complexity: null, favorite: false },
       item: { source: 'slack', author: 'Ana', excerpt: 'It forgets its items', url: 'https://x.slack.com/a', messages: 2, lastActivityAt: '2026-11-15T09:00:00.000Z', fields: { channel: '#ops', kind: 'mention' } } });
@@ -261,14 +261,13 @@ describe('<FactoryMachinePopup/>', () => {
     expect(popup.textContent).toContain('Slack item');
     expect(popup.textContent).toContain('Slack only');
     expect((screen.getByLabelText('Channel') as HTMLInputElement).value).toBe('#ops');
-    expect(popup.textContent).toContain('"channel": "#ops"');                 // the raw item
     expect(popup.textContent).toContain('team:shop');
     expect(popup.textContent).not.toContain('source:slack"');                // the source's own tag is not edited
     fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'dm' } });
     expect(editItem).toHaveBeenLastCalledWith('i1', { fields: { channel: '#ops', kind: 'dm' } });
-    /* the raw item never shrinks under four lines, and Expand reads it in a popup of its own */
-    expect(popup.querySelector('pre')!.className).toContain('flex-none');
-    fireEvent.click(screen.getByRole('button', { name: 'Expand' }));
+    /* the raw item is never in the way: it opens in a popup of its own */
+    expect(popup.textContent).not.toContain('"channel": "#ops"');
+    fireEvent.click(screen.getByRole('button', { name: 'As the Factory holds it' }));
     expect(screen.getByRole('region', { name: 'Item as the Factory holds it' }).textContent).toContain('"excerpt": "It forgets its items"');
   });
 

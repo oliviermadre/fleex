@@ -5,6 +5,10 @@ import { useUIStore } from '../stores/uiStore';
 import * as api from '../services/api';
 import { factoryApi } from './factoryApi';
 import type { FactoryRun } from './types';
+import { cn } from '../lib/cn';
+import { fullDate } from './format';
+import { shippedWhen } from './FactoryExitLog';
+import { DeliveredCard } from './FactoryItemContent';
 
 const noop = () => {};
 /** How often the visits are read again while they are shown. */
@@ -47,28 +51,48 @@ export function useOpenDeliverable(): (d: ItemDeliverable) => void {
   }, [openDeliverable]);
 }
 
+/** When a station left an item (or took it, while it still works on it), short, with the full date on hover. */
+export function VisitWhen({ run }: { run: FactoryRun }) {
+  const at = run.finishedAt ?? run.startedAt;
+  return <time dateTime={at} title={fullDate(at)} className="tabular-nums">{shippedWhen(at)}</time>;
+}
+
 /**
- * What the stations an item went through answered: an item has no thread, so its visits stand for one. Each: the
- * station, how it left the item, the agent's reply, the deliverable it produced. Shown on the item's card and in its popup.
+ * What the stations an item went through answered: an item has no thread, so its visits stand for one, the oldest
+ * first. Each: the station, when, how it left the item, the agent's reply, and the deliverable it produced. Shown on
+ * the item's card (`clamp`: four lines a reply) and in its popup, where each deliverable is a card under its visit.
  */
-export function ItemVisits({ runs, empty, links = true }: { runs: FactoryRun[] | null; empty?: string; /** Each deliverable's link, where they are not shown on their own. */ links?: boolean }) {
+export function ItemVisits({ runs, empty, links = true, clamp = false, delivered }: {
+  runs: FactoryRun[] | null; empty?: string;
+  /** Each deliverable's link, where they are not shown on their own. */ links?: boolean;
+  /** Four lines of each reply at most: the whole of it is in the item's popup. */ clamp?: boolean;
+  /** Each deliverable as a card, under the visit that produced it. */ delivered?: ItemDeliverable[];
+}) {
   const openDeliverable = useUIStore((s) => s.openDeliverableOverlay);
-  const said = (runs ?? []).filter((r) => r.reply || r.deliverableId || r.status !== 'running');
+  const said = (runs ?? []).filter((r) => r.reply || r.deliverableId || r.status !== 'running').sort((a, b) => a.startedAt.localeCompare(b.startedAt));
   const open = async (id: string) => { try { openDeliverable(await api.fetchDeliverable(id)); } catch { /* the API helper raised a toast */ } };
   if (!said.length) return empty ? <p className="text-xs text-[var(--theme-text-muted)]">{empty}</p> : null;
   return (
     <>
-      {said.map((r) => (
-        <div key={r.id} className="rounded-lg border border-[var(--theme-border)] px-2.5 py-1.5 text-[12.5px]">
-          <div className="mb-0.5 flex items-center gap-1.5 text-[10.5px] text-[var(--theme-text-muted)]">
-            <b className="text-[var(--theme-text-secondary)]">{r.machineName}</b>
-            <span>· {r.outcome ? `left as "${r.outcome}"` : STATUS_WORD[r.status]}</span>
+      {said.map((r) => {
+        const card = delivered?.find((d) => d.run.id === r.id);
+        return (
+          <div key={r.id} className="flex min-w-0 flex-col gap-2">
+            <article aria-label={`${r.machineName} said`} className="min-w-0 rounded-lg border border-[var(--theme-border)] px-2.5 py-1.5 text-[12.5px]">
+              <div className="mb-0.5 flex flex-wrap items-center gap-x-1.5 text-[10.5px] text-[var(--theme-text-muted)]">
+                <b className="text-[var(--theme-text-secondary)]">{r.machineName}</b>
+                <span>· <VisitWhen run={r} /></span>
+                <span>· {r.outcome ? `left as "${r.outcome}"` : STATUS_WORD[r.status]}</span>
+              </div>
+              {/* a code block scrolls in the card, never widens it */}
+              {r.reply && <div className={cn('min-w-0 overflow-hidden text-[var(--theme-text-primary)] [&_pre]:max-w-full', clamp && 'line-clamp-4')}><MarkdownRenderer content={r.reply} onToggleCheckbox={noop} /></div>}
+              {r.error && !r.reply && <div className="text-[11px] text-[var(--theme-danger)]">{r.error}</div>}
+              {links && r.deliverableId && <button type="button" onClick={() => void open(r.deliverableId!)} className="mt-1 text-[11px] text-[var(--theme-accent)] hover:underline">Open what it delivered</button>}
+            </article>
+            {card && <DeliveredCard d={card} />}
           </div>
-          {r.reply && <div className="text-[var(--theme-text-primary)]"><MarkdownRenderer content={r.reply} onToggleCheckbox={noop} /></div>}
-          {r.error && !r.reply && <div className="text-[11px] text-[var(--theme-danger)]">{r.error}</div>}
-          {links && r.deliverableId && <button type="button" onClick={() => void open(r.deliverableId!)} className="mt-1 text-[11px] text-[var(--theme-accent)] hover:underline">Open what it delivered</button>}
-        </div>
-      ))}
+        );
+      })}
     </>
   );
 }

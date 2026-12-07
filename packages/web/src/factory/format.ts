@@ -23,3 +23,11 @@ export function since(iso: string, now: string): number {
   const a = new Date(iso).getTime(), b = new Date(now).getTime();
   return Number.isNaN(a) || Number.isNaN(b) ? 0 : Math.max(0, b - a);
 }
+
+/** A date in full, local time: `Thu 3 Dec 2026, 14:36`. Empty for a date that cannot be read. */
+export function fullDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const part = (o: Intl.DateTimeFormatOptions) => d.toLocaleDateString('en-GB', o);
+  return `${part({ weekday: 'short' })} ${d.getDate()} ${part({ month: 'short' })} ${d.getFullYear()}, ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`;
+}

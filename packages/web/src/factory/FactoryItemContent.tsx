@@ -78,26 +78,31 @@ export function ItemContent({ itemId, excerpt, version, onEdit }: { itemId: stri
 /** A deliverable's type as three letters, on its tile. */
 const tag3 = (type: string | undefined) => (type || 'doc').replace(/[^a-z]/gi, '').slice(0, 3).toUpperCase() || 'DOC';
 
+/** A deliverable of an item, as a card to open: its type in three letters, its title, who made it and when. */
+export function DeliveredCard({ d }: { d: ItemDeliverable }) {
+  const open = useOpenDeliverable();
+  return (
+    <div role="group" aria-label={`Delivered: ${d.deliverable?.title ?? 'A deliverable'}`} className="flex min-w-0 items-center gap-3 rounded-lg border border-[var(--theme-accent)] bg-[var(--theme-accent-muted)] px-3 py-2">
+      <span className="grid h-10 w-8 flex-none place-items-center rounded bg-[var(--theme-accent)] font-mono text-[10px] font-bold text-[var(--theme-bg-base)]">{tag3(d.deliverable?.type)}</span>
+      <div className="min-w-0 flex-1">
+        <b className="block truncate text-sm text-[var(--theme-text-primary)]">{d.deliverable?.title ?? 'A deliverable'}</b>
+        <span className="block truncate text-[11px] text-[var(--theme-text-muted)]">{d.deliverable?.type ?? 'deliverable'} · by {d.run.machineName} · {shippedWhen(d.run.finishedAt ?? d.run.startedAt)}</span>
+      </div>
+      <Button size="sm" variant="primary" onClick={() => open(d)}>Open</Button>
+    </div>
+  );
+}
+
 /**
  * What the stations delivered on an item, where it is seen first: a band under the popup's bar, each deliverable a
- * card to open (picked on `docs/factory/item-content.html`, deliverables: A). Nothing when there is none.
+ * card to open (picked on `docs/factory/item-content.html`, deliverables: A). Now only in an archived item's popup: an item's own popup shows each under the visit that made it. Nothing when there is none.
  */
 export function DeliveredBand({ delivered }: { delivered: ItemDeliverable[] }) {
-  const open = useOpenDeliverable();
   if (!delivered.length) return null;
   return (
     <div className="flex flex-none flex-col gap-2 border-b border-[var(--theme-border)] px-4 py-3" role="region" aria-label="Delivered">
       <div className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--theme-text-muted)]">Delivered · {delivered.length}</div>
-      {delivered.map((d) => (
-        <div key={d.run.id} className="flex items-center gap-3 rounded-lg border border-[var(--theme-accent)] bg-[var(--theme-accent-muted)] px-3 py-2">
-          <span className="grid h-10 w-8 flex-none place-items-center rounded bg-[var(--theme-accent)] font-mono text-[10px] font-bold text-[var(--theme-bg-base)]">{tag3(d.deliverable?.type)}</span>
-          <div className="min-w-0 flex-1">
-            <b className="block truncate text-sm text-[var(--theme-text-primary)]">{d.deliverable?.title ?? 'A deliverable'}</b>
-            <span className="block truncate text-[11px] text-[var(--theme-text-muted)]">{d.deliverable?.type ?? 'deliverable'} · by {d.run.machineName} · {shippedWhen(d.run.finishedAt ?? d.run.startedAt)}</span>
-          </div>
-          <Button size="sm" variant="primary" onClick={() => open(d)}>Open</Button>
-        </div>
-      ))}
+      {delivered.map((d) => <DeliveredCard key={d.run.id} d={d} />)}
     </div>
   );
 }
