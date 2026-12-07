@@ -121,10 +121,10 @@ export function headSign(exec: string, word: string, name: string, w: number, of
 
 /**
  * The top of a station's back wall, seen from above: what it is, its name and the model it runs on, written along it
- * (read from the front of the floor). Lies flat, `w` by `d`.
+ * (read from the front of the floor). Lies flat, `w` by `d`; its last `keep` on the right is left bare, for the light.
  */
-export function wallTop(exec: string, word: string, name: string, model: string | null, w: number, d: number, off: boolean, p: THREE.Object3D): THREE.Mesh {
-  const Hp = 128, Wp = Math.max(256, Math.min(2048, Math.round((w / d) * Hp))), c = EXEC[exec] ?? EXEC.agent!;
+export function wallTop(exec: string, word: string, name: string, model: string | null, w: number, d: number, off: boolean, p: THREE.Object3D, keep = 0): THREE.Mesh {
+  const Hp = 128, Wp = Math.max(256, Math.min(2048, Math.round((w / d) * Hp))), c = EXEC[exec] ?? EXEC.agent!, R = Wp - Math.round((keep / w) * Wp);
   const t = tex(Wp, Hp, (g) => {
     g.fillStyle = off ? '#4b525c' : P.navy; g.fillRect(0, 0, Wp, Hp);
     g.fillStyle = off ? '#6b727c' : c; g.fillRect(0, Hp - 10, Wp, 10);
@@ -133,34 +133,54 @@ export function wallTop(exec: string, word: string, name: string, model: string 
     let x = 12 + b + 16;
     g.textBaseline = 'middle'; g.textAlign = 'left';
     g.font = font(F.sign, Hp * 0.3); g.fillStyle = off ? '#aab1ba' : c; g.fillText(word, x, Hp * 0.44); x += g.measureText(word).width + 18;
-    const mw = model ? Math.min(Wp * 0.38, 40 + model.length * Hp * 0.2) : 0;
-    const f = fit(g, name, Wp - x - mw - 24, Math.round(Hp * 0.5), Math.round(Hp * 0.26));
+    const mw = model ? Math.min(R * 0.38, 40 + model.length * Hp * 0.2) : 0;
+    const f = fit(g, name, R - x - mw - 24, Math.round(Hp * 0.5), Math.round(Hp * 0.26));
     g.font = font(F.sign, f.s); g.fillStyle = off ? '#c9ced4' : P.cream; g.fillText(f.text, x, Hp * 0.46);
-    if (model) { const mf = fit(g, model, mw, Math.round(Hp * 0.3), Math.round(Hp * 0.18), F.mono); g.textAlign = 'right'; g.font = font(F.mono, mf.s); g.fillStyle = off ? '#9aa3ad' : '#c9ced4'; g.fillText(mf.text, Wp - 16, Hp * 0.46); }
+    if (model) { const mf = fit(g, model, mw, Math.round(Hp * 0.3), Math.round(Hp * 0.18), F.mono); g.textAlign = 'right'; g.font = font(F.mono, mf.s); g.fillStyle = off ? '#9aa3ad' : '#c9ced4'; g.fillText(mf.text, R - 16, Hp * 0.46); }
   });
   return flat(mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ map: t, roughness: 0.5 }), 0, 0, 0, p, false));
 }
 
-/* ---------- stack light: off red, call amber (it pulses), on green ---------- */
+/* ---------- stack light: off red, on green; call amber, and then a beacon turns on its top ---------- */
 export type LampState = 'off' | 'call' | 'on';
 export interface StackLight { g: THREE.Group; set(l: LampState): void; tick(t: number): void; top: number }
 const LAMP: [LampState, string][] = [['off', '#ff4d3d'], ['call', '#ffb020'], ['on', '#35d46a']];
+/** The beams of a beacon: two cones of amber light, bright at the lamp and fading out; one shape and one paint for all. */
+let beam: { geo: THREE.ConeGeometry; mat: THREE.MeshBasicMaterial } | null = null;
+function beams(): { geo: THREE.ConeGeometry; mat: THREE.MeshBasicMaterial } {
+  if (beam) return beam;
+  const L = 1.5, geo = new THREE.ConeGeometry(0.42, L, 20, 1, true);
+  geo.translate(0, -L / 2, 0); /* the apex at the lamp, the cone along -y; turned, it points out */
+  const c = document.createElement('canvas'); c.width = 4; c.height = 64;
+  const g = c.getContext('2d')!, gr = g.createLinearGradient(0, 0, 0, 64);
+  gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.35, '#555555'); gr.addColorStop(1, '#000000');
+  g.fillStyle = gr; g.fillRect(0, 0, 4, 64);
+  const mat = new THREE.MeshBasicMaterial({ color: '#ffb020', alphaMap: new THREE.CanvasTexture(c), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+  return (beam = { geo, mat });
+}
 export function stackLight(x: number, y: number, z: number, p: THREE.Object3D, s = 1): StackLight {
   const g = grp(x, y, z, p); g.scale.setScalar(s);
   cyl(0.045, 0.06, 0.1, M('#2a313b'), 0, 0.05, 0, g); cyl(0.02, 0.02, 0.2, M('#8a96a3', { metalness: 0.6 }), 0, 0.2, 0, g);
   const parts = new Map<LampState, THREE.Mesh>();
   LAMP.forEach(([k], i) => { parts.set(k, cyl(0.07, 0.07, 0.11, M('#333333'), 0, 0.36 + (2 - i) * 0.12, 0, g, 16, false)); });
   cyl(0.075, 0.075, 0.02, M('#2a313b'), 0, 0.72, 0, g);
+  /* the beacon on top: a dome, a mirror turning inside it, and its two beams sweeping round */
+  const call = G('#ffb020', 2.2).clone(), dim = M('#7a5a1c', { roughness: 0.3 });
+  const dome = mesh(new THREE.SphereGeometry(0.075, 16, 8, 0, TAU, 0, PI / 2), dim, 0, 0.73, 0, g, false);
+  const spin = grp(0, 0.77, 0, g); spin.visible = false;
+  box(0.012, 0.05, 0.1, M('#f2f2f2', { metalness: 0.8, roughness: 0.15 }), 0, 0, 0, spin, false);
+  const b = beams();
+  for (const k of [1, -1]) mesh(b.geo, b.mat, 0, 0, 0, spin, false).rotation.z = (k * PI) / 2;
   let lit: LampState | null = null;
-  const call = G('#ffb020', 2.2).clone();
   return {
-    g, top: y + 0.72 * s,
+    g, top: y + 0.81 * s,
     set(l) {
       if (l === lit) return;
       lit = l;
       for (const [k, c] of LAMP) parts.get(k)!.material = k === l ? (k === 'call' ? call : G(c, 2.2)) : M(`#${new THREE.Color(c).multiplyScalar(0.28).getHexString()}`, { roughness: 0.3 });
+      dome.material = l === 'call' ? call : dim; spin.visible = l === 'call';
     },
-    tick(t) { if (lit === 'call') call.emissiveIntensity = 1.2 + Math.sin(t * 6) * 1; },
+    tick(t) { if (lit === 'call') { call.emissiveIntensity = 1.6 + Math.sin(t * 9) * 0.6; spin.rotation.y = t * 4.5; } },
   };
 }
 

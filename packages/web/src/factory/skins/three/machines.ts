@@ -69,15 +69,17 @@ export function station(v: StationView, root: THREE.Object3D): Model {
   const wallH = 1.3, T = 0.5, wz = -d / 2 + 0.04 + T / 2, word = KIND_WORD[m.exec] ?? m.exec.toUpperCase(), name = nameOf(m) || (KIND_WORD[m.exec] ?? '');
   rbox(w - 0.3, wallH, T, 0.08, M(P.navy, { roughness: 0.55 }), 0, H.plinth + wallH / 2, wz, g);
   rbox(w - 0.3, 0.12, T + 0.04, 0.05, M(accent), 0, H.plinth + 0.08, wz, g);
-  wallTop(m.exec, word, name, v.model ?? null, w - 0.46, T - 0.12, off, g).position.set(0, H.plinth + wallH + 0.004, wz);
-  const lampX = at(v.parts.lamp.x + v.parts.lamp.w / 2, 0)[0], signW = Math.max(1, Math.min(3.8, w - 1.25));
+  /* its light stands on that top, in the back right corner, past the model: seen from anywhere, a beacon when it calls */
+  const keep = 0.42, topW = w - 0.46, lampX = topW / 2 - keep / 2 + 0.04;
+  wallTop(m.exec, word, name, v.model ?? null, topW, T - 0.12, off, g, keep).position.set(0, H.plinth + wallH + 0.004, wz);
+  const signW = Math.max(1, Math.min(3.8, w - 1.25));
   for (const back of [false, true]) {
     const hs = headSign(m.exec, word, name, signW, off, g, v.model ?? null);
     const y = H.plinth + wallH - hs.h / 2 - 0.06;
     if (back) { hs.mesh.position.set(0.1, y, wz - T / 2 - 0.005); hs.mesh.rotation.y = PI; }
     else { hs.mesh.position.set(-w / 2 + 0.2 + signW / 2, y, wz + T / 2 + 0.005); }
   }
-  const light: StackLight = stackLight(lampX, H.plinth, wz + T / 2 + 0.06, g, 0.95);
+  const light: StackLight = stackLight(lampX, H.plinth + wallH, wz, g, 0.95);
   /* the bays: a desk under the place's ticket, a robot behind it, a terminal and a plate that says how it stands */
   const bays: { bot: Robot; plate: THREE.MeshStandardMaterial }[] = [];
   for (const pl of v.places) {
@@ -131,10 +133,9 @@ export function station(v: StationView, root: THREE.Object3D): Model {
     for (const s of [-1, 1]) cyl(0.025, 0.025, 0.5, M('#2a313b'), x + s * (Math.max(0.6, l.w) / 2 - 0.08), H.plinth + 0.25, z - 0.05, g);
   }
   quayMats(v.quays, at, g, accent);
-  const L = v.parts.lamp;
   return {
     g, key: stationKey(v), height: H.plinth + wallH,
-    lamp: { x: L.x + L.w / 2, y: m.y + 0.28 + 0.32, h: H.plinth + 0.6 },
+    lamp: { x: m.x + w / 2 + lampX, y: m.y + d / 2 + wz, h: H.plinth + wallH + 0.4 },
     sync(vv, t) {
       const s = vv as StationView;
       light.set(s.lamp); light.tick(t);
@@ -185,15 +186,22 @@ export function zone(v: ZoneView, root: THREE.Object3D): Model {
   /* its board, standing at its back right corner */
   if (w >= 2 && d >= 1.5) {
     const lock = RELEASE[m.release] ?? RELEASE.manual!, bw = Math.min(1.3, w * 0.4), bh = bw * 0.6, st = grp(w / 2 - bw / 2 - 0.15, 0, -d / 2 + 0.3, g);
-    for (const s of [-1, 1]) cyl(0.025, 0.025, 0.95, M('#2a313b'), s * (bw / 2 - 0.08), 0.47, 0, st);
+    /* two posts and a bar between them, and on them a case with some depth, its face on both sides */
+    for (const s of [-1, 1]) cyl(0.03, 0.03, 0.95, M('#2a313b'), s * (bw / 2 - 0.08), 0.47, 0, st);
+    cyl(0.018, 0.018, bw - 0.16, M('#2a313b'), 0, 0.3, 0, st).rotation.z = PI / 2;
+    const pan = grp(0, 0.95 + bh / 2 - 0.1, 0, st); pan.rotation.x = -0.3;
+    const D = 0.08;
+    rbox(bw + 0.06, bh + 0.06, D, 0.035, M('#1c2129', { roughness: 0.5 }), 0, 0, 0, pan);
+    rbox(bw + 0.07, 0.035, D + 0.01, 0.015, M(color), 0, bh / 2 + 0.03, 0, pan, false);
     const b = board(bw, bh, (c, W, Hh) => {
       frameBoard(c, W, Hh, 'STOCK', { edge: color, ts: 34 });
       const s = fmt(v.stock); c.font = font(F.mono, s.length > 4 ? 92 : 120); c.fillStyle = P.cream; c.textAlign = 'left'; c.textBaseline = 'alphabetic'; c.fillText(s, 28, 190);
       c.fillStyle = lock; c.beginPath(); c.roundRect(W - 120, 40, 90, 62, 12); c.fill(); c.strokeStyle = lock; c.lineWidth = 12; c.beginPath(); c.arc(W - 75, 44, 24, PI, 0); c.stroke();
       c.font = font(F.sign, 24); c.textAlign = 'right'; c.fillText(m.release.toUpperCase(), W - 28, 134);
       if (v.lot) { c.font = font(F.ui, 26); c.fillStyle = v.lot.tone === 'bad' ? '#f2574b' : P.cream; c.textAlign = 'left'; c.fillText(fit(c, v.lot.text, W - 56, 26, 14, F.ui).text, 28, Hh - 30); }
-    }, st, 512);
-    b.position.set(0, 0.95 + bh / 2 - 0.1, 0); b.rotation.x = -0.3;
+    }, pan, 512);
+    b.position.z = D / 2 + 0.002;
+    const back = b.clone(); back.position.z = -D / 2 - 0.002; back.rotation.y = PI; pan.add(back);
   }
   quayMats(v.quays, at, g, color);
   return { g, key: zoneKey(v), height: 0.05 };
