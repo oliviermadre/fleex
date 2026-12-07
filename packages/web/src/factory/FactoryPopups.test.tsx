@@ -16,7 +16,8 @@ import type { FactorySnapshot, FactoryStats, FactoryTicket, MachineSpec, Machine
 
 vi.mock('../components/agents/ModelSelect', () => ({ ModelSelect: ({ value, ariaLabel }: { value: string; ariaLabel: string }) => <output aria-label={ariaLabel}>{value || 'own'}</output> }));
 const mailStatus = vi.fn(async () => ({ provider: 'gogcli', installed: true, version: 'v0.47.1', connected: false, account: null, error: 'no token for gmail', setupUrl: 'https://gogcli.sh/quickstart.html' }));
-vi.mock('./factoryApi', () => ({ factoryApi: { mailStatus: (...a: unknown[]) => mailStatus(...(a as [])), machineRuns: vi.fn(async () => [{ id: 'r1', ticketId: 't1', machineId: 'dev', machineName: 'Dev', executor: 'agent', status: 'failed', outcome: null, executionId: null, error: 'boom', startedAt: '2026-11-15T09:00:00.000Z', finishedAt: '2026-11-15T09:05:00.000Z' }]) } }));
+const statsApi = vi.fn(async (..._a: unknown[]): Promise<FactoryStats | null> => null);
+vi.mock('./factoryApi', () => ({ factoryApi: { stats: (...a: unknown[]) => statsApi(...a), mailStatus: (...a: unknown[]) => mailStatus(...(a as [])), machineRuns: vi.fn(async () => [{ id: 'r1', ticketId: 't1', machineId: 'dev', machineName: 'Dev', executor: 'agent', status: 'failed', outcome: null, executionId: null, error: 'boom', startedAt: '2026-11-15T09:00:00.000Z', finishedAt: '2026-11-15T09:05:00.000Z' }]) } }));
 
 const dev: MachineSpec = { id: 'dev', kind: 'station', x: 1, y: 1, w: 5, h: 4, name: 'Dev', exec: 'agent', ref: 'builder', mode: 'edit', model: 'some-model', outcomes: ['done', 'blocked'], cap: 2 };
 const gate: MachineSpec = { id: 'qa', kind: 'station', x: 8, y: 1, w: 5, h: 4, name: 'Check spec', exec: 'human_gate', outcomes: ['approve', 'reject'], cap: 8 };
@@ -46,7 +47,7 @@ const open = (machineId: string) => {
   return on;
 };
 
-afterEach(() => { cleanup(); });
+afterEach(() => { cleanup(); useFactoryStore.setState({ statsScope: null, floors: [], floorStates: {}, floorId: null } as never); });
 beforeEach(() => { vi.clearAllMocks(); window.localStorage.clear(); });
 const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${name}`) }));
 
@@ -419,6 +420,27 @@ describe('<FactoryMachinePopup/>', () => {
 });
 
 describe('<FactoryFloorPopup/>', () => {
+  it('reads what the whole factory did when All floors is chosen, each machine saying its floor; only the floor shown leads to its machines', async () => {
+    seed([]);
+    const floor = (id: string, name: string, n: number) => ({ id, name, color: '#fff', position: n, home: n === 1, machines: 0, tickets: 0, items: 0, running: 0, needs: 0 });
+    useFactoryStore.setState({ floorId: 'f', floors: [floor('f', 'Floor', 1), floor('f-up', 'Upstairs', 2)], statsScope: 'all' } as never);
+    statsApi.mockResolvedValueOnce({ ...stats, machines: [{ ...figures('dev', 'Dev'), floorId: 'f', floor: 'Floor' }, { ...figures('far', 'Far agent'), floorId: 'f-up', floor: 'Upstairs' }] });
+    render(<FactoryFloorPopup onClose={vi.fn()} onGoTo={vi.fn()} />);
+    const popup = screen.getByRole('region', { name: 'Factory floor' });
+    expect(await within(popup).findByText('Far agent')).toBeTruthy();
+    expect(statsApi).toHaveBeenCalledWith(7, 'all');
+    expect(popup.textContent).toContain('What the factory did');
+    expect(popup.textContent).toContain('Upstairs ·');
+    expect(within(popup).getByRole('button', { name: 'Dev' })).toBeTruthy();
+    expect(within(popup).queryByRole('button', { name: 'Far agent' })).toBeNull();
+    expect(popup.textContent).toContain('Where tickets stand on this floor');
+    /* back to the floor shown: the store's figures, nothing read */
+    fireEvent.change(within(popup).getByLabelText('Floor'), { target: { value: 'f' } });
+    expect(useFactoryStore.getState().statsScope).toBeNull();
+    expect(popup.textContent).toContain('What the floor did');
+    expect(within(popup).queryByText('Far agent')).toBeNull();
+  });
+
   it('shows what the floor did machine by machine, where tickets stand, and saves the safety limits', () => {
     const acts = seed([ticket('t1', 'qa', 'review')]);
     const onGoTo = vi.fn(), onClose = vi.fn();

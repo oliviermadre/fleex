@@ -4,6 +4,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { computeStats, type ExecutionCost } from '../../src/factory/stats.js';
+import { mergeExitLogs, mergeStats } from '../../src/factory/allFloors.js';
 import type { FactoryLayout, FactoryRunRow, MachineSpec, SchedulerRunRow } from '../../src/factory/types.js';
 
 const at = (hhmm: string) => `2026-11-15T${hhmm}:00.000Z`;
@@ -137,5 +138,35 @@ describe('computeStats', () => {
     expect(of(s, 'pm').avgRunMs).toBe(Math.round((4 + 4 + 2) / 3 * 60_000));
     /* what the factory spent includes what its Schedulers spent */
     expect(s.totals).toMatchObject({ runs: 4, failed: 1, costUsd: 1.5 });
+  });
+});
+
+describe('the whole factory (?floor=all)', () => {
+  const totals = (over: Partial<ReturnType<typeof stats>['totals']>) => ({ runs: 0, failed: 0, questions: 0, costUsd: 0, shipped: 0, avgLeadMs: null, humanMs: 0, ...over });
+  const floor = (machineId: string, t: Partial<ReturnType<typeof stats>['totals']>, exits: Record<string, number> = {}) => ({ since: SINCE, until: UNTIL, days: 7, machines: [{ ...of(stats([run('r1')]), 'spec'), machineId }], totals: totals(t), exits });
+
+  it('adds the floors up, weighs the mean lead time by what each shipped, and says the floor of each machine', () => {
+    const s = mergeStats([
+      { floorId: 'default', floor: 'Home', value: floor('a', { runs: 3, failed: 1, costUsd: 1.5, shipped: 1, avgLeadMs: 1000, humanMs: 10 }, { 'out-a': 2 }) },
+      { floorId: 'f-1', floor: 'Dev', value: floor('b', { runs: 2, questions: 1, costUsd: 0.5, shipped: 3, avgLeadMs: 3000, humanMs: 5 }, { 'out-b': 4 }) },
+      { floorId: 'f-2', floor: 'Idle', value: floor('c', {}) },
+    ], 7, SINCE, UNTIL);
+    expect(s.totals).toEqual({ runs: 5, failed: 1, questions: 1, costUsd: 2, shipped: 4, avgLeadMs: 2500, humanMs: 15 });
+    expect(s.machines.map((m) => [m.machineId, m.floorId, m.floor])).toEqual([['a', 'default', 'Home'], ['b', 'f-1', 'Dev'], ['c', 'f-2', 'Idle']]);
+    expect(s.exits).toEqual({ 'out-a': 2, 'out-b': 4 });
+  });
+
+  it('has no lead time when nothing shipped anywhere', () => {
+    expect(mergeStats([{ floorId: 'default', floor: 'Home', value: floor('a', {}) }], 7, SINCE, UNTIL).totals.avgLeadMs).toBeNull();
+  });
+
+  it('lists what left by every exit of every floor, the latest first', () => {
+    const ticket = (machineId: string, shippedAt: string) => ({ machineId, ticketId: machineId, displayId: 1, title: 't', type: '', priority: '', boardId: null, status: 'done', archived: false, tags: [], handedAt: at('08:00'), shippedAt, outcome: 'shipped' as const });
+    const log = mergeExitLogs([
+      { floorId: 'default', floor: 'Home', value: { machineId: null, days: 7, since: SINCE, exits: [{ machineId: 'x', name: 'Out', onFloor: true }], tickets: [ticket('x', at('09:00'))], items: [] } },
+      { floorId: 'f-1', floor: 'Dev', value: { machineId: null, days: 7, since: SINCE, exits: [{ machineId: 'y', name: 'Out', onFloor: true }], tickets: [ticket('y', at('10:00'))], items: [] } },
+    ], 7, SINCE);
+    expect(log.exits).toEqual([{ machineId: 'x', name: 'Out', onFloor: true, floorId: 'default', floor: 'Home' }, { machineId: 'y', name: 'Out', onFloor: true, floorId: 'f-1', floor: 'Dev' }]);
+    expect(log.tickets.map((t) => t.machineId)).toEqual(['y', 'x']);
   });
 });

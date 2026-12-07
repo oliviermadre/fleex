@@ -7,7 +7,8 @@ import { cn } from '../lib/cn';
 import { factoryApi } from './factoryApi';
 import { useFactoryStore } from './factoryStore';
 import { FactoryPopup } from './FactoryPopup';
-import { PeriodSelect, periodLabel } from './FactoryStatsBits';
+import { FloorScopeSelect, PeriodSelect, periodLabel, useStatsScope } from './FactoryStatsBits';
+import { useFloors } from './useFloors';
 import { TicketToken } from './FactoryTicketMeta';
 import { shippedWhen } from './FactoryExitLog';
 import { DeliveredBand, ItemContent } from './FactoryItemContent';
@@ -41,25 +42,32 @@ export function filterArchived(items: readonly ArchivedItem[], f: ArchivedFilter
 /**
  * The items archived over the stats' period: by hand (Archive, Give back), by an exit (named when that was kept), or
  * dropped by a rule of their intake (hidden unless the filter asks for them), the latest first. From the floor's card
- * (every intake) or an intake's (`intakeId`: the filter starts on it). A line opens the item, read only; Bring back
+ * (every intake, of the floor chosen or of every floor: the choice the Stats and Exits views share) or an intake's
+ * (`intakeId`: the filter starts on it, over the floor shown). A line opens the item, read only; Bring back
  * puts it back in its intake. Picked on `docs/factory/archived-items.html` (A, A, A).
  */
 export function FactoryArchivedItems({ intakeId, onOpenItem, onClose }: { intakeId: string | null; onOpenItem: (itemId: string) => void; onClose: () => void }) {
-  const days = useFactoryStore((s) => s.statsDays), layout = useFactoryStore((s) => s.layout), bringBack = useFactoryStore((s) => s.bringBack);
-  const machines = useMemo(() => layout?.machines ?? [], [layout]);
+  const days = useFactoryStore((s) => s.statsDays), layout = useFactoryStore((s) => s.layout), bringBack = useFactoryStore((s) => s.bringBack), shownId = useFactoryStore((s) => s.floorId);
+  const { scope, all: everyFloor, floorName } = useStatsScope(), { floors } = useFloors();
+  /* an intake's: the floor shown, where it stands; else the floor chosen, or every floor */
+  const reads = intakeId ? shownId : scope, all = !intakeId && everyFloor;
+  /* the machines of every floor, to name an intake or an exit of any of them */
+  const machines = useMemo(() => [...(layout?.machines ?? []), ...floors.filter((fl) => !fl.shown).flatMap((fl) => fl.state?.floor.layout.machines ?? [])], [layout, floors]);
+  const inScope = useMemo(() => new Set(all ? machines.map((m) => m.id) : reads === shownId ? (layout?.machines ?? []).map((m) => m.id) : (floors.find((fl) => fl.id === reads)?.state?.floor.layout.machines ?? []).map((m) => m.id)), [all, machines, reads, shownId, layout, floors]);
   const [items, setItems] = useState<ArchivedItem[] | null>(null), [failed, setFailed] = useState(false), [back, setBack] = useState<Set<string>>(new Set());
   const [f, setF] = useState<ArchivedFilter>({ q: '', intakes: intakeId ? [intakeId] : [], reasons: SHOWN, sources: [] });
   useEffect(() => {
     let live = true;
-    factoryApi.archivedItems(days).then((r) => { if (live) { setItems(r.items); setFailed(false); } }, () => { if (live) setFailed(true); });
+    setItems(null);
+    factoryApi.archivedItems(days, reads).then((r) => { if (live) { setItems(r.items); setFailed(false); } }, () => { if (live) setFailed(true); });
     return () => { live = false; };
-  }, [days]);
+  }, [days, reads]);
   const set = (patch: Partial<ArchivedFilter>) => setF((cur) => ({ ...cur, ...patch }));
   const shown = useMemo(() => filterArchived(items ?? [], f).filter((i) => !back.has(i.itemId)), [items, f, back]);
   const intakeName = (id: string | null) => { const m = machines.find((q) => q.id === id); return m && m.kind === 'intake' ? m.name || `${SOURCE_LABEL[m.source]} intake` : 'removed since'; };
-  const intakeOptions = [...new Set([...machines.filter((m) => m.kind === 'intake').map((m) => m.id), ...(items ?? []).map((i) => i.intakeId).filter((x): x is string => !!x)])].map((id) => ({ value: id, label: intakeName(id) }));
+  const intakeOptions = [...new Set([...machines.filter((m) => m.kind === 'intake' && inScope.has(m.id)).map((m) => m.id), ...(items ?? []).map((i) => i.intakeId).filter((x): x is string => !!x)])].map((id) => ({ value: id, label: intakeName(id) }));
   const dropped = (items ?? []).filter((i) => i.reason === 'dropped' && !f.reasons.includes('dropped')).length;
-  const title = intakeId ? `Archived · ${intakeName(intakeId)}` : 'Archived items';
+  const title = intakeId ? `Archived · ${intakeName(intakeId)}` : all ? 'Archived items · every floor' : reads && reads !== shownId ? `Archived items · ${floorName(reads)}` : 'Archived items';
   const guard = (node: React.ReactNode) => (
     <span data-modal-escape-local onKeyDown={(e) => { if (e.key === 'Escape' && (e.target as HTMLElement).getAttribute('aria-expanded') !== 'true') onClose(); }}>{node}</span>
   );
@@ -79,6 +87,7 @@ export function FactoryArchivedItems({ intakeId, onOpenItem, onClose }: { intake
         <div className="flex flex-none flex-wrap items-center gap-x-1 gap-y-1.5" role="search" aria-label="Filter the archived items">
           <Input id="factory-archived-find" type="search" value={f.q} placeholder="Title or sender" aria-label="Find by title or sender" autoComplete="off" onChange={(e) => set({ q: e.target.value })} className="w-56 py-1 text-xs" />
           <div className="w-40"><PeriodSelect id="factory-archived-period" /></div>
+          {!intakeId && <div className="w-40"><FloorScopeSelect id="factory-archived-floor" /></div>}
           {guard(<MultiSelect label="Intakes" values={f.intakes} options={intakeOptions} onChange={(v) => set({ intakes: v })} searchable={intakeOptions.length > 8} />)}
           {guard(<MultiSelect label="How it left" allLabel="Any way it left" values={f.reasons} options={(Object.keys(REASON_FILTER) as ArchivedReason[]).map((r) => ({ value: r, label: REASON_FILTER[r] }))} onChange={(v) => set({ reasons: v as ArchivedReason[] })} searchable={false} />)}
           {guard(<MultiSelect label="Sources" values={f.sources} options={ITEM_SOURCES.map((s) => ({ value: s, label: SOURCE_LABEL[s] }))} onChange={(v) => set({ sources: v })} searchable={false} />)}
@@ -99,7 +108,7 @@ export function FactoryArchivedItems({ intakeId, onOpenItem, onClose }: { intake
                       <span className="block truncate font-medium text-[var(--theme-text-primary)] hover:underline"><span className="mr-1.5 font-mono font-normal text-[var(--theme-text-muted)]">{SOURCE_LABEL[i.source]}</span>{i.title}</span>
                     </button>
                     <span className="truncate text-[var(--theme-text-secondary)]" title={i.author}>{i.author || '–'}</span>
-                    <span className="truncate text-[var(--theme-text-muted)]">{intakeName(i.intakeId)}</span>
+                    <span className="truncate text-[var(--theme-text-muted)]">{all && i.floor ? `${i.floor} · ` : ''}{intakeName(i.intakeId)}</span>
                     <span><span className={cn('inline-block max-w-full truncate rounded-full border px-2 py-px text-[11px]',
                       i.reason === 'junk' ? 'border-[var(--theme-warning)] text-[var(--theme-warning)]' : i.reason === 'exit' ? 'border-[var(--theme-success)] text-[var(--theme-success)]' : 'border-[var(--theme-border-input)] text-[var(--theme-text-muted)]')}>{howItLeft(i, machines)}</span></span>
                     <span className="font-mono tabular-nums text-[var(--theme-text-secondary)]" title={new Date(i.archivedAt).toLocaleString()}>{shippedWhen(i.archivedAt)}</span>

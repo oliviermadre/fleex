@@ -20,9 +20,25 @@ const machines: MachineSpec[] = [
   { id: 'out', kind: 'exit', x: 6, y: 0, w: 3, h: 3, name: 'Delivery Lane' },
 ] as MachineSpec[];
 const seed = () => { const bringBack = vi.fn(async () => {}); useFactoryStore.setState({ statsDays: 7, layout: { version: 2, w: 0, h: 0, machines }, bringBack } as never); return bringBack; };
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); useFactoryStore.setState({ statsScope: null, floors: [], floorStates: {}, floorId: null } as never); });
 
 describe('the archived items', () => {
+  it('over every floor when All floors is chosen, each line saying its floor; an intake\'s stays on the floor shown', async () => {
+    seed();
+    const floor = (id: string, name: string, n: number) => ({ id, name, color: '#fff', position: n, home: n === 1, machines: 0, tickets: 0, items: 0, running: 0, needs: 0 });
+    useFactoryStore.setState({ floorId: 'default', floors: [floor('default', 'Home', 1), floor('f-dev', 'Dev', 2)], statsScope: 'all' } as never);
+    archivedItems.mockResolvedValueOnce({ days: 7, since: ago(168), items: [item('a', { floorId: 'f-dev', floor: 'Dev' })] });
+    render(<FactoryArchivedItems intakeId={null} onOpenItem={vi.fn()} onClose={vi.fn()} />);
+    expect(await screen.findByText('Mail a')).toBeTruthy();
+    expect(archivedItems).toHaveBeenCalledWith(7, 'all');
+    expect(screen.getByRole('region', { name: 'Archived items · every floor' }).textContent).toContain('Dev · Gmail');
+    cleanup();
+    render(<FactoryArchivedItems intakeId="in" onOpenItem={vi.fn()} onClose={vi.fn()} />);
+    await screen.findByText('Mail a');
+    expect(archivedItems).toHaveBeenLastCalledWith(7, 'default');
+    expect(screen.queryByLabelText('Floor')).toBeNull();
+  });
+
   it('says how each left: by hand, by an exit (named when kept), dropped by a rule', () => {
     expect(howItLeft({ reason: 'junk', exitId: null }, machines)).toBe('by hand');
     expect(howItLeft({ reason: 'exit', exitId: 'out' }, machines)).toBe('Exit · Delivery Lane');

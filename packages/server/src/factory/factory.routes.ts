@@ -7,6 +7,7 @@ import { ForbiddenError } from '../domain/errors.js';
 import type { FactoryFloor, FactoryModule } from './factory.module.js';
 import { FactoryError } from './engine.js';
 import type { FactoryLayout, FactorySettings, ItemInput, SchedulerSchedule } from './types.js';
+import { mergeExitLogs, mergeStats } from './allFloors.js';
 import { previewRuns, scheduleError } from './scheduler.js';
 import { machine, machines, needs, overview, overviewOf, token, tokens, withMachinePatched, withMachines, withoutMachine } from './operate.js';
 
@@ -74,6 +75,9 @@ export function factoryRoutes(factory: FactoryModule | null) {
         throw err;
       }
     };
+    /** The request asks for the whole factory (`?floor=all`): a list or figures of every floor, each line saying its floor. */
+    const everyFloor = (request: FastifyRequest): boolean => (request.query as { floor?: unknown } | null)?.floor === 'all';
+    const floorOf = (f: FactoryFloor) => { const { id, name } = f.engine.identity(); return { floorId: id, floor: name }; };
     /** Each line of a list says which floor it is of, by name: what a caller that sees them all needs to tell them apart. */
     const of = <T extends object>(f: FactoryFloor, rows: T[]): (T & { floorId: string; floor: string })[] => {
       const { id, name } = f.engine.identity();
@@ -268,7 +272,13 @@ export function factoryRoutes(factory: FactoryModule | null) {
       return { error: scheduleError(schedule, timezone), runs: previewRuns(schedule, timezone, new Date(), 3) };
     });
     /** What left by an exit over the last `days` days (7 by default): the tickets it shipped and the items archived there. */
-    app.get<{ Querystring: { days?: string } }>('/api/factory/exits/log', async (request) => (await ready(request)).exitLog(null, Number(request.query.days) || 7));
+    app.get<{ Querystring: { days?: string } }>('/api/factory/exits/log', async (request) => {
+      const days = Number(request.query.days) || 7;
+      if (!everyFloor(request)) return (await ready(request)).exitLog(null, days);
+      const parts = await Promise.all((await listed(request)).map(async (f) => ({ ...floorOf(f), value: await f.exitLog(null, days) })));
+      const span = Math.max(1, Math.min(90, Math.floor(days) || 7));
+      return mergeExitLogs(parts, span, parts[0]?.value.since ?? new Date(Date.now() - span * 86_400_000).toISOString());
+    });
     app.get<{ Params: { machineId: string }; Querystring: { days?: string } }>('/api/factory/exits/:machineId/log', async (request) => (await ready(request)).exitLog(request.params.machineId, Number(request.query.days) || 7));
     /**
      * The whole of an item's latest message: its text and, for a mail, its HTML part. One kept before messages were kept
@@ -285,9 +295,10 @@ export function factoryRoutes(factory: FactoryModule | null) {
     app.get<{ Querystring: { days?: string } }>('/api/factory/items/archived', async (request) => {
       const floors = await listed(request), days = Math.max(1, Math.min(90, Math.floor(Number(request.query.days)) || 7)), since = new Date(Date.now() - days * 86_400_000).toISOString();
       const items = (await Promise.all(floors.map((f) => factory.store.listArchivedItems(f.id, since)))).flat().sort((a, b) => (b.archivedAt ?? '').localeCompare(a.archivedAt ?? ''));
+      const names = new Map(floors.map((f) => [f.id, f.engine.identity().name]));
       return {
         days, since,
-        items: items.map((i) => ({ itemId: i.id, source: i.source, title: i.title, author: i.author, url: i.url, tags: i.tags, intakeId: i.intakeId, reason: i.archivedReason, exitId: i.archivedReason === 'exit' ? i.machineId : null, archivedAt: i.archivedAt, createdAt: i.createdAt, messages: i.messages, lastActivityAt: i.lastActivityAt, excerpt: i.excerpt, fields: i.fields })),
+        items: items.map((i) => ({ itemId: i.id, floorId: i.floorId, floor: names.get(i.floorId) ?? '', source: i.source, title: i.title, author: i.author, url: i.url, tags: i.tags, intakeId: i.intakeId, reason: i.archivedReason, exitId: i.archivedReason === 'exit' ? i.machineId : null, archivedAt: i.archivedAt, createdAt: i.createdAt, messages: i.messages, lastActivityAt: i.lastActivityAt, excerpt: i.excerpt, fields: i.fields })),
       };
     });
     /** An item, on the floor or archived (an archived one opens read only). */
@@ -399,7 +410,13 @@ export function factoryRoutes(factory: FactoryModule | null) {
     });
 
     /** Runs, failures, time and cost per machine over the last `days` days (7 by default, 90 at most). */
-    app.get<{ Querystring: { days?: string } }>('/api/factory/stats', async (request) => (await ready(request)).stats(Number(request.query.days) || 7));
+    app.get<{ Querystring: { days?: string } }>('/api/factory/stats', async (request) => {
+      const days = Number(request.query.days) || 7;
+      if (!everyFloor(request)) return (await ready(request)).stats(days);
+      const parts = await Promise.all((await listed(request)).map(async (f) => ({ ...floorOf(f), value: await f.stats(days) })));
+      const now = new Date(), first = parts[0]?.value;
+      return mergeStats(parts, first?.days ?? days, first?.since ?? now.toISOString(), first?.until ?? now.toISOString());
+    });
   };
 }
 

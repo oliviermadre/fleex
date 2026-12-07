@@ -366,6 +366,8 @@ export interface MachineStats {
   runs: number; completed: number; failed: number; questions: number;
   avgRunMs: number | null; avgHumanMs: number | null; humanWaits: number; humanMs: number;
   costUsd: number; outcomes: Record<string, number>;
+  /** Read over the whole factory (`all`): the floor it stands on. */
+  floorId?: string; floor?: string;
 }
 export interface FactoryStats {
   since: string; until: string; days: number; machines: MachineStats[];
@@ -437,7 +439,8 @@ export const isGantry = (m: MachineSpec | null | undefined): m is BeltSpec & { s
 export interface ExitLog {
   /** The exit asked for, or null for every exit of the floor; `exits` names each one that appears. */
   machineId: string | null; days: number; since: string;
-  exits: { machineId: string; name: string; onFloor: boolean }[];
+  /** Read over the whole factory (`all`): each exit says its floor. */
+  exits: { machineId: string; name: string; onFloor: boolean; floorId?: string; floor?: string }[];
   tickets: { machineId: string; ticketId: string; displayId: number | null; title: string; type: string; priority: string; boardId: string | null; status: string | null; archived: boolean; tags: string[]; handedAt: string; shippedAt: string; outcome: 'shipped' | 'cancelled' }[];
   items: { machineId: string; itemId: string; source: ItemSource; title: string; author: string; url: string | null; tags: string[]; handedAt: string; shippedAt: string }[];
 }
@@ -449,4 +452,6 @@ export interface ArchivedItem {
   itemId: string; source: ItemSource; title: string; author: string; url: string | null; tags: string[];
   intakeId: string | null; reason: ArchivedReason | null; /** The exit it left by, when that was kept. */ exitId: string | null;
   archivedAt: string; createdAt: string; messages: number; lastActivityAt: string; excerpt: string; fields: ItemFields;
+  /** The floor it was archived on. */
+  floorId?: string; floor?: string;
 }

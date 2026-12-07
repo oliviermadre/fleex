@@ -10,7 +10,7 @@ import { useTicketStore } from '../stores/ticketStore';
 import { cn } from '../lib/cn';
 import { factoryApi } from './factoryApi';
 import { useFactoryStore } from './factoryStore';
-import { PeriodSelect, periodLabel } from './FactoryStatsBits';
+import { FloorScopeSelect, PeriodSelect, periodLabel, useStatsScope } from './FactoryStatsBits';
 import { priorityOf, TicketToken, typeLabel, typeOf } from './FactoryTicketMeta';
 import { span } from './format';
 import { ITEM_SOURCES, refOf, SOURCE_LABEL, sourceType } from './items';
@@ -140,20 +140,27 @@ export function FactoryExitLog({ machineId, onSettings, onOpenTicket, onClose }:
   const days = useFactoryStore((s) => s.statsDays);
   const boards = useTicketStore((s) => s.boards);
   const [log, setLog] = useState<ExitLog | null>(null), [failed, setFailed] = useState(false), [f, setF] = useState<ExitFilter>(NO_EXIT_FILTER);
+  /* every exit: of the floor chosen (the one shown by default), or of the whole factory; one exit: its own floor */
+  const { scope, all: everyFloor, shown: here, floorName } = useStatsScope();
+  const reads = machineId ? null : scope, all = !machineId && everyFloor;
   useEffect(() => {
     let live = true;
-    const load = () => factoryApi.exitLog(machineId, days).then((l) => { if (live) { setLog(l); setFailed(false); } }, () => { if (live) setFailed(true); });
+    setLog(null); setF(NO_EXIT_FILTER);
+    const load = () => factoryApi.exitLog(machineId, days, reads).then((l) => { if (live) { setLog(l); setFailed(false); } }, () => { if (live) setFailed(true); });
     void load();
     const timer = setInterval(() => void load(), 30_000);
     return () => { live = false; clearInterval(timer); };
-  }, [machineId, days]);
+  }, [machineId, days, reads]);
 
   const rows = useMemo(() => (log ? exitRows(log) : []), [log]);
   /* tickets, items or both (it opens on both: an exit's items are part of what left) */
   const [kinds, setKinds] = useKinds('exits', 'both');
   const shown = useMemo(() => filterExitRows(rows, f).filter((r) => showsKind(kinds, !!r.source)), [rows, f, kinds]);
-  const exits = log?.exits ?? [], exitName = (id: string) => exits.find((e) => e.machineId === id)?.name ?? 'Exit';
+  const exits = log?.exits ?? [];
+  /* over the whole factory, an exit says its floor */
+  const exitName = (id: string) => { const e = exits.find((x) => x.machineId === id); return e ? (all && e.floor ? `${e.floor} · ${e.name}` : e.name) : 'Exit'; };
   const name = machineId ? exitName(machineId) : 'Exits';
+  const where = all ? 'of every floor' : machineId || here ? '' : `of ${floorName(scope)}`;
   const set = (patch: Partial<ExitFilter>) => setF((cur) => ({ ...cur, ...patch }));
 
   /* tickets that left: the throughput counts them all, the lead time the shipped ones only */
@@ -164,7 +171,7 @@ export function FactoryExitLog({ machineId, onSettings, onOpenTicket, onClose }:
 
   /* what each criterion can be set to, from what left */
   const count = (key: (r: ExitRow) => string | null) => { const n = new Map<string, number>(); for (const r of rows) { const k = key(r); if (k) n.set(k, (n.get(k) ?? 0) + 1); } return n; };
-  const exitOptions = exits.map((e) => ({ value: e.machineId, label: `${e.name}${e.onFloor ? '' : ' (removed)'} · ${count((r) => r.machineId).get(e.machineId) ?? 0}` }));
+  const exitOptions = exits.map((e) => ({ value: e.machineId, label: `${exitName(e.machineId)}${e.onFloor ? '' : ' (removed)'} · ${count((r) => r.machineId).get(e.machineId) ?? 0}` }));
   const boardOptions = [...count((r) => (r.source ? null : r.info.boardId || null))].map(([id, n]) => ({ value: id, label: `${boards.find((b) => b.id === id)?.name ?? 'Unknown board'} · ${n}` })).sort((a, b) => a.label.localeCompare(b.label));
   const typeOptions = [
     ...TICKET_TYPES.map((t) => ({ value: t as string, label: TICKET_TYPE_LABELS[t] ?? t, icon: <TicketTypeIconSvg type={t as TicketType} size={13} /> })),
@@ -193,7 +200,7 @@ export function FactoryExitLog({ machineId, onSettings, onOpenTicket, onClose }:
       <div className="flex h-[86vh] flex-col gap-3" role="region" aria-label={machineId ? `What left by ${name}` : 'What left by the exits'}>
         <div className="flex flex-none items-start gap-3">
           <div className="min-w-0 flex-1">
-            <div className="text-base font-semibold text-[var(--theme-text-primary)]">{name} <span className="font-normal text-[var(--theme-text-muted)]">· {machineId ? 'what left by it' : `what left by the ${exits.length} exit${exits.length === 1 ? '' : 's'}`}</span></div>
+            <div className="text-base font-semibold text-[var(--theme-text-primary)]">{name} <span className="font-normal text-[var(--theme-text-muted)]">· {machineId ? 'what left by it' : `what left by the ${exits.length} exit${exits.length === 1 ? '' : 's'}${where ? ` ${where}` : ''}`}</span></div>
             <p className="text-xs text-[var(--theme-text-muted)]">{periodLabel(days)}, the period of the stats: the exits' counters on the floor follow it. {active(f) ? `${shown.length} of ${rows.length} shown.` : ''} Esc closes.</p>
           </div>
           {onSettings && <Button size="sm" onClick={onSettings} title="The exit's name and size">Settings</Button>}
@@ -216,6 +223,7 @@ export function FactoryExitLog({ machineId, onSettings, onOpenTicket, onClose }:
         <div className="flex flex-none flex-wrap items-center gap-x-1 gap-y-1.5" role="search" aria-label="Filter what left">
           <Input id="factory-exit-find" type="search" value={f.q} placeholder="Title, number or tag" aria-label="Find by title, number or tag" autoComplete="off" onChange={(e) => set({ q: e.target.value })} className="w-56 py-1 text-xs" />
           <div className="w-40"><PeriodSelect id="factory-exit-period" /></div>
+          {!machineId && <div className="w-40"><FloorScopeSelect id="factory-exit-floor" /></div>}
           {!machineId && exits.length > 1 && guard(<MultiSelect label="Exits" values={f.exits} options={exitOptions} onChange={(v) => set({ exits: v })} searchable={exitOptions.length > 8} />)}
           {guard(<MultiSelect label="Boards" values={f.boards} options={boardOptions} onChange={(v) => set({ boards: v })} searchable={boardOptions.length > 8} />)}
           {guard(<MultiSelect label="Types" values={f.types} options={typeOptions} onChange={(v) => set({ types: v })} searchable={false} />)}

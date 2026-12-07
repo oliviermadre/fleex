@@ -49,6 +49,12 @@ interface FactoryState {
   /** What the floor did over the last 7 days, whatever period the stats are shown for: a Jev station's lanes count over it. */
   week: FactoryStats | null;
   loadStats: (days?: number) => Promise<void>;
+  /**
+   * The floor the Stats, Exits and Archived views read: null for the floor shown, `all` for the whole factory, or a
+   * floor's id. One choice for the three views, kept for the session.
+   */
+  statsScope: string | null;
+  setStatsScope: (scope: string | null) => void;
   loadStatus: () => Promise<void>;
   loadManaged: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -185,7 +191,8 @@ export const useFactoryStore = create<FactoryState>((set, get) => {
   const save = (layout: FactoryLayout) => { const sent = send(layout); saving = Promise.all([saving, sent]).then(() => undefined); return sent; };
   const act = async (fn: () => Promise<FactorySnapshot>) => { try { apply(await fn()); } catch { /* the API call already raised a toast */ } };
   return {
-    supported: false, enabled: false, snapshot: null, receivedAt: 0, layout: null, managed: new Set<string>(), stats: null, statsDays: 7, week: null,
+    supported: false, enabled: false, snapshot: null, receivedAt: 0, layout: null, managed: new Set<string>(), stats: null, statsDays: 7, week: null, statsScope: null,
+    setStatsScope: (statsScope) => set({ statsScope }),
     focus: null,
     floorId: null, floors: [], floorStates: {},
     loadFloors: async (force = false) => {

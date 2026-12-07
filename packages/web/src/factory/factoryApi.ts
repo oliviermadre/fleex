@@ -19,7 +19,10 @@ export class FactoryApiError extends Error {
 let floor: string | null = null;
 export const setApiFloor = (id: string | null): void => { floor = id; };
 export const apiFloor = (): string | null => floor;
-const onFloor = (path: string, id: string | null = floor): string => (id && !path.startsWith('/floors') && !path.startsWith('/status') && !path.startsWith('/managed') ? `${path}${path.includes('?') ? '&' : '?'}floor=${encodeURIComponent(id)}` : path);
+const onFloor = (path: string, id: string | null = floor): string => (id && !/[?&]floor=/.test(path) && !path.startsWith('/floors') && !path.startsWith('/status') && !path.startsWith('/managed') ? `${path}${path.includes('?') ? '&' : '?'}floor=${encodeURIComponent(id)}` : path);
+
+/** A list or figures read over a floor other than the one shown, or over the whole factory (`all`); null: the floor shown. */
+const scoped = (scope: string | null | undefined): string => (scope ? `&floor=${encodeURIComponent(scope)}` : '');
 
 async function call<T>(path: string, init?: RequestInit, quiet = false): Promise<T> {
   const res = await fetch(`${API_URL}/factory${onFloor(path)}`, { ...init, headers: init?.body ? { 'Content-Type': 'application/json' } : undefined });
@@ -98,7 +101,7 @@ export const factoryApi = {
   editItem: (itemId: string, patch: { title?: string; author?: string; url?: string | null; excerpt?: string; tags?: string[]; fields?: ItemFields }) =>
     call<FactorySnapshot>(`/items/${itemId}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   /** The items archived over the last `days` days, the latest first. */
-  archivedItems: (days: number) => call<{ days: number; since: string; items: ArchivedItem[] }>(`/items/archived?days=${days}`, undefined, true),
+  archivedItems: (days: number, scope?: string | null) => call<{ days: number; since: string; items: ArchivedItem[] }>(`/items/archived?days=${days}${scoped(scope)}`, undefined, true),
   /** An item, on the floor or archived. */
   item: (itemId: string) => call<unknown>(`/items/${itemId}`, undefined, true),
   /** Bring an archived item back to the intake it came in by. */
@@ -106,11 +109,11 @@ export const factoryApi = {
   /** Archive an item: junk, or done with. A new message in its conversation brings it back. */
   archiveItem: (itemId: string) => post<FactorySnapshot>(`/items/${itemId}/archive`),
   /** What left by an exit (by every exit of the floor, with null) over the last `days` days. */
-  exitLog: (machineId: string | null, days: number) => call<ExitLog>(`/exits/${machineId ? `${encodeURIComponent(machineId)}/` : ''}log?days=${days}`, undefined, true),
+  exitLog: (machineId: string | null, days: number, scope?: string | null) => call<ExitLog>(`/exits/${machineId ? `${encodeURIComponent(machineId)}/` : ''}log?days=${days}${machineId ? '' : scoped(scope)}`, undefined, true),
   /** A Scheduler: Run now (refused with the reason, nothing queued), Resume after its automatic pause, its history, the next runs of a schedule. */
   runScheduler: (machineId: string) => call<{ run: SchedulerRun; snapshot: FactorySnapshot }>(`/schedulers/${encodeURIComponent(machineId)}/run`, { method: 'POST', body: '{}' }, true),
   resumeScheduler: (machineId: string) => post<FactorySnapshot>(`/schedulers/${encodeURIComponent(machineId)}/resume`),
   schedulerHistory: (machineId: string, limit = 50, before?: string) => call<SchedulerRun[]>(`/schedulers/${encodeURIComponent(machineId)}/history?limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ''}`, undefined, true),
   schedulerPreview: (schedule: SchedulerSchedule | undefined, timezone: string | undefined) => call<{ error: string | null; runs: string[] }>('/schedulers/preview', { method: 'POST', body: JSON.stringify({ schedule, timezone }) }, true),
-  stats: (days: number) => call<FactoryStats>(`/stats?days=${days}`, undefined, true),
+  stats: (days: number, scope?: string | null) => call<FactoryStats>(`/stats?days=${days}${scoped(scope)}`, undefined, true),
 };

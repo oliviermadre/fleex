@@ -113,6 +113,24 @@ describe('the floors of a factory, over HTTP', () => {
     expect(all.floors.find((f) => f.id === dev)).toMatchObject({ machines: 2, tickets: 0, needs: 0 });
   });
 
+  it('stats and what left by the exits cover one floor, or the whole factory with ?floor=all, each exit saying its floor', async () => {
+    const dev = await add('Dev');
+    const exit = (id: string, x: number): MachineSpec => ({ id, kind: 'exit', x, y: 0, w: 2, h: 2, name: id } as MachineSpec);
+    await call('PUT', `/api/factory/layout?floor=${dev}`, { layout: layout(zone('dev-in', 0, 0, { inbound: true }), exit('dev-out', 10)) });
+    const home = (await get<{ layout: FactoryLayout }>('/api/factory/layout')).layout;
+    await call('PUT', '/api/factory/layout', { layout: { ...home, machines: [...home.machines, exit('home-out', 30)] } });
+    type Log = { exits: { machineId: string; floorId?: string; floor?: string }[] };
+    expect((await get<Log>(`/api/factory/exits/log?floor=${dev}`)).exits.map((e) => e.machineId)).toEqual(['dev-out']);
+    expect((await get<Log>('/api/factory/exits/log')).exits.map((e) => e.machineId)).toEqual(['home-out']);
+    const all = await get<Log>('/api/factory/exits/log?floor=all&days=30');
+    expect(all.exits.map((e) => [e.machineId, e.floorId])).toEqual([['home-out', 'default'], ['dev-out', dev]]);
+    expect(all.exits.find((e) => e.machineId === 'dev-out')?.floor).toBe('Dev');
+    const stats = await get<{ days: number; totals: { runs: number } }>('/api/factory/stats?floor=all&days=30');
+    expect(stats).toMatchObject({ days: 30, totals: { runs: 0 } });
+    /* the archived items say their floor */
+    expect((await call('GET', '/api/factory/items/archived?floor=all')).statusCode).toBe(200);
+  });
+
   it('a machine id is unique over the factory, so a route about a machine finds its floor', async () => {
     const dev = await add('Dev');
     await call('PUT', `/api/factory/layout?floor=${dev}`, { layout: layout(zone('dev-in', 0, 0, { inbound: true }), gate('Review', 10, 0)) });

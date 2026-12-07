@@ -1,11 +1,13 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { cn } from '../lib/cn';
 import { useFactoryStore } from './factoryStore';
 import { RunLimits } from './FactoryLimits';
 import { FactoryPopup } from './FactoryPopup';
-import { PeriodSelect, Tile } from './FactoryStatsBits';
+import { factoryApi } from './factoryApi';
+import { FloorScopeSelect, PeriodSelect, Tile, useStatsScope } from './FactoryStatsBits';
 import { money, span } from './format';
 import { standing } from './lens';
+import type { FactoryStats } from './types';
 
 const Head = ({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) => (
   <div className="flex items-center justify-between gap-2"><h3 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--theme-text-muted)]">{children}</h3>{right}</div>
@@ -14,11 +16,24 @@ const Hint = ({ children }: { children: React.ReactNode }) => <p className="text
 
 /**
  * The floor as a whole, opened from the command card when nothing is selected: what it did over the period, machine
- * by machine, where tickets stand right now, and its safety limits. A row leads to its machine on the floor.
+ * by machine, where tickets stand right now, and its safety limits. A row leads to its machine on the floor. What it did
+ * can be read over another floor or the whole factory (the choice the Exits and Archived views share); where tickets
+ * stand is the floor shown's.
  */
 export function FactoryFloorPopup({ onClose, onGoTo }: { onClose: () => void; onGoTo: (machineId: string) => void }) {
-  const snapshot = useFactoryStore((s) => s.snapshot), layout = useFactoryStore((s) => s.layout), stats = useFactoryStore((s) => s.stats);
+  const snapshot = useFactoryStore((s) => s.snapshot), layout = useFactoryStore((s) => s.layout), here = useFactoryStore((s) => s.stats), days = useFactoryStore((s) => s.statsDays);
+  const { scope, shown, all, floorName } = useStatsScope();
   useEffect(() => { if (!useFactoryStore.getState().stats) void useFactoryStore.getState().loadStats(); }, []);
+  /* another floor or the whole factory: read here, the floor shown's figures stay the store's (the floor's counters follow them) */
+  const [other, setOther] = useState<FactoryStats | null>(null);
+  useEffect(() => {
+    if (shown || !scope) return;
+    let live = true;
+    setOther(null);
+    factoryApi.stats(days, scope).then((s) => { if (live) setOther(s); }, () => {});
+    return () => { live = false; };
+  }, [shown, scope, days]);
+  const stats = shown ? here : other;
   if (!snapshot || !layout) return null;
   const jams = standing(layout, snapshot.tickets, snapshot.serverTime);
   const ran = stats ? stats.machines.filter((q) => q.runs > 0).sort((a, b) => b.costUsd - a.costUsd || b.runs - a.runs) : [];
@@ -27,7 +42,7 @@ export function FactoryFloorPopup({ onClose, onGoTo }: { onClose: () => void; on
     <FactoryPopup label="Factory floor" onClose={onClose} size="fit" maxWidth="max-w-6xl" bar={<b className="min-w-0 flex-1 truncate text-sm text-[var(--theme-text-primary)]">Factory floor</b>}>
       <div className="grid min-h-0 grid-cols-1 divide-y divide-[var(--theme-border)] overflow-y-auto lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:divide-x lg:divide-y-0">
         <div className="flex min-w-0 flex-col gap-3 p-4">
-          <Head right={<PeriodSelect id="factory-floor-period" />}>What the floor did</Head>
+          <Head right={<div className="flex gap-2"><div className="w-36"><FloorScopeSelect id="factory-floor-scope" /></div><PeriodSelect id="factory-floor-period" /></div>}>{all ? 'What the factory did' : shown ? 'What the floor did' : `What ${floorName(scope)} did`}</Head>
           {!stats ? <Hint>Loading</Hint> : (
             <>
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
@@ -49,8 +64,9 @@ export function FactoryFloorPopup({ onClose, onGoTo }: { onClose: () => void; on
                     {ran.map((q) => (
                       <tr key={q.machineId} className="border-t border-[var(--theme-border)]">
                         <td className="w-full max-w-0 truncate py-1.5">
-                          {q.onFloor ? <button type="button" className="max-w-full truncate text-[var(--theme-text-primary)] hover:underline" title="Go to this machine" onClick={() => go(q.machineId)}>{q.name}</button>
-                            : <span className="text-[var(--theme-text-muted)]">{q.name} (removed)</span>}
+                          {all && q.floor && <span className="mr-1.5 text-[var(--theme-text-muted)]">{q.floor} ·</span>}
+                          {q.onFloor && (shown || q.floorId === snapshot.floor.id) ? <button type="button" className="max-w-full truncate text-[var(--theme-text-primary)] hover:underline" title="Go to this machine" onClick={() => go(q.machineId)}>{q.name}</button>
+                            : <span className="text-[var(--theme-text-muted)]">{q.name}{q.onFloor ? '' : ' (removed)'}</span>}
                         </td>
                         <td className="px-2 py-1.5 text-right font-mono text-[var(--theme-text-secondary)]">{q.runs}</td>
                         <td className={cn('px-2 py-1.5 text-right font-mono', q.failed ? 'text-[var(--theme-danger)]' : 'text-[var(--theme-text-muted)]')}>{q.failed}</td>
@@ -67,7 +83,7 @@ export function FactoryFloorPopup({ onClose, onGoTo }: { onClose: () => void; on
           )}
         </div>
         <div className="flex min-w-0 flex-col gap-3 p-4">
-          <Head>Where tickets stand</Head>
+          <Head>{shown ? 'Where tickets stand' : 'Where tickets stand on this floor'}</Head>
           {jams.length === 0 && <Hint>Nothing stands in a station or a zone.</Hint>}
           {jams.slice(0, 8).map((j) => (
             <button key={j.machineId} type="button" onClick={() => go(j.machineId)} title="Go to this machine" className="flex w-full flex-col rounded-md border border-[var(--theme-border)] px-2 py-1.5 text-left hover:bg-[var(--theme-bg-overlay)]">

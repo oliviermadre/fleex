@@ -18,7 +18,7 @@ const LOG: ExitLog = {
 const exitLog = vi.fn(async () => LOG);
 vi.mock('./factoryApi', () => ({ factoryApi: { exitLog: (...a: unknown[]) => exitLog(...(a as [])) } }));
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); try { localStorage.clear(); } catch { /* none */ } });
+afterEach(() => { cleanup(); vi.clearAllMocks(); useFactoryStore.setState({ statsScope: null, floors: [], floorStates: {}, floorId: null } as never); try { localStorage.clear(); } catch { /* none */ } });
 
 describe('what left by the exits', () => {
   it('puts tickets and items in one list, the latest out first, and says what each is now', () => {
@@ -114,7 +114,7 @@ describe('what left by the exits', () => {
     const on = { onClose: vi.fn(), onSettings: vi.fn(), onOpenTicket: vi.fn() };
     render(<FactoryExitLog machineId="out" {...on} />);
     expect(await screen.findByText('Retry on 502')).toBeTruthy();
-    expect(exitLog).toHaveBeenCalledWith('out', 7);
+    expect(exitLog).toHaveBeenCalledWith('out', 7, null);
     const region = screen.getByRole('region', { name: 'What left by Delivery' });
     expect(region.textContent).toContain('Last 7 days');
     expect(region.textContent).toContain('2tickets shipped');
@@ -147,12 +147,37 @@ describe('what left by the exits', () => {
     useFactoryStore.setState({ statsDays: 7 } as never);
     render(<FactoryExitLog machineId={null} onClose={vi.fn()} onOpenTicket={vi.fn()} />);
     expect(await screen.findByText('Retry on 502')).toBeTruthy();
-    expect(exitLog).toHaveBeenCalledWith(null, 7);
+    expect(exitLog).toHaveBeenCalledWith(null, 7, null);
     const delivery = screen.getByRole('rowgroup', { name: 'Delivery' }), old = screen.getByRole('rowgroup', { name: 'Old exit' });
     expect(within(delivery).queryByText('Split payment')).toBeNull();
     expect(within(old).getByText('Split payment')).toBeTruthy();
     expect(old.textContent).toContain('no longer on the floor');
     expect(screen.getByRole('region', { name: 'What left by the exits' }).textContent).toContain('what left by the 2 exits');
     expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+  });
+
+  it('every exit of every floor: the choice of the Stats and Archived views, each exit saying its floor', async () => {
+    const floor = (id: string, name: string, n: number) => ({ id, name, color: '#fff', position: n, home: n === 1, machines: 0, tickets: 0, items: 0, running: 0, needs: 0 });
+    useFactoryStore.setState({ statsDays: 7, floorId: 'default', floors: [floor('default', 'Home', 1), floor('f-dev', 'Dev', 2)], statsScope: 'all' } as never);
+    exitLog.mockResolvedValueOnce({ ...LOG, exits: [{ machineId: 'out', name: 'Delivery', onFloor: true, floorId: 'f-dev', floor: 'Dev' }, { machineId: 'old', name: 'Old exit', onFloor: false, floorId: 'default', floor: 'Home' }] });
+    render(<FactoryExitLog machineId={null} onClose={vi.fn()} onOpenTicket={vi.fn()} />);
+    expect(await screen.findByText('Retry on 502')).toBeTruthy();
+    expect(exitLog).toHaveBeenCalledWith(null, 7, 'all');
+    expect(screen.getByRole('rowgroup', { name: 'Dev · Delivery' })).toBeTruthy();
+    expect(screen.getByRole('rowgroup', { name: 'Home · Old exit' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'What left by the exits' }).textContent).toContain('what left by the 2 exits of every floor');
+    /* back to one floor: read again over it, and the choice is kept for the other views */
+    fireEvent.change(screen.getByLabelText('Floor'), { target: { value: 'f-dev' } });
+    expect(useFactoryStore.getState().statsScope).toBe('f-dev');
+    await screen.findByText('Retry on 502');
+    expect(exitLog).toHaveBeenLastCalledWith(null, 7, 'f-dev');
+  });
+
+  it('no floor choice in a factory of one floor', async () => {
+    useFactoryStore.setState({ statsDays: 7, statsScope: 'all' } as never);
+    render(<FactoryExitLog machineId={null} onClose={vi.fn()} onOpenTicket={vi.fn()} />);
+    await screen.findByText('Retry on 502');
+    expect(screen.queryByLabelText('Floor')).toBeNull();
+    expect(exitLog).toHaveBeenCalledWith(null, 7, null);
   });
 });

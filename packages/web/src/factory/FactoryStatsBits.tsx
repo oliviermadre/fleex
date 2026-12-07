@@ -2,6 +2,7 @@ import { Select } from '../components/ui/Select';
 import { cn } from '../lib/cn';
 import { useFactoryStore } from './factoryStore';
 import { money, span } from './format';
+import { useFloors } from './useFloors';
 import type { MachineStats } from './types';
 
 const PERIODS = [{ value: '1', label: 'Last 24 hours' }, { value: '7', label: 'Last 7 days' }, { value: '30', label: 'Last 30 days' }, { value: '90', label: 'Last 90 days' }];
@@ -11,6 +12,27 @@ export const periodLabel = (days: number): string => PERIODS.find((p) => p.value
 export function PeriodSelect({ id }: { id: string }) {
   const days = useFactoryStore((s) => s.statsDays), loadStats = useFactoryStore((s) => s.loadStats);
   return <Select id={id} aria-label="Period" value={String(days)} onChange={(e) => void loadStats(Number(e.target.value))} options={PERIODS} />;
+}
+
+/**
+ * The floor the Stats, Exits and Archived views read, resolved: `all` (the whole factory, when it has several floors),
+ * or a floor's id; the floor shown when nothing else was chosen, or the one chosen no longer exists.
+ */
+export function useStatsScope(): { scope: string | null; all: boolean; shown: boolean; several: boolean; floorName: (id: string | null | undefined) => string } {
+  const choice = useFactoryStore((s) => s.statsScope), shownId = useFactoryStore((s) => s.floorId), { floors, several } = useFloors();
+  const valid = choice === 'all' ? several : !!choice && floors.some((f) => f.id === choice);
+  const scope = valid ? choice : shownId;
+  const floorName = (id: string | null | undefined) => floors.find((f) => f.id === id)?.name ?? '';
+  return { scope, all: scope === 'all', shown: scope === shownId, several, floorName };
+}
+
+/** Which floor the Stats, Exits and Archived views read: All floors, or one. Shown only in a factory of several floors. */
+export function FloorScopeSelect({ id }: { id: string }) {
+  const shownId = useFactoryStore((s) => s.floorId), setScope = useFactoryStore((s) => s.setStatsScope), { floors, several } = useFloors(), { scope } = useStatsScope();
+  if (!several) return null;
+  const options = [{ value: 'all', label: 'All floors' }, ...floors.map((f) => ({ value: f.id, label: f.id === shownId ? `${f.name} (this floor)` : f.name }))];
+  /* the floor shown is chosen as "the floor shown": it follows the page to another floor */
+  return <Select id={id} aria-label="Floor" value={scope ?? ''} onChange={(e) => setScope(e.target.value === shownId ? null : e.target.value)} options={options} />;
 }
 
 export function Tile({ label, value, tone }: { label: string; value: string | number; tone?: 'danger' | 'warning' }) {
