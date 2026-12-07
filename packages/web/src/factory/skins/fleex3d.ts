@@ -23,6 +23,7 @@ import type { ViewState } from '../renderer';
 import { getSky, hourOf, type Sky } from '../sky';
 import { FleexSkin, PICK, STAR, TYPE_COLORS, type Palette } from './fleex';
 import { refOf } from '../items';
+import { tokenSprite } from '../ticketToken';
 import { fanAt, pinsOf, type PinIn } from '../mapPins';
 import { signBg, signOf } from '../signs';
 import { LIGHT_COLOR, lightOf } from '../ticketLight';
@@ -235,10 +236,8 @@ export class Fleex3DSkin extends FleexSkin {
     ctx.save(); ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     /* the names of the boxes, on their north edge */
     ctx.font = `700 12px ${sans}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const colour = new Map<string, string>();
     for (const v of S.boxes) {
       const sg = signOf(v); if (!sg) continue;
-      colour.set(v.m.id, sg.color);
       const q = project(B, v.m.x + v.m.w / 2, v.m.y, 0.05); if (q.d <= 0) continue;
       const text = sg.text.length > 28 ? sg.text.slice(0, 27) + '…' : sg.text, tw = ctx.measureText(text).width + 14;
       this.plate(ctx, q.x - tw / 2, q.y - 10, tw, 20, 5);
@@ -279,24 +278,28 @@ export class Fleex3DSkin extends FleexSkin {
         ctx.strokeStyle = pal.light ? 'rgba(24,24,27,0.5)' : 'rgba(244,244,245,0.55)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(x, y); ctx.stroke();
       }
       if (x < -30 || y < -30 || x > this.w + 30 || y > this.h + 30) continue;
-      const many = q.ids.length > 1, r = many ? 12 : 9;
+      const many = q.ids.length > 1, r = 13;
       if (many) {
-        ctx.fillStyle = signBg(colour.get(q.box ?? '') ?? '#4f9cf5'); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
-        ctx.fillStyle = '#ffffff'; ctx.font = `800 12px ${sans}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(q.ids.length), x, y + 0.5);
+        /* several together: a neutral ring and how many */
+        ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#71717a'; ctx.lineWidth = 2.5; ctx.stroke();
+        ctx.fillStyle = '#18181b'; ctx.font = `800 13px ${sans}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(q.ids.length), x, y + 0.5);
       } else {
-        const p = byId.get(q.ids[0]!)!, t = p.t;
+        /* one ticket: Fleex's icon of its type, as everywhere else, in a chip edged in the colour of its state */
+        const p = byId.get(q.ids[0]!)!, t = p.t, type = t.info?.type ?? (t.item ? `src:${t.item.source}` : '');
         ctx.globalAlpha = p.dim ? 0.35 : 1;
-        ctx.fillStyle = LIGHT_COLOR[lightOf(t)]; ctx.beginPath(); ctx.arc(x, y, r + 3, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = TYPE_COLORS[t.info?.type ?? ''] ?? '#8b949e'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5; ctx.stroke();
-        if (p.found) { ctx.strokeStyle = pal.accent; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, r + 6, 0, Math.PI * 2); ctx.stroke(); }
-        if (p.selected) { ctx.strokeStyle = pal.light ? '#18181b' : '#ffffff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, r + 7, 0, Math.PI * 2); ctx.stroke(); ctx.strokeStyle = pal.accent; ctx.lineWidth = 1.5; ctx.stroke(); }
-        if (p.picked) { ctx.strokeStyle = PICK; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r + 5, 0, Math.PI * 2); ctx.stroke(); }
+        this.plate(ctx, x - r, y - r, r * 2, r * 2, 6); ctx.fillStyle = '#ffffff'; ctx.fill();
+        ctx.strokeStyle = LIGHT_COLOR[lightOf(t)]; ctx.lineWidth = 2.5; ctx.stroke();
+        const sp = tokenSprite(type, TYPE_COLORS[t.info?.type ?? ''] ?? '#8b949e', 17 * this.dpr);
+        if (sp) { const sw = sp.width / this.dpr; ctx.drawImage(sp, x - sw / 2, y - sw / 2, sw, sw); }
+        const edge = (g: number) => { this.plate(ctx, x - r - g, y - r - g, (r + g) * 2, (r + g) * 2, 6 + g); };
+        if (p.found) { ctx.strokeStyle = pal.accent; ctx.lineWidth = 2.5; edge(4); ctx.stroke(); }
+        if (p.selected) { ctx.strokeStyle = pal.light ? '#18181b' : '#ffffff'; ctx.lineWidth = 3; edge(5); ctx.stroke(); ctx.strokeStyle = pal.accent; ctx.lineWidth = 1.5; ctx.stroke(); }
+        if (p.picked) { ctx.strokeStyle = PICK; ctx.lineWidth = 2; edge(3); ctx.stroke(); }
         if (t.info?.favorite) { ctx.fillStyle = STAR; this.star(ctx, x + r, y - r, 4); }
         ctx.globalAlpha = 1;
       }
-      this.pins.push({ key: q.key, ids: q.ids, sx: x, sy: y, r: many ? r : r + 3 });
+      this.pins.push({ key: q.key, ids: q.ids, sx: x, sy: y, r });
       for (const id of q.ids) this.pinOf.set(id, { x, y });
     }
     /* the titles of the tickets of the pin of several the pointer is on, beside it */
