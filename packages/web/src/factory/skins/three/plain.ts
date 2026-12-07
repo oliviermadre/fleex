@@ -4,7 +4,7 @@
  * station keeps its light. What the sign says is decided by `../../signs.ts`; this only builds it.
  */
 import type { BoxView, StationView } from '../../scene';
-import { signOf, type Sign } from '../../signs';
+import { signBg, signOf, type Sign } from '../../signs';
 import { Lru } from '../../lru';
 import { THREE, M, F, box, rbox, grp, tex, rr, fit, font, kindIcon, lighter, made } from './kit';
 import type { Model } from './machines';
@@ -27,7 +27,7 @@ function signTex(s: Sign): { t: THREE.CanvasTexture; aspect: number } {
   probe.font = font(F.sign, f.s);
   const W = Math.round(pad * 2 + (icon ? icon + 18 : 0) + probe.measureText(f.text).width + (pill ? pill + 18 : 0));
   const t = tex(W, Hh, (g) => {
-    g.fillStyle = s.kind === 'zone' ? '#ffffff' : s.color; rr(g, 3, 3, W - 6, Hh - 6, 22); g.fill();
+    g.fillStyle = s.kind === 'zone' ? '#ffffff' : signBg(s.color); rr(g, 3, 3, W - 6, Hh - 6, 22); g.fill();
     if (s.kind === 'zone') { g.fillStyle = s.color; rr(g, 3, 3, 18, Hh - 6, 9); g.fill(); }
     let x = pad + (s.kind === 'zone' ? 10 : 0);
     if (icon) { kindIcon(g, s.kind, x + icon / 2, Hh / 2, icon, '#ffffff', 2.6); x += icon + 18; }

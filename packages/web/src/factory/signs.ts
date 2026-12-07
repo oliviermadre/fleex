@@ -32,3 +32,23 @@ export function signOf(v: BoxView): Sign | null {
     default: return null;
   }
 }
+
+/** WCAG contrast of white text over `hex` (#rrggbb): 1 (none) to 21. */
+export function contrastWithWhite(hex: string): number {
+  const lin = (c: number) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+  const [r, g, b] = [1, 3, 5].map((i) => lin(parseInt(hex.slice(i, i + 2), 16)));
+  return 1.05 / (0.2126 * r! + 0.7152 * g! + 0.0722 * b! + 0.05);
+}
+
+/**
+ * The background a sign is painted on so its white text reads (4.5:1, WCAG AA): the kind's colour, darkened only as
+ * far as needed, hue kept (a human gate's yellow turns ochre, a departure's cyan teal).
+ */
+export function signBg(hex: string): string {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  for (let k = 1; k > 0; k -= 0.02) {
+    const out = '#' + [r!, g!, b!].map((c) => Math.round(c * k).toString(16).padStart(2, '0')).join('');
+    if (contrastWithWhite(out) >= 4.5) return out;
+  }
+  return '#000000';
+}
