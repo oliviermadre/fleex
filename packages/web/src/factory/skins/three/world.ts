@@ -62,7 +62,7 @@ const C = (h: string): THREE.Color => new THREE.Color(h);
 const smooth = (a: number, b: number, x: number): number => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
 /** Where a crate is shown: on what the scene says carries it, `h` its top. */
-interface Seat { x: number; y: number; h: number }
+interface Seat { x: number; y: number; h: number; box?: { r: number; d: number } }
 
 export class World {
   private readonly scene = new THREE.Scene();
@@ -150,7 +150,7 @@ export class World {
       const k = clamp(p.s * 1.75, 0.5, 0.95);
       tt.g.visible = true; tt.g.position.set(p.x, h, p.y); tt.g.rotation.set(0, yaw, 0); tt.g.scale.setScalar(k);
       tt.set(p.t.info?.type ?? (p.t.item ? `src:${p.t.item.source}` : ''), p.t.info ? String(p.t.info.displayId) : p.t.item ? p.t.item.source.toUpperCase() : '', p.dim || p.dragging);
-      this.seats.set(id, { x: p.x, y: p.y, h: h + TOTE.h * k });
+      this.seats.set(id, { x: p.x, y: p.y, h: h + TOTE.h * k, box: { r: (TOTE.l / 2) * k, d: TOTE.h * k } });
     };
     for (const b of S.belts) for (const r of b.riders) put(r, H.belt, dirAng(b.m.dir));
     for (const b of S.bridges) for (const r of b.riders) put(r, H.belt + 0.04, 0);

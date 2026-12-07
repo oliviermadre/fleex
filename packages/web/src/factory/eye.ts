@@ -76,8 +76,8 @@ export function onPlane(B: Basis, sx: number, sy: number, at = 0): { x: number; 
  * Where the line of sight through a pixel first meets a box standing on the floor (its tiles, as high as `hgt`): how
  * far along it (null: it does not).
  */
-export function hitBox(B: Basis, sx: number, sy: number, x0: number, y0: number, x1: number, y1: number, hgt: number): number | null {
-  const r = ray(B, sx, sy), o = [B.ex, B.eh, B.ey], v = [r.x, r.h, r.y], lo = [x0, 0, y0], hi = [x1, hgt, y1];
+export function hitBox(B: Basis, sx: number, sy: number, x0: number, y0: number, x1: number, y1: number, hgt: number, h0 = 0): number | null {
+  const r = ray(B, sx, sy), o = [B.ex, B.eh, B.ey], v = [r.x, r.h, r.y], lo = [x0, h0, y0], hi = [x1, hgt, y1];
   let t0 = 0, t1 = Infinity;
   for (let i = 0; i < 3; i++) {
     if (Math.abs(v[i]!) < 1e-9) { if (o[i]! < lo[i]! || o[i]! > hi[i]!) return null; continue; }

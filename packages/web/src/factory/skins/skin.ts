@@ -112,8 +112,11 @@ export interface SceneLookup { readonly shown: ReadonlyMap<string, { x: number; 
 export interface SkinEye {
   /** How high a machine stands, in tiles: the box from its tiles up that the pointer finds it in. */
   heightOf(m: MachineSpec): number;
-  /** Where a ticket is shown (on what carries it) and how high: none, where the scene draws it, on the floor. */
-  seat?(ticketId: string): { x: number; y: number; h: number } | null;
+  /**
+   * Where a ticket is shown (on what carries it) and how high (its top): none, where the scene draws it, on the floor.
+   * `box`, when it is drawn as a solid: half its footprint and its height, the box the pointer finds it in.
+   */
+  seat?(ticketId: string): { x: number; y: number; h: number; box?: { r: number; d: number } } | null;
   /** Where the light of a station that runs something is, its switch. */
   lampAt?(m: MachineSpec): { x: number; y: number; h: number } | null;
   /** How high an arm holds what it carries. */

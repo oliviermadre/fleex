@@ -364,7 +364,7 @@ export class FactoryView {
    * Seen through a camera: where a ticket is shown (`SkinEye.seat`: on what carries it, as high), and the point of the
    * floor seen behind it, which is where it is for whatever is drawn or framed on the floor.
    */
-  private seat(ticketId: string): { x: number; y: number; h: number } | null {
+  private seat(ticketId: string): { x: number; y: number; h: number; box?: { r: number; d: number } } | null {
     const s = this.skin.eye?.seat?.(ticketId);
     if (s) return s;
     const p = this.scene.shown.get(ticketId);
@@ -771,11 +771,20 @@ export class FactoryView {
     this.use(st.layout);
     const B = this.basis();
     if (withTickets) {
+      /* first the crate the line of sight goes through, the nearest one: what is under the pointer, from any angle */
+      let hit: string | null = null, ht = Infinity;
+      for (const t of st.tickets) {
+        const s = this.seat(t.ticketId); if (!s?.box) continue;
+        const { r, d } = s.box, k = hitBox(B, sx, sy, s.x - r, s.y - r, s.x + r, s.y + r, s.h, s.h - d);
+        if (k != null && k < ht) { ht = k; hit = t.ticketId; }
+      }
+      if (hit) return { ticketId: hit };
+      /* else the one whose middle is nearest the pointer on the screen, a few pixels round it: a crate seen small */
       let best: string | null = null, bd = 14;
       for (const t of st.tickets) {
         const s = this.seat(t.ticketId); if (!s) continue;
-        const q = project(B, s.x, s.y, s.h + 0.15); if (q.d <= 0) continue;
-        const dd = Math.hypot(q.x - sx, q.y - sy), room = Math.max(10, scaleAt(B, s.x, s.y, s.h) * 0.34);
+        const mid = s.box ? s.h - s.box.d / 2 : s.h + 0.15, q = project(B, s.x, s.y, mid); if (q.d <= 0) continue;
+        const dd = Math.hypot(q.x - sx, q.y - sy), room = Math.max(10, scaleAt(B, s.x, s.y, mid) * 0.34);
         if (dd < room && dd < bd) { bd = dd; best = t.ticketId; }
       }
       if (best) return { ticketId: best };
