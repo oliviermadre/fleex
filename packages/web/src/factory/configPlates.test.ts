@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { configPlates, stackPlates, type PlateBox } from './configPlates';
+import { configPlates, placeLabels, type PlateBox } from './configPlates';
 import { EXEC } from './skins/three/words';
 import type { ArmView, BeltView, BoxView, Scene } from './scene';
 
@@ -71,21 +71,35 @@ describe('configPlates', () => {
   });
 });
 
-describe('stackPlates', () => {
-  const hit = (a: PlateBox, b: PlateBox) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-  it('no overlap, no move', () => {
-    expect(stackPlates([{ x: 0, y: 0, w: 50, h: 20 }, { x: 100, y: 0, w: 50, h: 20 }])).toEqual([0, 0]);
+describe('short labels', () => {
+  const short = (S0: Parameters<typeof configPlates>[0]) => configPlates(S0).map((p) => p.short.text);
+  it('a station: its name; without one, its kind', () => {
+    expect(short(S({ boxes: [{ kind: 'station', m: { id: 's', kind: 'station', exec: 'agent', name: 'Build', x: 0, y: 0, w: 4, h: 3 }, model: 'm' }] }))).toEqual(['Build']);
+    expect(short(S({ boxes: [{ kind: 'station', m: { id: 's', kind: 'station', exec: 'agent', x: 0, y: 0, w: 4, h: 3 }, model: null }] }))).toEqual(['AGENT']);
   });
-  it('the later one moves up past the earlier', () => {
-    expect(stackPlates([{ x: 0, y: 100, w: 100, h: 20 }, { x: 10, y: 105, w: 100, h: 20 }])).toEqual([0, 28]);
+  it('a departure: where it leads; an arrival: its name', () => {
+    const port = (dep: boolean) => ({ kind: 'port', dep, m: { id: 't', kind: 'teleporter', x: 0, y: 0, w: 1, h: 1 }, name: 'Departure', line: '→ Doing Manual', color: '#22c3b0' });
+    expect(short(S({ boxes: [port(true)] }))).toEqual(['→ Doing Manual']);
+    expect(short(S({ boxes: [port(false)] }))).toEqual(['Departure']);
   });
-  it('a pile of five: none overlap after, each higher than the one before', () => {
-    const boxes = Array.from({ length: 5 }, () => ({ x: 0, y: 200, w: 80, h: 20 }));
-    const up = stackPlates(boxes), moved = boxes.map((b, i) => ({ ...b, y: b.y - up[i]! }));
-    for (let i = 1; i < 5; i++) expect(up[i]!).toBeGreaterThan(up[i - 1]!);
-    for (let i = 0; i < 5; i++) for (let j = i + 1; j < 5; j++) expect(hit(moved[i]!, moved[j]!)).toBe(false);
+  it('a toll: its first line, and how many more', () => {
+    const [p] = configPlates(S({ belts: [belt({ lines: ['reject: fix', 'reject: bug', 'reject: ops'], set: 0 }, { ex: 0, ey: 0, hx: 0, hy: 0, carried: null })] }));
+    expect(p!.short).toEqual({ text: 'reject: fix · 2 more', mono: true, color: '#ef4444' });
   });
-  it('nothing is dropped', () => {
-    expect(stackPlates([{ x: 0, y: 0, w: 1, h: 1 }, { x: 0, y: 0, w: 1, h: 1 }, { x: 5, y: 5, w: 1, h: 1 }])).toHaveLength(3);
+  it('an arm: its rule; a zone: its name', () => {
+    expect(short(S({ arms: [{ m: { id: 'a', kind: 'arm' }, bx: 0, by: 0, tag: 'else' }] }))).toEqual(['else']);
+    expect(short(S({ boxes: [{ kind: 'zone', m: { id: 'z', kind: 'zone', name: 'Todo', release: 'manual', x: 0, y: 0, w: 3, h: 2 } }] }))).toEqual(['Todo']);
+  });
+});
+
+describe('placeLabels', () => {
+  it('apart: every one is a label', () => {
+    expect(placeLabels([{ x: 0, y: 0, w: 50, h: 20 }, { x: 100, y: 0, w: 50, h: 20 }])).toEqual([true, true]);
+  });
+  it('overlapping: the first (the nearest) keeps its label, the other is a dot; nothing moves', () => {
+    expect(placeLabels([{ x: 0, y: 100, w: 100, h: 20 }, { x: 10, y: 105, w: 100, h: 20 }, { x: 300, y: 100, w: 10, h: 10 }])).toEqual([true, false, true]);
+  });
+  it('a dot does not push out a later label', () => {
+    expect(placeLabels([{ x: 0, y: 0, w: 100, h: 20 }, { x: 90, y: 0, w: 100, h: 20 }, { x: 180, y: 0, w: 100, h: 20 }])).toEqual([true, false, true]);
   });
 });
