@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BoxView } from './scene';
-import { contrastWithWhite, signBg, signOf } from './signs';
+import { contrastWithWhite, logoOf, signBg, signOf } from './signs';
+import { LOGOS } from './logos';
 import { EXEC } from './skins/three/words';
 
 const V = (v: unknown) => v as BoxView;
@@ -38,5 +39,24 @@ describe('signBg', () => {
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(signBg(EXEC.human_gate!).slice(i, i + 2), 16));
     expect(r).toBeGreaterThan(b!);
     expect(g).toBeGreaterThan(b!);
+  });
+});
+
+describe('logoOf', () => {
+  const st = (exec: string) => V({ kind: 'station', m: { id: 's', kind: 'station', exec, x: 0, y: 0, w: 4, h: 3 } });
+  it('every kind of station has its logo, and every logo is drawn', () => {
+    for (const exec of Object.keys(EXEC)) { const l = logoOf(st(exec)); expect(l, exec).not.toBeNull(); expect(LOGOS[l!], exec).toBeDefined(); }
+  });
+  it('a gate is a stamp, a set-status a tag, an exit a check or a bin', () => {
+    expect(logoOf(st('human_gate'))).toBe('stamp');
+    expect(logoOf(st('native'))).toBe('tag');
+    expect(logoOf(V({ kind: 'status', m: { id: 's', kind: 'station', exec: 'native', x: 0, y: 0, w: 2, h: 2 } }))).toBe('tag');
+    expect(logoOf(V({ kind: 'exit', m: { id: 'e', kind: 'exit', x: 0, y: 0, w: 2, h: 2 } }))).toBe('check');
+    expect(logoOf(V({ kind: 'exit', m: { id: 'e', kind: 'exit', status: 'cancelled', x: 0, y: 0, w: 2, h: 2 } }))).toBe('bin');
+  });
+  it('docks and teleporters have theirs; a zone has none', () => {
+    for (const k of ['desk', 'intake', 'webhook', 'scheduler', 'github']) { const l = logoOf(V({ kind: 'dock', m: { id: 'd', kind: k, source: 'gmail', x: 0, y: 0, w: 2, h: 2 } })); expect(LOGOS[l!], k).toBeDefined(); }
+    expect(logoOf(V({ kind: 'port', dep: true, line: 'x', name: 'x', color: '#22c3b0', m: { id: 'p', kind: 'teleporter', x: 0, y: 0, w: 1, h: 1 } }))).toBe('port');
+    expect(logoOf(V({ kind: 'zone', stock: 0, m: { id: 'z', kind: 'zone', x: 0, y: 0, w: 3, h: 2 } }))).toBeNull();
   });
 });

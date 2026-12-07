@@ -4,7 +4,8 @@
  * station keeps its light. What the sign says is decided by `../../signs.ts`; this only builds it.
  */
 import type { BoxView, StationView } from '../../scene';
-import { signBg, signOf, type Sign } from '../../signs';
+import { drawLogo } from '../../logos';
+import { logoOf, signBg, signOf, type Sign } from '../../signs';
 import { Lru } from '../../lru';
 import { THREE, M, F, box, rbox, grp, tex, rr, fit, font, kindIcon, lighter, made } from './kit';
 import type { Model } from './machines';
@@ -43,6 +44,28 @@ function signTex(s: Sign): { t: THREE.CanvasTexture; aspect: number } {
   signs.set(k, got);
   return got;
 }
+/** The logos plastered on the blocks (`../../logos.ts`), one a logo and an ink: a light disc, the logo stroked over it. */
+const logos = new Lru<string, THREE.CanvasTexture>(48, (t) => { const i = made.indexOf(t); if (i >= 0) made.splice(i, 1); t.dispose(); });
+function logoTex(key: string, ink: string): THREE.CanvasTexture {
+  const k = `${key}|${ink}`;
+  let got = logos.get(k);
+  if (got) return got;
+  const S = 256;
+  got = tex(S, S, (g) => {
+    g.fillStyle = 'rgba(255,255,255,0.92)'; g.beginPath(); g.arc(S / 2, S / 2, S / 2 - 6, 0, Math.PI * 2); g.fill();
+    drawLogo(g, key, S / 2, S / 2, S * 0.62, ink, 2.1);
+  });
+  logos.set(k, got);
+  return got;
+}
+/** The logo on the top of a block, as large as it allows. */
+function plaster(v: BoxView, s: Sign, w: number, d: number, top: number, g: THREE.Object3D): void {
+  const key = logoOf(v); if (!key) return;
+  const side = Math.min(2.2, Math.min(w, d) * 0.62); if (side < 0.3) return;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(side, side), new THREE.MeshBasicMaterial({ map: logoTex(key, signBg(s.color)), transparent: true, toneMapped: false, depthWrite: false }));
+  mesh.rotation.x = -Math.PI / 2; mesh.position.set(0, top + 0.004, 0); g.add(mesh);
+}
+
 /** The kinds whose icon `kindIcon` draws: the stations that run something. */
 const ICON_KINDS: Record<string, true> = { agent: true, skill: true, panel: true, script: true, jev: true, split: true, human_gate: true, dispatch: true, native: true, chief: true };
 
@@ -72,6 +95,7 @@ export function plain(v: BoxView, root: THREE.Object3D, flat = false): Model | n
     box(w - 0.08, 0.08, d - 0.08, M(s.color), 0, 0.04, 0, g);
     rbox(w - 0.16, top - 0.06, d - 0.16, 0.05, M(lighter(s.color, 0.3), { roughness: 0.7 }), 0, 0.06 + (top - 0.06) / 2, 0, g);
   }
+  plaster(v, s, w, d, top, g);
   if (flat) return { g, key, height: top };
   const { t, aspect } = signTex(s), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, toneMapped: false }));
   const sh = Math.min(SIGN_H, 0.5 + d * 0.2), sw = Math.min(sh * aspect, Math.max(w, 2.2) * 1.3);

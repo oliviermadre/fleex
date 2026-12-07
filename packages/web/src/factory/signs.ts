@@ -52,3 +52,20 @@ export function signBg(hex: string): string {
   }
   return '#000000';
 }
+
+/**
+ * The logo plastered on a box at the working level and the map (`logos.ts`): a station's kind (a gate is a stamp, a
+ * set-status a tag, a chief a crown), a dock's, an exit's check or bin, a teleporter's portal; none for a zone, whose
+ * count and tickets say what it is.
+ */
+export function logoOf(v: BoxView): string | null {
+  switch (v.kind) {
+    case 'station': return v.m.exec === 'human_gate' ? 'stamp' : v.m.exec === 'native' ? 'tag' : (v.m.exec as string) === 'chief' ? 'crown' : v.m.exec;
+    case 'status': return 'tag';
+    case 'dock': return v.m.kind;
+    case 'exit': return exitStatus(v.m as ExitSpec) === 'cancelled' ? 'bin' : 'check';
+    case 'port': return 'port';
+    default: return null;
+  }
+}
+

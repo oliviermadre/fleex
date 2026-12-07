@@ -5,6 +5,7 @@
  *
  * Units: a tile of the floor is one. Space is three.js's: x the floor's x, y up, z the floor's y.
  */
+import { ICONS } from '../../logos';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
@@ -163,21 +164,7 @@ export function flaps(g: CanvasRenderingContext2D, text: string, x: number, y: n
 export const fmt = (n: number): string => (n >= 10000 ? `${(n / 1000).toFixed(0)}k` : n >= 1000 ? `${(n / 1000).toFixed(1).replace('.0', '')}k` : String(n));
 
 /* ---------- pictograms: the kinds of machine (as `machineArt.ts` draws them), the types of ticket ---------- */
-const ICONS: Record<string, string[]> = {
-  desk: ['M3 5h18v11H3z', 'M9 20h6', 'M12 16v4'],
-  intake: ['M12 3v10', 'M8 9l4 4 4-4', 'M4 14v5h16v-5'],
-  webhook: ['M13 2L4 14h7l-1 8 9-12h-7z'],
-  scheduler: ['M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18', 'M12 7v5l3 2'],
-  jev: ['M5 4.500h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H9.500L6 16.500V13.500H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z', 'M8.300 7.600a1.800 1.800 0 1 1 2.600 1.600c-.600.300-.900.700-.900 1.300', 'M10 12.300v.100', 'M17 17h4', 'M14.500 20.500h6.500'],
-  split: ['M3 8.5h6.5v7H3z', 'M9.5 12h3', 'M12.5 5.500v13', 'M12.5 5.500h2.500', 'M12.5 12h2.500', 'M12.5 18.5h2.500', 'M15 3.500h6v4h-6z', 'M15 10h6v4h-6z', 'M15 16.5h6v4h-6z'],
-  script: ['M4.500 5h15a1.500 1.500 0 0 1 1.500 1.500v11a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 17.500v-11A1.500 1.500 0 0 1 4.500 5z', 'M7.500 9.500l3 2.500-3 2.500', 'M12.500 15h4'],
-  agent: ['M7.5 8h9a2.5 2.5 0 0 1 2.5 2.5v6a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 16.500v-6A2.5 2.5 0 0 1 7.500 8z', 'M12 8V4.600', 'M11 3.600a1 1 0 1 0 2 0a1 1 0 1 0-2 0', 'M8.400 13a.9.9 0 1 0 1.800 0a.9.9 0 1 0-1.800 0', 'M13.800 13a.9.9 0 1 0 1.800 0a.9.9 0 1 0-1.800 0', 'M9.500 16.200h5', 'M2.500 12v3', 'M21.500 12v3'],
-  skill: ['M14.700 6.300a4 4 0 0 0-5.200 5.200L4 17v3h3l5.500-5.500a4 4 0 0 0 5.200-5.200l-2.600 2.600-2.300-.7-.7-2.300z'],
-  panel: ['M5 9a2.400 2.400 0 1 0 4.800 0A2.400 2.400 0 1 0 5 9', 'M14.200 9a2.400 2.400 0 1 0 4.800 0a2.400 2.400 0 1 0-4.800 0', 'M9.600 16a2.400 2.400 0 1 0 4.800 0a2.400 2.400 0 1 0-4.800 0'],
-  dispatch: ['M3 12h7', 'M10 12l4-6h6', 'M10 12h10', 'M10 12l4 6h6'],
-  human_gate: ['M12 3l7 3v5.200c0 4.300-2.900 7.300-7 8.800-4.100-1.500-7-4.500-7-8.800V6z', 'M8.800 12l2.300 2.300 4.200-4.400'],
-  native: ['M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18', 'M8 12.200l2.800 2.800 5.200-5.600'],
-};
+
 export function kindIcon(g: CanvasRenderingContext2D, exec: string, x: number, y: number, side: number, color: string, lw = 2.4): void {
   g.save(); g.translate(x - side / 2, y - side / 2); g.scale(side / 24, side / 24);
   g.strokeStyle = color; g.lineWidth = lw; g.lineCap = 'round'; g.lineJoin = 'round';
