@@ -5,7 +5,8 @@
  */
 import type { BoxView, StationView } from '../../scene';
 import { signOf, type Sign } from '../../signs';
-import { THREE, M, F, box, rbox, grp, tex, rr, fit, font, kindIcon, lighter } from './kit';
+import { Lru } from '../../lru';
+import { THREE, M, F, box, rbox, grp, tex, rr, fit, font, kindIcon, lighter, made } from './kit';
 import type { Model } from './machines';
 import { stackLight } from './parts';
 
@@ -14,7 +15,8 @@ const TOP: Record<string, number> = { station: 0.5, status: 0.5, dock: 0.36, exi
 /** The sign's height on the floor, in tiles, and how far it stands over the block. */
 const SIGN_H = 0.8, SIGN_LIFT = 0.35;
 
-const signs = new Map<string, { t: THREE.CanvasTexture; aspect: number }>();
+/** The painted signs, the last ones used kept: a zone's count changes its sign, and a page stays open for days. */
+const signs = new Lru<string, { t: THREE.CanvasTexture; aspect: number }>(96, ({ t }) => { const i = made.indexOf(t); if (i >= 0) made.splice(i, 1); t.dispose(); });
 function signTex(s: Sign): { t: THREE.CanvasTexture; aspect: number } {
   const k = JSON.stringify(s);
   let got = signs.get(k);

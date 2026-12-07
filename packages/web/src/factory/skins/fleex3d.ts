@@ -15,7 +15,7 @@
  * three.js is loaded the first time the skin paints (`ready`); until then, and in a browser without WebGL, the floor
  * is the Fleex skin's, flat.
  */
-import { levelOf, type Level } from '../zoomLevel';
+import { fades, levelOf, type Level } from '../zoomLevel';
 import { basis, onPlane, project, scaleAt, type Basis, type EyeCam } from '../eye';
 import type { Placed, Scene } from '../scene';
 import type { MachineSpec } from '../types';
@@ -127,7 +127,7 @@ const FADE_MS = 180;
 
 export class Fleex3DSkin extends FleexSkin {
   /** How much the floor shows (`../zoomLevel.ts`): the level last shown, kept between frames for the hysteresis. */
-  level: Level = 'close';
+  level: Level | null = null;
   /** The picture of the level left, fading out over the new one since `fadeT0`. */
   private fadeCv: HTMLCanvasElement | null = null;
   private fadeT0: number | null = null;
@@ -170,7 +170,7 @@ export class Fleex3DSkin extends FleexSkin {
     const sky = this.sky ?? getSky(), look = { w: on.w, h: on.h, dpr: on.dpr, cam, hour: hourOf(sky), lights: sky.lights };
     /* a change of level: the picture as it was (the world still holds the last frame's level) fades out over the new one */
     const level = levelOf(cam.z, !!st.edit, this.level);
-    if (level !== this.level && !w.lifting && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (fades(this.level, level) && !w.lifting && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const was = w.render(look);
       if (was) { const c = this.fadeCv ?? document.createElement('canvas'); c.width = on.cv.width; c.height = on.cv.height; c.getContext('2d')!.drawImage(was, 0, 0, c.width, c.height); this.fadeCv = c; this.fadeT0 = performance.now(); }
     }

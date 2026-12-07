@@ -17,7 +17,7 @@ import { basis, FOV, type EyeCam } from '../../eye';
 import type { ArmView, BoxView, Placed, Scene } from '../../scene';
 import { LIGHT_COLOR, lightOf } from '../../ticketLight';
 import { DX, DY, type FactoryLayout, type MachineSpec } from '../../types';
-import type { Level } from '../../zoomLevel';
+import { armHeight, restHeight, type Level } from '../../zoomLevel';
 import { Belts, dirAng } from './belts';
 import { Hall } from './hall';
 import { THREE, PI, clamp, lerp, decal, rr, fit, F, font } from './kit';
@@ -91,6 +91,8 @@ export class World {
   private grid: THREE.LineSegments | null = null;
   private gridKey = '';
   private layout: FactoryLayout | null = null;
+  /** The level of the last sync: what arms and the pointer go by. */
+  private level: Level = 'close';
 
   constructor() {
     this.scene.add(this.hemi, this.sun, this.sun.target, this.decor, this.crates);
@@ -101,7 +103,7 @@ export class World {
   seat(ticketId: string): Seat | null { return this.seats.get(ticketId) ?? null; }
   heightOf(m: MachineSpec): number {
     if (m.kind === 'belt' || m.kind === 'bridge') return H.belt;
-    if (m.kind === 'arm') return 1.3;
+    if (m.kind === 'arm') return armHeight(this.level);
     return this.models.get(m.id)?.height ?? 0.3;
   }
   lampAt(m: MachineSpec): Seat | null { return this.models.get(m.id)?.lamp ?? null; }
@@ -110,6 +112,7 @@ export class World {
   /* ---------- at each frame: the scene, as it stands ---------- */
   sync(S: Scene, f: Frame): void {
     const t = S.clock, floor = f.floor, level = f.level ?? 'close', working = level === 'working';
+    this.level = level;
     this.layout = S.layout;
     /* the hall: built again when the floor or what is built changes */
     /* in a building, the walls of every floor stand on one envelope, and the storeys under this one are drawn; not while building */
@@ -199,11 +202,11 @@ export class World {
     const m = this.layout?.machines.find((q) => q.kind !== 'area' && q.kind !== 'label' && x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h);
     if (!m) return H.floor;
     if (m.kind === 'belt' || m.kind === 'bridge') return H.belt;
-    if (m.kind === 'teleporter') return H.port;
-    if (m.kind === 'exit') return H.exit;
-    if (m.kind === 'zone') return H.zone;
-    return H.quay;
+    const close = m.kind === 'teleporter' ? H.port : m.kind === 'exit' ? H.exit : m.kind === 'zone' ? H.zone : H.quay;
+    /* at the working level a box is a plain block: what is taken from it or dropped on it sits on its top */
+    return restHeight(this.level, close, this.models.get(m.id)?.height);
   }
+
   /** Each arm: its claw where the scene puts its cup, as high as what it takes from and drops on, higher in between. */
   /** At the working level an arm is its base only: where a ticket is taken (its rig, hidden, still carries the crate). */
   private syncArms(S: Scene, working = false): void {
