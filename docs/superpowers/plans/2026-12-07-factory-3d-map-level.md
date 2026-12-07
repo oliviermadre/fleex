@@ -190,7 +190,7 @@ it('entering build mode at map zoom gives the camera back', () => {
 ### Task 4: The world at the map, and the pins painted and picked
 
 **Files:**
-- Modify: `skins/three/plain.ts` (`plain(v, root, flat = false)`: at the map a footprint 0.04 high in the kind's colour, the zone's tray as at working, no sprite, no stack light; `plainKey` unchanged, the map key is `map|` + it), `skins/three/machines.ts` (`keyOf`/`modelOf` for `'map'`), `skins/three/world.ts` (at map: crates hidden, arm rigs and bases hidden, `hall.plain(true)`), `skins/fleex3d.ts`, `skins/skin.ts` (`SkinEye.pinAt?(sx, sy): { ids: string[]; key: string } | null`; `ViewState.hoverPin?: string | null`), `renderer.ts` (`Hit` ticket form gains `group?: string[]`; `pickSeen` with tickets asks `eye.pinAt` first: one id → `{ ticketId }`, several → `{ ticketId: ids[0], group: ids }`), `FactoryPage.tsx`, `shots/shots.ts`
+- Modify: `skins/three/plain.ts` (`plain(v, root, flat = false)`: at the map a footprint 0.04 high in the kind's colour, the zone's tray as at working, no sprite, no stack light; `plainKey` unchanged, the map key is `map|` + it), `skins/three/machines.ts` (`keyOf`/`modelOf` for `'map'`), `skins/three/world.ts` (at map: crates hidden, arm rigs and bases hidden, `hall.plain(true)`), `skins/fleex3d.ts`, `skins/skin.ts` (`SkinEye.pinAt?(sx, sy): { ids: string[]; key: string } | null`; `ViewState.hoverPin?: string | null`), `renderer.ts` (`Hit` ticket form gains `group?: string[]; pin?: string`; `pickSeen` with tickets asks `eye.pinAt` first: one id → `{ ticketId }`, several → `{ ticketId: ids[0], group: ids, pin: key }`), `FactoryPage.tsx`, `shots/shots.ts`
 - Test: `packages/web/src/factory/renderer.test.ts`, `packages/web/src/factory/mapPins.test.ts` (painter-free parts only)
 
 **Interfaces:**
@@ -200,7 +200,7 @@ it('entering build mode at map zoom gives the camera back', () => {
   - Pins: built each frame by `pinsOf` from every `Placed` the scene has (the same walk as `marks()`), `box` = the id of the box that holds it at rest (station places/deciding/stuck/aside/quays, status slots/out/quays, zone and dock held/quays, port held), null for belts, bridges, arms, tolls, loose; `alone` = `needsHuman(t) || p.found || S.named has it`; `selected` = `p.selected`. A single pin: a 20 px disc in the type colour with a 3 px ring in `LIGHT_COLOR[lightOf(t)]`; a group pin: 24 px disc in the zone/box's sign colour, a white count, ring grey; a fanned pin is drawn at the centre + `fanAt(i, n)` × 30 px with a thin line back to the centre. Tickets that wait for you carry their title (`names()` already adds them at working: do the same at map). `names()` at the map: only the selected ticket and the "all names" toggle.
   - A hovered group (`st.hoverPin === pin.key`) lists its titles in a plate next to it, `names()`' plate look, at most 8 lines then `+N more`.
   - `pinAt(sx, sy)`: the pin painted last whose disc contains the point (radius + 4 px), from the pins of the last frame; null when not at the map.
-- `FactoryPage.tsx`: on press, a hit with `group` puts `group` in hand (`press.current.group = hit.group`); released without a drag it does `setSelection(ticketsSel(hit.group))` and opens no peek; on hover a hit with `group` sets `live.hover­Pin = 'box:' + …` (the pin's key, returned by `pinAt` as `key` too: `{ ids, key }`) and hides the single-ticket tip; `hoverPin` goes into the view state.
+- `FactoryPage.tsx`: on press, a hit with `group` puts `group` in hand (`press.current.group = hit.group`); released without a drag it does `setSelection(ticketsSel(hit.group))` and opens no peek; on hover a hit with `group` sets `live.hoverPin` to the pin's `key` (as `pinAt` returns it; the `Hit` carries it as `pin?: string`) and hides the single-ticket tip; `hoverPin` goes into the view state.
 - Shots: `3d-map` at `cam.z = MAP_Z * 0.8`.
 
 - [ ] **Step 1: Write the failing tests** in `renderer.test.ts` with the Task 3 stub skin, its eye given a `pinAt`:
@@ -208,7 +208,7 @@ it('entering build mode at map zoom gives the camera back', () => {
 ```ts
 it('at the map a pin of several answers the pointer as a group', () => {
   const v = eyeView({ pinAt: () => ({ ids: ['a', 'b'], key: 'box:z' }) }); v.cam.z = MAP_Z * 0.5; v.draw(state(), 0);
-  expect(v.pick(100, 100, state(), true)).toEqual({ ticketId: 'a', group: ['a', 'b'] });
+  expect(v.pick(100, 100, state(), true)).toEqual({ ticketId: 'a', group: ['a', 'b'], pin: 'box:z' });
 });
 it('a pin of one is that ticket', () => {
   const v = eyeView({ pinAt: () => ({ ids: ['a'], key: 'a' }) }); v.cam.z = MAP_Z * 0.5; v.draw(state(), 0);
