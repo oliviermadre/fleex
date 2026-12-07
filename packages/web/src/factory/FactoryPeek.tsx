@@ -16,6 +16,7 @@ import { useTicketDeliverables } from '../components/work/panel/useTicketDeliver
 import * as api from '../services/api';
 import { cn } from '../lib/cn';
 import { parseGithubPrRef, type LinkedPr } from '../lib/prRef';
+import { NeedChief, ReceiptCard } from './FactoryChiefBits';
 import { useFactoryStore } from './factoryStore';
 import { complexityOf, priorityOf, TicketToken } from './FactoryTicketMeta';
 import { NEED_LABEL, needKind } from './needs';
@@ -54,6 +55,7 @@ function Bubble({ c }: { c: TicketComment }) {
  */
 export function FactoryPeek({ ticketId, onOpen, onClose, onPopOut, hudHidden = false }: { ticketId: string; onOpen: () => void; onClose: () => void; onPopOut?: (executionId: string, title: string) => void; hudHidden?: boolean }) {
   const store = useFactoryStore();
+  const chiefOn = !!store.snapshot?.chief?.on;
   const ft = store.snapshot?.tickets.find((t) => t.ticketId === ticketId) ?? null;
   const machine = ft && store.layout ? store.layout.machines.find((m) => m.id === ft.machineId) ?? null : null;
   const logged = machine?.kind === 'station' && !!machine.exec && LOGGED.includes(machine.exec);
@@ -155,6 +157,7 @@ export function FactoryPeek({ ticketId, onOpen, onClose, onPopOut, hudHidden = f
             : entry.kind === 'comment' ? <Bubble key={entry.comment.id} c={entry.comment} />
             : entry.kind === 'deliverable' ? <DeliverableCard key={`d-${entry.deliverable.id}`} deliverable={entry.deliverable} /> : null)}
       </div>
+      {chiefOn && <div className="flex-none border-t border-[var(--theme-border)] px-2.5 py-1.5"><ReceiptCard ticketId={ticketId} />{ft.phase === 'question' || ft.phase === 'review' ? <NeedChief ticketId={ticketId} /> : null}</div>}
       <div className="flex flex-none flex-wrap items-center gap-1.5 border-t border-[var(--theme-border)] p-2">
         {gate ? (
           <>

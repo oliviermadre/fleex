@@ -46,7 +46,7 @@ import { buildTicketWorkspaceId } from '@fleex/shared';
 import { basename } from 'node:path';
 import { computeStats, type ExecutionCost, type FactoryStats } from './stats.js';
 import { planRunRepair, type RepairMachine, type RunRepairPlan } from './run-repair.js';
-import { DEFAULT_FLOOR_ID, FLOOR_COLORS, type ExitLog, type FactoryFloorInfo, type FactoryFloorRow, type FactoryFloorSummary, type FactoryItemRow, type FactorySettings, type FactoryTicketInfo, type StationSpec } from './types.js';
+import { DEFAULT_FLOOR_ID, FLOOR_COLORS, type ExitLog, type FactoryFloorInfo, type FactoryFloorRow, type FactoryFloorSummary, type FactoryItemRow, type FactorySettings, type FactoryTicketInfo, type StationSpec, type ChiefFeatures } from './types.js';
 import { randomUUID } from 'node:crypto';
 import type { PrRead } from './engine.js';
 import type { PrCiDetail, PrCiSummary } from '@fleex/shared';
@@ -54,6 +54,8 @@ import { parsePRRef, type ParsedPRRef } from '../domain/services/pr-ref.js';
 import { itemEnv } from './item-env.js';
 import type { StationRunResult } from './station-runner.js';
 import type { CommentPostedEvent } from '../domain/events.js';
+import { ChiefService, type ChiefFloor, type TrialScore } from './chief.js';
+import type { ChiefStorePort } from './factory-store.port.js';
 
 /** What a person launches by hand from a ticket's thread. A workflow is not one: a ticket on the floor cannot run any. */
 const LAUNCHES = ['agent', 'skill', 'panel'];
@@ -84,7 +86,7 @@ export interface FactoryModuleDeps {
   submitDeliverable: SubmitDeliverableUseCase;
   postComment: PostCommentUseCase;
   eventBus: EventBus;
-  /** What a Jev station reads of a ticket beyond its fields: its thread and its deliverables. Without them those variables are empty. */
+  /** What a Jev station, and a chief, read of a ticket beyond its fields: its thread and its deliverables. Without them those variables are empty, and a chief reads the ticket alone. */
   commentStore?: CommentStorePort;
   deliverableStore?: DeliverableStorePort;
   /** What asks Jev, and where its key is (Settings › Connectors). Without it Jev stations cannot run. */
@@ -153,6 +155,8 @@ interface FloorSeat {
   ready(): Promise<void>;
   /** Runs changed floor: what each floor counted of them is counted again, on the floor they left as on this one. */
   historyMoved(): void;
+  /** A gate was decided on this floor: what the chiefs learn from. */
+  gateResolved?(e: { floorId: string; ticketId: string; machineId: string; outcome: string; reason: string; by: string | null }): void;
 }
 
 /** How many floors a factory may have: a rail, a stack and a list of them stay readable. */
@@ -257,6 +261,9 @@ export class FactoryFloor {
   }
   private statsCache = new Map<number, { at: number; value: Promise<FactoryStats> }>();
 
+  /** What runs the floor's agents: its stations', and the chiefs'. */
+  readonly runner: StationRunner;
+
   constructor(private readonly deps: FactoryModuleDeps & { store: FactoryStorePort }, private readonly seat: FloorSeat) {
     const runner = new StationRunner({
       executors: {
@@ -277,6 +284,7 @@ export class FactoryFloor {
       } } : {}),
       submitDeliverable: deps.submitDeliverable, postComment: deps.postComment, agentEventStore: deps.agentEventStore, eventBus: deps.eventBus,
     });
+    this.runner = runner;
     this.store = deps.store;
     this.engine = new FactoryEngine({
       store: deps.store, runner, logger: deps.logger,
@@ -321,14 +329,16 @@ export class FactoryFloor {
         if (!last) return null;
         return { body: { text: last.body, html: last.html }, conversation: messages.map((m) => ({ from: m.from, at: m.at, text: m.body })) };
       },
-      /* in the human's name, as a comment of theirs would be; it starts no agent (no mention is created from it) */
-      recordDecision: async (ticketId, gate, outcome, reason) => {
+      /* in the human's name, as a comment of theirs would be; it starts no agent (no mention is created from it). A chief's is signed with its name. */
+      recordDecision: async (ticketId, gate, outcome, reason, by) => {
         const { humanDisplayName, humanMentionName } = deps.config.get();
-        const authorName = humanDisplayName || humanMentionName || 'user';
-        const body = `**${gate}: ${outcome}**${reason ? `\n\n${reason.replace(/@(?=[\w-]+:?)/g, '@\u200b')}` : ''}`;
-        const { comment } = await deps.postComment.execute({ ticketId, authorType: 'user', authorName, body, visibility: 'public' });
-        deps.eventBus.emit({ type: 'comment.posted', commentId: comment.id, ticketId, authorType: 'user', authorName, createdMentions: [], occurredAt: new Date() });
+        const authorType = by ? 'agent' as const : 'user' as const;
+        const authorName = by ? `Chief → ${by}` : humanDisplayName || humanMentionName || 'user';
+        const body = `**${gate}: ${outcome}**${by ? ` · decided by ${by} for you (contest it from the floor if it is wrong)` : ''}${reason ? `\n\n${reason.replace(/@(?=[\w-]+:?)/g, '@\u200b')}` : ''}`;
+        const { comment } = await deps.postComment.execute({ ticketId, authorType, authorName, body, visibility: 'public' });
+        deps.eventBus.emit({ type: 'comment.posted', commentId: comment.id, ticketId, authorType, authorName, createdMentions: [], occurredAt: new Date() });
       },
+      gateResolved: (e) => seat.gateResolved?.(e),
       /* machines came with their history: the stats are counted again, and a webhook's key is read where it now is */
       adopted: () => {
         seat.historyMoved();
@@ -681,6 +691,9 @@ export class FactoryModule {
   private started = false;
   private interruptedRuns: Promise<ReadonlySet<string>> | null = null;
   private readonly peers: FactoryPeers;
+  /** The chiefs (`chief.ts`); null where the store keeps no case. */
+  readonly chief: ChiefService | null;
+  private trials = new Map<string, TrialScore>();
 
   constructor(private readonly deps: FactoryModuleDeps & { store: FactoryStorePort }) {
     this.store = deps.store;
@@ -693,13 +706,92 @@ export class FactoryModule {
       runsLastHour: () => { let n = 0; for (const f of this.floors.values()) n += f.engine.ownRunsLastHour(); return n; },
       interrupted: (nowIso) => (this.interruptedRuns ??= this.store.interruptRunningRuns(nowIso).then((rows) => new Set(rows.map((r) => r.id)))),
     };
+    this.chief = isChiefStore(deps.store) ? this.makeChief(deps.store) : null;
     this.home = this.open(DEFAULT_FLOOR_ID);
     this.listen();
   }
 
+  /** A floor as the chiefs see it. */
+  chiefFloor(f: FactoryFloor): ChiefFloor {
+    return {
+      id: f.id, name: f.engine.identity().name, engine: f.engine, stats: (d) => f.stats(d),
+      runsByTicket: (id) => this.store.listRunsByTicket(id), recentRuns: (machineId, limit) => this.store.listRecentRuns(f.id, limit, machineId),
+    };
+  }
+
+  private makeChief(store: ChiefStorePort): ChiefService {
+    const deps = this.deps;
+    const post = async (ticketId: string, author: { type: 'agent' | 'user'; name: string }, body: string) => {
+      const { comment } = await deps.postComment.execute({ ticketId, authorType: author.type, authorName: author.name, body, visibility: 'public' });
+      /* no created mentions: a chief's comment starts no agent; the human's (a draft sent) counts as their answer */
+      deps.eventBus.emit({ type: 'comment.posted', commentId: comment.id, ticketId, authorType: author.type, authorName: author.name, createdMentions: [], occurredAt: new Date() });
+    };
+    return new ChiefService({
+      store, logger: deps.logger, post,
+      floors: () => this.ordered().map((f) => this.chiefFloor(f)),
+      ready: () => this.enabled() && this.loaded,
+      runAgent: (run, started) => this.home.runner.runAgent(run, started),
+      executionCost: async (id) => {
+        if (!deps.agentEventStore.getExecutionsByIds) return null;
+        const [e] = await deps.agentEventStore.getExecutionsByIds([id]);
+        return e?.costUsd ?? null;
+      },
+      readTicket: async (ticketId) => {
+        const entity = await deps.ticketStore.getTicketById(ticketId);
+        if (!entity) return null;
+        const t = entity.toDTO();
+        const comments = deps.commentStore ? (await deps.commentStore.getByTicket(ticketId).catch(() => []))
+          .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+          .map((c) => ({ authorType: c.authorType, author: c.authorName, body: c.body, at: c.createdAt.toISOString() })) : [];
+        const deliverables = deps.deliverableStore ? (await deps.deliverableStore.getByTicket(ticketId).catch(() => [])).map((d) => { const x = d.toDTO(); return { type: x.type, title: x.title, content: x.content ?? '', at: String(x.updatedAt ?? x.createdAt ?? '') }; }) : [];
+        return { id: t.id, displayId: t.displayId, title: t.title, description: t.description ?? '', boardId: t.boardId, type: t.type ?? '', priority: t.priority ?? '', comments, deliverables };
+      },
+      humanName: () => { const c = deps.config.get(); return c.humanDisplayName || c.humanMentionName || 'user'; },
+      createTicket: async (input) => {
+        if (!deps.createTicket) throw new FactoryError('This server cannot create tickets for the chiefs');
+        const t = await deps.createTicket.execute({
+          boardId: input.boardId, title: input.title, description: input.description, status: 'todo',
+          ...(input.type ? { type: input.type as TicketType } : {}), ...(input.priority ? { priority: input.priority as TicketPriority } : {}),
+          tags: input.tags, actor: { actorType: 'agent', actorName: input.author },
+        });
+        const dto = t.toDTO();
+        return { id: dto.id, displayId: dto.displayId };
+      },
+      defaultBoard: async () => (await deps.ticketStore.getAllBoards())[0]?.id ?? null,
+      personaExists: async (name) => !!(await deps.personaStore.getByName(name)),
+    });
+  }
+
+  /** The chief mode is the factory's: set on one floor, it is every floor's. Off, the floor behaves as before chiefs. */
+  async setChief(on: boolean): Promise<void> {
+    for (const f of this.ordered()) await f.engine.setSettings({ chief: on });
+    this.deps.logger.info(on ? 'Factory: chief mode on' : 'Factory: chief mode off');
+  }
+  /** The chiefs' features are the factory's too: set on every floor at once. */
+  async setChiefFeatures(features: ChiefFeatures): Promise<void> {
+    for (const f of this.ordered()) await f.engine.setSettings({ chiefFeatures: features });
+    this.deps.logger.info(`Factory: chief features ${Object.keys(features).join(', ') || 'none'}`);
+  }
+
+  /** A ticket's number and title, for the lists that name it. */
+  async ticketInfo(ticketId: string): Promise<{ displayId: number; title: string } | null> {
+    const t = (await this.deps.ticketStore.getTicketById(ticketId).catch(() => null))?.toDTO();
+    return t ? { displayId: t.displayId, title: t.title } : null;
+  }
+
+  /** What a ticket's executions cost so far. */
+  async ticketCost(ticketId: string): Promise<number> {
+    const list = await this.deps.agentEventStore.getExecutionsByTicket(ticketId).catch(() => []);
+    return list.reduce((s, e) => s + (e.costUsd ?? 0), 0);
+  }
+
   private open(floorId: string, fresh?: FloorSeat['fresh']): FactoryFloor {
-    const floor = new FactoryFloor(this.deps, { floorId, ...(fresh ? { fresh } : {}), peers: this.peers, enabled: () => this.enabled(), ready: () => this.ensureReady(), historyMoved: () => { for (const f of this.floors.values()) f.forgetStats(); } });
+    const floor = new FactoryFloor(this.deps, {
+      floorId, ...(fresh ? { fresh } : {}), peers: this.peers, enabled: () => this.enabled(), ready: () => this.ensureReady(), historyMoved: () => { for (const f of this.floors.values()) f.forgetStats(); },
+      gateResolved: (e) => { void this.chief?.gateResolved(e).catch((err) => this.deps.logger.warn('Chief: could not learn from a gate', { error: String(err) })); },
+    });
     this.floors.set(floorId, floor);
+    if (this.chief) { const chief = this.chief; floor.engine.chiefView = () => chief.view(this.chiefFloor(floor), Object.fromEntries([...this.trials].filter(([id]) => floor.engine.machineSpec(id)))); }
     return floor;
   }
 
@@ -801,9 +893,9 @@ export class FactoryModule {
     if (input.color != null && (typeof input.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(input.color))) throw new FactoryError('A floor colour is written #rrggbb');
     const used = new Set(floors.map((f, i) => this.infoOf(f, i).color));
     const color = typeof input.color === 'string' ? input.color.toLowerCase() : FLOOR_COLORS.find((c) => !used.has(c)) ?? FLOOR_COLORS[floors.length % FLOOR_COLORS.length]!;
-    const { maxRunsPerHour, maxConcurrentRuns, halted } = this.home.engine.identity().settings;
+    const { maxRunsPerHour, maxConcurrentRuns, halted, chief, chiefFeatures } = this.home.engine.identity().settings;
     await this.renumber(floors);
-    const floor = this.open(`f-${randomUUID().slice(0, 8)}`, { name, settings: { maxRunsPerHour, maxConcurrentRuns, ...(halted ? { halted } : {}), color, position: floors.length + 1 } });
+    const floor = this.open(`f-${randomUUID().slice(0, 8)}`, { name, settings: { maxRunsPerHour, maxConcurrentRuns, ...(halted ? { halted } : {}), ...(chief ? { chief } : {}), ...(chiefFeatures ? { chiefFeatures } : {}), color, position: floors.length + 1 } });
     try { await floor.init(); } catch (err) { this.floors.delete(floor.id); throw err; }
     if (this.started) this.run(floor);
     return this.infoOf(floor, floors.length);
@@ -903,6 +995,11 @@ export class FactoryModule {
       const engine = this.holderOf(event.ticketId)?.engine ?? this.home.engine;
       if (event.createdMentions.some((m) => LAUNCHES.includes(m.targetType))) await engine.launchedByHand(event.ticketId);
       else await engine.answered(event.ticketId);
+      /* what a chief drafted or passed on this ticket is settled by what the human wrote */
+      if (this.chief && this.deps.commentStore) {
+        const comment = await this.deps.commentStore.getById(event.commentId).catch(() => null);
+        if (comment) await this.chief.humanWrote(event.ticketId, comment.body).catch((err) => this.deps.logger.warn('Chief: could not settle a draft', { error: String(err) }));
+      }
     });
     for (const type of TICKET_EVENTS) {
       this.deps.eventBus.on(type, async (e) => {
@@ -974,9 +1071,29 @@ export class FactoryModule {
       return true;
     });
     for (const f of this.floors.values()) this.run(f);
+    if (this.chief) {
+      this.chief.start();
+      /* the variants on trial, scored now and then for the page (the snapshot is synchronous) */
+      this.trialTimer = setInterval(() => { void this.scoreTrials().catch(() => undefined); }, 15_000);
+    }
+  }
+  private trialTimer: ReturnType<typeof setInterval> | null = null;
+  async scoreTrials(): Promise<void> {
+    if (!this.chief || !this.enabled() || !this.loaded) return;
+    const next = new Map<string, TrialScore>();
+    for (const f of this.ordered()) for (const m of f.engine.layout().machines) {
+      if (m.kind !== 'station' || !m.variant) continue;
+      const score = await this.chief.trialScore(this.chiefFloor(f), m);
+      if (score) next.set(m.id, score);
+    }
+    this.trials = next;
   }
 
-  async stop(): Promise<void> { this.started = false; await Promise.all([...this.floors.values()].map((f) => f.stop())); }
+  async stop(): Promise<void> { this.started = false; this.chief?.stop(); if (this.trialTimer) clearInterval(this.trialTimer); await Promise.all([...this.floors.values()].map((f) => f.stop())); }
+}
+
+function isChiefStore(store: unknown): store is ChiefStorePort {
+  return !!store && typeof (store as ChiefStorePort).listChiefCases === 'function';
 }
 
 function isLotStore(store: unknown): store is LotStorePort {

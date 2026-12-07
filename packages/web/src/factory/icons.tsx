@@ -75,6 +75,7 @@ const PATHS: Record<string, ReactNode> = {
   github: <><path d="M4.5 11.5V4l4.5 3.5h6L19.5 4v7.5c0 5-3.4 8.5-7.5 8.5s-7.5-3.5-7.5-8.5z" /><circle cx="9" cy="12.5" r="0.6" /><circle cx="15" cy="12.5" r="0.6" /></>,
   desk: <><path d="M3 11h18v3H3z" /><path d="M5 14v6M19 14v6M8 11V6h8v5" /><path d="M10.5 8.5h3" /></>,
   newticket: <><rect x="4" y="4" width="13" height="13" rx="3" /><path d="M19 15v6M16 18h6" /></>,
+  chief: <><circle cx="12" cy="9" r="3.5" /><path d="M5 20c1-4 4-6 7-6s6 2 7 6" /><path d="M7.5 5.5h9" /></>,
   scheduler: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3.5 2" /></>,
   intake: <><path d="M3 9h18v10H3z" /><path d="M8 9V4h8v5M12 12v4M10 14l2 2 2-2" /></>,
   floor: <path d="M3 20V10l5 3.2V10l5 3.2V6h6v14zM3 20h18" />,

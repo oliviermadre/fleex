@@ -25,6 +25,7 @@ import { bridgeFlow, flowLabel } from './bridges';
 import type { FactoryView } from './renderer';
 import { useAgentPersonaStore } from '../stores/agentPersonaStore';
 import { useFactoryStore } from './factoryStore';
+import { useChiefFeature } from './FactoryChiefBits';
 import { periodLabel } from './FactoryStatsBits';
 import { money } from './format';
 import { projectLabel } from './githubIntake';
@@ -38,6 +39,7 @@ const LAYERS: [Lens, string, string, string][] = [
   ['cost', LENS_LABEL.cost, 'What each station spent on agent runs', 'coin'],
   ['time', LENS_LABEL.time, 'How long a run takes in each station', 'clock'],
   ['human', LENS_LABEL.human, 'Where tickets wait for a human, and for how long', 'person'],
+  ['who', LENS_LABEL.who, 'Who decides at each station: you, a chief, a chief that prepares, a rule', 'chief'],
 ];
 /** The edge of the minimap's screen, its tabs and its column: one line, a little stronger than a border. */
 const SCREEN_EDGE = 'color-mix(in srgb, var(--theme-text-primary) 22%, var(--theme-border-input))';
@@ -63,6 +65,7 @@ function machineSub(m: MachineSpec, view: FactoryView, boardName: (id: string) =
   if (m.kind === 'zone') return m.inbound ? 'Inbound · tickets handed over land here' : `Zone${m.status ? ` · ${m.status}` : ''} · leaves ${m.release === 'auto' ? 'automatically' : m.release === 'batch' ? 'by lots' : 'when released'}`;
   if (m.kind === 'exit') return `Exit · sets ${exitStatus(m)} and hands the ticket back to Fleex`;
   if (m.kind === 'intake') return `${m.name || 'Intake'} · ${m.source} items come in here, leave once quiet for ${m.quietSec ?? 120} s${(m.rules?.length ?? 0) + (m.drop?.length ?? 0) ? `, ${(m.rules?.length ?? 0) + (m.drop?.length ?? 0)} rule(s)` : ''}`;
+  if (m.kind === 'chief') return `Chief · ${m.duty === 'on' ? 'on duty' : m.duty === 'off' ? 'out of office' : 'prepares, you send'}${m.persona ? ` · ${m.persona}` : ''}`;
   if (m.kind === 'scheduler') return `Scheduler · ${m.persona || 'no persona yet'} proposes one ticket per run${m.on ? '' : ' · switched off'}`;
   if (m.kind === 'desk') { const d = m.defaults ?? {}, with_ = [d.type, d.priority].filter(Boolean).join(', '); return `Desk · tickets are born here${with_ ? `, ${with_}` : ''}; New ticket opens the form`; }
   if (m.kind === 'github') return `GitHub Intake · ${m.project ? `pulls ${projectLabel(m.project)}${m.filter?.trim() ? ` where ${m.filter.trim()}` : ''}` : 'no project yet'}${m.off ? '; paused' : ''}`;
@@ -178,6 +181,7 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
   building?: boolean;
 }) {
   const boards = useTicketStore((s) => s.boards), keys = useKeyLabels();
+  const whoOn = useChiefFeature('who');
   const stats = useFactoryStore((s) => s.stats), period = periodLabel(useFactoryStore((s) => s.statsDays)).toLowerCase();
   const personas = useAgentPersonaStore((s) => s.personas);
   /* the page gets a fresh copy of the layout at every poll: the view must read this one before it is asked about it */
@@ -254,7 +258,7 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
                 {floor && <span className="max-w-full truncate font-mono text-[9.5px] font-bold uppercase leading-[13px] tracking-wide [text-shadow:0_1px_2px_var(--theme-bg-base)]" style={{ color: floor.color }} aria-label={`Floor ${floor.n}, ${floor.name}`}>{floor.n} · {floor.name}</span>}
                 {lens !== 'none' && (
                   <span className="rounded border border-[var(--theme-border)] bg-[var(--theme-bg-surface)] px-1.5 py-px font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--theme-text-primary)]">
-                    {LENS_LABEL[lens]}{lens !== 'load' && <span className="ml-1 font-medium normal-case text-[var(--theme-text-faint)]">· {period}</span>}
+                    {LENS_LABEL[lens]}{lens !== 'load' && lens !== 'who' && <span className="ml-1 font-medium normal-case text-[var(--theme-text-faint)]">· {period}</span>}
                   </span>
                 )}
               </div>
@@ -269,7 +273,7 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
               </div>
             </div>
             <div className="flex w-9 flex-none flex-col overflow-hidden rounded-r-md border border-l-0 bg-[var(--theme-bg-surface)]" style={{ borderColor: SCREEN_EDGE }} role="radiogroup" aria-label="Layer">
-              {LAYERS.map(([l, label, what, ic], n) => (
+              {LAYERS.filter(([l]) => l !== 'who' || whoOn).map(([l, label, what, ic], n) => (
                 <Tooltip key={l} placement="left" label={`${label}: ${what}`}>
                   <button type="button" role="radio" aria-checked={lens === l} aria-label={label} onClick={() => onLens(l)}
                     className={cn('grid min-h-0 flex-1 place-items-center', n > 0 && 'border-t border-[var(--theme-border)]', lens === l ? '' : 'text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)]')}

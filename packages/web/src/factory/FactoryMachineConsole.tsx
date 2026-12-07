@@ -18,6 +18,7 @@ import { CloseButton, ConsoleTabs, EmptyState, FactoryConsolePopup, legible, Pla
 import { CommitInput, DX, DY, machineIcon, machineKind, PHASE, ScriptSettings, sizesOf, STATUS_OPTIONS, when } from './FactoryMachinePopup';
 import { FactoryPromptEditor } from './FactoryPromptEditor';
 import { FactoryArmForm } from './FactoryArmForm';
+import { StationChiefCard, ZoneBenchCard } from './FactoryChiefBits';
 import { SetupJev } from './FactoryJevSetup';
 import { describeVerdict, jevRoute } from './jev';
 import { DEFAULT_FALLBACK, dispatchOutcomes, STARTER_RULES } from './dispatch';
@@ -849,6 +850,8 @@ export function FactoryMachineConsole({ m, view, onClose, onPatch, onRemove, onO
   const now = snapshot?.serverTime ?? new Date().toISOString(), halted = snapshot?.floor.settings.halted === true;
   const tickets = useMemo(() => (snapshot?.tickets ?? []).filter((t) => t.machineId === m.id).sort((a, b) => a.since.localeCompare(b.since)), [snapshot, m.id]);
   const takers = view.takersOf(m), family = familyOf(m), station = m.kind === 'station' ? m : null;
+  /* the chief cards show once a chief stands on the floor: without one, the console is as it was before chiefs */
+  const hasChief = useFactoryStore((s) => !!s.layout?.machines.some((x) => x.kind === 'chief'));
   const [tab, setTab] = useState<TabId>(() => openingTab(m, tickets));
   useEffect(() => { if (m.kind === 'station' && !useFactoryStore.getState().stats) void useFactoryStore.getState().loadStats(); }, [m.kind]);
   const change = useCallback((t: TabId) => {
@@ -897,6 +900,7 @@ export function FactoryMachineConsole({ m, view, onClose, onPatch, onRemove, onO
           : m.exec === 'jev' ? <SetupJev m={m} onPatch={onPatch} />
           : m.exec === 'split' ? <SetupSplit m={m} onPatch={onPatch} />
           : <SetupRuns m={m} onPatch={onPatch} />)}
+        {tab === 'setup' && hasChief && (m.kind === 'zone' ? <ZoneBenchCard m={m} onPatch={onPatch} /> : <StationChiefCard m={m} onPatch={onPatch} />)}
         {tab === 'routing' && station && (
           <Columns wide="left">
             <Card><Doors m={station} takers={takers} view={view} onPatch={onPatch} onOpenMachine={onOpenMachine} /></Card>

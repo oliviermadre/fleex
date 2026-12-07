@@ -14,7 +14,7 @@ import type { LaneFlow } from '../bridges';
 import { fadeIn, floorLook, isLight, legible, luminance, MAJOR, mix, veil } from '../floorLook';
 import { refOf, SOURCE_COLORS, SOURCE_LABEL, SOURCE_TYPE_COLORS, sourceType } from '../items';
 import { schedulerDock } from '../schedulerDock';
-import { BAR, bodyOf, CUT, DESK_COLOR, SCHEDULER_COLOR, KIND_LOOK, kindOf, MACHINE_ICONS, ROUND, SHOULDER, STACK, type Lamp, type Rect, type RunKind } from '../machineArt';
+import { BAR, bodyOf, CUT, CHIEF_COLOR, DESK_COLOR, SCHEDULER_COLOR, KIND_LOOK, kindOf, MACHINE_ICONS, ROUND, SHOULDER, STACK, type Lamp, type Rect, type RunKind } from '../machineArt';
 import { portColor } from '../teleport';
 import { LOCK_K, lockAnchor } from '../zoneLock';
 import { WEBHOOK_COLOR } from '../webhook';
@@ -23,7 +23,7 @@ import { modelTag } from '../stationModel';
 import { tokenSprite, type TokenLook } from '../ticketToken';
 import { WEBHOOK_HELD_UP } from '../scene';
 import type { ArmView, ArmWay, BeltView, BridgeView, DockView, ExitView, LabelView, PortView, Placed, Quay, Scene, StationView, StatusView, ZoneView } from '../scene';
-import { DX, DY, exitStatus, humanCall, type AreaLabel, type AreaSpec, type FactoryLayout, type FactoryTicket, type MachineSpec, type SchedulerSpec, type StationSpec, type GithubIntakeSpec, type GithubIntakeView } from '../types';
+import { DX, DY, exitStatus, humanCall, type AreaLabel, type AreaSpec, type ChiefSpec, type FactoryLayout, type FactoryTicket, type MachineSpec, type SchedulerSpec, type StationSpec, type GithubIntakeSpec, type GithubIntakeView } from '../types';
 import type { ViewState } from '../renderer';
 import type { MiniFrame, Piece, SceneLookup, Skin, Surface } from './skin';
 import { builtBox, hallOf, propsIn, wallThings, type DecorOptions } from '../decor';
@@ -292,6 +292,7 @@ export class FleexSkin implements Skin {
   readings(S: Scene, st: ViewState): void {
     const pal = this.palette();
     if (st.lens) this.lens(st.lens, st.layout, pal);
+    else if (st.chief?.on && !st.edit) this.chiefMarks(st.chief, st.layout, st.tickets, pal);
     this.overlay(st, S, pal);
   }
   light(): void { this.lit(); }
@@ -667,11 +668,20 @@ export class FleexSkin implements Skin {
       const v = layer.values.get(m.id) ?? 0, k = layer.max > 0 && v > 0 ? Math.sqrt(v / layer.max) : 0, hue = Math.round(52 - 52 * k);
       rr(ctx, m.x + 0.07, m.y + 0.07, m.w - 0.14, m.h - 0.14, 0.28);
       ctx.fillStyle = 'rgba(9,9,11,0.66)'; ctx.fill();
-      if (k > 0) {
+      const own = layer.colors?.get(m.id);
+      if (own) {
+        ctx.globalAlpha = 0.45; ctx.fillStyle = own; ctx.fill(); ctx.globalAlpha = 1;
+        ctx.strokeStyle = own; ctx.lineWidth = 0.12; ctx.stroke();
+      } else if (k > 0) {
         ctx.fillStyle = `hsla(${hue}, 95%, 55%, ${(0.16 + 0.5 * k).toFixed(2)})`; ctx.fill();
         ctx.strokeStyle = `hsl(${hue}, 95%, 60%)`; ctx.lineWidth = 0.05 + 0.08 * k; ctx.stroke();
       }
-      const text = layer.text.get(m.id);
+      const text = layer.text.get(m.id), sub = layer.sub?.get(m.id);
+      if (own) {
+        this.label(text ?? '–', m.x + m.w / 2, m.y + m.h / 2 + (sub ? -0.05 : 0.15), 0.36, '#ffffff', { align: 'center', weight: 700, mono: true, min: 9, max: 18, fit: m.w - 0.3, dark: true });
+        if (sub) this.label(sub, m.x + m.w / 2, m.y + m.h / 2 + 0.42, 0.26, '#ffffff', { align: 'center', weight: 600, min: 8, max: 14, fit: m.w - 0.3, dark: true });
+        continue;
+      }
       this.label(text ?? '–', m.x + m.w / 2, m.y + m.h / 2 + 0.2, 0.44, text ? '#ffffff' : pal.light ? '#a1a1aa' : pal.text3, { align: 'center', weight: 700, mono: true, min: 9, max: 22, fit: m.w - 0.2, dark: true });
     }
   }
@@ -1301,6 +1311,7 @@ export class FleexSkin implements Skin {
     if (v.hook) { this.webhookDock(v, v.hook, st, pal); return; }
     if (v.gh) { this.githubDock(v, v.gh.view, st, pal); return; }
     if (v.m.kind === 'scheduler') { this.schedulerDock(v, st, pal); return; }
+    if (v.m.kind === 'chief') { this.chiefDock(v, pal); return; }
     const ctx = this.ctx, { m } = v, { x, y, w, h } = m, z = this.cam.z, intake = m.kind === 'intake';
     const col = m.kind === 'intake' ? SOURCE_COLORS[m.source] : m.kind === 'webhook' ? WEBHOOK_COLOR : DESK_COLOR;
     rr(ctx, x + 0.06, y + 0.06, w - 0.12, h - 0.12, 0.22); ctx.fillStyle = pal.body; ctx.fill();
@@ -1451,6 +1462,75 @@ export class FleexSkin implements Skin {
     for (const p of v.held) this.ticket(p, st);
     if (v.more > 0) this.label(`+${v.more}`, x + w - 0.16, y + h - 0.6, 0.2, pal.text2, { align: 'right', mono: true, plate: 'rgba(9,9,11,0.84)' });
     this.quays(v.quays, st, pal, false);
+  }
+
+  /**
+   * A chief: a dock of 3 by 3 in fuchsia that holds no ticket. A badge with a head and a cap, "CHIEF" and its duty over
+   * its name, then what it covers, what it spent today against its budget and what waits on it. Out of office, or with
+   * chief mode off, or idle (several chiefs off, and another chief was placed first), it is drawn faded with a dashed edge: it is there, and does nothing.
+   */
+  private chiefDock(v: DockView, pal: Palette): void {
+    const ctx = this.ctx, m = v.m as ChiefSpec, { x, y, w, h } = m, z = this.cam.z, col = CHIEF_COLOR, c = v.chief ?? null;
+    const duty = m.duty ?? 'prepare', idle = !!c?.idle, dim = !v.chiefOn || duty === 'off' || idle;
+    if (dim) ctx.globalAlpha = 0.6;
+    rr(ctx, x + 0.06, y + 0.06, w - 0.12, h - 0.12, 0.22); ctx.fillStyle = pal.body; ctx.fill();
+    ctx.strokeStyle = col; ctx.lineWidth = 0.05; if (dim) ctx.setLineDash([0.18, 0.12]); ctx.stroke(); ctx.setLineDash([]);
+    const b = 0.6, bx = x + 0.24, by = y + 0.24, cx = bx + b / 2;
+    rr(ctx, bx, by, b, b, 0.14); ctx.fillStyle = col; ctx.fill();
+    /* a head, its shoulders, and the peak of a cap */
+    ctx.fillStyle = 'rgba(9,9,11,0.9)';
+    ctx.beginPath(); ctx.arc(cx, by + b * 0.42, b * 0.14, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx, by + b * 0.88, b * 0.26, b * 0.2, 0, Math.PI, 0); ctx.fill();
+    ctx.fillRect(cx - b * 0.2, by + b * 0.22, b * 0.4, b * 0.07);
+    const word = !v.chiefOn ? 'CHIEF · MODE OFF' : idle ? 'CHIEF · IDLE' : duty === 'on' ? 'CHIEF · ON DUTY' : duty === 'prepare' ? 'CHIEF · PREPARES' : 'CHIEF · OUT OF OFFICE';
+    if (z >= 7) this.label(word, bx + b + 0.16, by + 0.12, 0.17, col, { mono: true, weight: 700, min: 7, max: 10, fit: w - b - 0.6 });
+    this.label(m.name || 'Chief', bx + b + 0.16, by + 0.42, 0.28, pal.text, { weight: 650, min: 9, max: 15, fit: w - b - 0.6 });
+    if (c && v.chiefOn && duty !== 'off' && !idle) {
+      const lamp = c.overBudget ? pal.danger : c.open > 0 ? pal.warn : pal.ok;
+      ctx.beginPath(); ctx.arc(x + w - 0.3, y + 0.3, 0.09, 0, Math.PI * 2); ctx.fillStyle = lamp; ctx.fill();
+    }
+    if (z >= 10) {
+      const covers = c ? `COVERS ${c.covers.length} STATION${c.covers.length === 1 ? '' : 'S'}` : 'COVERS —';
+      const spent = c ? `$${c.spentToday.toFixed(2)}${c.budget ? ` / $${c.budget.toFixed(2)}` : ''} TODAY` : '';
+      this.label(covers, x + 0.26, y + 1.06, 0.18, pal.text2, { mono: true, weight: 700, min: 7, max: 11, fit: w - 0.4 });
+      if (spent) this.label(spent, x + 0.26, y + 1.32, 0.15, c?.overBudget ? pal.danger : pal.text3, { mono: true, weight: 700, min: 7, max: 10, fit: w - 0.4 });
+      if (c && c.open > 0) this.label(`${c.open} WAITING ON YOU`, x + 0.26, y + 1.58, 0.15, pal.warn, { mono: true, weight: 700, min: 7, max: 10, fit: w - 0.4 });
+      const note = idle ? 'only the first chief acts' : c?.gap;
+      if (note && z >= 14) this.label(note, x + w / 2, y + h - 0.16, 0.13, pal.warn, { mono: true, align: 'center', fit: w - 0.3 });
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  /**
+   * What the chiefs are doing at the stations, over the floor: a tab on a station's top edge when a chief thinks there,
+   * holds a draft for you, or would have decided a gate (shadow); "A/B" on a station whose variant is on trial; and a
+   * dashed ghost of the place a Kaizen proposal would add beside it.
+   */
+  protected chiefMarks(c: NonNullable<ViewState['chief']>, L: FactoryLayout, tickets: readonly FactoryTicket[], pal: Palette): void {
+    const ctx = this.ctx, col = CHIEF_COLOR, byId = new Map(L.machines.map((m) => [m.id, m]));
+    /* drafts, shadows and what a chief thinks about are a ticket's: the tab goes on the station that holds it, once */
+    const where = new Map(tickets.map((t) => [t.ticketId, t.machineId])), done = new Set<string>();
+    const tab = (ticketId: string, text: string, tone: string) => {
+      const id = where.get(ticketId); if (!id || done.has(id)) return;
+      const m = byId.get(id); if (!m) return;
+      done.add(id);
+      this.label(text, m.x + 0.18, m.y - 0.02, 0.17, tone, { mono: true, weight: 700, min: 7, max: 11, fit: Math.max(1.6, m.w + 1), plate: 'rgba(9,9,11,0.88)' });
+    };
+    for (const [id, who] of Object.entries(c.thinking)) { this.animated = true; tab(id, `${who.toUpperCase()} THINKING…`, col); }
+    for (const [id, d] of Object.entries(c.drafts)) tab(id, `DRAFT FROM ${d.chief.toUpperCase()}`, col);
+    for (const [id, d] of Object.entries(c.shadows)) tab(id, `${d.chief.toUpperCase()} WOULD SAY ${d.outcome.toUpperCase()}`, col);
+    for (const [id, t] of Object.entries(c.trials)) {
+      const m = byId.get(id); if (!m) continue;
+      this.label(`A/B ${Math.round(t.share * 100)}%`, m.x + m.w - 0.16, m.y + m.h - 0.3, 0.16, col, { mono: true, weight: 700, align: 'right', min: 7, max: 10, plate: 'rgba(9,9,11,0.88)' });
+    }
+    for (const p of c.proposals) {
+      if (!p.ghost?.cap || !p.machineId) continue;
+      const m = byId.get(p.machineId); if (!m) continue;
+      ctx.save(); ctx.globalAlpha = 0.85; ctx.setLineDash([0.16, 0.12]); ctx.strokeStyle = col; ctx.lineWidth = 0.06;
+      rr(ctx, m.x - 0.12, m.y - 0.12, m.w + 0.24, m.h + 0.24, 0.32); ctx.stroke(); ctx.restore();
+      this.label(`+1 PLACE → ${p.ghost.cap}`, m.x + m.w / 2, m.y + m.h + 0.26, 0.17, col, { mono: true, weight: 700, align: 'center', min: 7, max: 11, plate: 'rgba(9,9,11,0.88)' });
+    }
+    void pal;
   }
 
   /** A padlock, stencilled: shut and red, or open and green with two chevrons after it (what it holds leaves by itself). Laid out on a grid of 40 to the tile. */
@@ -1756,12 +1836,12 @@ export class FleexSkin implements Skin {
     for (const a of L.machines) if (a.kind === 'area') { c.globalAlpha = st.lens ? 0.12 : 0.28; c.fillStyle = a.color; c.fillRect(ox + a.x * s, oy + a.y * s, a.w * s, a.h * s); }
     c.globalAlpha = 1;
     /* under a layer, a station or a zone takes the colour of its reading, and the rest goes grey */
-    const lens = st.lens, heat = (id: string): string | null => { if (!lens) return null; const v = lens.values.get(id) ?? 0; if (!(lens.max > 0 && v > 0)) return null; return `hsl(${Math.round(52 - 52 * Math.sqrt(v / lens.max))}, 95%, 52%)`; };
+    const lens = st.lens, heat = (id: string): string | null => { if (!lens) return null; const own = lens.colors?.get(id); if (own) return own; const v = lens.values.get(id) ?? 0; if (!(lens.max > 0 && v > 0)) return null; return `hsl(${Math.round(52 - 52 * Math.sqrt(v / lens.max))}, 95%, 52%)`; };
     for (const m of L.machines) {
       if (m.kind === 'label' || m.kind === 'area') continue;
       const hot = lens && (m.kind === 'station' || m.kind === 'zone') ? heat(m.id) : null;
       c.globalAlpha = lens && !hot ? 0.45 : 1;
-      c.fillStyle = hot ?? (lens ? pal.edge : m.kind === 'belt' && m.fast ? pal.fast : m.kind === 'belt' || m.kind === 'bridge' ? pal.edge : m.kind === 'arm' ? armColor(m, { plain: pal.text2, sorts: pal.text2 }) : m.kind === 'exit' ? (exitStatus(m) === 'cancelled' ? pal.text3 : pal.ok) : m.kind === 'zone' ? (m.inbound ? pal.accent : pal.text3) : m.kind === 'teleporter' ? portColor(m, (id) => scene.machine(id) ?? undefined, st.far) : m.kind === 'desk' ? DESK_COLOR : m.kind === 'webhook' ? WEBHOOK_COLOR : m.kind === 'github' ? GITHUB_COLOR : m.kind === 'intake' ? SOURCE_COLORS[m.source] : m.kind === 'scheduler' ? SCHEDULER_COLOR : m.exec === 'human_gate' ? pal.warn : kindOf(m) ? mix(KIND_LOOK[kindOf(m)!].hue, pal.body, 0.35) : pal.text2);
+      c.fillStyle = hot ?? (lens ? pal.edge : m.kind === 'belt' && m.fast ? pal.fast : m.kind === 'belt' || m.kind === 'bridge' ? pal.edge : m.kind === 'arm' ? armColor(m, { plain: pal.text2, sorts: pal.text2 }) : m.kind === 'exit' ? (exitStatus(m) === 'cancelled' ? pal.text3 : pal.ok) : m.kind === 'zone' ? (m.inbound ? pal.accent : pal.text3) : m.kind === 'teleporter' ? portColor(m, (id) => scene.machine(id) ?? undefined, st.far) : m.kind === 'desk' ? DESK_COLOR : m.kind === 'webhook' ? WEBHOOK_COLOR : m.kind === 'github' ? GITHUB_COLOR : m.kind === 'intake' ? SOURCE_COLORS[m.source] : m.kind === 'scheduler' ? SCHEDULER_COLOR : m.kind === 'chief' ? CHIEF_COLOR : m.exec === 'human_gate' ? pal.warn : kindOf(m) ? mix(KIND_LOOK[kindOf(m)!].hue, pal.body, 0.35) : pal.text2);
       c.fillRect(ox + m.x * s, oy + m.y * s, Math.max(1, m.w * s), Math.max(1, m.h * s));
     }
     c.globalAlpha = 1;

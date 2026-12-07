@@ -4,7 +4,7 @@ import { apiPost } from '../../../core/api.ts';
 import { fx, parseDir, parseInteger, parseObject, type MachineDetail } from '../_shared.ts';
 
 /** Every kind the floor holds (`MachineSpec` in the web's `factory/types.ts`): a kind missing here cannot be added or listed. */
-export const MACHINE_KINDS = ['belt', 'arm', 'station', 'zone', 'exit', 'label', 'bridge', 'teleporter', 'area', 'desk', 'intake', 'scheduler', 'webhook', 'github'] as const;
+export const MACHINE_KINDS = ['belt', 'arm', 'station', 'zone', 'exit', 'label', 'bridge', 'teleporter', 'area', 'desk', 'intake', 'scheduler', 'webhook', 'github', 'chief'] as const;
 export const STATION_EXECS = ['agent', 'skill', 'panel', 'script', 'human_gate', 'native', 'dispatch', 'split'] as const;
 
 /** The settings most machines are built with, as flags; anything else a machine has goes through `--spec`. */

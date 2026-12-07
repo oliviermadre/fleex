@@ -2,7 +2,7 @@ import { cn } from '../lib/cn';
 import { FIcon } from './icons';
 import { machineIcon, machineKind } from './FactoryMachinePopup';
 import { TicketToken, typeLabel } from './FactoryTicketMeta';
-import { DESK_COLOR, KIND_LOOK, kindOf, MACHINE_ICONS, SCHEDULER_COLOR } from './machineArt';
+import { CHIEF_COLOR, DESK_COLOR, KIND_LOOK, kindOf, MACHINE_ICONS, SCHEDULER_COLOR } from './machineArt';
 import { WEBHOOK_COLOR } from './webhook';
 import { GITHUB_COLOR } from './githubIntake';
 import { refOf, SOURCE_COLORS } from './items';
@@ -100,6 +100,7 @@ function hueOf(m: MachineSpec): string {
   if (m.kind === 'github') return GITHUB_COLOR;
   if (m.kind === 'intake') return SOURCE_COLORS[m.source];
   if (m.kind === 'scheduler') return SCHEDULER_COLOR;
+  if (m.kind === 'chief') return CHIEF_COLOR;
   return m.kind === 'zone' ? (m.inbound ? 'var(--theme-accent)' : '#60a5fa') : m.kind === 'exit' ? (exitStatus(m) === 'cancelled' ? '#a1a1aa' : 'var(--theme-success)') : '#a1a1aa';
 }
 

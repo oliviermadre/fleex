@@ -62,10 +62,74 @@ export interface StationSpec extends MachineBase {
   /** A dispatch station: its table, tried in order (the first rule that holds names the lane), and where what no rule takes goes. */
   rules?: DispatchRule[];
   fallback?: string;
+  /** Who answers its agent's questions: the chief that covers it (default, chief mode on), or always you. */
+  andon?: 'chief' | 'human';
+  /** A gate: how far its decisions are handed to the chief that covers it. Manual when absent. */
+  delegate?: GateDelegation;
+  /** An agent station on trial (Kaizen): a share of its runs goes to this variant, named "<name> · B". */
+  variant?: StationVariant;
   /** A Jev station: what Jev reads, the questions it is asked, and the table that turns its answers into a lane (see `jev.ts`). */
   jev?: JevSpec;
   /** A splitter: how many tickets it may make of one, and whether it gathers them in an epic. */
   split?: SplitSettings;
+}
+export type DelegationLevel = 'manual' | 'shadow' | 'sampled' | 'delegated' | 'rule';
+export const DELEGATION_LEVELS: readonly DelegationLevel[] = ['manual', 'shadow', 'sampled', 'delegated', 'rule'];
+export interface GateDelegation { level: DelegationLevel; sample?: number; rules?: DispatchRule[] }
+export interface StationVariant { prompt?: string; model?: string; share: number; label?: string; since?: string }
+export interface BenchSpec { personas: string[]; rounds?: number; budgetUsd?: number; split?: boolean }
+export type ChiefDuty = 'on' | 'prepare' | 'off';
+export interface ChiefCover { floor?: boolean; areas?: string[]; stations?: string[]; except?: string[] }
+export interface ChiefMandate { andon?: boolean; gates?: boolean; atelier?: boolean; kaizen?: boolean; deposit?: boolean }
+/** A chief: a dock that runs no ticket, covers part of the factory, and acts there as its duty and mandate allow. */
+export interface ChiefSpec extends MachineBase {
+  kind: 'chief'; persona?: string; model?: string; prompt?: string; duty?: ChiefDuty; cover?: ChiefCover; mandate?: ChiefMandate;
+  budgetUsdPerDay?: number; desk?: string;
+}
+export type Decider = 'you' | 'chief' | 'prepare' | 'rule' | 'shadow';
+export interface ArmScore { runs: number; completed: number; questions: number; failed: number; avgMs: number | null }
+/** What the server says of a floor's chiefs (`chief.ts` `ChiefView`). */
+/** What the chiefs can do, one switch each (`chief.ts`); none is on at first. */
+export type ChiefFeature = 'andon' | 'gates' | 'receipt' | 'atelier' | 'who' | 'handover' | 'kaizen' | 'multi';
+export const CHIEF_FEATURES: readonly ChiefFeature[] = ['andon', 'gates', 'receipt', 'atelier', 'who', 'handover', 'kaizen', 'multi'];
+export interface ChiefView {
+  on: boolean;
+  /** Each feature on or off; a server from before the switches says nothing, and every feature then counts as on. */
+  features?: Record<ChiefFeature, boolean>;
+  deciders: Record<string, { who: Decider; chief?: string }>;
+  chiefs: { id: string; name: string; duty: ChiefDuty; idle?: boolean; covers: string[]; spentToday: number; budget: number | null; overBudget: boolean; gap: string | null; open: number; today: Record<string, number> }[];
+  drafts: Record<string, { caseId: string; chief: string; answer: string; why: string }>;
+  shadows: Record<string, { caseId: string; chief: string; outcome: string; why: string }>;
+  thinking: Record<string, string>;
+  trials: Record<string, { a: ArmScore; b: ArmScore; label: string; share: number }>;
+  proposals: { id: string; type: string; machineId: string | null; title: string; ghost?: { cap?: number } }[];
+}
+export type ChiefCaseKind = 'andon' | 'gate' | 'atelier' | 'proposal' | 'deposit';
+export interface ChiefCase {
+  id: string; floorId: string; chiefId: string; chiefName: string; kind: ChiefCaseKind; ticketId: string | null; machineId: string | null;
+  status: string; payload: Record<string, unknown>; costUsd: number | null; executionId: string | null; createdAt: string; updatedAt: string;
+}
+export interface ChiefReceipt {
+  ticketId: string; floorId: string; floor: string;
+  info: { displayId: number; title: string; type: string; priority: string } | null;
+  onFloor: boolean;
+  where: { machineId: string | null; name: string; phase: string; since: string; note: string } | null;
+  done: { machineId: string; name: string; executor: string; status: string; outcome: string | null; at: string; ms: number | null }[];
+  ahead: { machineId: string; name: string; kind: string; exec: string | null; avgMs: number | null; who: Decider | null; chief: string | null }[];
+  etaMs: number | null; etaPartial: boolean;
+  gatesAhead: { name: string; who: Decider; chief: string | null }[];
+  costUsd: number; chiefUsd?: number; byChief?: { kind: ChiefCaseKind; chief: string; status: string; what: string; at: string }[];
+  chief: string | null; handedAt: string | null;
+}
+export interface ChiefHandover {
+  since: string; at: string; on: boolean;
+  out: { ticketId: string; title: string; displayId: number | null; at: string; floor: string }[];
+  decided: { caseId: string; kind: ChiefCaseKind; chief: string; status: string; ticketId: string | null; ticket: string; what: string; why: string; at: string; contestable: boolean }[];
+  prepared: number;
+  waiting: { ticketId: string; title: string; displayId: number | null; kind: string; label: string; where: string; waitMs: number; floor: string; note: string }[];
+  spend: { stationsUsd: number; chiefUsd: number };
+  proposal: { caseId: string; title: string; why: string; chief: string } | null;
+  proposals: number;
 }
 /** `max` tickets from one (2 to 20, 8 unless said); `epic`: its agent decides, always, or never; `resplit`: a ticket born of a split may be split again. */
 export interface SplitSettings { max?: number; epic?: 'auto' | 'always' | 'never'; resplit?: boolean }
@@ -91,6 +155,8 @@ export interface ZoneSpec extends MachineBase {
   batch?: ZoneBatch;
   /** Its tickets wait for someone: they are listed under Needs you while they are in it. */
   needsYou?: boolean;
+  /** A workbench (Atelier): the chief convenes these personas on each ticket that enters. */
+  bench?: BenchSpec;
 }
 /** Sets the ticket to its `status` (done when unset, read through `exitStatus`) and hands it back to plain Fleex. */
 export interface ExitSpec extends MachineBase { kind: 'exit'; status?: 'done' | 'cancelled' }
@@ -230,7 +296,7 @@ export type AreaLabel = 'tl' | 'tr' | 'bl' | 'br' | 'above' | 'below';
  * click. Seen from three quarters it is a platform that raises what stands wholly on it.
  */
 export interface AreaSpec extends MachineBase { kind: 'area'; name: string; color: string; label?: AreaLabel }
-export type MachineSpec = BeltSpec | ArmSpec | StationSpec | ZoneSpec | ExitSpec | LabelSpec | BridgeSpec | TeleporterSpec | AreaSpec | DeskSpec | IntakeSpec | SchedulerSpec | WebhookSpec | GithubIntakeSpec;
+export type MachineSpec = ChiefSpec | BeltSpec | ArmSpec | StationSpec | ZoneSpec | ExitSpec | LabelSpec | BridgeSpec | TeleporterSpec | AreaSpec | DeskSpec | IntakeSpec | SchedulerSpec | WebhookSpec | GithubIntakeSpec;
 export type MachineKind = MachineSpec['kind'];
 
 /** `version` says what the document means; the engine sets it, and starts a floor over when it cannot carry an older one across. */
@@ -242,6 +308,8 @@ export interface FactorySettings {
   /** The floor's colour (`#rrggbb`) and its place among the others, 1 for the ground floor. */
   color?: string;
   position?: number;
+  /** The chief mode, factory-wide: off (absent), the floor behaves exactly as before chiefs. */
+  chief?: boolean;
 }
 
 /** A floor of the factory as the rail, the stack and the Floor menu list it, from the ground up. */
@@ -312,6 +380,8 @@ export interface FactorySnapshot {
   webhooks?: Record<string, WebhookState>;
   /** Each GitHub Intake, by its id: whether it was started, its last pull, its 24-hour counters, an import in progress. */
   githubIntakes?: Record<string, GithubIntakeView>;
+  /** What the chiefs say of this floor. Absent from a server that has no chiefs. */
+  chief?: ChiefView;
   /** The server's live feed, and the last of its patches this snapshot already holds (see `FactoryPatch`). */
   epoch?: string;
   seq?: number;
@@ -345,6 +415,7 @@ export interface FactoryPatch {
   webhooks?: Record<string, WebhookState>;
   /** Each GitHub Intake, by its id: whether it was started, its last pull, its 24-hour counters, an import in progress. */
   githubIntakes?: Record<string, GithubIntakeView>;
+  chief?: ChiefView;
   serverTime: string;
 }
 /** A station visit, or a ticket reaching an exit (`startedAt` is then when it was handed over). */
@@ -374,7 +445,7 @@ export interface FactoryStats {
   exits?: Record<string, number>;
 }
 /** What the floor is tinted by: nothing, money spent, run time, time waiting for a human, or what stands there now. */
-export type Lens = 'none' | 'cost' | 'time' | 'human' | 'load';
+export type Lens = 'none' | 'cost' | 'time' | 'human' | 'load' | 'who';
 /** When a run row belongs on a ticket's timeline: a shipment is dated by its arrival at the exit, not by the hand-over it starts from. */
 export const runAt = (r: FactoryRun): string => (r.executor === 'exit' ? r.finishedAt ?? r.startedAt : r.startedAt);
 export const byRunAt = (a: FactoryRun, b: FactoryRun): number => runAt(a).localeCompare(runAt(b));

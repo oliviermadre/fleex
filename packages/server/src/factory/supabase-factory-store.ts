@@ -1,7 +1,7 @@
 import type { SupabaseConnection } from '../infrastructure/adapters/supabase/connection.js';
-import type { FactoryStorePort, LotStorePort, SchedulerStorePort } from './factory-store.port.js';
-import type { FactoryLotRow, RunMachineRow, FactoryFloorRow, FactoryItemRow, FactoryLayout, FactoryRunRow, FactorySettings, FactoryTicketRow, FactoryTicketState, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow } from './types.js';
-import { callFromRow, callToRow, itemFromRow, itemToRow, keyFromRow, keyToRow, pullFromRow, pullToRow, runFromRow, verdictToRow, statFromRow, schedulerRunFromRow, schedulerRunToRow, lotFromRow, lotToRow, type LotDbRow, schedulerStateFromRow, schedulerStateToRow, type IntakePullDbRow, type ItemDbRow, type WebhookCallDbRow, type WebhookKeyDbRow, type WebhookStatDbRow, type SchedulerRunDbRow, type SchedulerStateDbRow, githubStateFromRow, githubStateToRow, githubLogFromRow, githubLogToRow, githubStatFromRow, githubClaimFromRow, groupRunMachines, MACHINE_STATE_TABLES, RUN_TABLES, type RunMachineDbRow, type GithubStateDbRow, type GithubLogDbRow, type GithubStatDbRow, type GithubClaimDbRow } from './sqlite-factory-store.js';
+import type { ChiefStorePort, FactoryStorePort, LotStorePort, SchedulerStorePort } from './factory-store.port.js';
+import type { ChiefCaseQuery, ChiefCaseRow, FactoryLotRow, RunMachineRow, FactoryFloorRow, FactoryItemRow, FactoryLayout, FactoryRunRow, FactorySettings, FactoryTicketRow, FactoryTicketState, IntakePullRow, ItemBody, SchedulerRunRow, SchedulerStateRow } from './types.js';
+import { chiefCaseFromRow, chiefCaseToRow, type ChiefCaseDbRow, callFromRow, callToRow, itemFromRow, itemToRow, keyFromRow, keyToRow, pullFromRow, pullToRow, runFromRow, verdictToRow, statFromRow, schedulerRunFromRow, schedulerRunToRow, lotFromRow, lotToRow, type LotDbRow, schedulerStateFromRow, schedulerStateToRow, type IntakePullDbRow, type ItemDbRow, type WebhookCallDbRow, type WebhookKeyDbRow, type WebhookStatDbRow, type SchedulerRunDbRow, type SchedulerStateDbRow, githubStateFromRow, githubStateToRow, githubLogFromRow, githubLogToRow, githubStatFromRow, githubClaimFromRow, groupRunMachines, MACHINE_STATE_TABLES, RUN_TABLES, type RunMachineDbRow, type GithubStateDbRow, type GithubLogDbRow, type GithubStatDbRow, type GithubClaimDbRow } from './sqlite-factory-store.js';
 import type { GithubClaimRow, GithubLogRow, GithubStateRow, GithubStatRow, GithubStorePort } from './github-store.port.js';
 import type { WebhookCallRow, WebhookKeyRow, WebhookStatRow, WebhookStorePort } from './webhook-store.port.js';
 
@@ -12,7 +12,7 @@ type RunRow = Parameters<typeof runFromRow>[0];
 /** A machine-run executor that starts an agent: what the hourly limit counts. */
 const COUNTED = ['agent', 'skill', 'panel'];
 
-export class SupabaseFactoryStore implements FactoryStorePort, LotStorePort, SchedulerStorePort, WebhookStorePort, GithubStorePort {
+export class SupabaseFactoryStore implements FactoryStorePort, LotStorePort, SchedulerStorePort, WebhookStorePort, GithubStorePort, ChiefStorePort {
   constructor(private readonly conn: SupabaseConnection) {}
 
   private fail(op: string, message: string): never { throw new Error(`SupabaseFactoryStore.${op} failed: ${message}`); }
@@ -336,6 +336,32 @@ export class SupabaseFactoryStore implements FactoryStorePort, LotStorePort, Sch
     const { data, error } = await this.conn.client.from('factory_scheduler_runs').update({ outcome: 'failed', finished_at: nowIso, reason }).eq('floor_id', floorId).eq('outcome', 'running').select('id');
     if (error) this.fail('interruptSchedulerRuns', error.message);
     return (data as unknown[]).length;
+  }
+
+  // ---------- chiefs ----------
+
+  async saveChiefCase(c: ChiefCaseRow): Promise<void> {
+    const { error } = await this.conn.client.from('factory_chief_cases').upsert(chiefCaseToRow(c, (v) => v), { onConflict: 'id' });
+    if (error) this.fail('saveChiefCase', error.message);
+  }
+
+  async getChiefCase(id: string): Promise<ChiefCaseRow | null> {
+    const { data, error } = await this.conn.client.from('factory_chief_cases').select('*').eq('id', id).maybeSingle();
+    if (error) this.fail('getChiefCase', error.message);
+    return data ? chiefCaseFromRow(data as ChiefCaseDbRow) : null;
+  }
+
+  async listChiefCases(q: ChiefCaseQuery): Promise<ChiefCaseRow[]> {
+    let query = this.conn.client.from('factory_chief_cases').select('*');
+    if (q.floorId) query = query.eq('floor_id', q.floorId);
+    if (q.chiefId) query = query.eq('chief_id', q.chiefId);
+    if (q.kind) query = query.eq('kind', q.kind);
+    if (q.ticketId) query = query.eq('ticket_id', q.ticketId);
+    if (q.machineId) query = query.eq('machine_id', q.machineId);
+    if (q.sinceIso) query = query.gte('created_at', q.sinceIso);
+    const { data, error } = await query.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(Math.max(1, Math.min(1000, q.limit ?? 500)));
+    if (error) this.fail('listChiefCases', error.message);
+    return (data as ChiefCaseDbRow[]).map(chiefCaseFromRow);
   }
 
   // ---------- webhooks ----------
