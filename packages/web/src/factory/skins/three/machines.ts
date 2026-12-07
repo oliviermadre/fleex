@@ -236,13 +236,13 @@ export function dock(v: DockView, root: THREE.Object3D): Model {
   plinth(w, d, c, g);
   let who: Person | null = null, hand: THREE.Group | null = null;
   if (m.kind === 'desk') {
-    const dk = grp(-w / 2 + 1, H.plinth, -0.15, g);
+    const dk = grp(-w / 2 + 1, H.plinth, 0.25, g);
     rbox(1.3, 0.48, 0.55, 0.05, M(P.cream), 0, 0.24, 0, dk); rbox(1.38, 0.05, 0.62, 0.02, M(c), 0, 0.5, 0, dk);
     const term = grp(0, 0.52, -0.05, dk); rbox(0.5, 0.32, 0.06, 0.02, M(P.dark), 0, 0.22, 0, term); cyl(0.03, 0.03, 0.08, M(P.dark), 0, 0.04, 0, term);
     who = person({ shirt: c, skin: P.skin[0], hair: P.hair[0] }, dk); who.root.position.set(0, -0.05, -0.55); who.sit(); who.root.scale.setScalar(0.85);
   } else {
     /* a hopper, its badge on a post: the source's colour, or the clock of a scheduler */
-    const hop = grp(-w / 2 + 0.9, H.plinth, -0.1, g);
+    const hop = grp(-w / 2 + 0.9, H.plinth, 0.2, g);
     mesh(new THREE.CylinderGeometry(0.62, 0.32, 0.5, 4, 1, true), M(P.steel, { side: THREE.DoubleSide }), 0, 0.95, 0, hop).rotation.y = PI / 4;
     rbox(0.68, 0.7, 0.68, 0.08, M(P.navy), 0, 0.35, 0, hop); rbox(0.72, 0.08, 0.72, 0.04, M(c), 0, 0.71, 0, hop);
     const badge = board(0.46, 0.46, (cv, W, Hh) => { cv.fillStyle = c; cv.beginPath(); cv.arc(W / 2, Hh / 2, W / 2 - 4, 0, TAU); cv.fill(); cv.strokeStyle = '#ffffff'; cv.lineWidth = 10; cv.beginPath(); cv.arc(W / 2, Hh / 2, W / 2 - 14, 0, TAU); cv.stroke(); cv.fillStyle = '#ffffff'; cv.font = font(F.sign, 60); cv.textAlign = 'center'; cv.textBaseline = 'middle'; cv.fillText(m.kind === 'scheduler' ? '◷' : m.kind === 'webhook' ? '⚡' : m.kind === 'github' ? 'GH' : (m.source ?? '?').slice(0, 2).toUpperCase(), W / 2, Hh / 2 + 3); }, hop, 128);
@@ -250,14 +250,22 @@ export function dock(v: DockView, root: THREE.Object3D): Model {
     cyl(0.025, 0.025, 0.3, M('#2a313b'), 0, 1.15, -0.1, hop);
     if (m.kind === 'scheduler') { hand = grp(0, 1.45, -0.08, hop); box(0.02, 0.14, 0.01, M('#ffffff'), 0, 0.06, 0, hand, false); }
   }
-  /* its name, on a plate across its front */
-  const nm = nameOf(m) || m.kind;
-  const s = sign(nm, Math.min(2.6, w - 0.3), 0.3, { bg: P.navy, fg: P.cream, border: c, bw: 5, size: 66, min: 24, icon: (cv, X, Y, S) => { cv.fillStyle = c; cv.beginPath(); cv.roundRect(X - S / 2, Y - S / 2, S, S, 10); cv.fill(); kindIcon(cv, 'jev', X, Y, S * 0.7, '#ffffff', 2.2); } }, 0, H.plinth + 0.35, d / 2 - 0.12, g);
-  s.rotation.x = -0.5;
+  /* its back wall, as a station's: what it is and its name, on its top and on both its faces */
+  const nm = nameOf(m) || m.kind, off = !!v.hook?.paused || !!v.sched?.paused;
+  const icon = m.kind === 'desk' || m.kind === 'webhook' || m.kind === 'scheduler' ? m.kind : 'intake';
+  const word = m.kind === 'intake' ? (m.source ?? 'intake').toUpperCase() : m.kind.toUpperCase();
+  const wallH = 1.3, T = 0.5, wz = -d / 2 + 0.04 + T / 2, signW = Math.max(1, Math.min(3.8, w - 0.6));
+  rbox(w - 0.3, wallH, T, 0.08, M(P.navy, { roughness: 0.55 }), 0, H.plinth + wallH / 2, wz, g);
+  rbox(w - 0.3, 0.12, T + 0.04, 0.05, M(c), 0, H.plinth + 0.08, wz, g);
+  wallTop(icon, word, nm, null, w - 0.46, T - 0.12, off, g, 0, c).position.set(0, H.plinth + wallH + 0.004, wz);
+  for (const back of [false, true]) {
+    const hs = headSign(icon, word, nm, signW, off, g, null, c), y = H.plinth + wallH - hs.h / 2 - 0.06;
+    hs.mesh.position.set(0, y, back ? wz - T / 2 - 0.005 : wz + T / 2 + 0.005); if (back) hs.mesh.rotation.y = PI;
+  }
   /* its tray, where what is let out waits */
   for (const p of v.held.slice(0, 1)) { const [x, z] = at(p.x, p.y), tr = tray(0.86, 0.66, g); tr.position.set(x, -0.01, z); }
   quayMats(v.quays, at, g, c);
-  return { g, key: dockKey(v) + (v.held.length ? `|tray:${v.held[0]!.x.toFixed(1)},${v.held[0]!.y.toFixed(1)}` : ''), height: m.kind === 'desk' ? 1.2 : 1.7, sync(_v, t) { who?.work(t); if (hand) hand.rotation.z = -t * 0.5; } };
+  return { g, key: dockKey(v) + (v.held.length ? `|tray:${v.held[0]!.x.toFixed(1)},${v.held[0]!.y.toFixed(1)}` : ''), height: m.kind === 'desk' ? H.plinth + 1.3 : 1.7, sync(_v, t) { who?.work(t); if (hand) hand.rotation.z = -t * 0.5; } };
 }
 
 /* ---------- a teleporter: a pad, a glowing ring, a swirl, an arrow up (it sends) or down (it receives) ---------- */

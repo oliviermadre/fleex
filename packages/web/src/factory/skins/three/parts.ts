@@ -96,8 +96,8 @@ export function plinth(w: number, d: number, accent: string, p: THREE.Object3D):
 }
 
 /* ---------- the head sign of a station: kind block, kind word, name ---------- */
-export function headSign(exec: string, word: string, name: string, w: number, off: boolean, p: THREE.Object3D, model: string | null = null): { mesh: THREE.Mesh; h: number } {
-  const Wp = 1024, Hp = 200, c = EXEC[exec] ?? EXEC.agent!;
+export function headSign(exec: string, word: string, name: string, w: number, off: boolean, p: THREE.Object3D, model: string | null = null, color?: string): { mesh: THREE.Mesh; h: number } {
+  const Wp = 1024, Hp = 200, c = color ?? EXEC[exec] ?? EXEC.agent!;
   const t = tex(Wp, Hp, (g) => {
     g.fillStyle = off ? '#4b525c' : P.navy; rr(g, 3, 3, Wp - 6, Hp - 6, 28); g.fill();
     g.strokeStyle = P.brass; g.lineWidth = 6; rr(g, 14, 14, Wp - 28, Hp - 28, 20); g.stroke();
@@ -123,8 +123,8 @@ export function headSign(exec: string, word: string, name: string, w: number, of
  * The top of a station's back wall, seen from above: what it is, its name and the model it runs on, written along it
  * (read from the front of the floor). Lies flat, `w` by `d`; its last `keep` on the right is left bare, for the light.
  */
-export function wallTop(exec: string, word: string, name: string, model: string | null, w: number, d: number, off: boolean, p: THREE.Object3D, keep = 0): THREE.Mesh {
-  const Hp = 128, Wp = Math.max(256, Math.min(2048, Math.round((w / d) * Hp))), c = EXEC[exec] ?? EXEC.agent!, R = Wp - Math.round((keep / w) * Wp);
+export function wallTop(exec: string, word: string, name: string, model: string | null, w: number, d: number, off: boolean, p: THREE.Object3D, keep = 0, color?: string): THREE.Mesh {
+  const Hp = 128, Wp = Math.max(256, Math.min(2048, Math.round((w / d) * Hp))), c = color ?? EXEC[exec] ?? EXEC.agent!, R = Wp - Math.round((keep / w) * Wp);
   const t = tex(Wp, Hp, (g) => {
     g.fillStyle = off ? '#4b525c' : P.navy; g.fillRect(0, 0, Wp, Hp);
     g.fillStyle = off ? '#6b727c' : c; g.fillRect(0, Hp - 10, Wp, 10);
