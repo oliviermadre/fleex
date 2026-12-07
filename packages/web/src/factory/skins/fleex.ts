@@ -1483,6 +1483,7 @@ export class FleexSkin implements Skin {
     rr(ctx, x + 0.06, y + 0.06, w - 0.12, h - 0.12, 0.2); ctx.fillStyle = mix(pal.floor, '#000000', pal.light ? 0.06 : 0.3); ctx.fill(); ctx.lineWidth = 0.055; ctx.stroke();
     const R = Math.min(w, h) * 0.46;
     ctx.globalAlpha = 0.24; ctx.drawImage(this.glowSprite(ok), x + w / 2 - R, y + h / 2 - R, R * 2, R * 2); ctx.globalAlpha = 1;
+    this.exitMark({ x: x + 0.06, y: y + 0.06, w: w - 0.12, h: h - 0.12 }, cancels, ok, pal);
     const plate = { mono: true, weight: 700, min: 9, max: 12 } as const;
     /* how many left by it: on the top line too when there is room beside the name, under the frame otherwise */
     const count = v.count == null ? null : `${v.count} · ${v.days} d`, beside = count !== null && w * z >= 125;
@@ -1494,6 +1495,41 @@ export class FleexSkin implements Skin {
     const o = { ...plate, plate: 'rgba(9,9,11,0.92)' };
     if (beside) this.label(count, x + w - 0.3, y + 0.06, 0.24, ok, { ...o, align: 'right' });
     else this.label(count, x + w / 2, y + h - 0.04, 0.24, ok, { ...o, align: 'center' });
+  }
+
+  /**
+   * An exit's mark, faint behind its name, as a gate bears its stamp: what it does to what leaves by it, told at a
+   * glance. One that ships: a check in a ring, in its green. One that cancels: a bin, in its grey.
+   */
+  protected exitMark(r: Rect, cancels: boolean, hue: string, pal: Palette): void {
+    const ctx = this.ctx, R = Math.min(r.w, r.h) * 0.3;
+    if (R < 0.25) return;
+    const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+    ctx.save();
+    rr(ctx, r.x, r.y, r.w, r.h, 0.14); ctx.clip();
+    ctx.translate(cx, cy);
+    ctx.strokeStyle = veil(hue, cancels ? (pal.light ? 0.3 : 0.34) : (pal.light ? 0.22 : 0.28)); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    if (!cancels) {
+      /* a ring, and the check struck in it */
+      ctx.fillStyle = veil(hue, pal.light ? 0.07 : 0.09);
+      ctx.lineWidth = R * 0.1; ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.lineWidth = R * 0.17; ctx.beginPath();
+      ctx.moveTo(-R * 0.45, R * 0.02); ctx.lineTo(-R * 0.13, R * 0.33); ctx.lineTo(R * 0.47, -R * 0.3); ctx.stroke();
+    } else {
+      /* a bin: its lid and handle, a body narrowing to the foot, three ribs */
+      const lw = R * 0.09, top = -R * 0.62, rim = -R * 0.45, foot = R * 0.95;
+      ctx.lineWidth = lw; ctx.beginPath();
+      ctx.moveTo(-R * 0.78, rim); ctx.lineTo(R * 0.78, rim);
+      ctx.moveTo(-R * 0.25, rim); ctx.lineTo(-R * 0.22, top - R * 0.12); ctx.lineTo(R * 0.22, top - R * 0.12); ctx.lineTo(R * 0.25, rim);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-R * 0.62, rim + R * 0.12); ctx.lineTo(-R * 0.5, foot); ctx.lineTo(R * 0.5, foot); ctx.lineTo(R * 0.62, rim + R * 0.12);
+      ctx.stroke();
+      ctx.lineWidth = lw * 0.8; ctx.beginPath();
+      for (const k of [-0.27, 0, 0.27]) { ctx.moveTo(R * k, rim + R * 0.35); ctx.lineTo(R * k * 0.9, foot - R * 0.22); }
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   /**
