@@ -9,13 +9,10 @@
 import type { BoxView, DockView, ExitView, PortView, Quay, StationView, StatusView, ZoneView } from '../../scene';
 import type { Rect } from '../../machineArt';
 import { exitStatus, type ExitSpec, type MachineSpec } from '../../types';
-import { GITHUB_COLOR } from '../../githubIntake';
-import { SOURCE_COLORS } from '../../items';
-import { DESK_COLOR, SCHEDULER_COLOR } from '../../machineArt';
-import { WEBHOOK_COLOR } from '../../webhook';
 import {
   THREE, M, G, P, PI, TAU, ease, rbox, box, cyl, ball, torus, grp, mesh, flat, tex, rr, F, font, fit, decal, board, frameBoard, flaps, fmt, sign, lighter, kindIcon, glass,
 } from './kit';
+import { dockColor } from '../../configPlates';
 import { EXEC, H, KIND_WORD, floorWord, hazardMat, headSign, wallTop, person, plinth, robot, stackLight, tray, type Face, type Person, type Robot, type StackLight } from './parts';
 
 export interface Model {
@@ -227,9 +224,6 @@ export function exit(v: ExitView, root: THREE.Object3D): Model {
 }
 
 /* ---------- a dock: a desk where tickets are born, an intake where items come in ---------- */
-function dockColor(m: DockView['m']): string {
-  return m.kind === 'desk' ? DESK_COLOR : m.kind === 'webhook' ? WEBHOOK_COLOR : m.kind === 'github' ? GITHUB_COLOR : m.kind === 'scheduler' ? SCHEDULER_COLOR : SOURCE_COLORS[m.source] ?? '#c56cf0';
-}
 export function dockKey(v: DockView): string { const m = v.m; return ['dock', m.kind, nameOf(m), m.x, m.y, m.w, m.h, m.kind === 'intake' ? m.source : '', quaysKey(v.quays), !!v.hook?.paused, v.sched?.paused ?? ''].join('|'); }
 export function dock(v: DockView, root: THREE.Object3D): Model {
   const m = v.m, { g, at } = base(m, root), w = m.w, d = m.h, c = dockColor(m);
