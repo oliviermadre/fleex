@@ -4,6 +4,7 @@
  * moves crates from one machine to the next.
  */
 import { armColor } from '../../armRules';
+import { EXEC, KIND_WORD } from './words';
 import { TYPE_COLORS } from '../fleex';
 import {
   THREE, M, G, P, PI, TAU, clamp, deep, darker, lighter, rnd, rbox, box, cyl, ball, cap, torus, grp, mesh, flat, tex, rr, F, font, fit, decal, screen, kindIcon, glyph,
@@ -13,9 +14,8 @@ import {
 /** A ticket's type, its crate's colour: the cartoon hues of the mock-up, the app's for what it does not name. */
 export const TYPE: Record<string, string> = { build: '#3ecf6e', fix: '#f2574b', review: '#f5c330', ops: '#22c3b0', lead: '#b67ef5', think: '#4f9cf5' };
 export const typeColor = (t: string): string => TYPE[t] ?? TYPE_COLORS[t] ?? '#9aa3ad';
-/** A machine's kind, its accent. */
-export const EXEC: Record<string, string> = { agent: '#9b7bf7', skill: '#2fa9f0', panel: '#f58a3c', script: '#8fcf2e', human_gate: '#f5c330', native: '#2fbf65', dispatch: '#e4a72a', split: '#f0619f', jev: '#22c3b0', chief: '#e270f0' };
-export const KIND_WORD: Record<string, string> = { agent: 'AGENT', skill: 'SKILL', panel: 'PANEL', script: 'SCRIPT', human_gate: 'HUMAN GATE', native: 'SET STATUS', dispatch: 'DISPATCH', split: 'SPLIT', jev: 'JEV', chief: 'CHIEF' };
+/** A machine's kind, its accent and its word (`./words`, three-free). */
+export { EXEC, KIND_WORD };
 
 /** Heights things stand at, from the floor (the bottom of a crate put there). */
 export const H = {
