@@ -121,6 +121,8 @@ const alike = (a: unknown, b: unknown): boolean => Object.is(a, b) || (Array.isA
 const UNSET_INK = '#facc15';
 /** The blue of what is fast: fast belts, fast arms. */
 const FAST_INK = '#60a5fa';
+/** Seen through a camera, how near it a mark painted over the scene may be, in tiles: nearer, it would fill the screen. */
+const SEEN_NEAR = 0.5;
 export const FLOOR_MARGIN = 8;
 /** The smallest floor, in tiles: a new factory starts on it, its Inbound in the middle. */
 export const FLOOR_MIN_W = 300, FLOOR_MIN_H = 150;
@@ -681,9 +683,12 @@ export class FactoryView {
       if (!last || Math.hypot(last.x - v.hx, last.y - v.hy) > 0.01) trail.unshift({ x: v.hx, y: v.hy }); else trail.pop();
       if (trail.length > 7) trail.length = 7;
       this.trails.set(v.m.id, trail);
+      /* too near the camera or behind it, its size on the screen has no meaning: a ring stroked there covers it all */
+      if (!(project(B, v.bx, v.by).d > SEEN_NEAR + 0.6)) continue;
       c.lineWidth = Math.max(1.5, k * 0.09);
       for (let i = 1; i < trail.length; i++) {
         const a = project(B, trail[i - 1]!.x, trail[i - 1]!.y, cup), b = project(B, trail[i]!.x, trail[i]!.y, cup);
+        if (a.d < SEEN_NEAR || b.d < SEEN_NEAR) continue;
         c.globalAlpha = 0.5 * (1 - i / trail.length); c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke();
       }
       c.globalAlpha = 1; c.lineWidth = Math.max(1, k * 0.05);

@@ -309,6 +309,19 @@ describe('the level of a skin seen through a camera', () => {
     const s0 = { ...(st() as object), tickets: [{ ticketId: 'a', machineId: null, info: null }] } as unknown as Parameters<FactoryView['pick']>[2];
     expect(v.pick(400, 300, s0, true)).toBeNull();
   });
+  it('a fast arm behind the camera is not painted (its ring would be stroked over the whole screen)', () => {
+    const v = eyeView(); Object.assign(v.cam, { x: 21, y: 12, z: 60, yaw: 0.5, tilt: 0.6 });
+    const B = v.basis(), len = Math.hypot(B.fx, B.fy);
+    /* on the floor, along the line of sight, at that depth from the camera (just in front of it, or behind it) */
+    const at = (depth: number) => { const t = (depth + B.eh * B.fh) / len; return { x: B.ex + (B.fx / len) * t, y: B.ey + (B.fy / len) * t }; };
+    for (const depth of [0.01, -1]) {
+      const widths: number[] = [];
+      const ctx = { save() {}, restore() {}, setTransform() {}, beginPath() {}, moveTo() {}, lineTo() {}, arc() {}, stroke() { widths.push(this.lineWidth); }, lineWidth: 1, globalAlpha: 1, strokeStyle: '', lineCap: '' };
+      const p = at(depth), arm = { m: { id: 'f' + depth, fast: true }, bx: p.x, by: p.y, hx: p.x, hy: p.y };
+      (v as unknown as { fastArmsSeen: (a: unknown[], c: unknown) => void }).fastArmsSeen([arm], ctx);
+      expect(widths.every((w) => w < 50)).toBe(true);
+    }
+  });
   it('a fanned pin answers as itself alone, so it is dragged alone', () => {
     const v = pinned(() => ({ ids: ['a'], key: 'a', fanned: true })); v.cam.z = MAP_Z * 0.5; v.settle(false);
     expect(v.pick(100, 100, st(), true)).toEqual({ ticketId: 'a', fanned: true });
