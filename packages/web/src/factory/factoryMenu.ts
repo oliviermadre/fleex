@@ -63,6 +63,8 @@ export interface MenuContext {
     face(): void; undo(): void; redo(): void; copy(): void; cut(): void; paste(): void;
     turn(): void; remove(): void; deselect(): void;
     openTicket(): void; star(): void; giveBack(): void;
+    /** Delete the ticket or the tickets selected for good (their items are archived), once Yes is chosen. */
+    deleteTickets(): void;
     /** An item: open its conversation where it lives, and archive it. */
     openSource(): void; archive(): void;
     /** Make an item by hand at the intake selected. */
@@ -131,6 +133,23 @@ export function factoryMenu(c: MenuContext): Menu {
     };
   };
 
+  /**
+   * Delete, beside Give back: a second level asks first, Yes or No (No, or Escape, goes back). `tickets` are deleted for
+   * good in Fleex, `items` archived (an item is not Fleex's to delete; it can be brought back).
+   */
+  const del = (tickets: number, items: number, previous: string): Command => {
+    const what = [tickets && (tickets === 1 && !items ? 'this ticket' : `${tickets} ticket${tickets === 1 ? '' : 's'}`), items && `${items} item${items === 1 ? '' : 's'}`].filter(Boolean);
+    const does = [tickets && `delete ${what[0]} for good`, items && `archive ${what[what.length - 1]}`].filter(Boolean).join(', ');
+    const said = does.charAt(0).toUpperCase() + does.slice(1);
+    return {
+      id: 'delete', label: 'Delete', icon: 'trash', tone: 'danger', title: `${said} (asked first)${tickets ? ': a deleted ticket cannot be brought back' : ''}`,
+      menu: menu('Delete', {
+        0: { id: 'yes', label: 'Yes', icon: 'trash', tone: 'danger', title: `${said}${tickets ? '. It cannot be undone' : ''}`, run: a.deleteTickets },
+        [BACK_SLOT]: back('No', `Keep ${tickets + items === 1 ? 'it' : 'them'}: back to the ${previous}`, a.back),
+      }),
+    };
+  };
+
   /* out of build mode, always at the same place: the next ticket that waits for someone */
   const next: Command = { id: 'next', also: 'N', label: 'Next', icon: 'person', tone: 'plan', disabled: !c.waiting, title: c.waiting ? 'Go to the next ticket that waits for you (Shift+N: the one before)' : 'No ticket waits for you', run: a.next };
 
@@ -143,6 +162,7 @@ export function factoryMenu(c: MenuContext): Menu {
       1: g.retry > 0 && { id: 'retry', label: 'Run again', icon: 'loop', tone: 'ticket', title: `Put back ${of(g.retry)}: their station runs on them again`, run: a.retry },
       6: { id: 'star', label: g.starred ? 'Unstar' : 'Star', icon: 'star', tone: 'plan', active: g.starred, title: g.starred ? 'Remove them from your favourites' : 'Make them favourites: they then carry their name on the floor', run: a.star },
       7: g.aside > 0 && { id: 'aside', label: 'Set aside', icon: 'person', tone: 'plan', title: `Keep ${of(g.aside)} in their station until you put them back; a run in progress is stopped`, run: a.setAside },
+      8: del(g.count - (g.items ?? 0), g.items ?? 0, 'tickets'),
       9: { id: 'give', label: 'Give back', icon: 'give', tone: 'plain', title: `Take the ${g.count} tickets out of the Factory (asked first)`, run: a.giveBack },
       10: sendTo(g.count),
       [NEXT_SLOT]: next,
@@ -184,6 +204,7 @@ export function factoryMenu(c: MenuContext): Menu {
       5: { id: 'open', label: 'Open', icon: 'open', tone: 'ticket', title: 'The ticket, its thread and its actions, without leaving the floor (also a double-click; Enter talks to it)', run: a.openTicket },
       6: t.favorite === null ? null : { id: 'star', label: t.favorite ? 'Unstar' : 'Star', icon: 'star', tone: 'plan', active: t.favorite, title: t.favorite ? 'Remove from your favourites' : 'Make it a favourite: it then carries its name on the floor', run: a.star },
       7: t.canAside ? { id: 'aside', label: 'Set aside', icon: 'person', tone: 'plan', title: t.phase === 'running' ? 'Stop the run and keep the ticket in its station until you put it back' : 'Keep the ticket in its station until you put it back', run: a.setAside } : null,
+      8: del(1, 0, 'ticket'),
       9: { id: 'give', label: 'Give back', icon: 'give', tone: 'plain', title: 'Take this ticket out of the Factory', run: a.giveBack },
       10: sendTo(),
       [NEXT_SLOT]: next,

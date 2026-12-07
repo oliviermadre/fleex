@@ -66,7 +66,7 @@ import { FactoryExitLog } from './FactoryExitLog';
 import { FactoryArchivedItemPopup, FactoryArchivedItems } from './FactoryArchivedItems';
 import { loadConsoleHidden, loadShow, saveConsoleHidden, saveShow, type Show } from './viewToggles';
 import { LENS_LABEL, lensLayer, type LensLayer } from './lens';
-import { canSetAside, hasPopup, humanCall, needsHuman, RUNS, type AreaSpec, type DeskSpec, type Dir, type FactoryLayout, type Lens, type MachineSpec, type Selection, type StationSpec, type Target } from './types';
+import { canSetAside, hasPopup, humanCall, needsHuman, RUNS, type AreaSpec, type DeskSpec, type Dir, type FactoryLayout, type FactoryTicket, type Lens, type MachineSpec, type Selection, type StationSpec, type Target } from './types';
 
 const MINIMAP_EVERY_MS = 150, MINIMAP_KEPT_MS = 1000;
 /** No machine selected: the same list at every frame, for the view to see that nothing changed. */
@@ -189,6 +189,26 @@ function TransferModal({ open, onClose, onPick }: { open: boolean; onClose: () =
       </div>
     </Modal>
   );
+}
+
+/**
+ * Delete what was selected on the floor: a ticket for good in Fleex (the floor lets go of it as Fleex says it is
+ * gone), an item archived (it is not Fleex's to delete). One after the other: a deletion also clears the ticket's
+ * workspace. Says in one toast what was done, and what could not be.
+ */
+async function deleteFromFloor(chosen: readonly FactoryTicket[]): Promise<void> {
+  const store = useFactoryStore.getState(), del = useTicketStore.getState().deleteTicket;
+  let deleted = 0, archived = 0, failed = 0;
+  for (const t of chosen) {
+    try {
+      if (t.item) { await store.archiveItem(t.ticketId); archived++; }
+      else { await del(t.ticketId); deleted++; }
+    } catch { failed++; }
+  }
+  await store.refresh();
+  const done = [deleted && `${deleted} ticket${deleted === 1 ? '' : 's'} deleted`, archived && `${archived} item${archived === 1 ? '' : 's'} archived`].filter(Boolean).join(', ');
+  if (failed) toast.error(`${failed} could not be deleted`, done ? { detail: done } : undefined);
+  else if (done) toast.success(done.charAt(0).toUpperCase() + done.slice(1));
 }
 
 export function FactoryPage() {
@@ -1054,6 +1074,13 @@ function Floor() {
       archive: () => { if (selTicket?.item) { void store.archiveItem(selTicket.ticketId); setSelection(null); } },
       newItem: () => { if (selMachine?.kind === 'intake') setNewItemAt(selMachine.id); },
       giveBack: () => { if (group) setConfirmGive(true); else if (selTicket) { void store.giveBack(selTicket.ticketId); setSelection(null); } },
+      /* asked on the menu's second level (Yes): the tickets deleted for good, one after the other, the items archived */
+      deleteTickets: () => {
+        const chosen = group ? selTickets : selTicket ? [selTicket] : [];
+        if (!chosen.length) return;
+        setSelection(null);
+        void deleteFromFloor(chosen);
+      },
       resolve: (o) => { if (selTicket) void store.resolve(selTicket.ticketId, o); },
       release: () => { if (group) { for (const t of selTickets) if (t.phase === 'zone' && !t.released) void store.release(t.ticketId); } else if (selTicket) void store.release(selTicket.ticketId); },
       retry: () => { if (group) { for (const t of selTickets) if (t.phase === 'failed' || t.phase === 'aside') void store.putBack(t.ticketId); } else if (selTicket) void store.putBack(selTicket.ticketId); },

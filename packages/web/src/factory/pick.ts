@@ -63,6 +63,8 @@ export interface TicketGroup {
   aside: number;
   /** True when every one of them (that Fleex knows) is a favourite: the command then removes the star. */
   starred: boolean;
+  /** How many of them are items (a mail, a message): Delete archives those, as it cannot delete them. */
+  items?: number;
 }
 export function groupOf(tickets: readonly FactoryTicket[], machines: readonly MachineSpec[]): TicketGroup {
   const byId = new Map(machines.map((m) => [m.id, m]));
@@ -73,5 +75,6 @@ export function groupOf(tickets: readonly FactoryTicket[], machines: readonly Ma
     retry: tickets.filter((t) => t.phase === 'failed' || t.phase === 'aside').length,
     aside: tickets.filter((t) => canSetAside(t, t.machineId ? byId.get(t.machineId) : null)).length,
     starred: known.length > 0 && known.every((t) => t.info!.favorite),
+    items: tickets.filter((t) => t.item).length,
   };
 }

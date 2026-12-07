@@ -216,7 +216,8 @@ describe('the command card', () => {
 
   it('a ticket shows what it waits for on the first row, then the same commands on the second', () => {
     const gate = factoryMenu(ctx({ ticket: { phase: 'review', released: false, favorite: false, outcomes: ['approve', 'rework'] } }));
-    expect(rows(gate)).toEqual([['approve', 'rework', null, null, null], ['Open', 'Star', null, null, 'Give back'], [null, null, null, 'Next', 'Previous']]);
+    expect(rows(gate)).toEqual([['approve', 'rework', null, null, null], ['Open', 'Star', null, 'Delete', 'Give back'], [null, null, null, 'Next', 'Previous']]);
+    expect(gate.slots[8]!.menu!.slots[0]!.title).toBe('Delete this ticket for good. It cannot be undone');
     const zone = factoryMenu(ctx({ ticket: { phase: 'zone', released: false, favorite: true, outcomes: [] } }));
     expect([at(zone, 0), at(zone, 5), at(zone, 6), at(zone, 9)]).toEqual(['Release', 'Open', 'Unstar', 'Give back']);
     expect(at(factoryMenu(ctx({ ticket: { phase: 'question', released: false, favorite: false, outcomes: [] } })), 0)).toBe('Run again');
@@ -294,7 +295,7 @@ describe('several tickets selected together', () => {
 
   it('have each command where a single ticket has it, and only those that apply to some of them', () => {
     const c = ctx({ group }), m = factoryMenu(c);
-    expect(rows(m)).toEqual([['Release', 'Run again', null, null, null], [null, 'Star', 'Set aside', null, 'Give back'], [null, null, null, 'Next', 'Previous']]);
+    expect(rows(m)).toEqual([['Release', 'Run again', null, null, null], [null, 'Star', 'Set aside', 'Delete', 'Give back'], [null, null, null, 'Next', 'Previous']]);
     expect(m.title).toBe('Tickets');
     m.slots[0]!.run!(); expect(c.act.release).toHaveBeenCalled();
     m.slots[7]!.run!(); expect(c.act.setAside).toHaveBeenCalled();
@@ -302,7 +303,24 @@ describe('several tickets selected together', () => {
     byKey(m, 'Escape')!.run!(); expect(c.act.deselect).toHaveBeenCalled();
     expect(m.slots[0]!.title).toContain('2 of the 5 tickets');
     const quiet = factoryMenu(ctx({ group: { count: 3, release: 0, retry: 0, aside: 0, starred: true } }));
-    expect(rows(quiet)).toEqual([[null, null, null, null, null], [null, 'Unstar', null, null, 'Give back'], [null, null, null, 'Next', 'Previous']]);
+    expect(rows(quiet)).toEqual([[null, null, null, null, null], [null, 'Unstar', null, 'Delete', 'Give back'], [null, null, null, 'Next', 'Previous']]);
+  });
+
+  it('Delete asks first, on a second level: Yes deletes, No (or Escape) goes back; the items are said to be archived', () => {
+    const c = ctx({ group: { ...group, items: 2 } }), del = factoryMenu(c).slots[8]!;
+    expect(del).toMatchObject({ label: 'Delete', tone: 'danger' });
+    expect(del.run).toBeUndefined();
+    const sure = del.menu!;
+    expect(sure.title).toBe('Delete');
+    expect(labels(sure).filter(Boolean)).toEqual(['Yes', 'No']);
+    expect(sure.slots[0]!.title).toBe('Delete 3 tickets for good, archive 2 items. It cannot be undone');
+    expect(c.act.deleteTickets).not.toHaveBeenCalled();
+    sure.slots[0]!.run!(); expect(c.act.deleteTickets).toHaveBeenCalled();
+    byKey(sure, 'Escape')!.run!(); expect(c.act.back).toHaveBeenCalled();
+    expect(sure.slots[BACK_SLOT]!.label).toBe('No');
+    expect(problems(sure)).toEqual([]);
+    /* only items: archived, nothing deleted for good */
+    expect(factoryMenu(ctx({ group: { ...group, count: 2, items: 2 } })).slots[8]!.menu!.slots[0]!.title).toBe('Archive 2 items');
   });
 
   it('fit the grid like every other menu, and give way to build mode', () => {

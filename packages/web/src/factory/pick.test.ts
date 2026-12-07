@@ -63,15 +63,17 @@ describe('what a group of tickets can do together', () => {
       t('a', 'z', 'zone'), t('b', 'z', 'zone', { released: true }),
       t('c', 'dev', 'failed'), t('d', 'dev', 'aside'), t('e', 'dev', 'question'),
       t('f', 'dev', 'running'), t('g', 'dev', 'out'), t('h', 'qa', 'review'),
+      { ...t('i', 'qa', 'review'), item: { source: 'gmail' } } as never,
     ], [station, gate, zone]);
-    expect(g).toEqual({ count: 8, release: 1, retry: 2, aside: 2, starred: false });
+    /* the item counted apart: Delete archives it */
+    expect(g).toEqual({ count: 9, release: 1, retry: 2, aside: 2, starred: false, items: 1 });
   });
 
   it('removes the star only when every ticket has one', () => {
     const fav = (id: string, favorite: boolean) => { const x = t(id, 'z', 'zone'); return { ...x, info: { ...x.info!, favorite } }; };
     expect(groupOf([fav('a', true), fav('b', true)], [zone]).starred).toBe(true);
     expect(groupOf([fav('a', true), fav('b', false)], [zone]).starred).toBe(false);
-    expect(groupOf([], [zone])).toEqual({ count: 0, release: 0, retry: 0, aside: 0, starred: false });
+    expect(groupOf([], [zone])).toEqual({ count: 0, release: 0, retry: 0, aside: 0, starred: false, items: 0 });
   });
 });
 
