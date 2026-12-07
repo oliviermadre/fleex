@@ -1,9 +1,10 @@
 /**
  * The hall the floor stands in: a slab cut like a diorama, a painted concrete floor, brick walls with tall windows and
- * the sky behind them, lamps on the walls and a few things standing in the corners. A wall that stands between the
- * camera and the floor is not drawn (`face`): seen from any side, the floor is never hidden.
+ * the sky behind them, lamps on the walls and a few things standing in the corners. Every wall always stands: they are
+ * built round what is built with room kept, far enough from the machines to never hide them.
  */
 import { THREE, M, P, PI, TAU, rbox, box, cyl, ball, grp, mesh, flat, tex, rr, grain, rnd, reseed, board, F, font, G } from './kit';
+import { pool, type Night } from './lot';
 
 export interface Bounds { x0: number; y0: number; x1: number; y1: number }
 const WALL_H = 4.4, WIN_Y0 = 1.15, WIN_Y1 = 3.35, THICK = 0.3;
@@ -85,48 +86,63 @@ function prop(x: number, z: number, p: THREE.Object3D): void {
 export class Hall {
   readonly g = new THREE.Group();
   key = '';
-  /** Each wall, and which way its inside faces (floor x, floor y): it is drawn only while the camera is inside it. */
-  private walls: { g: THREE.Group; nx: number; ny: number; at: number }[] = [];
+  /** Each wall: the back one carries the name of the place. */
+  private walls: THREE.Group[] = [];
   /** The skies behind the windows: dimmed at night. */
   private skies: THREE.MeshBasicMaterial[] = [];
-  private night = false;
+  private dark = false;
+  /** The slab cut like a diorama and the floor painted over the whole of it: what the hall stands on when it has no lot round it. */
+  private slab = new THREE.Group();
+  /** The floor painted inside the walls only: what it stands on in its lot. */
+  private inner: THREE.Mesh | null = null;
+  /** The outer edges of the walls, for the lot round them. */
+  box = { x0: 0, y0: 0, x1: 0, y1: 0 };
+  /** The pools the lights of the ceiling lay on the floor, at night: the lights themselves are not drawn. */
+  readonly night: Night = { pools: [], halos: [], bulbs: [] };
 
   constructor(root: THREE.Object3D) { root.add(this.g); }
 
   /** The floor (`floor`: its whole rectangle) and the walls round what is built (`built`, the room kept round it included). */
   build(floor: Bounds, built: Bounds): void {
     for (const c of [...this.g.children]) this.g.remove(c);
-    this.walls = []; this.skies = [];
+    this.walls = []; this.skies = []; this.night.pools.length = 0;
     reseed(17);
     const t = textures(), W = floor.x1 - floor.x0, D = floor.y1 - floor.y0, cx = (floor.x0 + floor.x1) / 2, cz = (floor.y0 + floor.y1) / 2;
-    rbox(W + 0.6, 0.7, D + 0.6, 0.08, M('#3b3330', { roughness: 0.8 }), cx, -0.36, cz, this.g, false);
-    box(W + 0.62, 0.1, D + 0.62, M(P.brass), cx, -0.7, cz, this.g, false);
+    this.slab = grp(0, 0, 0, this.g);
+    rbox(W + 0.6, 0.7, D + 0.6, 0.08, M('#3b3330', { roughness: 0.8 }), cx, -0.36, cz, this.slab, false);
+    box(W + 0.62, 0.1, D + 0.62, M(P.brass), cx, -0.7, cz, this.slab, false);
     const map = t.floor.clone(); map.needsUpdate = true; map.repeat.set(W / 8, D / 8);
-    flat(mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ map, roughness: 0.55 }), cx, 0, cz, this.g, false));
+    const paint = new THREE.MeshStandardMaterial({ map, roughness: 0.55 });
+    flat(mesh(new THREE.PlaneGeometry(W, D), paint, cx, 0, cz, this.slab, false));
     /* the walls stand round what is built, inside the floor */
     const b = { x0: Math.max(floor.x0, built.x0), y0: Math.max(floor.y0, built.y0), x1: Math.min(floor.x1, built.x1), y1: Math.min(floor.y1, built.y1) };
+    this.box = { x0: b.x0 - THICK, y0: b.y0 - THICK, x1: b.x1 + THICK, y1: b.y1 + THICK };
+    const bw0 = b.x1 - b.x0, bd0 = b.y1 - b.y0, imap = t.floor.clone(); imap.needsUpdate = true; imap.repeat.set(bw0 / 8, bd0 / 8);
+    this.inner = flat(mesh(new THREE.PlaneGeometry(bw0 + THICK, bd0 + THICK), new THREE.MeshStandardMaterial({ map: imap, roughness: 0.55 }), (b.x0 + b.x1) / 2, 0, (b.y0 + b.y1) / 2, this.g, false));
+    this.inner.visible = false;
+    /* the lights of the ceiling, one every six tiles: only the pool each lays on the floor is drawn */
+    const nx = Math.max(1, Math.round(bw0 / 6)), ny = Math.max(1, Math.round(bd0 / 6));
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) pool(this.g, b.x0 + ((i + 0.5) * bw0) / nx, 0.02, b.y0 + ((j + 0.5) * bd0) / ny, 3.6, this.night, 0.35, '#fff1d6');
     const wins = (len: number): [number, number][] => { const n = Math.max(1, Math.floor(len / 6)); return Array.from({ length: n }, (_, k) => [-len / 2 + ((k + 0.5) * len) / n, Math.min(2.2, len / n - 1)] as [number, number]); };
-    const put = (x: number, z: number, ry: number, len: number, nx: number, ny: number, at: number) => { const g = grp(x, 0, z, this.g); g.rotation.y = ry; wall(len, wins(len), g, this.skies); this.walls.push({ g, nx, ny, at }); };
+    const put = (x: number, z: number, ry: number, len: number) => { const g = grp(x, 0, z, this.g); g.rotation.y = ry; wall(len, wins(len), g, this.skies); this.walls.push(g); };
     const bw = b.x1 - b.x0, bd = b.y1 - b.y0;
-    put((b.x0 + b.x1) / 2, b.y0 - THICK / 2, 0, bw + THICK * 2, 0, 1, b.y0);           // the back wall: its inside faces +y
-    put((b.x0 + b.x1) / 2, b.y1 + THICK / 2, PI, bw + THICK * 2, 0, -1, b.y1);         // the front: inside faces -y
-    put(b.x0 - THICK / 2, (b.y0 + b.y1) / 2, PI / 2, bd, 1, 0, b.x0);                 // the left: inside faces +x
-    put(b.x1 + THICK / 2, (b.y0 + b.y1) / 2, -PI / 2, bd, -1, 0, b.x1);               // the right: inside faces -x
+    put((b.x0 + b.x1) / 2, b.y0 - THICK / 2, 0, bw + THICK * 2);           // the back wall: its inside faces +y
+    put((b.x0 + b.x1) / 2, b.y1 + THICK / 2, PI, bw + THICK * 2);          // the front: inside faces -y
+    put(b.x0 - THICK / 2, (b.y0 + b.y1) / 2, PI / 2, bd);                 // the left: inside faces +x
+    put(b.x1 + THICK / 2, (b.y0 + b.y1) / 2, -PI / 2, bd);                // the right: inside faces -x
     /* the name of the place, on the back wall, and a few things in the corners */
-    const back = this.walls[0]!.g;
+    const back = this.walls[0]!;
     const nm = board(Math.min(9, bw * 0.5), 1.1, (g, w, h) => { g.clearRect(0, 0, w, h); g.fillStyle = 'rgba(246,236,214,.92)'; g.font = font(F.sign, h * 0.6); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('FLEEX FACTORY', w / 2, h * 0.54); }, back, 1024);
     nm.position.set(0, 3.85, THICK / 2 + 0.02);
     for (const [x, z] of [[b.x0 + 1, b.y0 + 1], [b.x1 - 1.2, b.y0 + 1], [b.x0 + 1, b.y1 - 1.2], [b.x1 - 1.2, b.y1 - 1.2]] as const) prop(x, z, this.g);
   }
 
-  /** Hide the walls the camera is outside of: they would stand between it and the floor. */
+  /** Standing in its lot (`on`): the floor inside the walls only, no slab. Without, or while building, the slab and the whole floor. */
+  lot(on: boolean): void { this.slab.visible = !on; if (this.inner) this.inner.visible = on; }
   /** Day or night behind the windows. */
   mood(night: boolean): void {
-    if (night === this.night && this.skies.every((m) => m.userData.night === night)) return;
-    this.night = night;
+    if (night === this.dark && this.skies.every((m) => m.userData.night === night)) return;
+    this.dark = night;
     for (const m of this.skies) { m.color.set(night ? '#1b2540' : '#ffffff'); m.userData.night = night; }
-  }
-  face(ex: number, ey: number): void {
-    for (const w of this.walls) w.g.visible = (w.nx ? (ex - w.at) * w.nx : (ey - w.at) * w.ny) > 0;
   }
 }

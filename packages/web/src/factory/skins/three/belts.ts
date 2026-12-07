@@ -52,10 +52,13 @@ function sector(di: number, dO: number, r0: number, r1: number, top: number, dep
   (mat as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
   g.add(m);
 }
-/** The band of a bend: its texture follows the arc, so the chevrons turn with it. */
+/**
+ * The band of a bend: its texture follows the arc, so the chevrons turn with it. The arc takes one whole tile of the
+ * texture, as a straight tile does: the chevrons leave the bend where the next tile's begin, never half a step apart.
+ */
 function curveBand(di: number, dO: number, mat: THREE.Material, g: THREE.Object3D): void {
   const pos: number[] = [], uv: number[] = [], idx: number[] = [];
-  for (let k = 0; k <= ARC; k++) for (const [j, r] of [[0, 0.11], [1, 0.89]] as const) { const th = (k / ARC) * PI / 2, [x, z] = arcPt(di, dO, r, th); pos.push(x, H.belt, z); uv.push(th * 0.5, j); }
+  for (let k = 0; k <= ARC; k++) for (const [j, r] of [[0, 0.11], [1, 0.89]] as const) { const th = (k / ARC) * PI / 2, [x, z] = arcPt(di, dO, r, th); pos.push(x, H.belt, z); uv.push(th / (PI / 2), j); }
   for (let k = 0; k < ARC; k++) {
     const a = k * 2, ax = pos[(a + 1) * 3]! - pos[a * 3]!, az = pos[(a + 1) * 3 + 2]! - pos[a * 3 + 2]!, bx = pos[(a + 2) * 3]! - pos[a * 3]!, bz = pos[(a + 2) * 3 + 2]! - pos[a * 3 + 2]!;
     if (az * bx - ax * bz > 0) idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); else idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);

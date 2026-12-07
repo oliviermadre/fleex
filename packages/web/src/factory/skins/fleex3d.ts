@@ -19,6 +19,7 @@ import { basis, onPlane, project, scaleAt, type Basis, type EyeCam } from '../ey
 import type { Placed, Scene } from '../scene';
 import type { MachineSpec } from '../types';
 import type { ViewState } from '../renderer';
+import { getSky, hourOf, type Sky } from '../sky';
 import { FleexSkin, PICK, type Palette } from './fleex';
 import type { Piece, SkinEye, Surface } from './skin';
 import type { World } from './three/world';
@@ -133,6 +134,8 @@ export class Fleex3DSkin extends FleexSkin {
   /** The camera at this frame, and the pen laid on the floor while the Fleex skin's overlays are drawn. */
   private B: Basis | null = null;
   private pen: Laid | null = null;
+  /** The hour and the lights, when set for this skin alone (the pictures of `shots/`); else the page's (`sky.ts`). */
+  sky: Sky | null = null;
 
   constructor() {
     super();
@@ -151,10 +154,11 @@ export class Fleex3DSkin extends FleexSkin {
     this.clockNow = S.clock; this.on = on; this.turn = S.turn;
     /* robots work, pads swirl, lights pulse: the floor is drawn often enough for them, unless it stands still */
     this.animated = !st.halted;
-    const pal = this.palette(), cam = this.camOf(on);
+    const cam = this.camOf(on);
     this.B = basis(cam, on.w, on.h);
-    w.sync(S, !!st.edit && st.grid !== false, pal.light, this.floorOf(st.layout));
-    const cv = w.render({ w: on.w, h: on.h, dpr: on.dpr, cam });
+    w.sync(S, { floor: this.floorOf(st.layout), edit: !!st.edit, grid: st.grid !== false, lot: !!this.decorOpts });
+    const sky = this.sky ?? getSky();
+    const cv = w.render({ w: on.w, h: on.h, dpr: on.dpr, cam, hour: hourOf(sky), lights: sky.lights });
     const ctx = on.ctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
     if (cv) ctx.drawImage(cv, 0, 0, on.cv.width, on.cv.height);

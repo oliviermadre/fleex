@@ -19,11 +19,14 @@ import type { FactoryLayout, MachineSpec } from '../../types';
 import { Belts, dirAng } from './belts';
 import { Hall } from './hall';
 import { THREE, PI, clamp, lerp, decal, rr, fit, F, font } from './kit';
+import { Lot, type Night } from './lot';
 import { keyOf, modelOf, type Model } from './machines';
 import { armHue, armRig, floorWord, H, reach, TOTE, tote, type ArmRig, type Tote } from './parts';
 
-/** What the view looks with: its size in CSS pixels, its pixel ratio and its camera. */
-export interface Look { w: number; h: number; dpr: number; cam: EyeCam }
+/** What the view looks with: its size in CSS pixels, its pixel ratio and its camera; the hour it is lit at (0 to 24) and whether the hall's lights are on. */
+export interface Look { w: number; h: number; dpr: number; cam: EyeCam; hour: number; lights: boolean }
+/** What the world is told at each frame, besides the scene: the floor's rectangle, whether it is being built, its grid shown, the lot round the hall drawn. */
+export interface Frame { floor: { x: number; y: number; w: number; h: number }; edit: boolean; grid: boolean; lot: boolean }
 /** The most pixels a picture is painted at: past it, it is painted smaller and stretched. */
 const MAX_PIXELS = 2560 * 1600;
 
@@ -51,11 +54,10 @@ export function canPaint(): boolean { return renderer() !== null; }
 /** How bright the ring of an arm glows, a fast one brighter. */
 const RING = 1.2, RING_FAST = 2.2;
 
-/** The light of the hall: a golden evening in a light theme, a night shift in a dark one. */
-const MOODS = {
-  day: { bg: '#2a2019', hemi: [0.62, '#a9b6ff', '#7a5a44'], sun: 4.6, sunC: '#ffc890', env: 0.16, exposure: 1.05 },
-  night: { bg: '#0d1018', hemi: [0.3, '#6f86c8', '#1c1826'], sun: 1.5, sunC: '#9fb4ff', env: 0.08, exposure: 0.78 },
-} as const;
+/** How strong the shadows are: a hint of where the light comes from, never a mark over the floor. */
+const SHADOW = 0.2;
+const C = (h: string): THREE.Color => new THREE.Color(h);
+const smooth = (a: number, b: number, x: number): number => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
 /** Where a crate is shown: on what the scene says carries it, `h` its top. */
 interface Seat { x: number; y: number; h: number }
@@ -66,6 +68,10 @@ export class World {
   private readonly hemi = new THREE.HemisphereLight('#ffffff', '#888888', 1);
   private readonly sun = new THREE.DirectionalLight('#ffffff', 3);
   private readonly hall = new Hall(this.scene);
+  private readonly lot = new Lot(this.scene);
+  private lotShown = false;
+  private readonly tint = new THREE.Color();
+  private readonly t0 = performance.now();
   private readonly belts = new Belts(this.scene);
   private readonly decor = new THREE.Group();
   private decorKey = '';
@@ -77,7 +83,6 @@ export class World {
   private readonly seats = new Map<string, Seat>();
   private grid: THREE.LineSegments | null = null;
   private gridKey = '';
-  private mood: keyof typeof MOODS = 'day';
   private layout: FactoryLayout | null = null;
 
   constructor() {
@@ -96,13 +101,17 @@ export class World {
   cupHeight(a: { m: MachineSpec }): number { return this.arms.get(a.m.id)?.cup ?? 1; }
 
   /* ---------- at each frame: the scene, as it stands ---------- */
-  sync(S: Scene, edit: boolean, light: boolean, floor: { x: number; y: number; w: number; h: number }): void {
-    const t = S.clock;
+  sync(S: Scene, f: Frame): void {
+    const t = S.clock, floor = f.floor;
     this.layout = S.layout;
-    this.mood = light ? 'day' : 'night';
     /* the hall: built again when the floor or what is built changes */
     const hall = hallOf(S.layout, floor, 'built'), hk = `${floor.x},${floor.y},${floor.w},${floor.h}|${hall.x},${hall.y},${hall.w},${hall.h}`;
     if (hk !== this.hall.key) { this.hall.build({ x0: floor.x, y0: floor.y, x1: floor.x + floor.w, y1: floor.y + floor.h }, { x0: hall.x, y0: hall.y, x1: hall.x + hall.w, y1: hall.y + hall.h }); this.hall.key = hk; }
+    /* the lot round the hall: not while building, when the whole floor is what one builds on */
+    this.lotShown = f.lot && !f.edit;
+    const U = this.hall.box, lk = this.lotShown ? `${U.x0},${U.y0},${U.x1},${U.y1}` : this.lot.key;
+    if (lk !== this.lot.key) { this.lot.build(U); this.lot.key = lk; }
+    this.lot.g.visible = this.lotShown; this.hall.lot(this.lotShown);
     /* the belts */
     const bk = Belts.keyOf(S.belts, S.bridges);
     if (bk !== this.belts.key) { this.belts.build(S.belts, S.bridges); this.belts.key = bk; }
@@ -147,7 +156,7 @@ export class World {
     }
     for (const [id, tt] of this.totes) if (!used.has(id)) { tt.g.visible = false; this.totes.delete(id); this.spare.push(tt); }
     /* the grid of build mode, on the floor */
-    this.paintGrid(edit, floor);
+    this.paintGrid(f.edit && f.grid, floor);
   }
 
   private boxCrates(v: BoxView, put: (p: Placed, h: number, yaw?: number) => void): void {
@@ -247,6 +256,43 @@ export class World {
     this.scene.add(this.grid);
   }
 
+  /**
+   * The light of the hour. By day the sun, rising on the right and setting on the left, its shadows faint. At night,
+   * lights on, the hall is lit from right above, as well as at noon, while the lot outside goes dark and blue and its
+   * lamps light up; lights off, the night is the moon's, inside as outside. The shadows are kept round the point
+   * looked at, as wide as what is seen.
+   */
+  private light(look: Look, d: number): void {
+    const r = renderer()!, h = look.hour, on = look.lights, t = (h - 6) / 14, el = t > 0 && t < 1 ? Math.sin(PI * t) : 0, n = 1 - smooth(0, 0.22, el);
+    const cx = look.cam.x, cz = look.cam.y, a = PI * clamp(t), R = 160;
+    const dir = new THREE.Vector3(Math.cos(a) * R, 8 + el * R * 0.85, R * 0.55).lerp(new THREE.Vector3(8, R, 20), n).normalize();
+    this.sun.position.set(cx + dir.x * 100, dir.y * 100, cz + dir.z * 100); this.sun.target.position.set(cx, 0, cz); this.sun.target.updateMatrixWorld();
+    this.sun.color.copy(C('#ff9c5a').lerp(C('#ffd9a8'), smooth(0, 0.55, el)).lerp(C(on ? '#fff6ea' : '#9db4ff'), n));
+    this.sun.intensity = 4.6 * (1 - n) + (on ? 3.6 : 0.45) * n;
+    const S = clamp((Math.max(look.w, look.h) / look.cam.z) * 0.75, 8, 90);
+    Object.assign(this.sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 1, far: 260 }); this.sun.shadow.camera.updateProjectionMatrix();
+    this.sun.shadow.intensity = SHADOW;
+    this.hemi.intensity = lerp(0.62, on ? 0.62 : 0.3, n);
+    this.hemi.color.copy(C('#a9b6ff').lerp(C(on ? '#f4efe6' : '#5b6ea8'), n)); this.hemi.groundColor.copy(C('#7a5a44').lerp(C(on ? '#5a5048' : '#1a1824'), n));
+    this.scene.environment = env; this.scene.environmentIntensity = lerp(0.16, on ? 0.14 : 0.05, n);
+    this.hall.mood(n > 0.5);
+    /* the sky; without the lot, the dark round the slab */
+    const sky = C('#f3a06b').lerp(C('#9cc6ee'), smooth(0.08, 0.45, el)).lerp(C('#0a1022'), n);
+    const bg = this.lotShown ? sky : C('#2a2019').lerp(C('#0d1018'), n);
+    this.scene.fog = this.lotShown ? new THREE.Fog(sky, d + 150, d + 650) : null;
+    r.setClearColor(bg, 1); r.toneMappingExposure = 1.05;
+    /* outside, the dusk: all but what glows goes dark and blue; what glows comes on */
+    const glow = smooth(0.35, 0.95, n), k = lerp(1, 0.07, glow);
+    this.tint.setRGB(k, k * 1.1, Math.min(1, k * 1.7));
+    for (const m of this.lot.dim) m.color.copy(m.userData.base as THREE.Color).multiply(this.tint);
+    const fade = (N: Night, inside: boolean) => {
+      for (const p of N.pools) { const m = p.material as THREE.MeshBasicMaterial; m.opacity = glow * (p.userData.k as number) * (inside ? (on ? 1 : 0) : 1); p.visible = m.opacity > 0.002; }
+      for (const s of N.halos) { s.material.opacity = glow * (s.userData.k as number) * 0.9; s.visible = s.material.opacity > 0.002; }
+      for (const m of N.bulbs) m.emissiveIntensity = glow * 3;
+    };
+    fade(this.lot.night, false); fade(this.hall.night, true);
+  }
+
   /** Take something out of the world. What it was made of is shared, cached by colour and size: it is kept. */
   private drop(o: THREE.Object3D, from: THREE.Object3D = this.scene): void { from.remove(o); }
 
@@ -262,15 +308,8 @@ export class World {
     c.near = Math.max(0.05, B.d * 0.02); c.far = B.d * 6 + 400;
     c.position.set(B.ex, B.eh, B.ey); c.up.set(0, 1, 0); c.lookAt(look.cam.x, 0, look.cam.y);
     c.updateProjectionMatrix(); c.updateMatrixWorld(true);
-    this.hall.face(B.ex, B.ey); this.hall.mood(this.mood === 'night');
-    /* the light: the sun from the back left, its shadows over what is seen round the point looked at */
-    const mood = MOODS[this.mood], R = clamp((Math.max(look.w, look.h) / look.cam.z) * 0.75, 8, 90);
-    this.scene.environment = env; this.scene.environmentIntensity = mood.env;
-    this.hemi.intensity = mood.hemi[0]; this.hemi.color.set(mood.hemi[1]); this.hemi.groundColor.set(mood.hemi[2]);
-    this.sun.intensity = mood.sun; this.sun.color.set(mood.sunC);
-    this.sun.position.set(look.cam.x - 33, 60, look.cam.y - 25); this.sun.target.position.set(look.cam.x, 0, look.cam.y); this.sun.target.updateMatrixWorld();
-    Object.assign(this.sun.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 1, far: 200 }); this.sun.shadow.camera.updateProjectionMatrix();
-    r.setClearColor(new THREE.Color(mood.bg), 1); r.toneMappingExposure = mood.exposure;
+    this.light(look, B.d);
+    if (this.lotShown) this.lot.drive((performance.now() - this.t0) / 1000);
     r.render(this.scene, c);
     return cv;
   }

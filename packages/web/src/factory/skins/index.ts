@@ -33,7 +33,7 @@ export interface SkinInfo {
 export const SKINS: readonly SkinInfo[] = [
   { id: 'fleex', name: 'Fleex', blurb: 'Follows the theme', make: () => new FleexSkin(), decor: false, chrome: () => null },
   { id: 'neon', name: 'Neon', blurb: 'Night floor, your accent', make: () => new NeonSkin(), decor: false, chrome: (theme) => ({ vars: themeVars(nightTheme(theme)), font: NIGHT_FONT, light: false }) },
-  { id: 'fleex-3d', name: 'Fleex 3D', blurb: 'Machines that stand, belts that run', make: () => new Fleex3DSkin(), decor: false, chrome: () => null },
+  { id: 'fleex-3d', name: 'Fleex 3D', blurb: 'Machines that stand, belts that run', make: () => new Fleex3DSkin(), decor: true, chrome: () => null },
 ];
 
 /**
