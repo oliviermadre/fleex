@@ -23,7 +23,7 @@ import type { ViewState } from '../renderer';
 import { getSky, hourOf, type Sky } from '../sky';
 import { FleexSkin, PICK, STAR, TYPE_COLORS, type Palette } from './fleex';
 import { refOf } from '../items';
-import type { FactoryTicket } from '../types';
+import { needsHuman, type FactoryTicket } from '../types';
 import type { Piece, SkinEye, Surface } from './skin';
 import type { World } from './three/world';
 
@@ -122,9 +122,15 @@ class Laid {
   }
 }
 
+/** How long the picture of the level left takes to fade out, in milliseconds. */
+const FADE_MS = 180;
+
 export class Fleex3DSkin extends FleexSkin {
   /** How much the floor shows (`../zoomLevel.ts`): the level last shown, kept between frames for the hysteresis. */
   level: Level = 'close';
+  /** The picture of the level left, fading out over the new one since `fadeT0`. */
+  private fadeCv: HTMLCanvasElement | null = null;
+  private fadeT0: number | null = null;
   override readonly id: string = 'fleex-3d';
   private world: World | null = null;
   /** three.js is loaded, the world built (or the skin stays flat for good: no WebGL). */
@@ -161,13 +167,23 @@ export class Fleex3DSkin extends FleexSkin {
     this.animated = !st.halted;
     const cam = this.camOf(on);
     this.B = basis(cam, on.w, on.h);
-    this.level = levelOf(cam.z, !!st.edit, this.level);
-    w.sync(S, { level: this.level, floor: this.floorOf(st.layout), edit: !!st.edit, grid: st.grid !== false, lot: !!this.decorOpts, storey: st.storey ?? null, tint: st.floorColor ?? null });
-    const sky = this.sky ?? getSky();
-    const cv = w.render({ w: on.w, h: on.h, dpr: on.dpr, cam, hour: hourOf(sky), lights: sky.lights });
+    const sky = this.sky ?? getSky(), look = { w: on.w, h: on.h, dpr: on.dpr, cam, hour: hourOf(sky), lights: sky.lights };
+    /* a change of level: the picture as it was (the world still holds the last frame's level) fades out over the new one */
+    const level = levelOf(cam.z, !!st.edit, this.level);
+    if (level !== this.level && !w.lifting && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const was = w.render(look);
+      if (was) { const c = this.fadeCv ?? document.createElement('canvas'); c.width = on.cv.width; c.height = on.cv.height; c.getContext('2d')!.drawImage(was, 0, 0, c.width, c.height); this.fadeCv = c; this.fadeT0 = performance.now(); }
+    }
+    this.level = level;
+    w.sync(S, { level, floor: this.floorOf(st.layout), edit: !!st.edit, grid: st.grid !== false, lot: !!this.decorOpts, storey: st.storey ?? null, tint: st.floorColor ?? null });
+    const cv = w.render(look);
     const ctx = on.ctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
     if (cv) ctx.drawImage(cv, 0, 0, on.cv.width, on.cv.height);
+    if (this.fadeT0 != null && this.fadeCv) {
+      const a = 1 - (performance.now() - this.fadeT0) / FADE_MS;
+      if (a > 0 && !w.lifting) { ctx.globalAlpha = a; ctx.drawImage(this.fadeCv, 0, 0, on.cv.width, on.cv.height); ctx.globalAlpha = 1; this.animated = true; } else this.fadeT0 = null;
+    }
   }
 
   /** The marks of the tickets, over their crates; everything else is the world's picture. */
@@ -213,7 +229,13 @@ export class Fleex3DSkin extends FleexSkin {
     const byId = new Map<string, FactoryTicket>();
     type Tip = { id: string; text: string; x: number; y: number; foot: { x: number; y: number }; d: number };
     const tips: Tip[] = [];
-    for (const { t, x, y } of S.named) {
+    /* at the working level, every ticket that waits for you carries its title, as if it were named */
+    const named: { t: FactoryTicket; x: number; y: number }[] = [...S.named];
+    if (this.level === 'working') {
+      const has = new Set(named.map((n) => n.t.ticketId));
+      for (const t of st.tickets) { const s = !has.has(t.ticketId) && t.info && needsHuman(t) ? w.seat(t.ticketId) : null; if (s) named.push({ t, x: s.x, y: s.y }); }
+    }
+    for (const { t, x, y } of named) {
       byId.set(t.ticketId, t);
       const s = w.seat(t.ticketId), sx = s?.x ?? x, sy = s?.y ?? y, h = s?.h ?? 0.2;
       const top = project(B, sx, sy, h + STEM), foot = project(B, sx, sy, h);
