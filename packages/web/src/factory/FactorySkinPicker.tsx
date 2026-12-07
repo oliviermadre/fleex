@@ -12,6 +12,7 @@ import { useFactoryStore } from './factoryStore';
 import { FactoryView } from './renderer';
 import { floorState, tickets } from './shots/fixture';
 import { DEFAULT_SKIN, decorOn, SKINS, skinInfo, type SkinInfo } from './skins';
+import type { Skin } from './skins/skin';
 
 /** A few frames of the made-up floor, in that skin: enough for tickets to settle where they stand. */
 function Preview({ skin, theme }: { skin: SkinInfo; theme: string }) {
@@ -25,10 +26,15 @@ function Preview({ skin, theme }: { skin: SkinInfo; theme: string }) {
       const plain = tickets.map((t) => (t.info?.favorite ? { ...t, info: { ...t.info, favorite: false } } : t));
       const painter = skin.make(), v = new FactoryView(cv, painter), st = floorState({ tickets: plain, selTicket: null, hoverMachine: null, dim: null, found: null, named: null, armTags: false });
       /* a skin whose zoom goes by steps is shown on one of them */
-      v.resize(); v.cam = { x: 13, y: 8.5, z: painter.steps ? 16 : 11 };
-      for (let i = 0; i < 24; i++) v.draw(st, 1 / 60);
+      v.resize(); v.cam = { ...v.cam, x: 13, y: 8.5, z: painter.steps ? 16 : 11 };
+      const paint = () => { if (!gone) for (let i = 0; i < 24; i++) v.draw(st, 1 / 60); };
+      /* a skin that loads what it paints with (the 3D one) is shown once it has: flat until then */
+      paint();
+      const ready = (painter as Skin).ready;
+      if (ready) void ready.then(paint);
     });
-    return () => cancelAnimationFrame(raf);
+    let gone = false;
+    return () => { gone = true; cancelAnimationFrame(raf); };
   }, [skin, theme]);
   return <canvas ref={ref} aria-hidden="true" className="block h-28 w-full rounded" />;
 }

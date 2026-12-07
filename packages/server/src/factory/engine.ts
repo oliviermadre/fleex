@@ -31,6 +31,8 @@ const ARM_SWING = 1.1;
 const STATION_REST_MS = 1000;
 /** How long a ticket stays in a teleporter before it is sent on, or taken out: long enough to be seen there. */
 const TELEPORT_REST_MS = 800;
+/** A toll's arm is shorter than an arm: its swing takes this share of an arm's. */
+const TOLL_SWING = 0.6;
 const FLUSH_EVERY_MS = 2000;
 /* a full re-read of every ticket on the floor, as a safety net: what is changed in Fleex reaches the floor by its events, at once */
 const REFRESH_INFO_EVERY_MS = 30_000;
@@ -148,6 +150,8 @@ export interface FactorySnapshot {
   /** Tiles a belt carries a ticket per second, and how many times faster a fast belt does: the page draws tickets moving at that pace between two snapshots. */
   beltSpeed: number;
   fastBelt: number;
+  /** Every pace of the floor, the ones above included: what a page needs to carry a motion on between two snapshots, whatever it draws with, and holds no copy of. */
+  pace: FloorPace;
   runsLastHour: number;
   running: number;
   /** Where each Scheduler stands (next slot, runs in flight, last outcome, pause), by its id (`scheduler.ts`). */
@@ -159,6 +163,27 @@ export interface FactorySnapshot {
   notice: string | null;
   /** GitHub could not be asked the last time it was (and when): the conditions on pull requests do not hold until it answers. */
   github?: { error: string; at: string } | null;
+}
+
+/**
+ * The paces of the floor. The engine moves tickets and arms by them; the page only carries a motion on between two snapshots
+ * by them, so that no way of drawing the floor shows a ticket somewhere, or an arm swinging for a time, the engine does not.
+ */
+export interface FloorPace {
+  /** Tiles a belt carries a ticket per second. */
+  beltSpeed: number;
+  /** How many times faster a fast belt carries one. */
+  fastBelt: number;
+  /** Seconds an arm takes to swing one way. */
+  armSwing: number;
+  /** How many times faster a fast arm swings. */
+  fastArm: number;
+  /** A toll's arm swings in this share of an arm's time. */
+  tollSwing: number;
+  /** How long a ticket rests in a station once done, before an arm may take it. */
+  stationRestMs: number;
+  /** How long a ticket stays in a teleporter before it is sent on or taken out. */
+  teleportRestMs: number;
 }
 
 export interface FactoryEngineDeps {
@@ -1102,7 +1127,7 @@ export class FactoryEngine {
 
   /** The arm of a toll: it carries what was rejected from the middle of the belt to the tile beside it, then comes back. Shorter than an arm, so quicker. */
   private updateTollArm(b: Machine, out: 0 | 1 | 2 | 3, dt: number): void {
-    const step = dt / (this.armSwing * 0.6);
+    const step = dt / (this.armSwing * TOLL_SWING);
     if (b.armState === 'carry' && b.item2) {
       b.armP = Math.min(1, b.armP + step); b.item2.s.p = b.armP;
       if (b.armP < 1) return;
@@ -2153,6 +2178,11 @@ export class FactoryEngine {
   /** The page has shown the notice. */
   ackNotice(): void { this.notice = null; }
 
+  /** The paces the engine moves by, for the page to carry motions on with (see `FloorPace`). */
+  pace(): FloorPace {
+    return { beltSpeed: BELT_SPEED, fastBelt: FAST_BELT, armSwing: this.armSwing, fastArm: FAST_ARM, tollSwing: TOLL_SWING, stationRestMs: this.restMs, teleportRestMs: this.portMs };
+  }
+
   snapshot(): FactorySnapshot {
     return {
       notice: this.notice,
@@ -2168,7 +2198,7 @@ export class FactoryEngine {
       ...(this.deps.webhookState ? { webhooks: Object.fromEntries(this.machines.filter((m) => m.spec.kind === 'webhook').map((m) => [m.spec.id, this.deps.webhookState!(m.spec.id)])) } : {}),
       /* arms, and the arms of tolls, which go by their belt's id */
       arms: this.machines.filter((m) => m.spec.kind === 'arm' || (m.spec.kind === 'belt' && !!m.spec.toll)).map((m) => ({ id: m.spec.id, p: m.armP, state: m.armState, carrying: (m.spec.kind === 'arm' ? m.item : m.item2)?.ticketId ?? null })),
-      armSwing: this.armSwing, beltSpeed: BELT_SPEED, fastBelt: FAST_BELT,
+      armSwing: this.armSwing, beltSpeed: BELT_SPEED, fastBelt: FAST_BELT, pace: this.pace(),
       ...(this.schedulerViews ? { schedulers: this.schedulerViews() } : {}),
       lots: this.lotViews(),
       runsLastHour: this.allRunsLastHour(), running: this.allRunning(), serverTime: new Date(this.now()).toISOString(),

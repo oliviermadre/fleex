@@ -1,5 +1,7 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { FactoryView, FLOOR_MARGIN, floorRect } from './renderer';
+import { TILT_MAX } from './eye';
+import { MAP_Z } from './zoomLevel';
 import type { FactoryLayout, MachineSpec } from './types';
 
 const station = (id: string, x: number, y: number): MachineSpec => ({ id, kind: 'station', x, y, w: 5, h: 4, name: id, exec: 'agent', outcomes: ['ok'], cap: 2 });
@@ -258,5 +260,70 @@ describe('a skin whose zoom goes by steps', () => {
     v.glide(1 / 60);
     expect(v.cam.z).toBeCloseTo(24.2);
     expect(v.resting).toBe(true);
+  });
+});
+
+describe('the level of a skin seen through a camera', () => {
+  const eyed = { id: 'eyed', eye: { heightOf: () => 0 }, ground: () => {}, pieces: () => {}, top: () => {}, minimap: () => {} };
+  const eyeView = () => { const v = new FactoryView({ getContext: () => null, clientWidth: 800, clientHeight: 600, width: 0, height: 0 } as unknown as HTMLCanvasElement, eyed); v.resize(); return v; };
+
+  it('zoomed out to the map, the camera looks straight down, and turns back as it was when zoomed in', () => {
+    const v = eyeView(); Object.assign(v.cam, { x: 10, y: 10, z: 60, yaw: 0.5, tilt: 0.7 });
+    v.settle(false); v.cam.z = MAP_Z * 0.5; v.settle(false);
+    expect(v.level).toBe('map'); expect(v.cam.yaw).toBe(0); expect(v.cam.tilt).toBe(TILT_MAX);
+    v.orbit(0.3, -0.2); v.straighten(); expect(v.cam.yaw).toBe(0); expect(v.cam.tilt).toBe(TILT_MAX);
+    v.cam.z = 60; v.settle(false);
+    expect(v.level).toBe('close'); expect(v.cam.yaw).toBe(0.5); expect(v.cam.tilt).toBe(0.7);
+  });
+  it('entering build mode at map zoom gives the camera back', () => {
+    const v = eyeView(); Object.assign(v.cam, { x: 10, y: 10, z: MAP_Z * 0.5, yaw: 0.5, tilt: 0.7 });
+    v.settle(false); v.settle(true);
+    expect(v.level).toBe('close'); expect(v.cam.yaw).toBe(0.5); expect(v.cam.tilt).toBe(0.7);
+  });
+  it('a flat skin has no level and leaves the camera alone', () => {
+    const v = view(800, 600); v.cam.z = MAP_Z * 0.5; v.cam.yaw = 0.4; v.settle(false);
+    expect(v.level).toBeNull(); expect(v.cam.yaw).toBe(0.4);
+  });
+
+  const pinned = (pinAt: (sx: number, sy: number) => { ids: string[]; key: string; fanned?: boolean } | null) => {
+    const skin = { ...eyed, eye: { heightOf: () => 0, pinAt } };
+    const v = new FactoryView({ getContext: () => null, clientWidth: 800, clientHeight: 600, width: 0, height: 0 } as unknown as HTMLCanvasElement, skin); v.resize(); return v;
+  };
+  const st = (edit = false) => ({ layout: layout(), tickets: [], arms: new Map(), selMachine: null, selMany: [], marquee: null, selTicket: null, hoverMachine: null, edit, ghost: null, drag: null }) as unknown as Parameters<FactoryView['pick']>[2];
+  it('at the map a pin of several answers the pointer as a group', () => {
+    const v = pinned(() => ({ ids: ['a', 'b'], key: 'box:z' })); v.cam.z = MAP_Z * 0.5; v.settle(false);
+    expect(v.pick(100, 100, st(), true)).toEqual({ ticketId: 'a', group: ['a', 'b'], pin: 'box:z' });
+  });
+  it('a pin of one is that ticket', () => {
+    const v = pinned(() => ({ ids: ['a'], key: 'a' })); v.cam.z = MAP_Z * 0.5; v.settle(false);
+    expect(v.pick(100, 100, st(), true)).toEqual({ ticketId: 'a' });
+  });
+  it('in build mode pins are not asked', () => {
+    const v = pinned(() => ({ ids: ['a'], key: 'a' })); v.cam.z = MAP_Z * 0.5; v.settle(true);
+    expect(v.pick(100, 100, st(true), false)).toBeNull();
+  });
+  it('at the map a click off the pins does not take a hidden crate', () => {
+    const skin = { ...eyed, eye: { heightOf: () => 0, pinAt: () => null, seat: () => ({ x: 10, y: 10, h: 0.2, box: { r: 0.5, d: 0.4 } }) } };
+    const v = new FactoryView({ getContext: () => null, clientWidth: 800, clientHeight: 600, width: 0, height: 0 } as unknown as HTMLCanvasElement, skin); v.resize();
+    Object.assign(v.cam, { x: 10, y: 10, z: MAP_Z * 0.5 }); v.settle(false);
+    const s0 = { ...(st() as object), tickets: [{ ticketId: 'a', machineId: null, info: null }] } as unknown as Parameters<FactoryView['pick']>[2];
+    expect(v.pick(400, 300, s0, true)).toBeNull();
+  });
+  it('a fast arm behind the camera is not painted (its ring would be stroked over the whole screen)', () => {
+    const v = eyeView(); Object.assign(v.cam, { x: 21, y: 12, z: 60, yaw: 0.5, tilt: 0.6 });
+    const B = v.basis(), len = Math.hypot(B.fx, B.fy);
+    /* on the floor, along the line of sight, at that depth from the camera (just in front of it, or behind it) */
+    const at = (depth: number) => { const t = (depth + B.eh * B.fh) / len; return { x: B.ex + (B.fx / len) * t, y: B.ey + (B.fy / len) * t }; };
+    for (const depth of [0.01, -1]) {
+      const widths: number[] = [];
+      const ctx = { save() {}, restore() {}, setTransform() {}, beginPath() {}, moveTo() {}, lineTo() {}, arc() {}, stroke() { widths.push(this.lineWidth); }, lineWidth: 1, globalAlpha: 1, strokeStyle: '', lineCap: '' };
+      const p = at(depth), arm = { m: { id: 'f' + depth, fast: true }, bx: p.x, by: p.y, hx: p.x, hy: p.y };
+      (v as unknown as { fastArmsSeen: (a: unknown[], c: unknown) => void }).fastArmsSeen([arm], ctx);
+      expect(widths.every((w) => w < 50)).toBe(true);
+    }
+  });
+  it('a fanned pin answers as itself alone, so it is dragged alone', () => {
+    const v = pinned(() => ({ ids: ['a'], key: 'a', fanned: true })); v.cam.z = MAP_Z * 0.5; v.settle(false);
+    expect(v.pick(100, 100, st(), true)).toEqual({ ticketId: 'a', fanned: true });
   });
 });

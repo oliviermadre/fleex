@@ -286,6 +286,20 @@ export interface FactoryTicket {
   item?: FactoryItemInfo;
 }
 export interface FactoryItemInfo { source: ItemSource; author: string; excerpt: string; url: string | null; messages: number; lastActivityAt: string; /** What its source says of it beyond that. Absent on a server older than this field. */ fields?: ItemFields }
+/** The paces the engine moves by (mirrors `FloorPace` in the server's `factory/engine.ts`): read them through `pace.ts`. */
+export interface FloorPace {
+  /** Tiles a belt carries a ticket per second, and how many times faster a fast belt does. */
+  beltSpeed: number;
+  fastBelt: number;
+  /** Seconds an arm takes to swing one way, and how many times faster a fast arm swings. */
+  armSwing: number;
+  fastArm: number;
+  /** A toll's arm swings in this share of an arm's time. */
+  tollSwing: number;
+  /** How long a ticket rests in a station once done, and in a teleporter, before it may be taken on. */
+  stationRestMs: number;
+  teleportRestMs: number;
+}
 export interface FactorySnapshot {
   floor: { id: string; name: string; layout: FactoryLayout; settings: FactorySettings };
   tickets: FactoryTicket[];
@@ -295,6 +309,8 @@ export interface FactorySnapshot {
   /** Tiles a belt carries a ticket per second, and how many times faster a fast belt does. */
   beltSpeed?: number;
   fastBelt?: number;
+  /** Every pace of the floor. Absent from a server older than it: `paceOf` fills it in. */
+  pace?: FloorPace;
   runsLastHour: number;
   running: number;
   serverTime: string;
@@ -333,6 +349,7 @@ export interface FactoryPatch {
   armSwing?: number;
   beltSpeed?: number;
   fastBelt?: number;
+  pace?: FloorPace;
   runsLastHour: number;
   running: number;
   notice?: string | null;

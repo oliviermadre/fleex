@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { FloorScene, LINGER_S, type DockView, type ExitView, type StationView } from './scene';
+import { LEGACY_PACE } from './pace';
 import type { ViewState } from './renderer';
 import type { FactoryLayout, FactoryTicket, MachineSpec } from './types';
 
@@ -128,7 +129,7 @@ describe('the scene', () => {
     const arm: MachineSpec = { id: 'arm', kind: 'arm', x: 7, y: 1, w: 1, h: 1, dir: 0 } as MachineSpec;
     const sc = new FloorScene(), L = layout(agent, arm);
     sc.build(state(L, []), 1 / 30);
-    expect(sc.build(state(L, [], { arms: new Map([['arm', { p: 0.2, state: 'carry' }]]), armAge: 0.1, armSwing: 1.1 }), 1 / 30).moving).toBe(true);
+    expect(sc.build(state(L, [], { arms: new Map([['arm', { p: 0.2, state: 'carry' }]]), armAge: 0.1, pace: LEGACY_PACE }), 1 / 30).moving).toBe(true);
     const other = new FloorScene();
     other.build(state(L, [ticket('t', 's', 'wait')]), 1 / 30);
     expect(other.build(state(L, [ticket('t', null, 'loose', { x: 40, y: 30 })]), 1 / 30).moving).toBe(true);

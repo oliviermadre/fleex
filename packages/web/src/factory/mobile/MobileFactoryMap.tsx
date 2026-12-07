@@ -13,6 +13,7 @@ import { span, since } from '../format';
 import { frameGap, MAX_STEP_S } from '../frameRate';
 import { TicketToken } from '../FactoryTicketMeta';
 import { needsOf, standing } from '../needs';
+import { paceOf } from '../pace';
 import { FactoryView, type ViewState } from '../renderer';
 import { isBox } from '../scene';
 import { stationModel, modelTag } from '../stationModel';
@@ -80,7 +81,7 @@ export function MobileFactoryMap({ onNewTicket }: { onNewTicket: (desk: DeskSpec
     const halted = s.snapshot.floor.settings.halted === true;
     return {
       layout: s.layout, tickets: s.snapshot.tickets, arms: new Map(s.snapshot.arms.map((a) => [a.id, { p: a.p, state: a.state ?? 'rest' }])),
-      halted, armAge: halted ? 0 : (performance.now() - s.receivedAt) / 1000, armSwing: s.snapshot.armSwing, beltSpeed: s.snapshot.beltSpeed, fastBelt: s.snapshot.fastBelt, boardName, modelOf,
+      halted, armAge: halted ? 0 : (performance.now() - s.receivedAt) / 1000, pace: paceOf(s.snapshot), boardName, modelOf,
       selMachine: l.drop?.target.machineId ?? (l.sel && 'machine' in l.sel ? l.sel.machine : null), selMany: NONE, marquee: null,
       selTicket: l.hand ?? (l.sel && 'ticket' in l.sel ? l.sel.ticket : null), hoverMachine: null, edit: false, ghost: null,
       /* the ticket in hand is shown where it would go, with what putting it there does */
@@ -110,7 +111,7 @@ export function MobileFactoryMap({ onNewTicket }: { onNewTicket: (desk: DeskSpec
       const dt = Math.min(MAX_STEP_S, Math.max(0, (ts - last) / 1000)); last = ts;
       const st = viewState();
       if (st) {
-        if (!placed) { placed = true; v.fit(st.layout, false); if (keptCam) v.cam = { ...keptCam }; }
+        if (!placed) { placed = true; v.fit(st.layout, false); if (keptCam) v.cam = { ...v.cam, ...keptCam }; }
         const g = goal.current;
         if (g) {
           const k = 1 - Math.exp(-dt * 10);
@@ -166,7 +167,7 @@ export function MobileFactoryMap({ onNewTicket }: { onNewTicket: (desk: DeskSpec
     const v = viewRef.current, was = fingers.current.get(e.pointerId); if (!v || !was) return;
     const now = local(e);
     fingers.current.set(e.pointerId, now);
-    if (fingers.current.size === 1) { v.cam.x -= (now.x - was.x) / v.cam.z; v.cam.y -= (now.y - was.y) / v.cam.z; moved.current += Math.abs(now.x - was.x) + Math.abs(now.y - was.y); }
+    if (fingers.current.size === 1) { v.pan(now.x - was.x, now.y - was.y); moved.current += Math.abs(now.x - was.x) + Math.abs(now.y - was.y); }
     else { const s = spread(); if (s && apart.current > 0 && s.d > 0) { v.pinch(s.x, s.y, s.d / apart.current); apart.current = s.d; } }
     wake();
   };

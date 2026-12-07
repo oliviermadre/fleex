@@ -203,6 +203,16 @@ const put = async (id: string, machineId: string) => { infos.set(id, info(id)); 
 
 beforeEach(() => { mem = new Memory(); clock = at('2026-03-02T08:00:00Z'); infos = new Map(); pending = []; lotRuns = []; });
 
+describe('the paces of the floor', () => {
+  it('are all in the snapshot, the ones the engine was given included, so no page holds a copy of them', async () => {
+    await boot([zone('a', 1, 1)]);
+    const s = engine.snapshot();
+    expect(s.pace).toEqual({ beltSpeed: 1.2, fastBelt: 2, armSwing: 0.3, fastArm: 2, tollSwing: 0.6, stationRestMs: 0, teleportRestMs: 0 });
+    /* the three a page read on their own before, kept for it */
+    expect([s.armSwing, s.beltSpeed, s.fastBelt]).toEqual([s.pace.armSwing, s.pace.beltSpeed, s.pace.fastBelt]);
+  });
+});
+
 describe('an arm that waits', () => {
   it('takes a ticket from a zone only once it has stood there long enough', async () => {
     await boot([zone('cool', 1, 1, { release: 'auto' }), arm('a', 3, 1, [{ field: 'waited', op: 'gte', values: ['1h'] }]), zone('next', 4, 1)]);

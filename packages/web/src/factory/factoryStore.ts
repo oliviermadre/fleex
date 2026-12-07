@@ -149,7 +149,7 @@ export function patched(s: FactorySnapshot, p: FactoryPatch): FactorySnapshot {
   const tickets = s.tickets.filter((t) => !gone.has(t.ticketId)).map((t) => { const c = changed.get(t.ticketId); if (c) changed.delete(t.ticketId); return c ?? t; });
   tickets.push(...changed.values());
   return {
-    ...s, tickets, arms: p.arms, armSwing: p.armSwing, beltSpeed: p.beltSpeed, fastBelt: p.fastBelt,
+    ...s, tickets, arms: p.arms, armSwing: p.armSwing, beltSpeed: p.beltSpeed, fastBelt: p.fastBelt, ...(p.pace ? { pace: p.pace } : {}),
     runsLastHour: p.runsLastHour, running: p.running, serverTime: p.serverTime, epoch: p.epoch, seq: p.seq,
     ...(p.floor ? { floor: p.floor } : {}), ...(p.notice !== undefined ? { notice: p.notice } : {}), ...(p.github !== undefined ? { github: p.github } : {}), ...(p.intakes ? { intakes: p.intakes } : {}), ...(p.schedulers ? { schedulers: p.schedulers } : {}), ...(p.webhooks ? { webhooks: p.webhooks } : {}), ...(p.githubIntakes ? { githubIntakes: p.githubIntakes } : {}), ...(p.lots ? { lots: p.lots } : {}),
   };

@@ -493,14 +493,13 @@ export class FleexSkin implements Skin {
   protected names(st: ViewState, S: Scene, pal: Palette): void {
     const all = st.allNames === true, z = this.cam.z;
     const items: NamedTicket[] = [], byId = new Map<string, FactoryTicket>();
-    const sx = (wx: number) => (wx - this.cam.x) * z + this.w / 2, sy = (wy: number) => (wy - this.cam.y) * z + this.h / 2;
     for (const { t, x, y, box: m } of S.named) {
       byId.set(t.ticketId, t);
       /* where they are seen: as high as what carries them (on a skin seen from three quarters) */
       const b = m ? this.seen(m) : null, carrier = this.machine(t.machineId), lift = carrier ? this.seen(carrier).h - carrier.h : 0;
       items.push({
-        id: t.ticketId, text: `${refOf(t.info)} ${t.info!.title}`, x: sx(x), y: sy(y - lift),
-        box: m && b ? { id: m.id, rect: { x: sx(b.x), y: sy(b.y), w: b.w * z, h: b.h * z } } : undefined,
+        id: t.ticketId, text: `${refOf(t.info)} ${t.info!.title}`, ...this.nameAt(t.ticketId, x, y, lift),
+        box: m && b ? { id: m.id, rect: this.rectOnScreen(b, m) } : undefined,
       });
     }
     if (!items.length) return;
@@ -508,7 +507,7 @@ export class FleexSkin implements Skin {
     ctx.save(); ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const NS = this.nameSize();
     ctx.font = `500 ${NS}px ${this.fonts.sans}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    const solid = st.layout.machines.filter((m) => m.kind === 'station' || m.kind === 'zone' || m.kind === 'exit').map((m) => this.seen(m)).map((b) => ({ x: sx(b.x), y: sy(b.y), w: b.w * z, h: b.h * z }));
+    const solid = st.layout.machines.filter((m) => m.kind === 'station' || m.kind === 'zone' || m.kind === 'exit').map((m) => this.rectOnScreen(this.seen(m), m));
     const boxes = layoutNames(items, { w: this.w, h: this.h }, (s) => ctx.measureText(s).width, { maxLines: all ? 8 : 6, maxWidth: 230, lineHeight: LH, pad: PAD, chip: 13, nearX: 120, nearY: 24, radius: Math.max(5, z * 0.26) }, solid);
     /* the lines that tie each box to what it names go under every box */
     const lit = pal.light;
@@ -533,6 +532,11 @@ export class FleexSkin implements Skin {
     }
     ctx.restore();
   }
+
+  /** Where a ticket that carries its name is on the screen, as high as `lift` (a skin seen through a camera projects it). */
+  protected nameAt(_id: string, x: number, y: number, lift: number): { x: number; y: number } { const z = this.cam.z; return { x: (x - this.cam.x) * z + this.w / 2, y: (y - lift - this.cam.y) * z + this.h / 2 }; }
+  /** Where a machine is on the screen, as it is seen (`seen`): what the names keep clear of. */
+  protected rectOnScreen(b: { x: number; y: number; w: number; h: number }, _m: MachineSpec): { x: number; y: number; w: number; h: number } { const z = this.cam.z; return { x: (b.x - this.cam.x) * z + this.w / 2, y: (b.y - this.cam.y) * z + this.h / 2, w: b.w * z, h: b.h * z }; }
 
   protected labelOf({ m }: LabelView, pal: Palette): void { this.label(m.text, m.x + 0.12, m.y + 0.5, 0.62, m.color || pal.text2, { weight: 700, min: 10, max: 24 }); }
 
@@ -948,7 +952,7 @@ export class FleexSkin implements Skin {
   protected armBody(_v: ArmView, _st: ViewState, _pal: Palette, _col: string, _steel: string): boolean { return false; }
 
   /** The arrow painted under an arm, from where it takes to where it drops. */
-  private wayMark(bx: number, by: number, dx: number, dy: number, col: string, strength: number): void {
+  protected wayMark(bx: number, by: number, dx: number, dy: number, col: string, strength: number): void {
     const ctx = this.ctx;
     ctx.beginPath();
     WAY.forEach(([u, v], i) => { const X = bx + u * dx - v * dy, Y = by + u * dy + v * dx; if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y); });
@@ -1809,6 +1813,10 @@ export class FleexSkin implements Skin {
       c.fillRect(ox + q.x * s - (big ? 2 : 1), oy + q.y * s - (big ? 2 : 1), big ? 4 : 2, big ? 4 : 2);
       if (st.found?.has(t.ticketId)) { c.strokeStyle = pal.text; c.lineWidth = 1; c.strokeRect(ox + q.x * s - 3.5, oy + q.y * s - 3.5, 7, 7); }
     }
+    this.viewFrame(c, s, ox, oy, pal);
+  }
+  /** What the view shows, framed on the minimap. */
+  protected viewFrame(c: CanvasRenderingContext2D, s: number, ox: number, oy: number, pal: Palette): void {
     const hw = this.w / 2 / this.cam.z, hh = this.h / 2 / this.cam.z;
     c.strokeStyle = pal.text; c.lineWidth = 1; c.strokeRect(ox + (this.cam.x - hw) * s, oy + (this.cam.y - hh) * s, hw * 2 * s, hh * 2 * s);
   }}

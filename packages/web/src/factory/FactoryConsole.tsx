@@ -15,6 +15,7 @@ import { machinesSel, ticketsSel } from './pick';
 import { machineKind } from './FactoryMachinePopup';
 import { cn } from '../lib/cn';
 import { FIcon } from './icons';
+import { CameraPad, SkyPad } from './FactoryCameraPad';
 import { useTicketStore } from '../stores/ticketStore';
 import { since, span } from './format';
 import { TicketGlyphs, TicketToken } from './FactoryTicketMeta';
@@ -190,6 +191,8 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
     if (w) { view.cam.x = w.x; view.cam.y = w.y; }
   };
   const zoom = (f: number) => view?.zoomAt(view.w / 2, view.h / 2, f);
+  /* a skin seen through a camera: the minimap turns it, tilts it and says the hour it is lit at */
+  const eye = !!view?.eye;
   const tickets = snapshot?.tickets ?? [], now = snapshot?.serverTime ?? '';
   const machine = selection && 'machine' in selection && layout ? layout.machines.find((m) => m.id === selection.machine) ?? null : null;
   const ticket = selection && 'ticket' in selection ? tickets.find((t) => t.ticketId === selection.ticket) ?? null : null;
@@ -250,7 +253,7 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
               <canvas ref={miniRef} className="absolute inset-0 h-full w-full cursor-crosshair touch-none" aria-label="Minimap: click to go there"
                 onPointerDown={(e) => { down.current = true; e.currentTarget.setPointerCapture(e.pointerId); go(e); }} onPointerMove={(e) => { if (down.current) go(e); }} onPointerUp={() => { down.current = false; }} />
               {/* written on the screen: the floor it shows, in a factory of several, and the layer in use */}
-              <div className="pointer-events-none absolute inset-x-1.5 top-1 flex flex-col items-start gap-0.5">
+              <div className={cn('pointer-events-none absolute inset-x-1.5 top-1 flex flex-col items-start gap-0.5', eye && 'right-[104px]')}>
                 {floor && <span className="max-w-full truncate font-mono text-[9.5px] font-bold uppercase leading-[13px] tracking-wide [text-shadow:0_1px_2px_var(--theme-bg-base)]" style={{ color: floor.color }} aria-label={`Floor ${floor.n}, ${floor.name}`}>{floor.n} · {floor.name}</span>}
                 {lens !== 'none' && (
                   <span className="rounded border border-[var(--theme-border)] bg-[var(--theme-bg-surface)] px-1.5 py-px font-mono text-[9px] font-bold uppercase tracking-wider text-[var(--theme-text-primary)]">
@@ -258,6 +261,8 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
                   </span>
                 )}
               </div>
+              {eye && view && <CameraPad view={view} />}
+              {eye && <SkyPad />}
               <div className="absolute bottom-1.5 right-1.5 flex overflow-hidden rounded-md border border-[var(--theme-border)] bg-[var(--theme-bg-surface)]" role="group" aria-label="Zoom">
                 {([['Zoom out', 'zoomout', () => zoom(1 / 1.4)], ['Fit the floor (H)', 'fit', onFit], ['Zoom in', 'zoomin', () => zoom(1.4)]] as const).map(([label, k, run], n) => (
                   <Tooltip key={k} placement="top" label={label}>

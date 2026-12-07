@@ -7,6 +7,7 @@
  * Not a working factory: the tickets are placed, not routed. Settings shows it too, as the preview of each skin.
  */
 import type { LensLayer } from '../lens';
+import { LEGACY_PACE } from '../pace';
 import type { ViewState } from '../renderer';
 import type { FactoryLayout, FactoryTicket, MachineSpec, TicketPhase } from '../types';
 
@@ -112,7 +113,7 @@ export const later: FactoryTicket[] = tickets
 
 /** The made-up floor as the page would hand it to the view: a ticket selected, a teleporter pointed at, filters on. */
 export const floorState = (over: Partial<ViewState> = {}): ViewState => ({
-  layout, tickets, arms, armAge: 0.2, armSwing: 1.1, beltSpeed: 1.2, fastBelt: 2,
+  layout, tickets, arms, armAge: 0.2, pace: LEGACY_PACE,
   boardName: () => 'Main', modelOf: (m) => m.model ?? (m.exec === 'skill' || m.exec === 'panel' ? 'claude-opus-4-1' : null),
   selMachine: null, selMany: [], marquee: null, selTicket: 't9', selTickets: null, pickTickets: null, hoverMachine: 'p_dep',
   edit: false, ghost: null, drag: null, lens: null, dim: new Set(['t3']), found: new Set(['t16']), named: new Set(['t21']),

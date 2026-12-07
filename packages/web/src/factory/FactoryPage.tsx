@@ -1,5 +1,6 @@
 import { LaneTally } from './laneTally';
 import { dropAt, type Drop } from './dropTarget';
+import { paceOf } from './pace';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
@@ -28,6 +29,7 @@ import { FactoryConsole } from './FactoryConsole';
 import { factoryMenu } from './factoryMenu';
 import { byKey, menuAt, type Command } from './menu';
 import { FLOOR_CODES, slotOfCode } from './keys';
+import { ROOM } from './decor';
 import { FactoryView, FRAME_HALL, type DragState, type Ghost, type ViewState } from './renderer';
 import { MAX_STEP_S, frameGap } from './frameRate';
 import { armFacing, canPaste, canPlace, clipAt, copyOf, erase, eraseMany, machineAt, machinesIn, moveMany, newId, paintBelts, pasteAt, place, reshape, resizable, resizedMachine, rotate, setBelt, setSpeed, specFor, update, type Clip, type Tool, gantryAt } from './layoutOps';
@@ -51,7 +53,7 @@ import { FactoryPeek } from './FactoryPeek';
 import { FloatingExecutionPanel } from '../components/tickets/ExecutionModal';
 import { needsOf, stepNeed } from './needs';
 import { edgeCursorCss, useEdgeScroll } from './edgeScroll';
-import { addTo, areaGrip, groupOf, machineIds, machinesSel, outOfBuild, sameSelection, ticketIds, ticketsIn, ticketsSel } from './pick';
+import { addTo, areaGrip, groupOf, machineIds, machinesSel, openOf, outOfBuild, sameSelection, ticketIds, ticketsIn, ticketsSel } from './pick';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { FactoryWorkbench } from './FactoryWorkbench';
 import { FactoryDeskForm } from './FactoryDeskForm';
@@ -86,6 +88,8 @@ const GROUPS = 10;
 const EDGE_CSS = edgeCursorCss('.factory-page');
 /** Above this many, the tickets a filter keeps are ringed but not all named: the floor would be covered in text. */
 const NAMED_MAX = 30;
+/** Seen through a camera: how far a pixel dragged turns the view (radians), and a step of Shift with an arrow. */
+const ORBIT_RAD_PX = 0.006, ORBIT_STEP = Math.PI / 12;
 const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
 /** What was copied or cut in build mode. Kept for the session, so it survives leaving the page and coming back. */
 let clipboard: Clip | null = null;
@@ -128,8 +132,10 @@ type Press =
   | { kind: 'machine'; id: string; sx: number; sy: number; dragging: boolean; group: string[] }
   | { kind: 'marquee'; x0: number; y0: number }
   | { kind: 'pan' }
+  /* a skin seen through a camera: the right button, or Alt with the left, turns round the floor and tilts over it */
+  | { kind: 'orbit' }
   | { kind: 'place' }
-  | { kind: 'ticket'; id: string; dragging: boolean; group: string[] }
+  | { kind: 'ticket'; id: string; dragging: boolean; group: string[]; /** At the map, the pin of several pressed: a click selects them all. */ pin?: string }
   /* out of build mode: a frame dragged over the floor, which takes tickets */
   | { kind: 'pick'; x0: number; y0: number }
   /* build mode: an area drawn, resized by a side or a corner, or moved by its name */
@@ -320,9 +326,22 @@ function Floor() {
     const keep = new Set(found.map((t) => t.ticketId));
     return { dim: new Set(snapshot.tickets.filter((t) => !keep.has(t.ticketId)).map((t) => t.ticketId)), found: keep, named: keep.size <= NAMED_MAX ? keep : null };
   }, [found, snapshot]);
-  const live = useRef({ far: null as FarPorts | null, floorColor: null as string | null, turned: false, shownDir: 0 as Dir, building, tool, dir, selection, lens: layer, marks, hover: null as string | null, hoverLamp: null as string | null, hoverLock: null as string | null, ghost: null as Ghost | null, areaGhost: null as ViewState['areaGhost'], drag: null as DragState | null, marquee: null as ViewState['marquee'], pick: null as ReadonlySet<string> | null, space: false, show, unset: null as ReadonlySet<string> | null });
+  const live = useRef({ far: null as FarPorts | null, floorColor: null as string | null, storey: null as ViewState['storey'], turned: false, shownDir: 0 as Dir, building, tool, dir, selection, lens: layer, marks, hover: null as string | null, hoverPin: null as string | null, hoverLamp: null as string | null, hoverLock: null as string | null, ghost: null as Ghost | null, areaGhost: null as ViewState['areaGhost'], drag: null as DragState | null, marquee: null as ViewState['marquee'], pick: null as ReadonlySet<string> | null, space: false, show, unset: null as ReadonlySet<string> | null });
   if (live.current.tool !== tool) live.current.turned = false;
   live.current.far = far; live.current.floorColor = several ? floorHere?.color ?? null : null;
+  /* the building: where this floor stands in it, and the envelope of every floor's hall (what is built and the room round it) */
+  live.current.storey = useMemo(() => {
+    const at = floorsNow.findIndex((f) => f.shown);
+    if (!several || at < 0) return null;
+    let w = 0, d = 0;
+    for (const f of floorsNow) {
+      const ms = f.shown && layout ? layout.machines : f.state?.floor.layout.machines;
+      if (!ms?.length) continue;
+      const x0 = Math.min(...ms.map((m) => m.x)), y0 = Math.min(...ms.map((m) => m.y)), x1 = Math.max(...ms.map((m) => m.x + m.w)), y1 = Math.max(...ms.map((m) => m.y + m.h));
+      w = Math.max(w, x1 - x0 + 2 * ROOM); d = Math.max(d, y1 - y0 + 2 * ROOM);
+    }
+    return { at, w, d };
+  }, [floorsNow, several, layout]);
   live.current.building = building; live.current.tool = tool; live.current.dir = dir; live.current.selection = selection; live.current.lens = layer; live.current.marks = marks; live.current.show = show;
   const fitted = useRef(false);
   /* where the view was on each floor it left: going back to a floor finds it as it was */
@@ -397,10 +416,10 @@ function Floor() {
     return {
       layout: s.layout, tickets: s.snapshot.tickets, arms: new Map(s.snapshot.arms.map((a) => [a.id, { p: a.p, state: a.state ?? 'rest' }])),
       /* stopped, an arm stays where the server last had it */
-      halted: s.snapshot.floor.settings.halted === true, armAge: s.snapshot.floor.settings.halted ? 0 : (performance.now() - s.receivedAt) / 1000, armSwing: s.snapshot.armSwing, beltSpeed: s.snapshot.beltSpeed, fastBelt: s.snapshot.fastBelt, boardName, modelOf,
+      halted: s.snapshot.floor.settings.halted === true, armAge: s.snapshot.floor.settings.halted ? 0 : (performance.now() - s.receivedAt) / 1000, pace: paceOf(s.snapshot), boardName, modelOf,
       selMachine: l.selection && 'machine' in l.selection ? l.selection.machine : null, selMany: l.selection && 'machines' in l.selection ? l.selection.machines : NONE, marquee: l.marquee, selTicket: l.selection && 'ticket' in l.selection ? l.selection.ticket : null,
       selTickets: l.selection && 'tickets' in l.selection ? pickedSet(l.selection.tickets) : null, pickTickets: l.pick,
-      hoverMachine: l.hover, hoverLamp: l.hoverLamp, edit: l.building, ghost: l.ghost, drag: l.drag, lens: l.building ? null : l.lens,
+      hoverMachine: l.hover, hoverPin: l.hoverPin, hoverLamp: l.hoverLamp, edit: l.building, ghost: l.ghost, drag: l.drag, lens: l.building ? null : l.lens,
       /* an area selected shows its handles, in build mode only (out of it, it is decor) */
       areaSel: l.building && l.selection && 'machine' in l.selection && s.layout.machines.some((m) => m.id === (l.selection as { machine: string }).machine && m.kind === 'area') ? l.selection.machine : null,
       areaGhost: l.building ? l.areaGhost : null,
@@ -415,7 +434,7 @@ function Floor() {
       webhooks: s.snapshot.webhooks ?? null,
       githubIntakes: s.snapshot.githubIntakes ?? null,
       unset: l.unset,
-      far: l.far, floorColor: l.floorColor,
+      far: l.far, floorColor: l.floorColor, storey: l.storey,
     };
   }, [boardName, modelOf, pickedSet]);
 
@@ -542,6 +561,8 @@ function Floor() {
       return;
     }
     moved.current = 0; lastPt.current = p; press.current = null; tipRef.current?.hide(); lampTipRef.current?.hide();
+    /* seen through a camera, the right button (or Alt with the left) turns the view round the floor */
+    if (v.eye && (e.button === 2 || (e.button === 0 && e.altKey && !live.current.building))) { press.current = { kind: 'orbit' }; e.currentTarget.style.cursor = 'grabbing'; return; }
     /* right or middle button, or Space held: move the view, whatever the tool */
     if (e.button !== 0 || live.current.space) { press.current = { kind: 'pan' }; e.currentTarget.style.cursor = 'grabbing'; return; }
     if (live.current.building) {
@@ -570,8 +591,8 @@ function Floor() {
       const hit = v.pick(p.x, p.y, st, true);
       if (hit && 'ticketId' in hit) {
         /* one of several tickets selected together: they are all in hand */
-        const sel = live.current.selection, group = sel && 'tickets' in sel && sel.tickets.includes(hit.ticketId) ? sel.tickets : [hit.ticketId];
-        press.current = { kind: 'ticket', id: hit.ticketId, dragging: false, group };
+        const sel = live.current.selection, group = hit.group ?? (!hit.fanned && sel && 'tickets' in sel && sel.tickets.includes(hit.ticketId) ? sel.tickets : [hit.ticketId]);
+        press.current = { kind: 'ticket', id: hit.ticketId, dragging: false, group, pin: hit.pin };
       } else if (!(hit && 'lamp' in hit)) press.current = { kind: 'pick', x0: w.x, y0: w.y };   // anywhere else, a drag is a frame that takes tickets
     }
   };
@@ -583,9 +604,11 @@ function Floor() {
       const hit = v.pick(p.x, p.y, st, !live.current.building);
       live.current.hover = hit && 'machineId' in hit ? hit.machineId : null;
       live.current.hoverLamp = hit && 'lamp' in hit ? hit.lamp : null;
+      live.current.hoverPin = hit && 'ticketId' in hit ? hit.pin ?? null : null;
       live.current.ghost = ghostAt(v, w.x, w.y);
       /* a ticket says what it is as soon as the pointer is over it, and so does a machine's light */
-      if (hit && 'ticketId' in hit) tipRef.current?.show(hit.ticketId, p.x, p.y); else tipRef.current?.hide();
+      /* a pin of several lists its tickets on the floor itself */
+      if (hit && 'ticketId' in hit && !hit.pin) tipRef.current?.show(hit.ticketId, p.x, p.y); else tipRef.current?.hide();
       if (hit && 'lamp' in hit) lampTipRef.current?.show(hit.lamp, p.x, p.y); else lampTipRef.current?.hide();
       const grab = live.current.building && live.current.tool === 'select' ? grabArea(v, w.x, w.y) : null;
       const lock = live.current.building && live.current.tool === 'select' && grab?.kind !== 'machine-resize' ? lockAt(st.layout.machines, w.x, w.y, Math.max(0.04, 4 / v.cam.z)) : null;
@@ -630,7 +653,8 @@ function Floor() {
         const d = dropTarget(v, w.x, w.y), many = pr.group.length > 1, box = many && groupTarget(v, d.target);
         live.current.drag = { ticketId: pr.id, x: w.x, y: w.y, ok: many ? !!box : d.ok, text: many ? (box ? `${pr.group.length} tickets: ${d.text}` : `${pr.group.length} tickets go together into a zone, a station or an exit`) : d.text };
       }
-    } else if (pr?.kind === 'pan') { v.cam.x -= dx / v.cam.z; v.cam.y -= dy / v.cam.z; }
+    } else if (pr?.kind === 'pan') v.pan(dx, dy);
+    else if (pr?.kind === 'orbit') v.orbit(-dx * ORBIT_RAD_PX, dy * ORBIT_RAD_PX);
   };
 
   const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -720,7 +744,9 @@ function Floor() {
         return;
       }
       if (pr.dragging && dr) { const d = dropTarget(v, dr.x, dr.y); if (d.can) { handOver(v, pr.id, d.target); void store.move(pr.id, d.target); } else toast.warning(d.text); }
-      if (!pr.dragging && e.shiftKey) { setSelection(ticketsSel(addTo(ticketIds(live.current.selection), [pr.id], true, true))); setPeekOpen(false); }
+      /* a pin of several clicked: its tickets are selected together, and spread round it to be taken one by one */
+      if (!pr.dragging && pr.pin) { setSelection(ticketsSel(e.shiftKey ? addTo(ticketIds(live.current.selection), pr.group, true) : pr.group)); setPeekOpen(false); }
+      else if (!pr.dragging && e.shiftKey) { setSelection(ticketsSel(addTo(ticketIds(live.current.selection), [pr.id], true, true))); setPeekOpen(false); }
       else { setSelection({ ticket: pr.id }); setPeekOpen(!pr.dragging); }
     } else if (pr?.kind === 'pick' && !click) {
       const ids = ticketsIn(v.ticketPlaces(), { x0: pr.x0, y0: pr.y0, x1: w.x, y1: w.y });
@@ -739,12 +765,12 @@ function Floor() {
   const onWheel = (e: React.WheelEvent<HTMLCanvasElement>) => { const v = viewRef.current; if (!v) return; const p = local(e); v.wheel(p.x, p.y, e.deltaY, e.ctrlKey, e.deltaMode === 1); };
   const onDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const v = viewRef.current, st = viewState(); if (!v || !st) return;
-    const p = local(e), hit = v.pick(p.x, p.y, st, true);
-    if (hit && 'ticketId' in hit) { setOpenTicket(hit.ticketId); return; }
+    const p = local(e), hit = v.pick(p.x, p.y, st, true), open = openOf(hit);
+    if (open && 'ticket' in open) { setOpenTicket(open.ticket); return; }
     /* two quick clicks on a padlock turn it twice: they do not open the zone */
     if (live.current.hoverLock) return;
     /* a machine opens in its popup: its settings, what it holds, what it did. In build mode too, with nothing in hand */
-    const m = hit && 'machineId' in hit && (!live.current.building || live.current.tool === 'select') ? v.machine(hit.machineId) : null;
+    const m = open && 'machine' in open && (!live.current.building || live.current.tool === 'select') ? v.machine(open.machine) : null;
     /* a desk opens its form out of build mode, which is what it is for; its settings are Edit */
     if (m?.kind === 'desk' && !live.current.building) { setDeskForm({ desk: m }); return; }
     /* an exit opens on what left by it; its settings are a button away there, and in build mode */
@@ -821,7 +847,7 @@ function Floor() {
     if (first) return;
     setSelection(null); setPeekOpen(false); setTool('select'); setPath((p) => (p[0] === 'floors' ? p : [])); setFinder(NO_FINDER);
     setOpenMachine(null); setExitLog(null); setArchived(null); setArchivedItem(null); setFloorOpen(false); setFiltersOpen(false);
-    live.current.hover = null; live.current.hoverLamp = null; live.current.hoverLock = null; live.current.ghost = null;
+    live.current.hover = null; live.current.hoverPin = null; live.current.hoverLamp = null; live.current.hoverLock = null; live.current.ghost = null;
   }, [floorId]);
   /*
    * the ticket selected left for another floor (a teleporter took it, or someone sent it): the page stays where it
@@ -924,7 +950,7 @@ function Floor() {
     const r = root.getBoundingClientRect();
     return { left: r.left, top: cv.getBoundingClientRect().top, right: r.right, bottom: r.bottom };
   }, []);
-  const edgeMove = useCallback((dx: number, dy: number) => { wokeAt.current = performance.now(); const v = viewRef.current; if (v) { v.cam.x += dx / v.cam.z; v.cam.y += dy / v.cam.z; } }, []);
+  const edgeMove = useCallback((dx: number, dy: number) => { wokeAt.current = performance.now(); const v = viewRef.current; if (v) v.pan(-dx, -dy); }, []);
   /* not while the view is being dragged: one hand moves it at a time */
   const edgePaused = useCallback(() => press.current?.kind === 'pan', []);
   useEdgeScroll(rootRef, edgeRect, edgeMove, edgePaused);
@@ -1203,7 +1229,11 @@ function Floor() {
       if (e.key === 'Enter' && selMachine && hasPopup(selMachine)) { e.preventDefault(); setOpenMachine(selMachine.id); return; }
       if (e.key === 'Escape' && peekFor.current) { e.preventDefault(); setPeekOpen(false); return; }
       const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-      if (arrow && viewRef.current) { e.preventDefault(); viewRef.current.cam.x += arrow[0]! * 3; viewRef.current.cam.y += arrow[1]! * 3; return; }
+      /* seen through a camera, Shift with the arrows turns round the floor and tilts over it; the arrows alone move the view as it is turned */
+      const v0 = viewRef.current;
+      if (arrow && v0?.eye && e.shiftKey) { e.preventDefault(); v0.orbit(-arrow[0]! * ORBIT_STEP, -arrow[1]! * ORBIT_STEP * 0.5); return; }
+      if (arrow && v0?.eye) { e.preventDefault(); v0.pan(-arrow[0]! * 3 * v0.cam.z, -arrow[1]! * 3 * v0.cam.z); return; }
+      if (arrow && v0) { e.preventDefault(); v0.cam.x += arrow[0]! * 3; v0.cam.y += arrow[1]! * 3; return; }
       /* H frames the floor, as the minimap's button does: a key outside the card, which uses all fifteen of its own */
       if (e.code === FLOOR_CODES.fit) { e.preventDefault(); fit(); return; }
       const digit = /^Digit([0-9])$/.exec(e.code);
@@ -1237,7 +1267,7 @@ function Floor() {
           <canvas
             ref={canvasRef} className={cn('absolute inset-0 h-full w-full touch-none', building && tool !== 'select' && 'cursor-crosshair')}
             aria-label="Factory floor" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
-            onPointerLeave={() => { live.current.hover = null; live.current.hoverLamp = null; live.current.hoverLock = null; live.current.ghost = null; tipRef.current?.hide(); lampTipRef.current?.hide(); }} onWheel={onWheel} onDoubleClick={onDoubleClick} onContextMenu={(e) => e.preventDefault()}
+            onPointerLeave={() => { live.current.hover = null; live.current.hoverPin = null; live.current.hoverLamp = null; live.current.hoverLock = null; live.current.ghost = null; tipRef.current?.hide(); lampTipRef.current?.hide(); }} onWheel={onWheel} onDoubleClick={onDoubleClick} onContextMenu={(e) => e.preventDefault()}
           />
           {/* the console casts a shadow on the floor along its contour; the build tape lies over it */}
           {!hudHidden && <FactoryHudShadow hud={HUD} light={chrome ? chrome.light : undefined} />}

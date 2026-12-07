@@ -11,6 +11,7 @@
  */
 import { armTag, isConditional, shortCondition } from './armRules';
 import { armDue, armShown, easeSwing } from './armMotion';
+import { armSwingOf, beltSpeedOf, LEGACY_PACE, tollSwingOf } from './pace';
 import { bridgeFlow } from './bridges';
 import { follow, type Track, type TrackPos } from './ticketMotion';
 import { armFor } from './stationConsole';
@@ -272,7 +273,7 @@ export class FloorScene {
   }
   /** The belts and bridges as a track a ticket is drawn along: which tile follows which, and how fast each carries. */
   private track(st: ViewState): Track {
-    const base = st.beltSpeed || 1.2, times = st.fastBelt || 2;
+    const pace = st.pace ?? LEGACY_PACE, base = pace.beltSpeed, times = pace.fastBelt;
     return {
       next: (at) => {
         const m = this.byId.get(at.id);
@@ -484,7 +485,7 @@ export class FloorScene {
   /** The arm of a toll: it takes what the toll rejects from the middle of the belt to the middle of the next tile. */
   private tollArm(b: BeltSpec, carried: FactoryTicket | null): TollView {
     const st = this.st, out = b.toll!.out, ox = DX[out], oy = DY[out], ex = b.x + 0.5 + ox * 0.5, ey = b.y + 0.5 + oy * 0.5;
-    const swing = (st.armSwing || 1.1) * 0.6, p = this.swung(b.id, swing);
+    const swing = tollSwingOf(st.pace ?? LEGACY_PACE), p = this.swung(b.id, swing);
     const way = oy === DX[b.dir] && -ox === DY[b.dir] ? 1 : -1, th = Math.atan2(-oy, -ox) + way * Math.PI * easeSwing(p), hx = ex + Math.cos(th) * 0.5, hy = ey + Math.sin(th) * 0.5;
     return { ex, ey, hx, hy, carried: this.hold(b.id, hx, hy, carried, 0.4) };
   }
@@ -510,7 +511,7 @@ export class FloorScene {
     const st = this.st, bx = a.x + 0.5, by = a.y + 0.5, dx = DX[a.dir], dy = DY[a.dir];
     /* the half turn is drawn here, not sampled from the server: see `armMotion.ts` */
     /* a fast arm swings twice as fast, as the engine has it */
-    const swing = (st.armSwing || 1.1) / (a.fast ? 2 : 1), p = this.swung(a.id, swing);
+    const swing = armSwingOf(st.pace ?? LEGACY_PACE, a.fast), p = this.swung(a.id, swing);
     const e = easeSwing(p), src = this.at(a.x - dx, a.y - dy), dst = this.at(a.x + dx, a.y + dy), R = reachOf(src, dst);
     /* the cup goes where the ticket is: over the middle of a belt's tile, over its quay on the edge of a box */
     const th = Math.atan2(dy, dx) + Math.PI * (1 - e), reach = R.from + (R.to - R.from) * e, hx = bx + Math.cos(th) * reach, hy = by + Math.sin(th) * reach;
@@ -700,7 +701,7 @@ export class FloorScene {
     const to = byHand ?? (!m ? null : m.kind === 'arm' || m.kind === 'belt' ? this.at(m.x + DX[m.dir], m.y + DY[m.dir]) : m.kind === 'bridge' ? this.at(m.x + was.fx, m.y + was.fy) : null);
     if (!to || to.kind !== 'exit') return;
     const edge = entryOf(to, from);
-    this.leavingList.push({ type: was.type, from: { ...from }, edge, exit: to, age: 0, travel: Math.min(0.5, Math.hypot(edge.x - from.x, edge.y - from.y) / (st.beltSpeed || 1.2)) });
+    this.leavingList.push({ type: was.type, from: { ...from }, edge, exit: to, age: 0, travel: Math.min(0.5, Math.hypot(edge.x - from.x, edge.y - from.y) / beltSpeedOf(st.pace ?? LEGACY_PACE, false)) });
     const at = st.now ? Date.parse(st.now) : NaN;
     this.passed.push({ exit: to.id, at: Number.isNaN(at) ? 0 : at });
   }

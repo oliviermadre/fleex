@@ -52,7 +52,7 @@ export function mount(cv: HTMLCanvasElement, report: Report, start: Look, onArea
   const theme = () => { const t = BUILT_IN_THEMES.find((x) => x.id === look.theme); if (t) applyTheme(t); };
   theme();
   const view = new FactoryView(cv, make()), st = floorState({ layout, tickets: [...tickets, ...riders], hoverMachine: null, selTicket: null, edit: !!look.build });
-  view.resize(); view.cam = { x: 13, y: 9.5, z: 32 };
+  view.resize(); view.cam = { ...view.cam, x: 13, y: 9.5, z: 32 };
   const zMin = () => { const F = view.floorOf(layout); return Math.max(3, view.w / F.w, view.h / F.h); };
 
   // ---------- the areas, kept in the layout as the page will ----------
