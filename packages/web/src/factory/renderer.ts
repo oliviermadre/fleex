@@ -99,6 +99,12 @@ export interface ViewState {
   far?: FarPorts | null;
   /** The colour of this floor, when the factory has several: the walls of the decor carry it. */
   floorColor?: string | null;
+  /**
+   * The building, when the factory has several floors: where this one stands from the ground up (0 for the ground
+   * floor), and the envelope they all share (the widest and the deepest of their halls, in tiles). A skin seen through
+   * a camera draws the storeys under this one.
+   */
+  storey?: { at: number; w: number; d: number } | null;
 }
 /** What is under the pointer: a ticket, a machine, or the light of a machine (its switch). */
 export type Hit = { ticketId: string } | { machineId: string } | { lamp: string } | null;

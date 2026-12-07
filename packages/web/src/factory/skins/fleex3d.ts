@@ -20,7 +20,9 @@ import type { Placed, Scene } from '../scene';
 import type { MachineSpec } from '../types';
 import type { ViewState } from '../renderer';
 import { getSky, hourOf, type Sky } from '../sky';
-import { FleexSkin, PICK, type Palette } from './fleex';
+import { FleexSkin, PICK, STAR, TYPE_COLORS, type Palette } from './fleex';
+import { refOf } from '../items';
+import type { FactoryTicket } from '../types';
 import type { Piece, SkinEye, Surface } from './skin';
 import type { World } from './three/world';
 
@@ -156,7 +158,7 @@ export class Fleex3DSkin extends FleexSkin {
     this.animated = !st.halted;
     const cam = this.camOf(on);
     this.B = basis(cam, on.w, on.h);
-    w.sync(S, { floor: this.floorOf(st.layout), edit: !!st.edit, grid: st.grid !== false, lot: !!this.decorOpts });
+    w.sync(S, { floor: this.floorOf(st.layout), edit: !!st.edit, grid: st.grid !== false, lot: !!this.decorOpts, storey: st.storey ?? null });
     const sky = this.sky ?? getSky();
     const cv = w.render({ w: on.w, h: on.h, dpr: on.dpr, cam, hour: hourOf(sky), lights: sky.lights });
     const ctx = on.ctx;
@@ -167,11 +169,14 @@ export class Fleex3DSkin extends FleexSkin {
   /** The marks of the tickets, over their crates; everything else is the world's picture. */
   override pieces(S: Scene, st: ViewState, out: Piece[]): void {
     if (!this.world) { super.pieces(S, st, out); return; }
+    /* on its way to another floor, the camera is not where the marks would be drawn: they wait for it */
+    if (this.world.lifting) return;
     out.push({ layer: 'overhead', depth: 0, draw: () => this.marks(S, st) });
   }
 
   override top(S: Scene, st: ViewState): void {
     if (!this.world || !this.B) { super.top(S, st); return; }
+    if (this.world.lifting) return;
     const pal = this.palette(), on = this.on, { pen, ctx } = Laid.on(on.ctx, this.B);
     on.ctx.save(); on.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.pen = pen; this.on = Object.create(on, { ctx: { value: ctx } }) as Surface;
@@ -190,6 +195,75 @@ export class Fleex3DSkin extends FleexSkin {
     const h = this.pen?.h ?? LAID_H, q = project(B, wx, wy, h), z = this.cam.z, k = scaleAt(B, wx, wy, h);
     if (q.d <= 0) return;
     super.label(text, (q.x - this.w / 2) / z + this.cam.x, (q.y - this.h / 2) / z + this.cam.y, (size * k) / z, color, opts);
+  }
+
+  /**
+   * Names over the tickets, seen through the camera: each box stands over what it names, on a stem, as if it hung in
+   * the air above the crates; boxes too close on the screen become one that lists them. Drawn from the farthest to
+   * the nearest, so a ticket in front has its name in front.
+   */
+  protected override names(st: ViewState, S: Scene, pal: Palette): void {
+    const B = this.B, w = this.world;
+    if (!w || !B) { super.names(st, S, pal); return; }
+    const STEM = 0.9, LH = 15, PAD = 5, MAX = st.allNames ? 8 : 6, MAXW = 230, ctx = this.ctx, NS = this.nameSize();
+    const byId = new Map<string, FactoryTicket>();
+    type Tip = { id: string; text: string; x: number; y: number; foot: { x: number; y: number }; d: number };
+    const tips: Tip[] = [];
+    for (const { t, x, y } of S.named) {
+      byId.set(t.ticketId, t);
+      const s = w.seat(t.ticketId), sx = s?.x ?? x, sy = s?.y ?? y, h = s?.h ?? 0.2;
+      const top = project(B, sx, sy, h + STEM), foot = project(B, sx, sy, h);
+      if (top.d <= 0 || foot.x < -200 || foot.x > this.w + 200 || foot.y < -200 || foot.y > this.h + 200) continue;
+      tips.push({ id: t.ticketId, text: `${refOf(t.info)} ${t.info!.title}`, x: top.x, y: top.y, foot: { x: foot.x, y: foot.y }, d: top.d });
+    }
+    if (!tips.length) return;
+    ctx.save(); ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.font = `500 ${NS}px ${this.fonts.sans}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    const width = (s: string) => ctx.measureText(s).width;
+    const fitText = (s: string, max: number) => { if (width(s) <= max) return s; let lo = 0, hi = s.length; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (width(s.slice(0, m) + '…') <= max) lo = m; else hi = m - 1; } return s.slice(0, lo) + '…'; };
+    /* a box: the tickets it names, nearest first; it stands centred over them, its foot where their stems meet */
+    type Box = { tips: Tip[]; x: number; y: number; w: number; h: number; ax: number; ay: number; d: number };
+    const boxOf = (ts: Tip[]): Box => {
+      const list = [...ts].sort((a, b) => a.d - b.d), shown = list.slice(0, MAX), more = list.length - shown.length;
+      const tw = Math.min(MAXW, Math.max(...shown.map((t) => width(t.text)), more > 0 ? width(`+${more} more`) : 0)) + PAD * 2 + 13;
+      const bh = (shown.length + (more > 0 ? 1 : 0)) * LH + PAD * 2;
+      const ax = ts.reduce((a, t) => a + t.x, 0) / ts.length, ay = Math.min(...ts.map((t) => t.y));
+      return { tips: list, x: ax - tw / 2, y: ay - bh, w: tw, h: bh, ax, ay, d: Math.min(...ts.map((t) => t.d)) };
+    };
+    let boxes = tips.map((t) => boxOf([t]));
+    /* boxes that touch become one, until none does */
+    const GAP = 4;
+    for (let merged = true, n = 0; merged && n < 200; n++) {
+      merged = false;
+      outer: for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]!, b = boxes[j]!;
+        if (a.x < b.x + b.w + GAP && b.x < a.x + a.w + GAP && a.y < b.y + b.h + GAP && b.y < a.y + a.h + GAP) {
+          boxes.splice(j, 1); boxes[i] = boxOf([...a.tips, ...b.tips]); merged = true; break outer;
+        }
+      }
+    }
+    /* the farthest first: what is nearer is drawn over it */
+    boxes = boxes.sort((a, b) => b.d - a.d);
+    const lit = pal.light;
+    for (const b of boxes) {
+      ctx.strokeStyle = lit ? 'rgba(24,24,27,0.45)' : 'rgba(244,244,245,0.5)'; ctx.lineWidth = 1; ctx.beginPath();
+      for (const t of b.tips) { ctx.moveTo(Math.max(b.x + 6, Math.min(b.x + b.w - 6, t.foot.x)), b.y + b.h); ctx.lineTo(t.foot.x, t.foot.y); }
+      ctx.stroke();
+      for (const t of b.tips) { ctx.fillStyle = lit ? 'rgba(24,24,27,0.6)' : 'rgba(244,244,245,0.7)'; ctx.beginPath(); ctx.arc(t.foot.x, t.foot.y, 1.8, 0, 6.3); ctx.fill(); }
+      const hot = b.tips.some((t) => st.found?.has(t.id));
+      this.plate(ctx, b.x, b.y, b.w, b.h, 5); ctx.fillStyle = lit ? 'rgba(255,255,255,0.95)' : 'rgba(9,9,11,0.92)'; ctx.fill();
+      ctx.strokeStyle = hot ? pal.accent : lit ? 'rgba(24,24,27,0.28)' : 'rgba(244,244,245,0.18)'; ctx.lineWidth = 1; ctx.stroke();
+      const shown = b.tips.slice(0, MAX), more = b.tips.length - shown.length;
+      shown.forEach((l, i) => {
+        const t = byId.get(l.id), y = b.y + PAD + i * LH + LH / 2, sel = st.selTicket === l.id;
+        this.plate(ctx, b.x + PAD, y - 4, 8, 8, 2); ctx.fillStyle = TYPE_COLORS[t?.info?.type ?? ''] ?? '#8b949e'; ctx.fill();
+        if (t?.info?.favorite) { ctx.fillStyle = STAR; ctx.beginPath(); ctx.arc(b.x + PAD + 8, y - 4, 2.2, 0, 6.3); ctx.fill(); }
+        ctx.font = `${sel ? 700 : 500} ${NS}px ${this.fonts.sans}`; ctx.fillStyle = lit ? (sel || st.found?.has(l.id) ? '#09090b' : 'rgba(24,24,27,0.86)') : sel || st.found?.has(l.id) ? '#ffffff' : 'rgba(244,244,245,0.86)';
+        ctx.fillText(fitText(l.text, b.w - PAD * 2 - 13), b.x + PAD + 13, y + 0.5);
+      });
+      if (more > 0) { ctx.font = `500 ${NS}px ${this.fonts.sans}`; ctx.fillStyle = lit ? 'rgba(24,24,27,0.6)' : 'rgba(244,244,245,0.55)'; ctx.fillText(`+${more} more`, b.x + PAD + 13, b.y + PAD + shown.length * LH + LH / 2 + 0.5); }
+    }
+    ctx.restore();
   }
 
   /** A ticket that carries its name: over its crate. */

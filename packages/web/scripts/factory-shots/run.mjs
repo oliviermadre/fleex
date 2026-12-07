@@ -4,7 +4,7 @@
  *
  *   node scripts/factory-shots/run.mjs shoot <dir>             paint the made-up floor (src/factory/shots) into <dir>/*.png
  *   node scripts/factory-shots/run.mjs compare <a> <b> [diff]  compare two such folders pixel by pixel; differences in red in [diff]
- *   node scripts/factory-shots/run.mjs shoot3d <dir>           only the pictures of the 3D skin
+ *   node scripts/factory-shots/run.mjs shoot3d <dir> [prefix]  only the pictures of the 3D skin (those whose name starts with `prefix`)
  *   node scripts/factory-shots/run.mjs looks <dir>             each skin on a dark and a light theme, as WebP, for a mock-up
  *   node scripts/factory-shots/run.mjs playground <file.js>    the made-up floor, live (src/factory/shots/playground.ts), as one script a mock-up embeds
  *
@@ -34,6 +34,7 @@ async function shoot(dir, which = 'checks') {
     page.on('pageerror', (e) => console.error('page error:', e.message));
     await page.goto(new URL('scripts/factory-shots/index.html', url).href);
     await page.waitForFunction(() => window.shotsReady === true, null, { timeout: 60000 });
+    page.setDefaultTimeout(0);
     const webp = which === 'looks', shots = await page.evaluate(([w, t]) => window.shoot(w, t), [which, webp ? 'image/webp' : 'image/png']);
     mkdirSync(dir, { recursive: true });
     for (const [name, data] of Object.entries(shots)) writeFileSync(path.join(dir, `${name}.${webp ? 'webp' : 'png'}`), Buffer.from(data.split(',')[1], 'base64'));
@@ -88,6 +89,6 @@ async function playground(file) {
 if (cmd === 'playground' && args[0]) await playground(path.resolve(args[0]));
 else if (cmd === 'shoot' && args[0]) await shoot(path.resolve(args[0]));
 else if (cmd === 'looks' && args[0]) await shoot(path.resolve(args[0]), 'looks');
-else if (cmd === 'shoot3d' && args[0]) await shoot(path.resolve(args[0]), '3d');
+else if (cmd === 'shoot3d' && args[0]) await shoot(path.resolve(args[0]), args[1] ? `3d:${args[1]}` : '3d');
 else if (cmd === 'compare' && args[0] && args[1]) await compare(path.resolve(args[0]), path.resolve(args[1]), args[2] && path.resolve(args[2]));
 else { console.error('usage: run.mjs shoot <dir> | compare <a> <b> [diff] | looks <dir> | playground <file.js>'); process.exitCode = 2; }

@@ -96,7 +96,7 @@ export function plinth(w: number, d: number, accent: string, p: THREE.Object3D):
 }
 
 /* ---------- the head sign of a station: kind block, kind word, name ---------- */
-export function headSign(exec: string, word: string, name: string, w: number, off: boolean, p: THREE.Object3D): { mesh: THREE.Mesh; h: number } {
+export function headSign(exec: string, word: string, name: string, w: number, off: boolean, p: THREE.Object3D, model: string | null = null): { mesh: THREE.Mesh; h: number } {
   const Wp = 1024, Hp = 200, c = EXEC[exec] ?? EXEC.agent!;
   const t = tex(Wp, Hp, (g) => {
     g.fillStyle = off ? '#4b525c' : P.navy; rr(g, 3, 3, Wp - 6, Hp - 6, 28); g.fill();
@@ -107,11 +107,38 @@ export function headSign(exec: string, word: string, name: string, w: number, of
     const x0 = 34 + b + 26, mw = Wp - x0 - 40;
     g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.fillStyle = off ? '#aab1ba' : c; g.font = font(F.sign, Hp * 0.19);
     g.fillText(word, x0, 32 + Hp * 0.2);
+    /* the model it runs on, on the same line, at the right */
+    if (model) {
+      const room = mw - g.measureText(word).width - 30, mf = fit(g, model, room, Math.round(Hp * 0.17), Math.round(Hp * 0.11), F.mono);
+      if (room > 60) { g.textAlign = 'right'; g.fillStyle = off ? '#9aa3ad' : '#c9ced4'; g.font = font(F.mono, mf.s); g.fillText(mf.text, Wp - 40, 32 + Hp * 0.2); g.textAlign = 'left'; }
+    }
     const f = fit(g, name, mw, Math.round(Hp * 0.4), Math.round(Hp * 0.2));
     g.fillStyle = off ? '#c9ced4' : P.cream; g.font = font(F.sign, f.s); g.fillText(f.text, x0, Hp - 42);
   });
   const hh = (w * Hp) / Wp, m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.5 });
   return { mesh: mesh(new THREE.PlaneGeometry(w, hh), m, 0, 0, 0, p, false), h: hh };
+}
+
+/**
+ * The top of a station's back wall, seen from above: what it is, its name and the model it runs on, written along it
+ * (read from the front of the floor). Lies flat, `w` by `d`.
+ */
+export function wallTop(exec: string, word: string, name: string, model: string | null, w: number, d: number, off: boolean, p: THREE.Object3D): THREE.Mesh {
+  const Hp = 128, Wp = Math.max(256, Math.min(2048, Math.round((w / d) * Hp))), c = EXEC[exec] ?? EXEC.agent!;
+  const t = tex(Wp, Hp, (g) => {
+    g.fillStyle = off ? '#4b525c' : P.navy; g.fillRect(0, 0, Wp, Hp);
+    g.fillStyle = off ? '#6b727c' : c; g.fillRect(0, Hp - 10, Wp, 10);
+    const b = Hp - 34; g.fillStyle = off ? '#6b727c' : c; rr(g, 12, 10, b, b, 12); g.fill();
+    kindIcon(g, exec, 12 + b / 2, 10 + b / 2, b * 0.66, '#ffffff', 2);
+    let x = 12 + b + 16;
+    g.textBaseline = 'middle'; g.textAlign = 'left';
+    g.font = font(F.sign, Hp * 0.3); g.fillStyle = off ? '#aab1ba' : c; g.fillText(word, x, Hp * 0.44); x += g.measureText(word).width + 18;
+    const mw = model ? Math.min(Wp * 0.38, 40 + model.length * Hp * 0.2) : 0;
+    const f = fit(g, name, Wp - x - mw - 24, Math.round(Hp * 0.5), Math.round(Hp * 0.26));
+    g.font = font(F.sign, f.s); g.fillStyle = off ? '#c9ced4' : P.cream; g.fillText(f.text, x, Hp * 0.46);
+    if (model) { const mf = fit(g, model, mw, Math.round(Hp * 0.3), Math.round(Hp * 0.18), F.mono); g.textAlign = 'right'; g.font = font(F.mono, mf.s); g.fillStyle = off ? '#9aa3ad' : '#c9ced4'; g.fillText(mf.text, Wp - 16, Hp * 0.46); }
+  });
+  return flat(mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ map: t, roughness: 0.5 }), 0, 0, 0, p, false));
 }
 
 /* ---------- stack light: off red, call amber (it pulses), on green ---------- */

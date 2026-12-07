@@ -16,7 +16,7 @@ import { WEBHOOK_COLOR } from '../../webhook';
 import {
   THREE, M, G, P, PI, TAU, ease, rbox, box, cyl, ball, torus, grp, mesh, flat, tex, rr, F, font, fit, decal, board, frameBoard, flaps, fmt, sign, lighter, kindIcon, glass,
 } from './kit';
-import { EXEC, H, KIND_WORD, floorWord, hazardMat, headSign, person, plinth, robot, stackLight, tray, type Face, type Person, type Robot, type StackLight } from './parts';
+import { EXEC, H, KIND_WORD, floorWord, hazardMat, headSign, wallTop, person, plinth, robot, stackLight, tray, type Face, type Person, type Robot, type StackLight } from './parts';
 
 export interface Model {
   g: THREE.Group;
@@ -65,17 +65,19 @@ export function station(v: StationView, root: THREE.Object3D): Model {
   const m = v.m, { g, at } = base(m, root), w = m.w, d = m.h, accent = EXEC[m.exec] ?? EXEC.agent!, off = !!m.off;
   plinth(w, d, accent, g);
   /* the back wall, its head sign and its light, along the top of the machine (where the flat skins write its name) */
-  const wallH = 1.3, wz = -d / 2 + 0.28;
-  rbox(w - 0.3, wallH, 0.26, 0.08, M(P.navy, { roughness: 0.55 }), 0, H.plinth + wallH / 2, wz, g);
-  rbox(w - 0.3, 0.12, 0.3, 0.05, M(accent), 0, H.plinth + 0.08, wz, g);
+  /* thick enough for its top to carry what it is, its name and its model: seen from above, they read there */
+  const wallH = 1.3, T = 0.5, wz = -d / 2 + 0.04 + T / 2, word = KIND_WORD[m.exec] ?? m.exec.toUpperCase(), name = nameOf(m) || (KIND_WORD[m.exec] ?? '');
+  rbox(w - 0.3, wallH, T, 0.08, M(P.navy, { roughness: 0.55 }), 0, H.plinth + wallH / 2, wz, g);
+  rbox(w - 0.3, 0.12, T + 0.04, 0.05, M(accent), 0, H.plinth + 0.08, wz, g);
+  wallTop(m.exec, word, name, v.model ?? null, w - 0.46, T - 0.12, off, g).position.set(0, H.plinth + wallH + 0.004, wz);
   const lampX = at(v.parts.lamp.x + v.parts.lamp.w / 2, 0)[0], signW = Math.max(1, Math.min(3.8, w - 1.25));
   for (const back of [false, true]) {
-    const hs = headSign(m.exec, KIND_WORD[m.exec] ?? m.exec.toUpperCase(), nameOf(m) || (KIND_WORD[m.exec] ?? ''), signW, off, g);
+    const hs = headSign(m.exec, word, name, signW, off, g, v.model ?? null);
     const y = H.plinth + wallH - hs.h / 2 - 0.06;
-    if (back) { hs.mesh.position.set(0.1, y, wz - 0.135); hs.mesh.rotation.y = PI; }
-    else { hs.mesh.position.set(-w / 2 + 0.2 + signW / 2, y, wz + 0.135); }
+    if (back) { hs.mesh.position.set(0.1, y, wz - T / 2 - 0.005); hs.mesh.rotation.y = PI; }
+    else { hs.mesh.position.set(-w / 2 + 0.2 + signW / 2, y, wz + T / 2 + 0.005); }
   }
-  const light: StackLight = stackLight(lampX, H.plinth, wz + 0.32, g, 0.95);
+  const light: StackLight = stackLight(lampX, H.plinth, wz + T / 2 + 0.06, g, 0.95);
   /* the bays: a desk under the place's ticket, a robot behind it, a terminal and a plate that says how it stands */
   const bays: { bot: Robot; plate: THREE.MeshStandardMaterial }[] = [];
   for (const pl of v.places) {
@@ -129,7 +131,6 @@ export function station(v: StationView, root: THREE.Object3D): Model {
     for (const s of [-1, 1]) cyl(0.025, 0.025, 0.5, M('#2a313b'), x + s * (Math.max(0.6, l.w) / 2 - 0.08), H.plinth + 0.25, z - 0.05, g);
   }
   quayMats(v.quays, at, g, accent);
-  if (v.model) floorWord(v.model, Math.min(2.2, w * 0.4), 0.2, w / 2 - Math.min(2.2, w * 0.4) / 2 - 0.25, d / 2 - 0.11, H.plinth + 0.025, '#ffffff', g);
   const L = v.parts.lamp;
   return {
     g, key: stationKey(v), height: H.plinth + wallH,

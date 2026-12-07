@@ -40,6 +40,12 @@ function textures() {
   return T;
 }
 
+/** The reserve of a floor in a building: what it does not use of the envelope, hatched. */
+let HATCH: THREE.CanvasTexture | null = null;
+function hatch(): THREE.CanvasTexture {
+  return (HATCH ??= tex(64, 64, (g, w, h) => { g.fillStyle = '#b9b5ab'; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(60,55,45,.35)'; g.lineWidth = 5; for (let i = -1; i < 3; i++) { g.beginPath(); g.moveTo(i * 32, h); g.lineTo(i * 32 + h, 0); g.stroke(); } }));
+}
+
 /** A wall along x from -len/2 to len/2, its windows where `wins` says (centre, width). */
 function wall(len: number, wins: [number, number][], p: THREE.Object3D, skies: THREE.MeshBasicMaterial[]): THREE.Group {
   const g = grp(0, 0, 0, p), t = textures();
@@ -94,7 +100,7 @@ export class Hall {
   /** The slab cut like a diorama and the floor painted over the whole of it: what the hall stands on when it has no lot round it. */
   private slab = new THREE.Group();
   /** The floor painted inside the walls only: what it stands on in its lot. */
-  private inner: THREE.Mesh | null = null;
+  private inner: THREE.Group | null = null;
   /** The outer edges of the walls, for the lot round them. */
   box = { x0: 0, y0: 0, x1: 0, y1: 0 };
   /** The pools the lights of the ceiling lay on the floor, at night: the lights themselves are not drawn. */
@@ -102,8 +108,13 @@ export class Hall {
 
   constructor(root: THREE.Object3D) { root.add(this.g); }
 
-  /** The floor (`floor`: its whole rectangle) and the walls round what is built (`built`, the room kept round it included). */
-  build(floor: Bounds, built: Bounds): void {
+  /**
+   * The floor (`floor`: its whole rectangle) and the walls round what is built (`built`, the room kept round it
+   * included). In a building (`env`: the envelope every floor shares, in tiles), the walls stand on the envelope,
+   * centred on what is built and flush with its back: what this floor does not use of it is a reserve, hatched, its
+   * own plan outlined in yellow.
+   */
+  build(floor: Bounds, built: Bounds, env: { w: number; d: number } | null = null): void {
     for (const c of [...this.g.children]) this.g.remove(c);
     this.walls = []; this.skies = []; this.night.pools.length = 0;
     reseed(17);
@@ -114,15 +125,28 @@ export class Hall {
     const map = t.floor.clone(); map.needsUpdate = true; map.repeat.set(W / 8, D / 8);
     const paint = new THREE.MeshStandardMaterial({ map, roughness: 0.55 });
     flat(mesh(new THREE.PlaneGeometry(W, D), paint, cx, 0, cz, this.slab, false));
-    /* the walls stand round what is built, inside the floor */
-    const b = { x0: Math.max(floor.x0, built.x0), y0: Math.max(floor.y0, built.y0), x1: Math.min(floor.x1, built.x1), y1: Math.min(floor.y1, built.y1) };
+    /* what is built and the room round it, inside the floor; the envelope round it in a building */
+    const own = { x0: Math.max(floor.x0, built.x0), y0: Math.max(floor.y0, built.y0), x1: Math.min(floor.x1, built.x1), y1: Math.min(floor.y1, built.y1) };
+    const ow = own.x1 - own.x0, od = own.y1 - own.y0, ew = Math.max(ow, env?.w ?? 0), ed = Math.max(od, env?.d ?? 0), ocx = (own.x0 + own.x1) / 2;
+    const b = { x0: ocx - ew / 2, x1: ocx + ew / 2, y0: own.y0, y1: own.y0 + ed };
     this.box = { x0: b.x0 - THICK, y0: b.y0 - THICK, x1: b.x1 + THICK, y1: b.y1 + THICK };
-    const bw0 = b.x1 - b.x0, bd0 = b.y1 - b.y0, imap = t.floor.clone(); imap.needsUpdate = true; imap.repeat.set(bw0 / 8, bd0 / 8);
-    this.inner = flat(mesh(new THREE.PlaneGeometry(bw0 + THICK, bd0 + THICK), new THREE.MeshStandardMaterial({ map: imap, roughness: 0.55 }), (b.x0 + b.x1) / 2, 0, (b.y0 + b.y1) / 2, this.g, false));
-    this.inner.visible = false;
+    this.inner = grp(0, 0, 0, this.g); this.inner.visible = false;
+    const imap = t.floor.clone(); imap.needsUpdate = true; imap.repeat.set(ew / 8, ed / 8);
+    flat(mesh(new THREE.PlaneGeometry(ew + THICK, ed + THICK), new THREE.MeshStandardMaterial({ map: imap, roughness: 0.55 }), (b.x0 + b.x1) / 2, 0, (b.y0 + b.y1) / 2, this.inner, false));
+    const spare: [number, number, number, number][] = [[b.x0, b.y0, own.x0, b.y1], [own.x1, b.y0, b.x1, b.y1], [own.x0, own.y1, own.x1, b.y1]];
+    for (const [x0, y0, x1, y1] of spare) {
+      if (x1 - x0 < 0.1 || y1 - y0 < 0.1) continue;
+      const hm = hatch().clone(); hm.needsUpdate = true; hm.repeat.set((x1 - x0) / 2, (y1 - y0) / 2);
+      flat(mesh(new THREE.PlaneGeometry(x1 - x0, y1 - y0), new THREE.MeshStandardMaterial({ map: hm, roughness: 0.9 }), (x0 + x1) / 2, 0.004, (y0 + y1) / 2, this.inner, false));
+    }
+    if (ew > ow + 0.1 || ed > od + 0.1) {
+      const line = M('#f5c330', { emissive: '#f5c330', emissiveIntensity: 0.2 });
+      if (ed > od + 0.1) box(ow, 0.03, 0.16, line, ocx, 0.015, own.y1, this.inner, false);
+      if (ew > ow + 0.1) for (const x of [own.x0, own.x1]) box(0.16, 0.03, od, line, x, 0.015, (own.y0 + own.y1) / 2, this.inner, false);
+    }
     /* the lights of the ceiling, one every six tiles: only the pool each lays on the floor is drawn */
-    const nx = Math.max(1, Math.round(bw0 / 6)), ny = Math.max(1, Math.round(bd0 / 6));
-    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) pool(this.g, b.x0 + ((i + 0.5) * bw0) / nx, 0.02, b.y0 + ((j + 0.5) * bd0) / ny, 3.6, this.night, 0.35, '#fff1d6');
+    const nx = Math.max(1, Math.round(ew / 6)), ny = Math.max(1, Math.round(ed / 6));
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) pool(this.g, b.x0 + ((i + 0.5) * ew) / nx, 0.02, b.y0 + ((j + 0.5) * ed) / ny, 3.6, this.night, 0.35, '#fff1d6');
     const wins = (len: number): [number, number][] => { const n = Math.max(1, Math.floor(len / 6)); return Array.from({ length: n }, (_, k) => [-len / 2 + ((k + 0.5) * len) / n, Math.min(2.2, len / n - 1)] as [number, number]); };
     const put = (x: number, z: number, ry: number, len: number) => { const g = grp(x, 0, z, this.g); g.rotation.y = ry; wall(len, wins(len), g, this.skies); this.walls.push(g); };
     const bw = b.x1 - b.x0, bd = b.y1 - b.y0;

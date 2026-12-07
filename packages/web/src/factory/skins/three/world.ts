@@ -19,14 +19,16 @@ import type { FactoryLayout, MachineSpec } from '../../types';
 import { Belts, dirAng } from './belts';
 import { Hall } from './hall';
 import { THREE, PI, clamp, lerp, decal, rr, fit, F, font } from './kit';
-import { Lot, type Night } from './lot';
+import { Lot, STOREY, type Night } from './lot';
 import { keyOf, modelOf, type Model } from './machines';
 import { armHue, armRig, floorWord, H, reach, TOTE, tote, type ArmRig, type Tote } from './parts';
 
 /** What the view looks with: its size in CSS pixels, its pixel ratio and its camera; the hour it is lit at (0 to 24) and whether the hall's lights are on. */
 export interface Look { w: number; h: number; dpr: number; cam: EyeCam; hour: number; lights: boolean }
 /** What the world is told at each frame, besides the scene: the floor's rectangle, whether it is being built, its grid shown, the lot round the hall drawn. */
-export interface Frame { floor: { x: number; y: number; w: number; h: number }; edit: boolean; grid: boolean; lot: boolean }
+export interface Frame { floor: { x: number; y: number; w: number; h: number }; edit: boolean; grid: boolean; lot: boolean; storey?: { at: number; w: number; d: number } | null }
+/** How long the camera takes to rise or come down to another floor of the building, in milliseconds. */
+const LIFT_MS = 900;
 /** The most pixels a picture is painted at: past it, it is painted smaller and stretched. */
 const MAX_PIXELS = 2560 * 1600;
 
@@ -72,6 +74,9 @@ export class World {
   private lotShown = false;
   private readonly tint = new THREE.Color();
   private readonly t0 = performance.now();
+  /** The floor of the building shown, and the camera's way from the one shown before (`from`: how high it starts, in metres). */
+  private at: number | null = null;
+  private lift: { from: number; t0: number } | null = null;
   private readonly belts = new Belts(this.scene);
   private readonly decor = new THREE.Group();
   private decorKey = '';
@@ -105,13 +110,18 @@ export class World {
     const t = S.clock, floor = f.floor;
     this.layout = S.layout;
     /* the hall: built again when the floor or what is built changes */
-    const hall = hallOf(S.layout, floor, 'built'), hk = `${floor.x},${floor.y},${floor.w},${floor.h}|${hall.x},${hall.y},${hall.w},${hall.h}`;
-    if (hk !== this.hall.key) { this.hall.build({ x0: floor.x, y0: floor.y, x1: floor.x + floor.w, y1: floor.y + floor.h }, { x0: hall.x, y0: hall.y, x1: hall.x + hall.w, y1: hall.y + hall.h }); this.hall.key = hk; }
-    /* the lot round the hall: not while building, when the whole floor is what one builds on */
+    /* in a building, the walls of every floor stand on one envelope, and the storeys under this one are drawn; not while building */
     this.lotShown = f.lot && !f.edit;
-    const U = this.hall.box, lk = this.lotShown ? `${U.x0},${U.y0},${U.x1},${U.y1}` : this.lot.key;
-    if (lk !== this.lot.key) { this.lot.build(U); this.lot.key = lk; }
-    this.lot.g.visible = this.lotShown; this.hall.lot(this.lotShown);
+    const st = this.lotShown ? f.storey ?? null : null, env = st ? { w: st.w, d: st.d } : null, below = st?.at ?? 0;
+    const hall = hallOf(S.layout, floor, 'built'), hk = `${floor.x},${floor.y},${floor.w},${floor.h}|${hall.x},${hall.y},${hall.w},${hall.h}|${env ? `${env.w}x${env.d}` : ''}`;
+    if (hk !== this.hall.key) { this.hall.build({ x0: floor.x, y0: floor.y, x1: floor.x + floor.w, y1: floor.y + floor.h }, { x0: hall.x, y0: hall.y, x1: hall.x + hall.w, y1: hall.y + hall.h }, env); this.hall.key = hk; }
+    const U = this.hall.box, lk = this.lotShown ? `${U.x0},${U.y0},${U.x1},${U.y1}|${below}` : this.lot.key;
+    if (lk !== this.lot.key) { this.lot.build(U, below); this.lot.key = lk; }
+    this.lot.g.visible = this.lotShown; this.lot.g.position.y = -below * STOREY; this.hall.lot(this.lotShown);
+    /* another floor of the building: the camera rises or comes down to it from the one shown before */
+    const at = f.storey?.at ?? null;
+    if (at != null && this.at != null && at !== this.at && this.lotShown && !matchMedia('(prefers-reduced-motion: reduce)').matches) this.lift = { from: (this.at - at) * STOREY, t0: performance.now() };
+    this.at = at;
     /* the belts */
     const bk = Belts.keyOf(S.belts, S.bridges);
     if (bk !== this.belts.key) { this.belts.build(S.belts, S.bridges); this.belts.key = bk; }
@@ -256,6 +266,17 @@ export class World {
     this.scene.add(this.grid);
   }
 
+  /** How far the camera still is under (or over) the floor shown, rising or coming down to it: 0 once there. */
+  private lifted(): number {
+    if (!this.lift) return 0;
+    const k = clamp((performance.now() - this.lift.t0) / LIFT_MS);
+    if (k >= 1) { this.lift = null; return 0; }
+    const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+    return this.lift.from * (1 - e);
+  }
+  /** The camera is on its way to another floor: what is drawn over the picture waits for it. */
+  get lifting(): boolean { return this.lift != null; }
+
   /**
    * The light of the hour. By day the sun, rising on the right and setting on the left, its shadows faint. At night,
    * lights on, the hall is lit from right above, as well as at noon, while the lot outside goes dark and blue and its
@@ -289,6 +310,7 @@ export class World {
       for (const p of N.pools) { const m = p.material as THREE.MeshBasicMaterial; m.opacity = glow * (p.userData.k as number) * (inside ? (on ? 1 : 0) : 1); p.visible = m.opacity > 0.002; }
       for (const s of N.halos) { s.material.opacity = glow * (s.userData.k as number) * 0.9; s.visible = s.material.opacity > 0.002; }
       for (const m of N.bulbs) m.emissiveIntensity = glow * 3;
+      for (const m of N.lit ?? []) m.emissiveIntensity = glow * 1.6;
     };
     fade(this.lot.night, false); fade(this.hall.night, true);
   }
@@ -306,7 +328,8 @@ export class World {
     const B = basis(look.cam, look.w, look.h), c = this.camera;
     c.fov = FOV; c.aspect = look.w / Math.max(1, look.h);
     c.near = Math.max(0.05, B.d * 0.02); c.far = B.d * 6 + 400;
-    c.position.set(B.ex, B.eh, B.ey); c.up.set(0, 1, 0); c.lookAt(look.cam.x, 0, look.cam.y);
+    const up = this.lifted();
+    c.position.set(B.ex, B.eh + up, B.ey); c.up.set(0, 1, 0); c.lookAt(look.cam.x, up, look.cam.y);
     c.updateProjectionMatrix(); c.updateMatrixWorld(true);
     this.light(look, B.d);
     if (this.lotShown) this.lot.drive((performance.now() - this.t0) / 1000);

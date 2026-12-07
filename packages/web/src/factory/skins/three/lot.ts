@@ -22,8 +22,11 @@ export function glowTex(): THREE.CanvasTexture {
   return (GLOW = t);
 }
 
-/** What fades in with the night: pools of light on the ground, halos round the bulbs, the bulbs themselves. */
-export interface Night { pools: THREE.Mesh[]; halos: THREE.Sprite[]; bulbs: THREE.MeshStandardMaterial[] }
+/** What fades in with the night: pools of light on the ground, halos round the bulbs, the bulbs themselves, the windows lit. */
+export interface Night { pools: THREE.Mesh[]; halos: THREE.Sprite[]; bulbs: THREE.MeshStandardMaterial[]; lit?: THREE.MeshStandardMaterial[] }
+
+/** How high a storey of the building is: its slab and its walls (the hall's own walls are as high). */
+export const SLAB = 0.6, STOREY = 5;
 /** A pool of light on the ground, `k` its strength. */
 export function pool(p: THREE.Object3D, x: number, y: number, z: number, r: number, night: Night, k = 0.55, color = '#ffcf8a'): THREE.Mesh {
   const m = flat(mesh(new THREE.PlaneGeometry(r * 2, r * 2), new THREE.MeshBasicMaterial({ map: glowTex(), color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }), x, y, z, p, false));
@@ -36,7 +39,7 @@ function halo(p: THREE.Object3D, x: number, y: number, z: number, s: number, nig
   return sp;
 }
 
-type Tex = 'grass' | 'asphalt' | 'concrete';
+type Tex = 'grass' | 'asphalt' | 'concrete' | 'brick';
 let TX: Record<Tex, THREE.CanvasTexture> | null = null;
 function textures(): Record<Tex, THREE.CanvasTexture> {
   if (TX) return TX;
@@ -45,6 +48,7 @@ function textures(): Record<Tex, THREE.CanvasTexture> {
   TX = {
     grass: tex(256, 256, (g, w, h) => { g.fillStyle = '#5f8f45'; g.fillRect(0, 0, w, h); for (let i = 0; i < 3000; i++) { g.fillStyle = `hsla(${90 + rnd() * 30},40%,${28 + rnd() * 18}%,.5)`; g.fillRect(rnd() * w, rnd() * h, 2, 3); } }),
     asphalt: tex(256, 256, (g, w, h) => { g.fillStyle = '#3a3d42'; g.fillRect(0, 0, w, h); noise(g, w, h, 5000, 0.09); }),
+    brick: tex(256, 128, (g, w, h) => { g.fillStyle = '#7d3527'; g.fillRect(0, 0, w, h); for (let r = 0; r < 8; r++) for (let c = -1; c < 5; c++) { const x = c * 64 + (r % 2) * 32; g.fillStyle = `hsl(${10 + rnd() * 8},${45 + rnd() * 15}%,${33 + rnd() * 9}%)`; g.fillRect(x + 2, r * 16 + 2, 60, 12); } noise(g, w, h, 900, 0.08); }),
     concrete: tex(256, 256, (g, w, h) => { g.fillStyle = '#cfccc4'; g.fillRect(0, 0, w, h); noise(g, w, h, 4000, 0.05); g.strokeStyle = 'rgba(0,0,0,.10)'; g.lineWidth = 2; for (let i = 0; i <= 4; i++) { g.beginPath(); g.moveTo(i * 64, 0); g.lineTo(i * 64, h); g.moveTo(0, i * 64); g.lineTo(w, i * 64); g.stroke(); } }),
   };
   return TX;
@@ -59,7 +63,7 @@ export class Lot {
   key = '';
   /** Every material of the lot but what glows: dimmed and turned blue at night. */
   readonly dim = new Set<THREE.MeshStandardMaterial>();
-  readonly night: Night = { pools: [], halos: [], bulbs: [] };
+  readonly night: Night = { pools: [], halos: [], bulbs: [], lit: [] };
   private cars: Car[] = [];
   private readonly mats = new Map<string, THREE.MeshStandardMaterial>();
   private readonly geos: THREE.BufferGeometry[] = [];
@@ -89,14 +93,17 @@ export class Lot {
     const o = new THREE.Mesh(CYL, m); o.scale.set(r, h, r); o.position.set(x, y, z); o.castShadow = true; o.receiveShadow = true; p.add(o); return o;
   }
 
-  /** Everything again, round walls whose outer edges are `U`. */
-  build(U: Rect): void {
+  /**
+   * Everything again, round walls whose outer edges are `U`; `below` storeys of the building under the floor shown,
+   * as wide and deep as its walls. The lot's own ground is at 0: the world lowers it under them.
+   */
+  build(U: Rect, below = 0): void {
     for (const c of [...this.g.children]) this.g.remove(c);
     for (const g of this.geos) g.dispose();
     for (const m of this.dim) { m.map?.dispose(); m.dispose(); }
     for (const o of [...this.night.pools, ...this.night.halos]) (o.material as THREE.Material).dispose();
     this.geos.length = 0; this.mats.clear(); this.dim.clear(); this.cars = [];
-    this.night.pools.length = this.night.halos.length = this.night.bulbs.length = 0;
+    this.night.pools.length = this.night.halos.length = this.night.bulbs.length = 0; this.night.lit!.length = 0;
     const W = U.x1 - U.x0, D = U.y1 - U.y0, PW = D > 40 ? 30 : 18;
     reseed(Math.round(W * 131 + D * 7) + 1);
     const front = U.y1 + 7, roadZ = front + 2.5 + 5, X0 = U.x0 - PW - 14, X1 = U.x1 + PW + 14, cx = (U.x0 + U.x1) / 2;
@@ -144,11 +151,32 @@ export class Lot {
     for (let x = X0; x < X1; x += 6) this.tree(x + rnd() * 2, U.y0 - 6 - rnd() * 2, 0.9 + rnd() * 0.4);
     this.box(X1 - X0, 1.2, 0.08, this.M('#55595f', { metalness: 0.4 }), (X0 + X1) / 2, 0.6, U.y0 - 3);
     for (let k = 0; k < 70; k++) { const x = lerp(X0 - 80, X1 + 80, rnd()), z = rnd() < 0.5 ? lerp(U.y0 - 70, U.y0 - 14, rnd()) : lerp(roadZ + 12, roadZ + 60, rnd()); this.tree(x, z, 0.8 + rnd() * 0.7); }
+    for (let k = 0; k < below; k++) this.storey(U, k);
     /* cars on the street, their lights on at night */
     for (let k = 0; k < 6; k++) {
       const dir = k % 2 ? 1 : -1, g = this.car(lerp(X0, X1, rnd()), roadZ + dir * 2.4, dir > 0 ? 0 : PI, CAR[k % CAR.length]!);
       for (const s of [-0.65, 0.65]) { halo(g, 2.2, 0.75, s, 1.8, this.night, '#fff6d8', 1.2); halo(g, -2.15, 0.75, s, 1.1, this.night, '#ff3b2f', 1); }
       this.cars.push({ g, dir, speed: 7 + rnd() * 5, x0: X0 - 40, x1: X1 + 40, from: g.position.x });
+    }
+  }
+
+  /** A storey of the building under the floor shown: its slab, brick walls with windows (some lit at night), a cornice. */
+  private storey(U: Rect, k: number): void {
+    /* its top stays a little under the next one's floor: the floor shown is never painted over by the storey under it */
+    const w = U.x1 - U.x0, d = U.y1 - U.y0, cx = (U.x0 + U.x1) / 2, cz = (U.y0 + U.y1) / 2, y = k * STOREY, wall = STOREY - SLAB - 0.08;
+    this.box(w + 0.3, SLAB, d + 0.3, this.M('#8d8a83'), cx, y + SLAB / 2, cz);
+    this.box(w, wall, d, this.textured('brick', Math.max(w, d) / 2.4, wall / 1.3, 0.85), cx, y + SLAB + wall / 2, cz);
+    this.box(w + 0.3, 0.25, d + 0.3, this.M('#6d3022'), cx, y + STOREY - 0.08 - 0.125, cz);
+    const glass = this.M('#22303f', { roughness: 0.15, metalness: 0.3 });
+    const lit = new THREE.MeshStandardMaterial({ color: '#2a3442', emissive: '#ffc977', emissiveIntensity: 0, roughness: 0.3 }); lit.userData.base = lit.color.clone(); this.dim.add(lit); this.night.lit!.push(lit);
+    const sides: [number, number, number, number, number, number][] = [[U.x0, U.y1, U.x1, U.y1, 0, 1], [U.x0, U.y0, U.x1, U.y0, 0, -1], [U.x0, U.y0, U.x0, U.y1, -1, 0], [U.x1, U.y0, U.x1, U.y1, 1, 0]];
+    for (const [ax, az, bx, bz, nx, nz] of sides) {
+      const n = Math.max(1, Math.floor(Math.hypot(bx - ax, bz - az) / 5));
+      for (let i = 0; i < n; i++) {
+        const t = (i + 0.5) / n, wx = lerp(ax, bx, t) + nx * 0.06, wz = lerp(az, bz, t) + nz * 0.06;
+        this.box(nx ? 0.05 : 2.2, 1.9, nx ? 2.2 : 0.05, rnd() < 0.45 ? lit : glass, wx, y + SLAB + 1.9, wz, this.g, false).receiveShadow = false;
+        this.box(nx ? 0.3 : 2.5, 0.1, nx ? 2.5 : 0.3, this.M('#e8dcc4'), wx + nx * 0.1, y + SLAB + 0.9, wz + nz * 0.1, this.g, false);
+      }
     }
   }
 

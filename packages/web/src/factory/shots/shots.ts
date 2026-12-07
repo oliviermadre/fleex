@@ -68,6 +68,10 @@ const SHOTS: Shot[] = [
   { name: '3d-lot-night', theme: 'light', cam: { x: 13, y: 12, z: 16 }, st: {}, skin: s3({ hour: 23, lights: true }, true) },
   { name: '3d-lot-night-off', theme: 'light', cam: { x: 13, y: 12, z: 16 }, st: {}, skin: s3({ hour: 23, lights: false }, true) },
   { name: '3d-lot-close', theme: 'light', cam: { x: 16, y: 8, z: 60 }, st: {}, skin: s3({ hour: 19.3, lights: true }, true) },
+  { name: '3d-tower', theme: 'light', cam: { x: 13, y: 12, z: 11 }, st: { storey: { at: 6, w: 44, d: 30 } }, skin: s3({ hour: 15, lights: true }, true) },
+  { name: '3d-tower-turned', theme: 'light', cam: { x: 13, y: 12, z: 10, yaw: 0.6, tilt: 0.6 }, st: { storey: { at: 6, w: 44, d: 30 } }, skin: s3({ hour: 9, lights: true }, true) },
+  { name: '3d-tower-night', theme: 'light', cam: { x: 13, y: 12, z: 11, yaw: -0.4, tilt: 0.65 }, st: { storey: { at: 3, w: 30, d: 24 } }, skin: s3({ hour: 22, lights: true }, true) },
+  { name: '3d-close-top', theme: 'light', cam: { x: 16, y: 6, z: 90, tilt: 1.45 }, st: { allNames: true }, skin: s3() },
   { name: '3d-lens', theme: 'verdant', cam: { x: 13, y: 10, z: 38 }, st: { lens }, skin: s3() },
   { name: '3d-drag', theme: 'light', cam: { x: 13, y: 10, z: 38 }, skin: s3(),
     st: { halted: true, selTickets: new Set(['t28', 't29']), pickTickets: new Set(['t0']), drag: { ticketId: 't1', x: 12.4, y: 5.6, ok: true, text: 'Drop on Build' } } },
@@ -84,10 +88,11 @@ const SKINS: { name: string; skin: () => Skin }[] = [
 ];
 const looks = (): Shot[] => SKINS.flatMap(({ name, skin }) => ['verdant', 'light'].map((theme) => ({ name: `${name}-${theme}`, theme, cam: { x: 13, y: 9.6, z: 44 }, st: {}, skin })));
 
-async function shoot(which: 'checks' | 'looks' | '3d' = 'checks', type = 'image/png'): Promise<Record<string, string>> {
+async function shoot(which: 'checks' | 'looks' | '3d' | `3d:${string}` = 'checks', type = 'image/png'): Promise<Record<string, string>> {
   await document.fonts.ready;
   const out: Record<string, string> = {};
-  for (const s of which === 'looks' ? looks() : which === '3d' ? SHOTS.filter((x) => x.name.startsWith('3d-')) : SHOTS) {
+  const only = which.startsWith('3d') ? `3d-${which.slice(3)}` : null;
+  for (const s of which === 'looks' ? looks() : only ? SHOTS.filter((x) => x.name.startsWith(only)) : SHOTS) {
     const theme = BUILT_IN_THEMES.find((t) => t.id === s.theme);
     if (!theme) throw new Error(`no theme ${s.theme}`);
     applyTheme(theme);

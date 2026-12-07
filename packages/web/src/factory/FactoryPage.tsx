@@ -29,6 +29,7 @@ import { FactoryConsole } from './FactoryConsole';
 import { factoryMenu } from './factoryMenu';
 import { byKey, menuAt, type Command } from './menu';
 import { FLOOR_CODES, slotOfCode } from './keys';
+import { ROOM } from './decor';
 import { FactoryView, FRAME_HALL, type DragState, type Ghost, type ViewState } from './renderer';
 import { MAX_STEP_S, frameGap } from './frameRate';
 import { armFacing, canPaste, canPlace, clipAt, copyOf, erase, eraseMany, machineAt, machinesIn, moveMany, newId, paintBelts, pasteAt, place, reshape, resizable, resizedMachine, rotate, setBelt, setSpeed, specFor, update, type Clip, type Tool, gantryAt } from './layoutOps';
@@ -325,9 +326,22 @@ function Floor() {
     const keep = new Set(found.map((t) => t.ticketId));
     return { dim: new Set(snapshot.tickets.filter((t) => !keep.has(t.ticketId)).map((t) => t.ticketId)), found: keep, named: keep.size <= NAMED_MAX ? keep : null };
   }, [found, snapshot]);
-  const live = useRef({ far: null as FarPorts | null, floorColor: null as string | null, turned: false, shownDir: 0 as Dir, building, tool, dir, selection, lens: layer, marks, hover: null as string | null, hoverLamp: null as string | null, hoverLock: null as string | null, ghost: null as Ghost | null, areaGhost: null as ViewState['areaGhost'], drag: null as DragState | null, marquee: null as ViewState['marquee'], pick: null as ReadonlySet<string> | null, space: false, show, unset: null as ReadonlySet<string> | null });
+  const live = useRef({ far: null as FarPorts | null, floorColor: null as string | null, storey: null as ViewState['storey'], turned: false, shownDir: 0 as Dir, building, tool, dir, selection, lens: layer, marks, hover: null as string | null, hoverLamp: null as string | null, hoverLock: null as string | null, ghost: null as Ghost | null, areaGhost: null as ViewState['areaGhost'], drag: null as DragState | null, marquee: null as ViewState['marquee'], pick: null as ReadonlySet<string> | null, space: false, show, unset: null as ReadonlySet<string> | null });
   if (live.current.tool !== tool) live.current.turned = false;
   live.current.far = far; live.current.floorColor = several ? floorHere?.color ?? null : null;
+  /* the building: where this floor stands in it, and the envelope of every floor's hall (what is built and the room round it) */
+  live.current.storey = useMemo(() => {
+    const at = floorsNow.findIndex((f) => f.shown);
+    if (!several || at < 0) return null;
+    let w = 0, d = 0;
+    for (const f of floorsNow) {
+      const ms = f.shown && layout ? layout.machines : f.state?.floor.layout.machines;
+      if (!ms?.length) continue;
+      const x0 = Math.min(...ms.map((m) => m.x)), y0 = Math.min(...ms.map((m) => m.y)), x1 = Math.max(...ms.map((m) => m.x + m.w)), y1 = Math.max(...ms.map((m) => m.y + m.h));
+      w = Math.max(w, x1 - x0 + 2 * ROOM); d = Math.max(d, y1 - y0 + 2 * ROOM);
+    }
+    return { at, w, d };
+  }, [floorsNow, several, layout]);
   live.current.building = building; live.current.tool = tool; live.current.dir = dir; live.current.selection = selection; live.current.lens = layer; live.current.marks = marks; live.current.show = show;
   const fitted = useRef(false);
   /* where the view was on each floor it left: going back to a floor finds it as it was */
@@ -420,7 +434,7 @@ function Floor() {
       webhooks: s.snapshot.webhooks ?? null,
       githubIntakes: s.snapshot.githubIntakes ?? null,
       unset: l.unset,
-      far: l.far, floorColor: l.floorColor,
+      far: l.far, floorColor: l.floorColor, storey: l.storey,
     };
   }, [boardName, modelOf, pickedSet]);
 
