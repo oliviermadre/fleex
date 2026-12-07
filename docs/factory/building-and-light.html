@@ -66,7 +66,7 @@ ul{padding-inline-start:20px}li{margin-bottom:6px}
 <body>
 <header class="band top">
   <div><h1>Fleex 3D : un immeuble, son quartier, son soleil</h1></div>
-  <p>Prototype à tourner avant d'implémenter : un étage à la fois, l'heure qui passe, deux façons d'empiler des étages de tailles différentes.</p>
+  <p>La version retenue, à valider avant que je l'implémente : l'heure réelle, des étages de tailles différentes dans une même enveloppe, un intérieur éclairé comme en plein jour quand dehors tombe la nuit.</p>
 </header>
 
 <div class="stage" id="stage">
@@ -78,37 +78,26 @@ ul{padding-inline-start:20px}li{margin-bottom:6px}
 
 <section class="bar" aria-label="Réglages de la maquette">
   <div>
-    <div class="lab">Heure</div>
+    <div class="lab">Heure : réelle par défaut, figée dès qu'on la règle</div>
     <input type="range" id="hour" min="0" max="24" step="0.05" value="17.5" aria-label="Heure de la journée">
     <div class="hours"><span>0 h</span><span>6 h lever, à droite</span><span>13 h</span><span>20 h coucher, à gauche</span><span>24 h</span></div>
     <div class="row" style="margin-top:8px">
       <button id="play" aria-pressed="false">Faire tourner la journée</button>
-      <button id="now">Heure réelle</button>
+      <button id="now" aria-pressed="true">Heure réelle</button>
       <button data-h="7.2">Matin</button><button data-h="13">Midi</button><button data-h="19.3">Soir</button><button data-h="23">Nuit</button>
     </div>
   </div>
   <div>
     <div class="lab">Étage vu</div>
     <div class="row" id="floors"></div>
-    <div class="lab" style="margin-top:12px">Empiler des étages de tailles différentes</div>
-    <div class="seg" role="radiogroup" aria-label="Stratégie d'immeuble">
-      <input type="radio" name="mode" id="m-stack" value="stack" checked><label for="m-stack">Gradins et pilotis</label>
-      <input type="radio" name="mode" id="m-env" value="envelope"><label for="m-env">Enveloppe commune</label>
-    </div>
-    <div class="row" style="margin-top:10px">
-      <label class="chk"><input type="checkbox" id="roof" checked> Toit qui filtre le soleil</label>
-      <label class="chk"><input type="checkbox" id="sheds"> Sheds (bandes de jour)</label>
-      <label class="chk"><input type="checkbox" id="ghost" checked> Étage du dessus en fantôme</label>
-    </div>
-    <div class="lab" style="margin-top:6px">Force des ombres : <span id="shv">35 %</span></div>
-    <input type="range" id="shadow" min="0" max="1" step="0.05" value="0.35" aria-label="Force des ombres">
+    <p class="small" style="margin-top:12px">Retenu : enveloppe commune, toit ouvert au soleil, ombres à 20 %, pas de fantôme au-dessus. La caméra suit la montée et la descente.</p>
   </div>
 </section>
 
 <section class="band cols">
   <div class="card coupe">
     <h2>La coupe de l'immeuble</h2>
-    <p class="small">Façade vue de la route (largeurs) et vue de côté (profondeurs). En jaune, l'étage vu ; en gris, les pilotis.</p>
+    <p class="small">Façade vue de la route (largeurs) et vue de côté (profondeurs). En jaune, l'étage vu. Tous les étages prennent l'enveloppe commune.</p>
     <svg id="coupe" role="img" aria-label="Coupe de l'immeuble"></svg>
   </div>
   <div class="card">
@@ -128,28 +117,21 @@ ul{padding-inline-start:20px}li{margin-bottom:6px}
 <section class="band">
   <h2>La lumière aujourd'hui</h2>
   <p>La skin 3D actuelle n'a pas de plafond : le hall est une maison de poupée ouverte par le haut. Un seul soleil, fixe, vient de l'arrière gauche. Il éclaire tout le sol, ombres franches comprises. Les taches claires près des murs sont de vraies ombres : les murs sont des briques percées de fenêtres, donc le soleil passe par les trous. Le reste vient d'un ciel diffus et d'un reflet d'environnement. Les lampes murales ne font que briller, elles n'éclairent rien. Thème clair = jour, thème sombre = nuit, sans heure.</p>
-  <h3>Ce que propose la maquette</h3>
+  <h3>Ce qui est retenu</h3>
   <ul>
-    <li><strong>Un soleil qui suit l'heure.</strong> Il se lève à droite à 6 h et se couche à gauche à 20 h, en passant derrière la caméra. Les ombres tombent donc vers le fond, derrière les machines, jamais sur ce qu'on lit. Teinte orangée bas sur l'horizon, blanc chaud à midi, lune bleutée la nuit.</li>
-    <li><strong>Un toit invisible qui porte ombre.</strong> On ne le voit jamais, mais il arrête le soleil. La lumière directe n'entre plus que par les fenêtres (et par les sheds si on les active), en taches allongées qui tournent avec l'heure. La force des ombres est plafonnée (35 % par défaut) : une tache de fenêtre éclaircit le sol, elle ne fait pas de trou noir.</li>
-    <li><strong>La nuit, des lumières artificielles.</strong> Suspensions au plafond en grille, avec une flaque de lumière douce sous chacune. Fenêtres allumées au hasard sur les étages du dessous, lampadaires et halos sur la route, phares des voitures, enseigne FLEEX qui s'allume. Tout est en halos additifs, sans vraie lampe calculée : ça coûte presque rien et ça n'ajoute aucune ombre.</li>
-    <li><strong>L'heure de l'app.</strong> Par défaut, l'heure réelle du navigateur. Le thème clair ou sombre ne commanderait plus le jour ou la nuit.</li>
+    <li><strong>L'heure réelle du navigateur</strong>, par défaut. Régler le curseur ou choisir Matin, Midi, Soir, Nuit fige l'heure ; « Heure réelle » la remet en marche.</li>
+    <li><strong>Un soleil qui suit l'heure.</strong> Il se lève à droite à 6 h et se couche à gauche à 20 h, en passant derrière la caméra : les ombres tombent vers le fond, derrière les machines. Teinte orangée bas sur l'horizon, blanc chaud à midi.</li>
+    <li><strong>Pas de toit qui filtre.</strong> Le soleil éclaire tout le sol, comme aujourd'hui, avec des ombres à 20 % : on devine les volumes, aucune trace ne gêne la lecture. Pas de sheds.</li>
+    <li><strong>La nuit, l'intérieur reste éclairé comme en plein jour.</strong> L'éclairage du plafond prend le relais du soleil, droit au-dessus de l'étage : les machines, les tickets, les écritures se lisent à minuit comme à midi. Dehors, c'est la pénombre bleutée. Seuls brillent les fenêtres allumées des étages du dessous, les lampadaires et leurs flaques de lumière, les phares et feux des voitures, l'enseigne FLEEX, les suspensions et leurs halos.</li>
   </ul>
 </section>
 
 <section class="band">
   <h2>Des étages qui n'ont pas la même taille</h2>
-  <p>Chaque étage Fleex a un plan de taille libre, qui grandit avec ce qu'on y construit. L'immeuble se recalcule à partir de la liste des étages (ordre et taille, déjà renvoyés par <code>/api/factory/floors/state</code>). On voit l'étage choisi en entier. Ceux du dessous sont des façades pleines avec leurs fenêtres. Ceux du dessus sont cachés ; seul celui juste au-dessus peut rester en fantôme, une arête jaune. La hauteur se lit : plus on monte, plus la rue est loin et petite.</p>
-  <div class="pick">
-    <div class="card rec">
-      <h3>Gradins et pilotis (ma recommandation)</h3>
-      <p>Chaque étage garde sa vraie taille, centré en largeur et aligné sur la façade arrière. Un étage plus petit que celui du dessous laisse un toit-terrasse côté route : gravier, clims, panneaux solaires, garde-corps. Un étage plus grand déborde en porte-à-faux, porté par des pilotis jusqu'au toit ou au sol en dessous. Le bâtiment raconte la forme de la production.</p>
-      <p class="small">Garde-fou : au-delà d'un débord de 60 % de la largeur du dessous, on bascule cet étage en enveloppe commune pour éviter un champignon absurde.</p>
-    </div>
-    <div class="card">
-      <h3>Enveloppe commune</h3>
-      <p>L'immeuble prend la plus grande largeur et la plus grande profondeur de tous les étages. Chaque étage occupe sa taille au centre ; le reste est une réserve hachurée, bordée d'une ligne jaune qui marque la vraie limite. C'est toujours une boîte propre, mais un petit étage perdu dans une grande enveloppe se voit, et les murs sont loin des machines.</p>
-    </div>
+  <p>Chaque étage Fleex a un plan de taille libre, qui grandit avec ce qu'on y construit. L'immeuble se recalcule à partir de la liste des étages (ordre et taille, déjà renvoyés par <code>/api/factory/floors/state</code>). On voit l'étage choisi en entier ; ceux du dessous sont des façades pleines avec leurs fenêtres ; ceux du dessus ne sont pas dessinés. La hauteur se lit : plus on monte, plus la rue est loin et petite. Changer d'étage fait monter ou descendre la caméra avec lui.</p>
+  <div class="card rec">
+    <h3 style="margin-top:0">Enveloppe commune</h3>
+    <p>L'immeuble prend la plus grande largeur et la plus grande profondeur de tous les étages : c'est toujours une boîte droite, sans porte-à-faux ni terrasse. Chaque étage occupe sa taille au centre, aligné sur la façade arrière ; le reste est une réserve hachurée, bordée d'une ligne jaune qui marque sa vraie limite. Quand un étage grandit au-delà de l'enveloppe, c'est tout l'immeuble qui s'élargit.</p>
   </div>
   <h3>Le décor extérieur</h3>
   <ul>
@@ -160,12 +142,11 @@ ul{padding-inline-start:20px}li{margin-bottom:6px}
 </section>
 
 <section class="band">
-  <h2>À trancher avant que j'implémente</h2>
+  <h2>Ce que j'implémente ensuite</h2>
   <ol class="q">
-    <li><strong>Gradins et pilotis, ou enveloppe commune ?</strong> Je pars sur les gradins avec le garde-fou du porte-à-faux, sauf avis contraire.</li>
-    <li><strong>L'heure :</strong> heure réelle du navigateur par défaut, avec un réglage pour la figer (midi, soir, nuit) ? Le thème clair ou sombre ne commanderait plus que l'interface autour.</li>
-    <li><strong>Le toit qui filtre :</strong> par défaut, avec 35 % d'ombre ? Les sheds en option ou jamais ?</li>
-    <li><strong>Changer d'étage :</strong> la caméra monte ou descend comme un ascenseur (c'est ce que fait la maquette). Ça te va, ou bien une coupe nette ?</li>
+    <li>L'immeuble et son enveloppe, construits à partir de tous les étages, et la caméra qui suit le changement d'étage.</li>
+    <li>Le décor autour : route, voitures, parking, parc, arbres, généré depuis l'emprise de l'immeuble.</li>
+    <li>L'heure réelle, figeable dans les réglages de la skin ; le soleil, les ombres à 20 %, l'éclairage de nuit à l'intérieur et la pénombre dehors.</li>
   </ol>
 </section>
 
@@ -189,7 +170,7 @@ const PRESETS = {
   pyr: [['Production', 90, 44], ['Triage', 64, 34], ['R&D', 40, 26], ['Labo', 22, 16]],
   mush: [['Accueil', 30, 20], ['Triage', 50, 30], ['Production', 80, 40]],
 };
-const S = { floors: PRESETS.mine.map(([name, w, d]) => ({ name, w, d })), cur: 2, mode: 'stack', hour: 17.5, roof: true, sheds: false, ghost: true, shadow: 0.35, play: false };
+const S = { floors: PRESETS.mine.map(([name, w, d]) => ({ name, w, d })), cur: 2, mode: 'envelope', hour: 17.5, live: true, roof: false, sheds: false, ghost: false, shadow: 0.2, play: false };
 
 /* ---------- textures, painted once ---------- */
 function canvasTex(w, h, paint, rep = 1) {
@@ -212,7 +193,7 @@ const tiled = (t, sx, sy) => { const c = t.clone(); c.needsUpdate = true; c.repe
 
 /* ---------- materials and helpers ---------- */
 const mats = new Map();
-const M = (color, o = {}) => { const k = color + JSON.stringify(o); if (!mats.has(k)) mats.set(k, new THREE.MeshStandardMaterial({ color, roughness: .7, ...o })); return mats.get(k); };
+const M = (color, o = {}) => { const k = color + JSON.stringify(o); if (!mats.has(k)) { const m = new THREE.MeshStandardMaterial({ color, roughness: .7, ...o }); m.userData.shared = true; mats.set(k, m); } return mats.get(k); };
 const BOX = new THREE.BoxGeometry(1, 1, 1), CYL = new THREE.CylinderGeometry(1, 1, 1, 14), BALL = new THREE.IcosahedronGeometry(1, 1), CONE = new THREE.ConeGeometry(1, 1, 14, 1, true);
 function box(p, w, h, d, mat, x, y, z, shadow = true) { const m = new THREE.Mesh(BOX, mat); m.scale.set(w, h, d); m.position.set(x, y, z); m.castShadow = shadow; m.receiveShadow = true; p.add(m); return m; }
 function cyl(p, r, h, mat, x, y, z) { const m = new THREE.Mesh(CYL, mat); m.scale.set(r, h, r); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; p.add(m); return m; }
@@ -325,7 +306,7 @@ function openStorey(p, r) {
     const sh = new THREE.Mesh(CONE, M('#2e5d5a', { side: THREE.DoubleSide })); sh.scale.set(.45, .35, .45); sh.position.set(x, y + WALL - .8, z); p.add(sh);
     const bulb = new THREE.Mesh(BALL, new THREE.MeshStandardMaterial({ color: '#fff3d6', emissive: '#ffd79a', emissiveIntensity: 0 })); bulb.scale.setScalar(.14); bulb.position.set(x, y + WALL - .95, z); p.add(bulb); night.lamps.push(bulb.material);
     halo(p, x, y + WALL - 1, z, 2.2, '#ffd9a0', .9);
-    pool(p, x, y + .05, z, 5.5);
+    pool(p, x, y + .05, z, 5.5).userData.inside = true;
   }
   machines(p, r.own, y, r.f.name);
 }
@@ -453,20 +434,31 @@ const sun = new THREE.DirectionalLight('#fff2e0', 3); sun.castShadow = true; sun
 scene.fog = new THREE.Fog('#9cc6ee', 200, 700);
 const controls = new OrbitControls(camera, cv); controls.enableDamping = true; controls.maxPolarAngle = 1.36; controls.minDistance = 12; controls.maxDistance = 420;
 let root = null, L = [], lot = null;
+const dim = new Set(), TINT = new THREE.Color();
 
 function build() {
   if (root) { scene.remove(root); root.traverse((o) => { if (o.geometry && o.geometry !== BOX && o.geometry !== CYL && o.geometry !== BALL && o.geometry !== CONE) o.geometry.dispose(); }); }
   night.pools.length = night.halos.length = night.lit.length = night.lamps.length = night.signs.length = 0; cutaway.length = 0;
   root = new THREE.Group(); scene.add(root);
+  const inG = new THREE.Group(), outG = new THREE.Group(); root.add(inG, outG);
   L = layoutOf(); reseed(11);
   const c = S.cur;
   for (const r of L) {
-    if (r.i < c) { solidStorey(root, r); roofTerrace(root, r, L[r.i + 1], true); }
-    else if (r.i === c) openStorey(root, r);
-    else if (S.ghost && r.i === c + 1) ghostStorey(root, r);
+    if (r.i < c) { solidStorey(outG, r); roofTerrace(outG, r, L[r.i + 1], true); }
+    else if (r.i === c) openStorey(inG, r);
+    else if (S.ghost && r.i === c + 1) ghostStorey(outG, r);
   }
-  pillars(root, L, c);
-  lot = outside(root, L);
+  pillars(outG, L, c);
+  lot = outside(outG, L);
+  /* what is outside the floor seen gets its own materials, dimmed at night; what glows keeps its glow */
+  dim.clear(); const copies = new Map();
+  outG.traverse((o) => {
+    if (!o.isMesh || o.material.blending === THREE.AdditiveBlending || o.material === CASTER) return;
+    let m = o.material;
+    if (m.userData.shared) { if (!copies.has(m)) { const k = m.clone(); k.userData = {}; copies.set(m, k); } m = o.material = copies.get(m); }
+    if (!m.color) return;
+    m.userData.base ??= m.color.clone(); dim.add(m);
+  });
   drawCoupe(); light();
 }
 
@@ -486,25 +478,31 @@ const C = (h) => new THREE.Color(h);
 function light() {
   const h = S.hour, t = (h - 6) / 14, up = t > 0 && t < 1, el = up ? Math.sin(Math.PI * t) : 0, n = 1 - smooth(0, .22, el);
   const U = lot.U, cx = (U.x0 + U.x1) / 2, cz = (U.z0 + U.z1) / 2, R = 160, y0 = L[S.cur].y;
-  if (n < .98) { const a = Math.PI * clamp(t, 0, 1); sun.position.set(cx + Math.cos(a) * R, y0 + 8 + el * R * .85, cz + R * .55); sun.color.copy(C('#ff8c4a').lerp(C('#fff3e2'), smooth(0, .55, el))); sun.intensity = 3.4 * (1 - n); }
-  else { sun.position.set(cx - 60, y0 + 120, cz + 90); sun.color.set('#9db4ff'); sun.intensity = .6; }
+  /* by day the sun; by night the lights of the ceiling, from right above: the floor reads as well at midnight as at noon */
+  const a = Math.PI * clamp(t, 0, 1), day = new THREE.Vector3(cx + Math.cos(a) * R, y0 + 8 + el * R * .85, cz + R * .55), ceil = new THREE.Vector3(cx + 8, y0 + R, cz + 20);
+  sun.position.copy(day.lerp(ceil, n));
+  sun.color.copy(C('#ff8c4a').lerp(C('#fff3e2'), smooth(0, .55, el)).lerp(C('#fff6ea'), n));
+  sun.intensity = 3.4 * (1 - n) + 2.9 * n;
   sun.target.position.set(cx, y0, cz); sun.target.updateMatrixWorld();
   const span = Math.max(U.x1 - U.x0, U.z1 - U.z0) / 2 + 40;
   Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 1, far: 600 }); sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.intensity = S.shadow * (1 - n * .5);
-  hemi.intensity = lerp(1.0, .6, n); hemi.color.copy(C('#bcd3ff').lerp(C('#5b6ea8'), n)); hemi.groundColor.copy(C('#6a5846').lerp(C('#1a1824'), n));
+  hemi.intensity = lerp(1.0, .95, n); hemi.color.copy(C('#bcd3ff').lerp(C('#f4efe6'), n)); hemi.groundColor.copy(C('#6a5846').lerp(C('#5a5048'), n));
   const daySky = C('#f3a06b').lerp(C('#9cc6ee'), smooth(.08, .45, el)), sky = daySky.lerp(C('#0a1022'), n);
   scene.background = sky; scene.fog.color.copy(sky);
-  renderer.toneMappingExposure = lerp(1.05, .9, n);
+  renderer.toneMappingExposure = 1.05;
   const glow = smooth(.35, .95, n);
-  for (const m of night.pools) m.material.opacity = glow * m.userData.k;
+  /* outside, the dusk: everything but what glows goes dark and blue */
+  const k = lerp(1, .07, glow); TINT.setRGB(k, k * 1.1, Math.min(1, k * 1.7));
+  for (const m of dim) m.color.copy(m.userData.base).multiply(TINT);
+  for (const m of night.pools) m.material.opacity = glow * m.userData.k * (m.userData.inside ? .35 : .6);
   for (const s of night.halos) s.material.opacity = glow * s.userData.k * .9;
   for (const m of night.lit) m.emissiveIntensity = glow * 1.6;
   for (const m of night.signs) m.emissiveIntensity = .15 + glow * 1.6;
   for (const m of night.lamps) m.emissiveIntensity = glow * 3;
   const hh = Math.floor(h) % 24, mm = Math.floor((h % 1) * 60);
   $('clock').hidden = false;
-  $('clock').innerHTML = `${hh} h ${String(mm).padStart(2, '0')}<small>${S.floors[S.cur].name} · étage ${S.cur === 0 ? 'RDC' : S.cur} · ${n > .7 ? 'nuit' : el < .3 ? (h < 13 ? 'lever' : 'coucher') : 'jour'}</small>`;
+  $('clock').innerHTML = `${hh} h ${String(mm).padStart(2, '0')} · ${S.live ? 'heure réelle' : 'figée'}<small>${esc(S.floors[S.cur].name)} · étage ${S.cur === 0 ? 'RDC' : S.cur} · ${n > .7 ? 'nuit' : el < .3 ? (h < 13 ? 'lever' : 'coucher') : 'jour'}</small>`;
 }
 
 /* ---------- the coupe ---------- */
@@ -538,14 +536,15 @@ $('ftab').addEventListener('change', (e) => { const t = e.target; if (!t.dataset
 $('ftab').addEventListener('click', (e) => { const b = e.target.closest('[data-del]'); if (!b) return; S.floors.splice(+b.dataset.del, 1); S.cur = Math.min(S.cur, S.floors.length - 1); floorsUI(); build(); frameFloor(false); });
 $('add').addEventListener('click', () => { const l = S.floors[S.floors.length - 1]; S.floors.push({ name: 'Étage ' + S.floors.length, w: Math.max(16, Math.round(l.w * .8)), d: Math.max(12, Math.round(l.d * .85)) }); S.cur = S.floors.length - 1; floorsUI(); build(); frameFloor(true); });
 document.querySelectorAll('[data-preset]').forEach((b) => b.addEventListener('click', () => { S.floors = PRESETS[b.dataset.preset].map(([name, w, d]) => ({ name, w, d })); S.cur = Math.min(S.cur, S.floors.length - 1); floorsUI(); build(); frameFloor(false); }));
-document.querySelectorAll('[name=mode]').forEach((r) => r.addEventListener('change', () => { S.mode = r.value; build(); }));
-for (const k of ['roof', 'sheds', 'ghost']) $(k).addEventListener('change', () => { S[k] = $(k).checked; build(); });
-$('shadow').addEventListener('input', () => { S.shadow = +$('shadow').value; $('shv').textContent = Math.round(S.shadow * 100) + ' %'; light(); });
 const setHour = (h) => { S.hour = ((h % 24) + 24) % 24; $('hour').value = S.hour; light(); };
-$('hour').addEventListener('input', () => setHour(+$('hour').value));
-document.querySelectorAll('[data-h]').forEach((b) => b.addEventListener('click', () => setHour(+b.dataset.h)));
-$('now').addEventListener('click', () => { const d = new Date(); setHour(d.getHours() + d.getMinutes() / 60); });
-$('play').addEventListener('click', () => { S.play = !S.play; $('play').setAttribute('aria-pressed', S.play); });
+/* the browser's own hour, until someone sets one: then it stays where it was set */
+const nowH = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
+const live = (on) => { S.live = on; $('now').setAttribute('aria-pressed', on); if (on) { S.play = false; $('play').setAttribute('aria-pressed', false); setHour(nowH()); } };
+const freeze = (h) => { live(false); setHour(h); };
+$('hour').addEventListener('input', () => freeze(+$('hour').value));
+document.querySelectorAll('[data-h]').forEach((b) => b.addEventListener('click', () => freeze(+b.dataset.h)));
+$('now').addEventListener('click', () => live(true));
+$('play').addEventListener('click', () => { live(false); S.play = !S.play; $('play').setAttribute('aria-pressed', S.play); });
 
 function resize() { const w = stage.clientWidth, h = stage.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 const ro = new ResizeObserver(resize); ro.observe(stage);
@@ -555,6 +554,7 @@ const v = new THREE.Vector3();
 function tick(now) {
   const dt = Math.min(.1, (now - last) / 1000); last = now;
   if (S.play) setHour(S.hour + dt * 0.5);
+  else if (S.live && Math.abs(nowH() - S.hour) > 1 / 120) setHour(nowH());
   for (const c of cars) { c.g.position.x += c.dir * c.speed * dt; if (c.g.position.x > c.X1) c.g.position.x = c.X0; if (c.g.position.x < c.X0) c.g.position.x = c.X1; }
   controls.update();
   /* the walls the camera stands outside of are taken away, as in the app */
@@ -562,8 +562,9 @@ function tick(now) {
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
 }
+S.hour = nowH(); $('hour').value = S.hour;
 floorsUI(); build(); resize(); frameFloor(false); $('wait').remove();
-window.__fx = { S, setHour, build, frameFloor, controls, camera, floorsUI };
+window.__fx = { S, setHour: freeze, build, frameFloor, controls, camera, floorsUI };
 requestAnimationFrame(tick);
 </script>
 </body>
