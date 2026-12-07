@@ -63,9 +63,9 @@ export function plain(v: BoxView, root: THREE.Object3D): Model | null {
     box(t, rh, d - 0.1, rim, -w / 2 + 0.05 + t / 2, rh / 2, 0, g); box(t, rh, d - 0.1, rim, w / 2 - 0.05 - t / 2, rh / 2, 0, g);
   } else {
     box(w - 0.08, 0.08, d - 0.08, M(s.color), 0, 0.04, 0, g);
-    rbox(w - 0.16, top - 0.06, d - 0.16, 0.05, M(lighter(s.color, 0.55), { roughness: 0.7 }), 0, 0.06 + (top - 0.06) / 2, 0, g);
+    rbox(w - 0.16, top - 0.06, d - 0.16, 0.05, M(lighter(s.color, 0.3), { roughness: 0.7 }), 0, 0.06 + (top - 0.06) / 2, 0, g);
   }
-  const { t, aspect } = signTex(s), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true }));
+  const { t, aspect } = signTex(s), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, toneMapped: false }));
   const sh = Math.min(SIGN_H, 0.5 + d * 0.2), sw = Math.min(sh * aspect, Math.max(w, 2.2) * 1.3);
   sp.scale.set(sw, sw / aspect, 1); sp.center.set(0.5, 0); sp.position.set(0, Math.max(top, 0.1) + SIGN_LIFT, -d / 2 + 0.2); g.add(sp);
   if (v.kind === 'station') {

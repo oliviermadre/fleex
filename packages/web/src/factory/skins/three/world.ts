@@ -15,7 +15,9 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { hallOf } from '../../decor';
 import { basis, FOV, type EyeCam } from '../../eye';
 import type { ArmView, BoxView, Placed, Scene } from '../../scene';
+import { LIGHT_COLOR, lightOf } from '../../ticketLight';
 import { DX, DY, type FactoryLayout, type MachineSpec } from '../../types';
+import type { Level } from '../../zoomLevel';
 import { Belts, dirAng } from './belts';
 import { Hall } from './hall';
 import { THREE, PI, clamp, lerp, decal, rr, fit, F, font } from './kit';
@@ -26,7 +28,7 @@ import { armHue, armRig, floorWord, H, reach, TOTE, tote, type ArmRig, type Tote
 /** What the view looks with: its size in CSS pixels, its pixel ratio and its camera; the hour it is lit at (0 to 24) and whether the hall's lights are on. */
 export interface Look { w: number; h: number; dpr: number; cam: EyeCam; hour: number; lights: boolean }
 /** What the world is told at each frame, besides the scene: the floor's rectangle, whether it is being built, its grid shown, the lot round the hall drawn. */
-export interface Frame { floor: { x: number; y: number; w: number; h: number }; edit: boolean; grid: boolean; lot: boolean; storey?: { at: number; w: number; d: number } | null; /** The floor's colour, when it has one among others: its walls are painted in it. */ tint?: string | null }
+export interface Frame { /** How much is shown (`../../zoomLevel.ts`); close when not said. */ level?: Level; floor: { x: number; y: number; w: number; h: number }; edit: boolean; grid: boolean; lot: boolean; storey?: { at: number; w: number; d: number } | null; /** The floor's colour, when it has one among others: its walls are painted in it. */ tint?: string | null }
 /** How long the camera takes to rise or come down to another floor of the building, in milliseconds. */
 const LIFT_MS = 900;
 /** The most pixels a picture is painted at: past it, it is painted smaller and stretched. */
@@ -107,7 +109,7 @@ export class World {
 
   /* ---------- at each frame: the scene, as it stands ---------- */
   sync(S: Scene, f: Frame): void {
-    const t = S.clock, floor = f.floor;
+    const t = S.clock, floor = f.floor, level = f.level ?? 'close', working = level === 'working';
     this.layout = S.layout;
     /* the hall: built again when the floor or what is built changes */
     /* in a building, the walls of every floor stand on one envelope, and the storeys under this one are drawn; not while building */
@@ -117,7 +119,7 @@ export class World {
     if (hk !== this.hall.key) { this.hall.build({ x0: floor.x, y0: floor.y, x1: floor.x + floor.w, y1: floor.y + floor.h }, { x0: hall.x, y0: hall.y, x1: hall.x + hall.w, y1: hall.y + hall.h }, env, f.tint ?? null); this.hall.key = hk; }
     const U = this.hall.box, lk = this.lotShown ? `${U.x0},${U.y0},${U.x1},${U.y1}|${below}` : this.lot.key;
     if (lk !== this.lot.key) { this.lot.build(U, below); this.lot.key = lk; }
-    this.lot.g.visible = this.lotShown; this.lot.g.position.y = -below * STOREY; this.hall.lot(this.lotShown);
+    this.lot.g.visible = this.lotShown; this.lot.g.position.y = -below * STOREY; this.hall.lot(this.lotShown); this.hall.plain(working);
     /* another floor of the building: the camera rises or comes down to it from the one shown before */
     const at = f.storey?.at ?? null;
     if (at != null && this.at != null && at !== this.at && this.lotShown && !matchMedia('(prefers-reduced-motion: reduce)').matches) this.lift = { from: (this.at - at) * STOREY, t0: performance.now() };
@@ -131,15 +133,15 @@ export class World {
     /* the machines */
     const seen = new Set<string>();
     for (const v of S.boxes) {
-      const k = keyOf(v); if (k == null) continue;
+      const k = keyOf(v, level); if (k == null) continue;
       seen.add(v.m.id);
       let md = this.models.get(v.m.id);
-      if (!md || md.key !== k) { if (md) this.drop(md.g); md = modelOf(v, this.scene) ?? undefined; if (!md) continue; this.models.set(v.m.id, md); }
+      if (!md || md.key !== k) { if (md) this.drop(md.g); md = modelOf(v, this.scene, level) ?? undefined; if (!md) continue; this.models.set(v.m.id, md); }
       md.sync?.(v, t);
     }
     for (const [id, md] of this.models) if (!seen.has(id)) { this.drop(md.g); this.models.delete(id); }
     /* the arms */
-    this.syncArms(S);
+    this.syncArms(S, working);
     /* the crates: one a ticket shown, where the scene puts it, on what carries it */
     this.seats.clear();
     const used = new Set<string>();
@@ -147,14 +149,16 @@ export class World {
       const id = p.t.ticketId; used.add(id);
       let tt = this.totes.get(id);
       if (!tt) { tt = this.spare.pop() ?? tote(this.crates); this.totes.set(id, tt); }
-      const k = clamp(p.s * 1.75, 0.5, 0.95);
+      /* at the working level a crate is the ticket's marker: half as big again, its light on top */
+      const k = clamp(p.s * 1.75, 0.5, 0.95) * (working ? 1.5 : 1);
       tt.g.visible = true; tt.g.position.set(p.x, h, p.y); tt.g.rotation.set(0, yaw, 0); tt.g.scale.setScalar(k);
-      tt.set(p.t.info?.type ?? (p.t.item ? `src:${p.t.item.source}` : ''), p.t.info ? String(p.t.info.displayId) : p.t.item ? p.t.item.source.toUpperCase() : '', p.dim || p.dragging);
+      tt.set(p.t.info?.type ?? (p.t.item ? `src:${p.t.item.source}` : ''), p.t.info ? String(p.t.info.displayId) : p.t.item ? p.t.item.source.toUpperCase() : '', p.dim || p.dragging, working ? LIGHT_COLOR[lightOf(p.t)] : null);
       this.seats.set(id, { x: p.x, y: p.y, h: h + TOTE.h * k, box: { r: (TOTE.l / 2) * k, d: TOTE.h * k } });
     };
     for (const b of S.belts) for (const r of b.riders) put(r, H.belt, dirAng(b.m.dir));
     for (const b of S.bridges) for (const r of b.riders) put(r, H.belt + 0.04, 0);
-    for (const v of S.boxes) this.boxCrates(v, put);
+    /* at the working level a box is a plain block: its crates sit on its top, whatever part of it they are in */
+    for (const v of S.boxes) this.boxCrates(v, working ? (p, _h, yaw) => put(p, this.models.get(v.m.id)?.height ?? H.floor, yaw) : put);
     for (const p of S.loose) put(p, H.floor);
     /* what a toll turns aside is pushed straight across onto the side tile, on the belt (the flat skins swing it on an arm) */
     for (const b of S.belts) if (b.toll?.carried) { const k = Belts.tollPush(b), o = b.m.toll!.out; put({ ...b.toll.carried, x: b.m.x + 0.5 + DX[o]! * k, y: b.m.y + 0.5 + DY[o]! * k }, H.belt, dirAng(b.m.dir)); }
@@ -201,7 +205,8 @@ export class World {
     return H.quay;
   }
   /** Each arm: its claw where the scene puts its cup, as high as what it takes from and drops on, higher in between. */
-  private syncArms(S: Scene): void {
+  /** At the working level an arm is its base only: where a ticket is taken (its rig, hidden, still carries the crate). */
+  private syncArms(S: Scene, working = false): void {
     const seen = new Set<string>();
     for (const a of S.arms) {
       seen.add(a.m.id);
@@ -209,6 +214,7 @@ export class World {
       let r = this.arms.get(a.m.id);
       if (!r || r.key !== k) { if (r) this.drop(r.rig.g); const rig = armRig(color, this.scene); rig.g.position.set(a.bx, 0, a.by); r = { rig, key: k, cup: 1 }; this.arms.set(a.m.id, r); this.armTag(a, rig); }
       this.pose(a, r);
+      r.rig.turret.visible = !working;
     }
     for (const [id, r] of this.arms) if (!seen.has(id)) { this.drop(r.rig.g); this.arms.delete(id); }
   }

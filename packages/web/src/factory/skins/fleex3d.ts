@@ -15,6 +15,7 @@
  * three.js is loaded the first time the skin paints (`ready`); until then, and in a browser without WebGL, the floor
  * is the Fleex skin's, flat.
  */
+import { levelOf, type Level } from '../zoomLevel';
 import { basis, onPlane, project, scaleAt, type Basis, type EyeCam } from '../eye';
 import type { Placed, Scene } from '../scene';
 import type { MachineSpec } from '../types';
@@ -122,6 +123,8 @@ class Laid {
 }
 
 export class Fleex3DSkin extends FleexSkin {
+  /** How much the floor shows (`../zoomLevel.ts`): the level last shown, kept between frames for the hysteresis. */
+  level: Level = 'close';
   override readonly id: string = 'fleex-3d';
   private world: World | null = null;
   /** three.js is loaded, the world built (or the skin stays flat for good: no WebGL). */
@@ -158,7 +161,8 @@ export class Fleex3DSkin extends FleexSkin {
     this.animated = !st.halted;
     const cam = this.camOf(on);
     this.B = basis(cam, on.w, on.h);
-    w.sync(S, { floor: this.floorOf(st.layout), edit: !!st.edit, grid: st.grid !== false, lot: !!this.decorOpts, storey: st.storey ?? null, tint: st.floorColor ?? null });
+    this.level = levelOf(cam.z, !!st.edit, this.level);
+    w.sync(S, { level: this.level, floor: this.floorOf(st.layout), edit: !!st.edit, grid: st.grid !== false, lot: !!this.decorOpts, storey: st.storey ?? null, tint: st.floorColor ?? null });
     const sky = this.sky ?? getSky();
     const cv = w.render({ w: on.w, h: on.h, dpr: on.dpr, cam, hour: hourOf(sky), lights: sky.lights });
     const ctx = on.ctx;

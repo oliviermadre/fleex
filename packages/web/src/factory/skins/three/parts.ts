@@ -49,7 +49,8 @@ function sideMat(type: string): THREE.MeshStandardMaterial {
   return m;
 }
 const labelGeo = new THREE.PlaneGeometry(0.42, 0.29), sideGeo = new THREE.PlaneGeometry(0.17, 0.17);
-export interface Tote { g: THREE.Group; set(type: string, num: string, faded: boolean): void }
+/** A crate: its type's colour and number, faded or not, and the light on top (null: none, the close level). */
+export interface Tote { g: THREE.Group; set(type: string, num: string, faded: boolean, light?: string | null): void }
 export function tote(p: THREE.Object3D): Tote {
   const g = grp(0, 0, 0, p);
   const bodyM = M(TYPE.build!, { roughness: 0.5 }).clone(), lipM = bodyM.clone(), labelM = new THREE.MeshStandardMaterial({ roughness: 0.6 });
@@ -58,10 +59,14 @@ export function tote(p: THREE.Object3D): Tote {
   flat(mesh(labelGeo, labelM, 0, 0.272, 0, g, false));
   const ends: THREE.Mesh[] = [];
   for (const s of [-1, 1]) { const d = mesh(sideGeo, sideMat('build'), 0.12, 0.12, s * 0.2015, g, false); if (s < 0) d.rotation.y = PI; ends.push(d); }
+  const lightM = new THREE.MeshStandardMaterial({ color: '#9ca3af', emissive: '#9ca3af', emissiveIntensity: 1.6, roughness: 0.3 });
+  const bulb = ball(0.11, lightM, 0, 0.36, 0, g, 14, 10, false); bulb.visible = false;
   let was = '';
   return {
     g,
-    set(type, num, faded) {
+    set(type, num, faded, light = null) {
+      bulb.visible = !!light;
+      if (light && !lightM.color.equals(new THREE.Color(light))) { lightM.color.set(light); lightM.emissive.set(light); }
       const k = `${type}|${num}|${faded}`;
       if (k === was) return;
       was = k;

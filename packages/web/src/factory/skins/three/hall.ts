@@ -116,6 +116,10 @@ export class Hall {
   /** The pools the lights of the ceiling lay on the floor, at night: the lights themselves are not drawn. */
   readonly night: Night = { pools: [], halos: [], bulbs: [] };
 
+  /** The floor's paint, inside and round the walls: dimmed to a neutral tint at the working level. */
+  private paints: THREE.MeshStandardMaterial[] = [];
+  private plainOn = false;
+
   constructor(root: THREE.Object3D) { root.add(this.g); }
 
   /**
@@ -134,6 +138,7 @@ export class Hall {
     box(W + 0.62, 0.1, D + 0.62, M(P.brass), cx, -0.7, cz, this.slab, false);
     const map = t.floor.clone(); map.needsUpdate = true; map.repeat.set(W / 8, D / 8);
     const paint = new THREE.MeshStandardMaterial({ map, roughness: 0.55 });
+    this.paints = [paint];
     flat(mesh(new THREE.PlaneGeometry(W, D), paint, cx, 0, cz, this.slab, false));
     /* what is built and the room round it, inside the floor; the envelope round it in a building */
     const own = { x0: Math.max(floor.x0, built.x0), y0: Math.max(floor.y0, built.y0), x1: Math.min(floor.x1, built.x1), y1: Math.min(floor.y1, built.y1) };
@@ -142,7 +147,8 @@ export class Hall {
     this.box = { x0: b.x0 - THICK, y0: b.y0 - THICK, x1: b.x1 + THICK, y1: b.y1 + THICK };
     this.inner = grp(0, 0, 0, this.g); this.inner.visible = false;
     const imap = t.floor.clone(); imap.needsUpdate = true; imap.repeat.set(ew / 8, ed / 8);
-    flat(mesh(new THREE.PlaneGeometry(ew + THICK, ed + THICK), new THREE.MeshStandardMaterial({ map: imap, roughness: 0.55 }), (b.x0 + b.x1) / 2, 0, (b.y0 + b.y1) / 2, this.inner, false));
+    const ipaint = new THREE.MeshStandardMaterial({ map: imap, roughness: 0.55 }); this.paints.push(ipaint);
+    flat(mesh(new THREE.PlaneGeometry(ew + THICK, ed + THICK), ipaint, (b.x0 + b.x1) / 2, 0, (b.y0 + b.y1) / 2, this.inner, false));
     const spare: [number, number, number, number][] = [[b.x0, b.y0, own.x0, b.y1], [own.x1, b.y0, b.x1, b.y1], [own.x0, own.y1, own.x1, b.y1]];
     for (const [x0, y0, x1, y1] of spare) {
       if (x1 - x0 < 0.1 || y1 - y0 < 0.1) continue;
@@ -172,6 +178,12 @@ export class Hall {
   }
 
   /** Standing in its lot (`on`): the floor inside the walls only, no slab. Without, or while building, the slab and the whole floor. */
+  /** The working level: the floor recedes to a neutral tint, so the belts and the trays stand out on it. */
+  plain(on: boolean): void {
+    if (on === this.plainOn && this.paints.every((m) => m.userData.plain === on)) return;
+    this.plainOn = on;
+    for (const m of this.paints) { m.color.set(on ? '#c4c2bd' : '#ffffff'); m.userData.plain = on; }
+  }
   lot(on: boolean): void { this.slab.visible = !on; if (this.inner) this.inner.visible = on; }
   /** Day or night behind the windows. */
   mood(night: boolean): void {
