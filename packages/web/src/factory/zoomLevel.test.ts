@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { armHeight, CLOSE_Z, fades, levelOf, restHeight } from './zoomLevel';
+import { TILT_MAX } from './eye';
+import { armHeight, CamHold, CLOSE_Z, fades, levelOf, MAP_Z, restHeight, turns } from './zoomLevel';
 
 describe('levelOf', () => {
   it('close when zoomed in', () => {
     expect(levelOf(80, false, 'working')).toBe('close');
   });
   it('working when zoomed out', () => {
-    expect(levelOf(20, false, 'close')).toBe('working');
+    expect(levelOf(30, false, 'close')).toBe('working');
   });
   it('no flicker round the threshold', () => {
     expect(levelOf(CLOSE_Z * 0.97, false, 'close')).toBe('close');
@@ -41,5 +42,42 @@ describe('heights at the working level', () => {
   it('an arm is only as tall as its base: it does not catch clicks meant for what stands behind it', () => {
     expect(armHeight('working')).toBeLessThanOrEqual(0.35);
     expect(armHeight('close')).toBe(1.3);
+  });
+});
+
+describe('the map level', () => {
+  it('map when zoomed out past MAP_Z, working between, close above CLOSE_Z', () => {
+    expect(levelOf(MAP_Z * 0.8, false, null)).toBe('map');
+    expect(levelOf((MAP_Z + CLOSE_Z) / 2, false, null)).toBe('working');
+  });
+  it('no flicker round MAP_Z', () => {
+    expect(levelOf(MAP_Z * 0.97, false, 'working')).toBe('working');
+    expect(levelOf(MAP_Z * 1.03, false, 'map')).toBe('map');
+    expect(levelOf(MAP_Z * 0.94, false, 'working')).toBe('map');
+    expect(levelOf(MAP_Z * 1.06, false, 'map')).toBe('working');
+  });
+  it('a jump from close to far lands on map, and back on close', () => {
+    expect(levelOf(MAP_Z * 0.5, false, 'close')).toBe('map');
+    expect(levelOf(CLOSE_Z * 2, false, 'map')).toBe('close');
+  });
+  it('build mode is close even at map zoom', () => { expect(levelOf(MAP_Z * 0.5, true, 'map')).toBe('close'); });
+  it('no turning at the map', () => { expect(turns('map')).toBe(false); expect(turns('working')).toBe(true); });
+});
+
+describe('CamHold', () => {
+  it('straightens at the map and gives back yaw and tilt after', () => {
+    const h = new CamHold(), cam = { yaw: 0.7, tilt: 0.6 };
+    h.hold(cam, 'map'); expect(cam).toEqual({ yaw: 0, tilt: TILT_MAX });
+    h.hold(cam, 'map'); expect(cam).toEqual({ yaw: 0, tilt: TILT_MAX });
+    h.hold(cam, 'working'); expect(cam).toEqual({ yaw: 0.7, tilt: 0.6 });
+  });
+  it('a change made at the map does not stick, and is not what comes back', () => {
+    const h = new CamHold(), cam = { yaw: 0.7, tilt: 0.6 };
+    h.hold(cam, 'map'); cam.yaw = 1.2; h.hold(cam, 'map'); expect(cam.yaw).toBe(0);
+    h.hold(cam, 'close'); expect(cam).toEqual({ yaw: 0.7, tilt: 0.6 });
+  });
+  it('leaves the camera alone away from the map', () => {
+    const h = new CamHold(), cam = { yaw: 0.3, tilt: 0.8 };
+    h.hold(cam, 'working'); h.hold(cam, 'close'); expect(cam).toEqual({ yaw: 0.3, tilt: 0.8 });
   });
 });
