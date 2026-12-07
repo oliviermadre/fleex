@@ -33,7 +33,7 @@ describe('importing a floor', () => {
 
   it('lists a station that is not set up with what needs you', () => {
     const pick = vi.fn();
-    render(<FactoryNeeds needs={[]} unset={[{ id: 's', name: 'Triage', gap: 'no persona' }]} selected={null} onPick={vi.fn()} onOpen={vi.fn()} onPickMachine={pick} />);
+    render(<FactoryNeeds needs={[]} unset={[{ id: 's', name: 'Triage', gap: 'no persona' }]} selected={null} onPick={vi.fn()} onFocus={vi.fn()} onPickMachine={pick} />);
     expect(screen.getByText(/Needs you · 1/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Triage/ }));
     expect(pick).toHaveBeenCalledWith('s');

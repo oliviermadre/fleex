@@ -157,7 +157,7 @@ function Tile({ c, slotKey, onRun }: { c: Command; slotKey: string; onRun: (c: C
   );
 }
 
-export function FactoryConsole({ view, snapshot, layout, selection, onSelect, menu, trail, onRun, title, hint, groups, onGroup, miniRef, lens, onLens, onFit, show, onShow, hidden = false, tab, strip, rail, floor, far, building = false }: {
+export function FactoryConsole({ view, snapshot, layout, selection, onSelect, menu, trail, onRun, title, hint, groups, onGroup, miniRef, lens, onLens, onFit, show, onShow, hidden = false, tab, strip, rail, floor, far, building = false, onFocus }: {
   view: FactoryView | null; snapshot: FactorySnapshot | null; layout: FactoryLayout | null; selection: Selection; onSelect: (s: Selection) => void;
   /** The menu shown in the command card, the menus that lead to it, and what running one of its commands does. */
   menu: Menu; trail: string[]; onRun: (c: Command) => void;
@@ -177,6 +177,8 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
   far?: FarPorts | null;
   /** Build mode: with nothing selected, the portrait is the work site and not the factory. */
   building?: boolean;
+  /** A click on the portrait of what is selected: the camera flies to it and comes down close onto it. */
+  onFocus?: () => void;
 }) {
   const boards = useTicketStore((s) => s.boards), keys = useKeyLabels();
   const stats = useFactoryStore((s) => s.stats), period = periodLabel(useFactoryStore((s) => s.statsDays)).toLowerCase();
@@ -367,7 +369,13 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
             )}
           </div>
         </div>
-        <FactoryAvatar of={avatar} className="hidden w-[132px] flex-none @[430px]:block" />
+        {/* the portrait of what is selected is a way to it: a click flies the camera there */}
+        {onFocus && (avatar.kind === 'ticket' || avatar.kind === 'machine' || avatar.kind === 'many') ? (
+          <button type="button" onClick={onFocus} title="Fly to it" aria-label="Fly the camera to the selection"
+            className="hidden w-[132px] flex-none cursor-zoom-in rounded-lg transition-transform hover:brightness-110 active:scale-[0.98] @[430px]:block">
+            <FactoryAvatar of={avatar} className="h-full w-full" />
+          </button>
+        ) : <FactoryAvatar of={avatar} className="hidden w-[132px] flex-none @[430px]:block" />}
       </div>
 
       <Side side="right" edge={floor?.color}>

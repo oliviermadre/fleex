@@ -8,6 +8,7 @@
  */
 import { basis, hitBox, onPlane, project, scaleAt, TILT, TILT_MAX, TILT_MIN, type Basis } from './eye';
 import { CamHold, levelOf, turns, type Level } from './zoomLevel';
+import { chase, Flight, lessMotion, type CamAt } from './flight';
 import type { LensLayer } from './lens';
 import type { FloorPace } from './types';
 import { inRect, machineParts } from './machineArt';
@@ -326,6 +327,29 @@ export class FactoryView {
     this.zoomTo(this.glideAt.x, this.glideAt.y, next);
     if (next === to) { this.cam.z = to; this.glideTo = null; }
   }
+  /** The camera on its way to a place (`flyTo`), and the point it keeps in the middle while it is followed (`follow`). */
+  private flight: Flight | null = null;
+  private followed: (() => { x: number; y: number } | null) | null = null;
+  /**
+   * Take the camera to a place, as a globe app takes you to a pin: up while it travels, then down onto it. `to` is
+   * asked at each frame (a ticket moves on its way). Anything else that moves the camera meanwhile ends the flight.
+   */
+  flyTo(to: () => CamAt | null): void {
+    const first = to();
+    this.followed = null;
+    if (!first) return;
+    this.resize();
+    if (lessMotion()) { this.cam.x = first.x; this.cam.y = first.y; this.cam.z = first.z; this.flight = null; return; }
+    this.flight = new Flight({ x: this.cam.x, y: this.cam.y, z: this.cam.z }, to, first, this.w);
+  }
+  /** Keep that point in the middle of the view, at each frame, until told otherwise (null). The zoom stays the user's. */
+  follow(at: (() => { x: number; y: number } | null) | null): void { this.followed = at; if (at) this.flight = null; }
+  /** Is the camera being taken somewhere, or kept on something that moves? The floor is then drawn at its full rate. */
+  get steering(): boolean { return !!this.flight || !!this.followed; }
+  private steer(dt: number): void {
+    if (this.followed) { const p = this.followed(); if (p) chase(this.cam, p, dt); return; }
+    if (this.flight && !this.flight.step(this.cam, dt)) this.flight = null;
+  }
   /** Is the zoom resting where its skin lets it (always, for a skin without steps)? */
   get resting(): boolean { return !this.skin.steps || (this.glideTo == null && this.stepsHere().some((s) => Math.abs(s - this.cam.z) < 1e-6)); }
   /**
@@ -448,11 +472,13 @@ export class FactoryView {
     const S = lasting ?? this.scene.build(st, dtReal);
     this.lastState = st;
     this.glide(dtReal);
+    this.steer(dtReal);
     this.constrain(st.layout);
     this.settle(!!st.edit);
+    this.flight?.settled(this.cam);
     let trailing = false;
     for (const t of this.trails.values()) if (t.length > 1) { trailing = true; break; }
-    const moving = S.moving || trailing || !this.resting, same = this.unchanged(st);
+    const moving = S.moving || trailing || !this.resting || this.steering, same = this.unchanged(st);
     if (moving || !same || !this.skin.layered || !this.skin.aim) { this.layers = null; this.straight(S, st); this.painted = 'straight'; }
     else if (!fresh) { this.layered(S, st, now); this.painted = 'layers'; }
     else { this.compose(S, false); this.painted = 'kept'; }
