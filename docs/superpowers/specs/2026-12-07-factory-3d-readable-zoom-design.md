@@ -69,10 +69,14 @@ Today's 3D, unchanged: machines with their desks, robots, arms, painted plates, 
 - Each container keeps a **label of fixed size on the screen** (its name).
 - Tickets become **pins of fixed size on the screen** (type icon, ring in the state's colour).
 - **Grouping**: the tickets **at rest in one box** (a zone, a station, a dock, an exit, with the quay lines of its arms)
-  become **one pin with a count**. Hover lists their titles. **Clicking the pin fans it out**: the pins spread in a
-  small circle round it, each one a ticket that can be clicked, opened or dragged like any pin; clicking elsewhere or
-  zooming folds it back. Dragging the group pin itself does nothing. *(Claude's call: the "spiderfy" of map clusters —
-  one ticket per drag stays true, no new kind of drag.)*
+  become **one pin with a count**. Hover lists their titles.
+  - **A group pin is a group of tickets**, as the floor already knows them (several tickets selected together, the
+    group actions of the console, a drag that moves them together and drops them where there is room for many):
+    clicking it **selects them all** (the group actions apply); **dragging it moves them all**, through that same
+    multi-ticket drag.
+  - To take **one** ticket out, the selected group pin **fans out**: its pins spread in a small circle round it, each
+    a ticket that can be clicked, opened or dragged alone; clicking elsewhere or zooming folds it back.
+    *(Fan-out: Claude's call. Group = selection and group drag: the user's, 2026-12-07.)*
 - **Never grouped**: tickets that wait for you (above), the selected ones, the ones a filter finds or names, and tickets
   on the move (on a belt, in an arm, on a bridge or a toll, lying loose): each keeps its own pin; those that wait for you
   keep their title. *(Claude's call: finding a ticket is need #1; a found ticket must not hide in "+7".)*
