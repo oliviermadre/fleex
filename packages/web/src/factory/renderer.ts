@@ -63,6 +63,8 @@ export interface ViewState {
   named?: ReadonlySet<string> | null;
   /** Every ticket carries its name. */
   allNames?: boolean;
+  /** Option is held: the 3D skin shows every element's configuration over the floor. */
+  showConfig?: boolean;
   /** What an arm takes is written next to it (on by default). Off, only the arm selected or pointed at says it. */
   armTags?: boolean;
   /** Every token carries its number, not only when the view is close. */
