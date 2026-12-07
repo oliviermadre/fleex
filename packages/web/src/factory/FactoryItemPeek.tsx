@@ -11,6 +11,7 @@ import { fullDate, span } from './format';
 import { shippedWhen } from './FactoryExitLog';
 import { SET_ASIDE } from './types';
 import { ItemVisits, useItemDeliverables, useItemVisits, useOpenDeliverable } from './ItemVisits';
+import { ItemActions } from './ItemActions';
 
 /** What the card leaves to the item's popup: a mail's labels, whether it has an attachment. */
 const POPUP_ONLY = new Set(['labels', 'attachment']);
@@ -77,16 +78,13 @@ export function FactoryItemPeek({ itemId, onOpen, onClose, hudHidden = false }: 
         {t.note && <p className={cn('text-[11px]', aside ? 'text-[var(--theme-warning)]' : 'text-[var(--theme-text-muted)]')}>{t.note}</p>}
       </div>
       <div className="flex flex-none flex-wrap items-center gap-1.5 border-t border-[var(--theme-border)] p-2">
-        {gate && station.outcomes.map((o, i) => <Button key={o} size="sm" variant={i ? 'secondary' : 'primary'} onClick={() => void store.resolve(itemId, o)}>{o}</Button>)}
-        {aside && <Button size="sm" variant="primary" onClick={() => void store.putBack(itemId)} title="The station runs on it again, told what it said before">Run again</Button>}
-        {aside && station.outcomes.map((o) => <Button key={o} size="sm" onClick={() => void store.putBack(itemId, o)} title={`Send it on as "${o}"`}>{o}</Button>)}
+        <ItemActions itemId={itemId} />
         {/* what it delivered, first: the latest deliverable (picked on docs/factory/item-content.html, card: A) */}
         {delivered[0] && <Button size="sm" variant="primary" className="max-w-full" onClick={() => openDeliverable(delivered[0]!)} title={delivered.length > 1 ? `The latest of ${delivered.length} deliverables; the others are in the item (Open)` : 'Open what a station delivered on it'}>
           <span className="truncate">Open delivered: {delivered[0].deliverable?.title ?? 'deliverable'}</span>
         </Button>}
         <Button size="sm" variant={aside || gate || delivered.length ? 'secondary' : 'primary'} onClick={onOpen} title="The item: what the Factory keeps of it, its tags, its source's fields (also Enter)">Open</Button>
         {item.url && <Button size="sm" variant="secondary" onClick={() => window.open(item.url!, '_blank', 'noopener')}>Open in {source}</Button>}
-        {t.phase === 'zone' && !t.released && <Button size="sm" onClick={() => void store.release(itemId)} title="Let an arm take it out now, without waiting for the conversation to be quiet">Release</Button>}
         <Button size="sm" variant="ghost" className="ml-auto" onClick={() => { void store.archiveItem(itemId); onClose(); }} title="Junk, or done with: it leaves the floor. A new message brings it back">Archive</Button>
       </div>
     </div>

@@ -9,6 +9,7 @@ import { TicketToken } from './FactoryTicketMeta';
 import { CommitInput, machineKind, PHASE } from './FactoryMachinePopup';
 import { ItemVisits, useItemDeliverables, useItemVisits, useOpenDeliverable } from './ItemVisits';
 import { ItemContent } from './FactoryItemContent';
+import { ItemActions, useItemActions } from './ItemActions';
 import { SOURCE_LABEL } from './items';
 import { SOURCE_FIELDS, type SourceField } from './itemSources';
 import { fullDate, since, span } from './format';
@@ -42,6 +43,7 @@ export function FieldInput({ f, value, onChange, id }: { f: SourceField; value: 
  * - The thread starts with what brought the item in: the mail (or the message) with who it is from, to, cc, when, and
  *   its content in two tabs for a mail (its text, its HTML as sent: `ItemContent`). Then what each station it went
  *   through said, the oldest first and dated, each deliverable a card under the visit that produced it.
+ * - The thread ends with what can be decided on it from where it stands (`ItemActions`), as its peek has it.
  * - The side: where it stands, its date, its messages, its source, its tags (which arms read, as a ticket's), its
  *   deliverables, its source's own fields; what can be edited (title, from, link, source fields) folded under Edit;
  *   the item as the Factory holds it, raw, as JSON, in a popup of its own.
@@ -52,6 +54,7 @@ export function FactoryItemPopup({ itemId, onClose }: { itemId: string; onClose:
   const machine = t?.machineId ? store.layout?.machines.find((m) => m.id === t.machineId) ?? null : null;
   const runs = useItemVisits(itemId), delivered = useItemDeliverables(runs), openDeliverable = useOpenDeliverable();
   const [rawOpen, setRawOpen] = useState(false);
+  const decide = useItemActions(itemId);
   if (!t?.item || !t.info) return null;
   const item = t.item, info = t.info, source = SOURCE_LABEL[item.source], own = SOURCE_FIELDS[item.source], fields = item.fields ?? {};
   const now = store.snapshot?.serverTime ?? new Date().toISOString();
@@ -94,6 +97,17 @@ export function FactoryItemPopup({ itemId, onClose }: { itemId: string; onClose:
           </article>
           <ItemVisits runs={runs} links={false} delivered={delivered} empty="No station has worked on it yet." />
           {t.note && <p className="text-[11px] text-[var(--theme-warning)]">{t.note}</p>}
+          {/* what is decided on it, at the end of the thread, as the answer to its last step */}
+          {decide.any && (
+            <section aria-label="Decide" className="flex min-w-0 flex-col gap-2 rounded-lg border border-[var(--theme-accent)] p-3">
+              <span className="text-xs text-[var(--theme-text-secondary)]">
+                {decide.gate ? <><b className="text-[var(--theme-text-primary)]">{where}</b> waits for your decision</>
+                  : decide.aside ? <><b className="text-[var(--theme-text-primary)]">{where}</b> set it aside</>
+                  : <>It waits here while the conversation moves</>}
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5"><ItemActions itemId={itemId} /></div>
+            </section>
+          )}
         </div>
 
         <aside className="flex min-w-0 flex-col gap-3 p-4 lg:overflow-y-auto" aria-label="About the item">

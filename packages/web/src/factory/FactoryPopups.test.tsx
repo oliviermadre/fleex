@@ -272,6 +272,26 @@ describe('<FactoryMachinePopup/>', () => {
     expect(screen.getByRole('region', { name: 'Item as the Factory holds it' }).textContent).toContain('"excerpt": "It forgets its items"');
   });
 
+  it('an item a gate waits on ends its thread with the gate\'s outcomes; one set aside, with Run again; nothing to decide, nothing', () => {
+    const mail = (phase: TicketPhase) => ticket('i2', 'qa', phase, { info: { id: 'i2', displayId: 0, title: 'Re: bot blocking', type: 'src:gmail', priority: 'none', status: 'todo', tags: ['source:gmail'], boardId: '', complexity: null, favorite: false },
+      item: { source: 'gmail', author: 'Fred', excerpt: 'Hi', url: null, messages: 1, lastActivityAt: '2026-11-15T09:00:00.000Z', fields: {} } });
+    const acts = seed([mail('review')]);
+    render(<FactoryItemPopup itemId="i2" onClose={vi.fn()} />);
+    const decide = screen.getByRole('region', { name: 'Decide' });
+    expect(decide.textContent).toContain('Check spec waits for your decision');
+    fireEvent.click(within(decide).getByRole('button', { name: 'reject' }));
+    expect(acts.resolve).toHaveBeenCalledWith('i2', 'reject');
+    cleanup();
+    const set = seed([mail('failed')]);
+    render(<FactoryItemPopup itemId="i2" onClose={vi.fn()} />);
+    fireEvent.click(within(screen.getByRole('region', { name: 'Decide' })).getByRole('button', { name: 'Run again' }));
+    expect(set.putBack).toHaveBeenCalledWith('i2');
+    cleanup();
+    seed([mail('running')]);
+    render(<FactoryItemPopup itemId="i2" onClose={vi.fn()} />);
+    expect(screen.queryByRole('region', { name: 'Decide' })).toBeNull();
+  });
+
   it('sets up a teleporter: its name, which of the two it is, where a departure leads, its colour', () => {
     const go: MachineSpec = { id: 'go', kind: 'teleporter', x: 20, y: 1, w: 1, h: 1, name: 'goto bugfix', role: 'departure' };
     const land: MachineSpec = { id: 'land', kind: 'teleporter', x: 25, y: 1, w: 1, h: 1, name: 'entrypoint bugfix', role: 'arrival', color: '#f472b6' };
