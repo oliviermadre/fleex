@@ -326,7 +326,7 @@ function Floor() {
     const keep = new Set(found.map((t) => t.ticketId));
     return { dim: new Set(snapshot.tickets.filter((t) => !keep.has(t.ticketId)).map((t) => t.ticketId)), found: keep, named: keep.size <= NAMED_MAX ? keep : null };
   }, [found, snapshot]);
-  const live = useRef({ far: null as FarPorts | null, floorColor: null as string | null, storey: null as ViewState['storey'], turned: false, shownDir: 0 as Dir, building, tool, dir, selection, lens: layer, marks, hover: null as string | null, hoverLamp: null as string | null, hoverLock: null as string | null, ghost: null as Ghost | null, areaGhost: null as ViewState['areaGhost'], drag: null as DragState | null, marquee: null as ViewState['marquee'], pick: null as ReadonlySet<string> | null, space: false, alt: false, show, unset: null as ReadonlySet<string> | null });
+  const live = useRef({ far: null as FarPorts | null, floorColor: null as string | null, storey: null as ViewState['storey'], turned: false, shownDir: 0 as Dir, building, tool, dir, selection, lens: layer, marks, hover: null as string | null, hoverLamp: null as string | null, hoverLock: null as string | null, ghost: null as Ghost | null, areaGhost: null as ViewState['areaGhost'], drag: null as DragState | null, marquee: null as ViewState['marquee'], pick: null as ReadonlySet<string> | null, space: false, show, unset: null as ReadonlySet<string> | null });
   if (live.current.tool !== tool) live.current.turned = false;
   live.current.far = far; live.current.floorColor = several ? floorHere?.color ?? null : null;
   /* the building: where this floor stands in it, and the envelope of every floor's hall (what is built and the room round it) */
@@ -427,7 +427,7 @@ function Floor() {
       /* a machine selected alone that can be resized shows its handles, in build mode with the pointer in hand */
       resizeSel: l.building && l.tool === 'select' && l.selection && 'machine' in l.selection ? (() => { const id = (l.selection as { machine: string }).machine, m = s.layout.machines.find((q) => q.id === id); return m && resizable(m) ? id : null; })() : null,
       dim: l.marks.dim, found: l.marks.found, named: l.marks.named,
-      allNames: l.show.names, showConfig: l.alt, armTags: l.show.arms, numbers: l.show.numbers, grid: l.show.grid,
+      allNames: l.show.names, armTags: l.show.arms, numbers: l.show.numbers, grid: l.show.grid,
       lanesOf: (id) => tally.current.counts(id, s.week),
       exits: s.stats?.exits ?? null, exitDays: s.stats?.days, exitsAt: s.stats?.until, now: s.snapshot.serverTime,
       intakes: s.snapshot.intakes ?? null, schedulers: s.snapshot.schedulers ?? null, lots: s.snapshot.lots ?? null,
@@ -1190,8 +1190,6 @@ function Floor() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      /* Option held: every element's configuration over the floor (the 3D skin), wherever the focus is */
-      if (e.key === 'Alt') live.current.alt = true;
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
       /* a dialog is open (a ticket, a machine, the instructions editor…): the floor's keys are not for it */
@@ -1242,9 +1240,9 @@ function Floor() {
       if (cmd) { e.preventDefault(); if (!cmd.disabled) runCommand(cmd); }
       else if (key === 'Escape' && selection) setSelection(null);
     };
-    const onKeyUp = (e: KeyboardEvent) => { if (e.key === 'Alt') live.current.alt = false; if (e.code === 'Space') { live.current.space = false; if (canvasRef.current && !press.current) canvasRef.current.style.cursor = ''; } };
+    const onKeyUp = (e: KeyboardEvent) => { if (e.code === 'Space') { live.current.space = false; if (canvasRef.current && !press.current) canvasRef.current.style.cursor = ''; } };
     /* a key released while the window is elsewhere never says so: let go of it */
-    const onBlur = () => { live.current.space = false; live.current.alt = false; };
+    const onBlur = () => { live.current.space = false; };
     window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKeyUp); window.addEventListener('blur', onBlur);
     return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', onBlur); };
   }, [card, runCommand, fit, selection, transferOpen, deskForm, openItem, newItemAt, openTicket, openMachine, exitLog, archived, archivedItem, building, floorOpen, limitsOpen, flipHud, onGroup, copy, paste, selTicket, selMachine, stepWaiting, talkOpen, stackOpen, floorEdit, stepFloors, several]);

@@ -22,7 +22,6 @@ import type { ViewState } from '../renderer';
 import { getSky, hourOf, type Sky } from '../sky';
 import { FleexSkin, PICK, STAR, TYPE_COLORS, type Palette } from './fleex';
 import { refOf } from '../items';
-import { configPlates, placeLabels } from '../configPlates';
 import type { FactoryTicket } from '../types';
 import type { Piece, SkinEye, Surface } from './skin';
 import type { World } from './three/world';
@@ -187,7 +186,6 @@ export class Fleex3DSkin extends FleexSkin {
     } finally { this.on = on; this.pen = null; on.ctx.restore(); }
     this.flushLabels();
     this.names(st, S, pal);
-    if (st.showConfig) this.config(st, S, pal);
   }
 
   /** A word asked for over the floor: written where that point is seen, as large as a tile is seen there. */
@@ -197,58 +195,6 @@ export class Fleex3DSkin extends FleexSkin {
     const h = this.pen?.h ?? LAID_H, q = project(B, wx, wy, h), z = this.cam.z, k = scaleAt(B, wx, wy, h);
     if (q.d <= 0) return;
     super.label(text, (q.x - this.w / 2) / z + this.cam.x, (q.y - this.h / 2) / z + this.cam.y, (size * k) / z, color, opts);
-  }
-
-  /**
-   * Option held: on every element, one line of what it is set to do, pinned where it stands (never moved away). Where
-   * two would cover each other the nearer keeps its line, the other is a dot of its colour; the element under the
-   * pointer shows all it says, on a plate over it.
-   */
-  private config(st: ViewState, S: Scene, pal: Palette): void {
-    const B = this.B, w = this.world;
-    if (!w || !B) return;
-    const ctx = this.ctx, LH = 15, PAD = 6, STEM = 18, MAXW = 260, SHORTW = 170, sans = `600 12px ${this.fonts.sans}`, mono = `500 11px ${this.fonts.mono}`;
-    ctx.save(); ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-    const fontOf = (l: { mono?: boolean }) => (l.mono ? mono : sans);
-    const fitIn = (s: string, max: number) => { if (ctx.measureText(s).width <= max) return s; let t = s; while (t.length > 1 && ctx.measureText(`${t}…`).width > max) t = t.slice(0, -1); return `${t}…`; };
-    type Item = { p: ReturnType<typeof configPlates>[number]; at: { x: number; y: number }; d: number; text: string; box: { x: number; y: number; w: number; h: number } };
-    const items: Item[] = [];
-    let hover: Item | null = null;
-    for (const p of configPlates(S)) {
-      const h = p.at === 'belt' ? 1.65 : p.m ? w.heightOf(p.m) : 1.3, at = project(B, p.x, p.y, h);
-      if (at.d <= 0 || at.x < -100 || at.x > this.w + 100 || at.y < -100 || at.y > this.h + 100) continue;
-      ctx.font = fontOf(p.short);
-      const text = fitIn(p.short.text, SHORTW), tw = ctx.measureText(text).width + PAD * 2 + 3, bh = 20;
-      const it: Item = { p, at: { x: at.x, y: at.y }, d: at.d, text, box: { x: at.x - tw / 2, y: at.y - bh / 2, w: tw, h: bh } };
-      if (p.id === st.hoverMachine) hover = it; else items.push(it);
-    }
-    items.sort((a, b) => a.d - b.d);
-    const shown = placeLabels(hover ? [hover.box, ...items.map((i) => i.box)] : items.map((i) => i.box));
-    if (hover) shown.shift();
-    const dots = items.filter((_, k) => !shown[k]), labels = items.filter((_, k) => shown[k]).reverse();
-    for (const it of dots) {
-      ctx.fillStyle = 'rgba(14,16,20,0.85)'; ctx.beginPath(); ctx.arc(it.at.x, it.at.y, 4.5, 0, 6.3); ctx.fill();
-      ctx.fillStyle = it.p.color; ctx.beginPath(); ctx.arc(it.at.x, it.at.y, 3, 0, 6.3); ctx.fill();
-    }
-    for (const it of labels) {
-      const b = it.box;
-      this.plate(ctx, b.x, b.y, b.w, b.h, 4); ctx.fillStyle = 'rgba(14,16,20,0.88)'; ctx.fill();
-      ctx.fillStyle = it.p.color; this.plate(ctx, b.x, b.y, 3, b.h, 1.5); ctx.fill();
-      ctx.font = fontOf(it.p.short); ctx.fillStyle = it.p.short.color ?? '#f6ecd6'; ctx.fillText(it.text, b.x + PAD + 3, b.y + b.h / 2);
-    }
-    if (hover) {
-      const lines = hover.p.lines.map((l) => { ctx.font = fontOf(l); return { ...l, text: fitIn(l.text, MAXW - PAD * 2 - 4) }; });
-      const tw = Math.max(...lines.map((l) => { ctx.font = fontOf(l); return ctx.measureText(l.text).width; })) + PAD * 2 + 4, bh = lines.length * LH + PAD * 2 - 2;
-      const x = Math.min(Math.max(4, hover.at.x - tw / 2), this.w - tw - 4), y = Math.max(4, hover.at.y - STEM - bh);
-      ctx.strokeStyle = pal.light ? 'rgba(24,24,27,0.6)' : 'rgba(244,244,245,0.6)'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(hover.at.x, y + bh); ctx.lineTo(hover.at.x, hover.at.y); ctx.stroke();
-      ctx.fillStyle = hover.p.color; ctx.beginPath(); ctx.arc(hover.at.x, hover.at.y, 3, 0, 6.3); ctx.fill();
-      this.plate(ctx, x, y, tw, bh, 5); ctx.fillStyle = 'rgba(14,16,20,0.94)'; ctx.fill();
-      ctx.strokeStyle = 'rgba(244,244,245,0.2)'; ctx.stroke();
-      ctx.fillStyle = hover.p.color; this.plate(ctx, x, y, 3, bh, 1.5); ctx.fill();
-      lines.forEach((l, i) => { ctx.font = fontOf(l); ctx.fillStyle = l.color ?? '#f6ecd6'; ctx.fillText(l.text, x + PAD + 4, y + PAD + i * LH + LH / 2 - 1); });
-    }
-    ctx.restore();
   }
 
   /**

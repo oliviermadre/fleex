@@ -1,3 +1,0 @@
-/** A machine's kind: its accent, and the word it is called by. No three.js here: the flat layer over the 3D picture reads them too. */
-export const EXEC: Record<string, string> = { agent: '#9b7bf7', skill: '#2fa9f0', panel: '#f58a3c', script: '#8fcf2e', human_gate: '#f5c330', native: '#2fbf65', dispatch: '#e4a72a', split: '#f0619f', jev: '#22c3b0', chief: '#e270f0' };
-export const KIND_WORD: Record<string, string> = { agent: 'AGENT', skill: 'SKILL', panel: 'PANEL', script: 'SCRIPT', human_gate: 'HUMAN GATE', native: 'SET STATUS', dispatch: 'DISPATCH', split: 'SPLIT', jev: 'JEV', chief: 'CHIEF' };

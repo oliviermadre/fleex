@@ -20,9 +20,7 @@ basic configuration of every element that has one.
 
 ## Anti-goal
 
-- A label moved away from what it names: you can no longer tell what belongs to what. (The first version stacked
-  overlapping plates upward so none was hidden; seen live, the piles drifted far from their elements and the floor was
-  unreadable. Revised 2026-12-07.)
+- Hiding a plate because it overlaps another: nothing is left out.
 
 ## Approaches
 
@@ -50,13 +48,10 @@ Every text below is already computed for the flat skins; it is reused, not rewri
 
 ## Look
 
-- On every element, one short line pinned where it stands, never moved: a station's name, a zone's name, a departure's
-  destination, an arm's rule, a gantry's or a toll's first line ("· N more" when it has others). A dark label edged in
-  the kind's colour; rules in the mono font.
-- Where two labels would cover each other, the nearer keeps its line and the other becomes a dot of its colour on its
-  element; zooming in brings it back.
-- The element under the pointer shows all it says (the table above, three lines at most, then "…") on a plate over
-  it, on a stem down to its top (`heightOf`; a gantry: its beam).
+- A dark plate, edged in the kind's colour; rules in the mono font.
+- A stem from the plate down to the top of the element (its height from the world: `heightOf`, the gantry's beam).
+- Drawn from the farthest to the nearest; a plate that overlaps one already placed is moved up, its stem longer.
+- At most three lines a plate; past that, "…".
 
 ## Key
 
