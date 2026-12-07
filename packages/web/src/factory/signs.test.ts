@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BoxView } from './scene';
-import { contrastWithWhite, logoOf, signBg, signOf } from './signs';
+import { contrast, contrastWithWhite, logoInk, logoOf, signBg, signOf } from './signs';
 import { LOGOS } from './logos';
 import { EXEC } from './skins/three/words';
 
@@ -58,5 +58,13 @@ describe('logoOf', () => {
     for (const k of ['desk', 'intake', 'webhook', 'scheduler', 'github']) { const l = logoOf(V({ kind: 'dock', m: { id: 'd', kind: k, source: 'gmail', x: 0, y: 0, w: 2, h: 2 } })); expect(LOGOS[l!], k).toBeDefined(); }
     expect(logoOf(V({ kind: 'port', dep: true, line: 'x', name: 'x', color: '#22c3b0', m: { id: 'p', kind: 'teleporter', x: 0, y: 0, w: 1, h: 1 } }))).toBe('port');
     expect(logoOf(V({ kind: 'zone', stock: 0, m: { id: 'z', kind: 'zone', x: 0, y: 0, w: 3, h: 2 } }))).toBeNull();
+  });
+});
+
+describe('logoInk', () => {
+  it('white on a block dark enough, a dark shade of it on a light one: the logo always stands out (3:1)', () => {
+    expect(logoInk('#9b7bf7')).toBe('#ffffff');
+    expect(logoInk('#f5c330')).not.toBe('#ffffff');
+    for (const c of [...Object.values(EXEC), '#2fbf65', '#9aa3ad', '#22d3ee', '#ffffff', '#f5e6a8']) expect(contrast(logoInk(c), c), c).toBeGreaterThanOrEqual(3);
   });
 });

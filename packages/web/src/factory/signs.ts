@@ -69,3 +69,25 @@ export function logoOf(v: BoxView): string | null {
   }
 }
 
+
+const lum = (hex: string): number => {
+  const lin = (c: number) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+  const [r, g, b] = [1, 3, 5].map((i) => lin(parseInt(hex.slice(i, i + 2), 16)));
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+};
+/** WCAG contrast between two colours (#rrggbb): 1 to 21. */
+export function contrast(a: string, b: string): number { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+
+/**
+ * The ink of a logo drawn straight on a block of colour `surface`: white where it stands out (3:1, what a graphic
+ * needs), else the block's own colour darkened until it does.
+ */
+export function logoInk(surface: string): string {
+  if (contrast('#ffffff', surface) >= 3) return '#ffffff';
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(surface.slice(i, i + 2), 16));
+  for (let k = 0.6; k > 0; k -= 0.05) {
+    const out = '#' + [r!, g!, b!].map((c) => Math.round(c * k).toString(16).padStart(2, '0')).join('');
+    if (contrast(out, surface) >= 3.5) return out;
+  }
+  return '#18181b';
+}
