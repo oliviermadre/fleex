@@ -23,6 +23,9 @@ import type { ViewState } from '../renderer';
 import { getSky, hourOf, type Sky } from '../sky';
 import { FleexSkin, PICK, STAR, TYPE_COLORS, type Palette } from './fleex';
 import { refOf } from '../items';
+import { fanAt, pinsOf, type PinIn } from '../mapPins';
+import { signBg, signOf } from '../signs';
+import { LIGHT_COLOR, lightOf } from '../ticketLight';
 import { needsHuman, type FactoryTicket } from '../types';
 import type { Piece, SkinEye, Surface } from './skin';
 import type { World } from './three/world';
@@ -141,7 +144,16 @@ export class Fleex3DSkin extends FleexSkin {
     seat: (id) => this.world?.seat(id) ?? null,
     lampAt: (m) => this.world?.lampAt(m) ?? null,
     cupHeight: (a) => this.world?.cupHeight(a) ?? 1,
+    pinAt: (sx, sy) => {
+      if (this.level !== 'map') return null;
+      for (let i = this.pins.length - 1; i >= 0; i--) { const q = this.pins[i]!; if (Math.hypot(q.sx - sx, q.sy - sy) <= q.r + 4) return { ids: q.ids, key: q.key }; }
+      return null;
+    },
   };
+  /** At the map: the pins painted at the last frame, where on the screen and how large, for the pointer (`pinAt`). */
+  private pins: { key: string; ids: string[]; sx: number; sy: number; r: number }[] = [];
+  /** At the map: where each ticket's pin was painted, for its name. */
+  private pinOf = new Map<string, { x: number; y: number }>();
   /** The camera at this frame, and the pen laid on the floor while the Fleex skin's overlays are drawn. */
   private B: Basis | null = null;
   private pen: Laid | null = null;
@@ -191,6 +203,8 @@ export class Fleex3DSkin extends FleexSkin {
     if (!this.world) { super.pieces(S, st, out); return; }
     /* on its way to another floor, the camera is not where the marks would be drawn: they wait for it */
     if (this.world.lifting) return;
+    /* at the map the pins carry what the marks say */
+    if (this.level === 'map') return;
     out.push({ layer: 'overhead', depth: 0, draw: () => this.marks(S, st) });
   }
 
@@ -205,7 +219,106 @@ export class Fleex3DSkin extends FleexSkin {
       this.overlay(st, S, pal);
     } finally { this.on = on; this.pen = null; on.ctx.restore(); }
     this.flushLabels();
+    if (this.level === 'map') this.map(S, st, pal); else { this.pins = []; this.pinOf.clear(); }
     this.names(st, S, pal);
+  }
+
+  /**
+   * The map (`../zoomLevel.ts`): over the flat footprints, each box's name and the tickets as pins, both of a fixed size
+   * on the screen; the tickets at rest in one box together in one pin with their count (`../mapPins.ts`), the list of
+   * their titles beside it when the pointer is on it.
+   */
+  private map(S: Scene, st: ViewState, pal: Palette): void {
+    const B = this.B, w = this.world;
+    if (!B || !w) return;
+    const ctx = this.ctx, sans = this.fonts.sans;
+    ctx.save(); ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    /* the names of the boxes, on their north edge */
+    ctx.font = `700 12px ${sans}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const colour = new Map<string, string>();
+    for (const v of S.boxes) {
+      const sg = signOf(v); if (!sg) continue;
+      colour.set(v.m.id, sg.color);
+      const q = project(B, v.m.x + v.m.w / 2, v.m.y, 0.05); if (q.d <= 0) continue;
+      const text = sg.text.length > 28 ? sg.text.slice(0, 27) + '…' : sg.text, tw = ctx.measureText(text).width + 14;
+      this.plate(ctx, q.x - tw / 2, q.y - 10, tw, 20, 5);
+      if (sg.kind === 'zone') { ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.strokeStyle = sg.color; ctx.lineWidth = 2; ctx.stroke(); ctx.fillStyle = '#18181b'; }
+      else { ctx.fillStyle = signBg(sg.color); ctx.fill(); ctx.fillStyle = '#ffffff'; }
+      ctx.fillText(text, q.x, q.y + 0.5);
+    }
+    /* the tickets: where each is held at rest, or on the move */
+    const ins: PinIn[] = [], byId = new Map<string, Placed>();
+    const add = (p: Placed, box: string | null) => {
+      const id = p.t.ticketId, at = w.seat(id) ?? { x: p.x, y: p.y };
+      byId.set(id, p);
+      ins.push({ id, box: p.dragging ? null : box, x: at.x, y: at.y, alone: !!needsHuman(p.t) || p.found || !!st.named?.has(id), selected: p.selected });
+    };
+    for (const b of S.belts) { for (const r of b.riders) add(r, null); if (b.toll?.carried) add(b.toll.carried, null); }
+    for (const b of S.bridges) for (const r of b.riders) add(r, null);
+    for (const a of S.arms) if (a.carried) add(a.carried, null);
+    for (const p of S.loose) add(p, null);
+    for (const v of S.boxes) {
+      const id = v.m.id, all: Placed[] = [];
+      if (v.kind === 'station') { for (const p of v.places) if (p.t) all.push(p.t); all.push(...v.deciding, ...v.stuck, ...v.aside); for (const q of v.quays) all.push(...q.line); }
+      else if (v.kind === 'status') { for (const p of v.slots) if (p.t) all.push(p.t); all.push(...v.out); for (const q of v.quays) all.push(...q.line); }
+      else if (v.kind === 'zone' || v.kind === 'dock') { all.push(...v.held); for (const q of v.quays) all.push(...q.line); }
+      else if (v.kind === 'port' && v.held) all.push(v.held);
+      for (const p of all) add(p, id);
+    }
+    const boxOf = new Map(S.boxes.map((v) => [v.m.id, v.m]));
+    const pins = pinsOf(ins, (b) => { const m = boxOf.get(b)!; return { x: m.x + m.w / 2, y: m.y + m.h / 2 }; });
+    const fans = new Map<string, number>();
+    for (const q of pins) if (q.fan != null && q.box) fans.set(q.box, (fans.get(q.box) ?? 0) + 1);
+    this.pins = []; this.pinOf.clear();
+    const FAN = 30;
+    for (const q of pins) {
+      const c = project(B, q.x, q.y, 0.05); if (c.d <= 0) continue;
+      let x = c.x, y = c.y;
+      if (q.fan != null && q.box) {
+        const o = fanAt(q.fan, fans.get(q.box)!); x += o.dx * FAN; y += o.dy * FAN;
+        ctx.strokeStyle = pal.light ? 'rgba(24,24,27,0.5)' : 'rgba(244,244,245,0.55)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(x, y); ctx.stroke();
+      }
+      if (x < -30 || y < -30 || x > this.w + 30 || y > this.h + 30) continue;
+      const many = q.ids.length > 1, r = many ? 12 : 9;
+      if (many) {
+        ctx.fillStyle = signBg(colour.get(q.box ?? '') ?? '#4f9cf5'); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = '#ffffff'; ctx.font = `800 12px ${sans}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(q.ids.length), x, y + 0.5);
+      } else {
+        const p = byId.get(q.ids[0]!)!, t = p.t;
+        ctx.globalAlpha = p.dim ? 0.35 : 1;
+        ctx.fillStyle = LIGHT_COLOR[lightOf(t)]; ctx.beginPath(); ctx.arc(x, y, r + 3, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = TYPE_COLORS[t.info?.type ?? ''] ?? '#8b949e'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5; ctx.stroke();
+        if (p.found) { ctx.strokeStyle = pal.accent; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(x, y, r + 6, 0, Math.PI * 2); ctx.stroke(); }
+        if (p.selected) { ctx.strokeStyle = pal.light ? '#18181b' : '#ffffff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, r + 7, 0, Math.PI * 2); ctx.stroke(); ctx.strokeStyle = pal.accent; ctx.lineWidth = 1.5; ctx.stroke(); }
+        if (p.picked) { ctx.strokeStyle = PICK; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r + 5, 0, Math.PI * 2); ctx.stroke(); }
+        if (t.info?.favorite) { ctx.fillStyle = STAR; this.star(ctx, x + r, y - r, 4); }
+        ctx.globalAlpha = 1;
+      }
+      this.pins.push({ key: q.key, ids: q.ids, sx: x, sy: y, r: many ? r : r + 3 });
+      for (const id of q.ids) this.pinOf.set(id, { x, y });
+    }
+    /* the titles of the tickets of the pin of several the pointer is on, beside it */
+    const hov = st.hoverPin ? this.pins.find((q) => q.key === st.hoverPin) : null;
+    if (hov) {
+      const NS = this.nameSize(), LH = 15, PAD = 6, MAX = 8, lines = hov.ids.slice(0, MAX).map((id) => { const t = byId.get(id)?.t; return { t, text: t?.info ? `${refOf(t.info)} ${t.info.title}` : t?.item ? t.item.source : id }; });
+      const more = hov.ids.length - lines.length;
+      ctx.font = `500 ${NS}px ${sans}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      const tw = Math.min(260, Math.max(...lines.map((l) => ctx.measureText(l.text).width), more > 0 ? ctx.measureText(`+${more} more`).width : 0)) + PAD * 2 + 13;
+      const bh = (lines.length + (more > 0 ? 1 : 0)) * LH + PAD * 2, bx = Math.min(hov.sx + hov.r + 8, this.w - tw - 4), by = Math.max(4, Math.min(hov.sy - bh / 2, this.h - bh - 4));
+      this.plate(ctx, bx, by, tw, bh, 5); ctx.fillStyle = pal.light ? 'rgba(255,255,255,0.96)' : 'rgba(9,9,11,0.94)'; ctx.fill();
+      ctx.strokeStyle = pal.light ? 'rgba(24,24,27,0.28)' : 'rgba(244,244,245,0.18)'; ctx.lineWidth = 1; ctx.stroke();
+      lines.forEach((l, i) => {
+        const y = by + PAD + i * LH + LH / 2;
+        this.plate(ctx, bx + PAD, y - 4, 8, 8, 2); ctx.fillStyle = TYPE_COLORS[l.t?.info?.type ?? ''] ?? '#8b949e'; ctx.fill();
+        ctx.fillStyle = pal.light ? 'rgba(24,24,27,0.88)' : 'rgba(244,244,245,0.88)';
+        let text = l.text; const room = tw - PAD * 2 - 13; while (text.length > 1 && ctx.measureText(text).width > room) text = text.slice(0, -2) + '…';
+        ctx.fillText(text, bx + PAD + 13, y + 0.5);
+      });
+      if (more > 0) { ctx.fillStyle = pal.light ? 'rgba(24,24,27,0.6)' : 'rgba(244,244,245,0.55)'; ctx.fillText(`+${more} more`, bx + PAD + 13, by + PAD + lines.length * LH + LH / 2 + 0.5); }
+    }
+    ctx.restore();
   }
 
   /** A word asked for over the floor: written where that point is seen, as large as a tile is seen there. */
@@ -230,15 +343,18 @@ export class Fleex3DSkin extends FleexSkin {
     type Tip = { id: string; text: string; x: number; y: number; foot: { x: number; y: number }; d: number };
     const tips: Tip[] = [];
     /* at the working level, every ticket that waits for you carries its title, as if it were named */
-    const named: { t: FactoryTicket; x: number; y: number }[] = [...S.named];
-    if (this.level === 'working') {
+    const map = this.level === 'map';
+    const named: { t: FactoryTicket; x: number; y: number }[] = map && !st.allNames ? S.named.filter((n) => n.t.ticketId === st.selTicket) : [...S.named];
+    if (this.level === 'working' || map) {
       const has = new Set(named.map((n) => n.t.ticketId));
       for (const t of st.tickets) { const s = !has.has(t.ticketId) && t.info && needsHuman(t) ? w.seat(t.ticketId) : null; if (s) named.push({ t, x: s.x, y: s.y }); }
     }
     for (const { t, x, y } of named) {
       byId.set(t.ticketId, t);
-      const s = w.seat(t.ticketId), sx = s?.x ?? x, sy = s?.y ?? y, h = s?.h ?? 0.2;
-      const top = project(B, sx, sy, h + STEM), foot = project(B, sx, sy, h);
+      const s = w.seat(t.ticketId), sx = s?.x ?? x, sy = s?.y ?? y, h = s?.h ?? 0.2, pin = map ? this.pinOf.get(t.ticketId) : null;
+      if (map && !pin) continue;
+      /* at the map a name stands over its pin, a fixed height over it on the screen */
+      const top = pin ? { x: pin.x, y: pin.y - 26, d: 1 } : project(B, sx, sy, h + STEM), foot = pin ? { x: pin.x, y: pin.y - 12, d: 1 } : project(B, sx, sy, h);
       if (top.d <= 0 || foot.x < -200 || foot.x > this.w + 200 || foot.y < -200 || foot.y > this.h + 200) continue;
       tips.push({ id: t.ticketId, text: `${refOf(t.info)} ${t.info!.title}`, x: top.x, y: top.y, foot: { x: foot.x, y: foot.y }, d: top.d });
     }

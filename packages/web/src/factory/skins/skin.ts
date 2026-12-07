@@ -124,6 +124,8 @@ export interface SkinEye {
   lampAt?(m: MachineSpec): { x: number; y: number; h: number } | null;
   /** How high an arm holds what it carries. */
   cupHeight?(a: { m: MachineSpec; bx: number; by: number; hx: number; hy: number }): number;
+  /** At the map: the ticket pin under that pixel of the view, as last painted (its tickets, and its key). */
+  pinAt?(sx: number, sy: number): { ids: string[]; key: string } | null;
 }
 
 export interface Skin {

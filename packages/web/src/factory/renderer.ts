@@ -23,6 +23,8 @@ export { isBox };
 export interface Ghost { cells: { x: number; y: number; w: number; h: number; dir?: number; /** An arm about to be placed: where it would take from and drop on is shown. */ arm?: boolean }[]; ok: boolean; erase?: boolean; text?: string }
 export interface DragState { ticketId: string; x: number; y: number; ok: boolean; text: string }
 export interface ViewState {
+  /** At the map of a skin seen through a camera: the pin of several the pointer is over (its key), which lists their titles. */
+  hoverPin?: string | null;
   layout: FactoryLayout;
   tickets: FactoryTicket[];
   /** Arm id → how far it had swung (0..1) and which way it was going when the last snapshot was taken. */
@@ -108,7 +110,8 @@ export interface ViewState {
   storey?: { at: number; w: number; d: number } | null;
 }
 /** What is under the pointer: a ticket, a machine, or the light of a machine (its switch). */
-export type Hit = { ticketId: string } | { machineId: string } | { lamp: string } | null;
+/** A ticket; at the map, a pin of several (`group`, the tickets of one box together, `pin` its key) answers as its first. */
+export type Hit = { ticketId: string; group?: string[]; pin?: string } | { machineId: string } | { lamp: string } | null;
 
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 /** The same value, or two empty lists: a state is often given a fresh `[]` for "none". */
@@ -787,6 +790,11 @@ export class FactoryView {
   private pickSeen(sx: number, sy: number, st: ViewState, withTickets: boolean, eye: SkinEye): Hit {
     this.use(st.layout);
     const B = this.basis();
+    /* at the map the tickets are pins of a fixed size on the screen: the skin knows where it painted them */
+    if (withTickets && this.level === 'map' && eye.pinAt) {
+      const pin = eye.pinAt(sx, sy);
+      if (pin?.ids.length) return pin.ids.length > 1 ? { ticketId: pin.ids[0]!, group: pin.ids, pin: pin.key } : { ticketId: pin.ids[0]! };
+    }
     if (withTickets) {
       /* first the crate the line of sight goes through, the nearest one: what is under the pointer, from any angle */
       let hit: string | null = null, ht = Infinity;

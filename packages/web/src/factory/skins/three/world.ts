@@ -111,7 +111,7 @@ export class World {
 
   /* ---------- at each frame: the scene, as it stands ---------- */
   sync(S: Scene, f: Frame): void {
-    const t = S.clock, floor = f.floor, level = f.level ?? 'close', working = level === 'working';
+    const t = S.clock, floor = f.floor, level = f.level ?? 'close', working = level !== 'close', map = level === 'map';
     this.level = level;
     this.layout = S.layout;
     /* the hall: built again when the floor or what is built changes */
@@ -144,7 +144,7 @@ export class World {
     }
     for (const [id, md] of this.models) if (!seen.has(id)) { this.drop(md.g); this.models.delete(id); }
     /* the arms */
-    this.syncArms(S, working);
+    this.syncArms(S, working, map);
     /* the crates: one a ticket shown, where the scene puts it, on what carries it */
     this.seats.clear();
     const used = new Set<string>();
@@ -154,7 +154,8 @@ export class World {
       if (!tt) { tt = this.spare.pop() ?? tote(this.crates); this.totes.set(id, tt); }
       /* at the working level a crate is the ticket's marker: half as big again, its light on top */
       const k = clamp(p.s * 1.75, 0.5, 0.95) * (working ? 1.5 : 1);
-      tt.g.visible = true; tt.g.position.set(p.x, h, p.y); tt.g.rotation.set(0, yaw, 0); tt.g.scale.setScalar(k);
+      /* at the map a ticket is a pin painted over the floor: its crate is not drawn, but it is still where it is */
+      tt.g.visible = !map; tt.g.position.set(p.x, h, p.y); tt.g.rotation.set(0, yaw, 0); tt.g.scale.setScalar(k);
       tt.set(p.t.info?.type ?? (p.t.item ? `src:${p.t.item.source}` : ''), p.t.info ? String(p.t.info.displayId) : p.t.item ? p.t.item.source.toUpperCase() : '', p.dim || p.dragging, working ? LIGHT_COLOR[lightOf(p.t)] : null);
       this.seats.set(id, { x: p.x, y: p.y, h: h + TOTE.h * k, box: { r: (TOTE.l / 2) * k, d: TOTE.h * k } });
     };
@@ -208,8 +209,8 @@ export class World {
   }
 
   /** Each arm: its claw where the scene puts its cup, as high as what it takes from and drops on, higher in between. */
-  /** At the working level an arm is its base only: where a ticket is taken (its rig, hidden, still carries the crate). */
-  private syncArms(S: Scene, working = false): void {
+  /** At the working level an arm is its base only: where a ticket is taken (its rig, hidden, still carries the crate); at the map, nothing. */
+  private syncArms(S: Scene, working = false, map = false): void {
     const seen = new Set<string>();
     for (const a of S.arms) {
       seen.add(a.m.id);
@@ -217,7 +218,7 @@ export class World {
       let r = this.arms.get(a.m.id);
       if (!r || r.key !== k) { if (r) this.drop(r.rig.g); const rig = armRig(color, this.scene); rig.g.position.set(a.bx, 0, a.by); r = { rig, key: k, cup: 1 }; this.arms.set(a.m.id, r); this.armTag(a, rig); }
       this.pose(a, r);
-      r.rig.turret.visible = !working;
+      r.rig.turret.visible = !working; r.rig.g.visible = !map;
     }
     for (const [id, r] of this.arms) if (!seen.has(id)) { this.drop(r.rig.g); this.arms.delete(id); }
   }

@@ -281,7 +281,7 @@ export function port(v: PortView, root: THREE.Object3D): Model {
 
 /** The model of a box the scene shows, or null for one painted on the floor only (a label). */
 export function modelOf(v: BoxView, root: THREE.Object3D, level: Level = 'close'): Model | null {
-  if (level === 'working') return plain(v, root);
+  if (level !== 'close') return plain(v, root, level === 'map');
   switch (v.kind) {
     case 'station': return station(v, root);
     case 'status': return statusStation(v, root);
@@ -295,6 +295,7 @@ export function modelOf(v: BoxView, root: THREE.Object3D, level: Level = 'close'
 /** The key of a box's model, at that level: a change of level builds it again. */
 export function keyOf(v: BoxView, level: Level = 'close'): string | null {
   if (level === 'working') return plainKey(v);
+  if (level === 'map') { const k = plainKey(v); return k == null ? null : `map|${k}`; }
   return closeKey(v);
 }
 function closeKey(v: BoxView): string | null {

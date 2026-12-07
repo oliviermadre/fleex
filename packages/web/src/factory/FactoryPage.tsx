@@ -135,7 +135,7 @@ type Press =
   /* a skin seen through a camera: the right button, or Alt with the left, turns round the floor and tilts over it */
   | { kind: 'orbit' }
   | { kind: 'place' }
-  | { kind: 'ticket'; id: string; dragging: boolean; group: string[] }
+  | { kind: 'ticket'; id: string; dragging: boolean; group: string[]; /** At the map, the pin of several pressed: a click selects them all. */ pin?: string }
   /* out of build mode: a frame dragged over the floor, which takes tickets */
   | { kind: 'pick'; x0: number; y0: number }
   /* build mode: an area drawn, resized by a side or a corner, or moved by its name */
@@ -326,7 +326,7 @@ function Floor() {
     const keep = new Set(found.map((t) => t.ticketId));
     return { dim: new Set(snapshot.tickets.filter((t) => !keep.has(t.ticketId)).map((t) => t.ticketId)), found: keep, named: keep.size <= NAMED_MAX ? keep : null };
   }, [found, snapshot]);
-  const live = useRef({ far: null as FarPorts | null, floorColor: null as string | null, storey: null as ViewState['storey'], turned: false, shownDir: 0 as Dir, building, tool, dir, selection, lens: layer, marks, hover: null as string | null, hoverLamp: null as string | null, hoverLock: null as string | null, ghost: null as Ghost | null, areaGhost: null as ViewState['areaGhost'], drag: null as DragState | null, marquee: null as ViewState['marquee'], pick: null as ReadonlySet<string> | null, space: false, show, unset: null as ReadonlySet<string> | null });
+  const live = useRef({ far: null as FarPorts | null, floorColor: null as string | null, storey: null as ViewState['storey'], turned: false, shownDir: 0 as Dir, building, tool, dir, selection, lens: layer, marks, hover: null as string | null, hoverPin: null as string | null, hoverLamp: null as string | null, hoverLock: null as string | null, ghost: null as Ghost | null, areaGhost: null as ViewState['areaGhost'], drag: null as DragState | null, marquee: null as ViewState['marquee'], pick: null as ReadonlySet<string> | null, space: false, show, unset: null as ReadonlySet<string> | null });
   if (live.current.tool !== tool) live.current.turned = false;
   live.current.far = far; live.current.floorColor = several ? floorHere?.color ?? null : null;
   /* the building: where this floor stands in it, and the envelope of every floor's hall (what is built and the room round it) */
@@ -419,7 +419,7 @@ function Floor() {
       halted: s.snapshot.floor.settings.halted === true, armAge: s.snapshot.floor.settings.halted ? 0 : (performance.now() - s.receivedAt) / 1000, pace: paceOf(s.snapshot), boardName, modelOf,
       selMachine: l.selection && 'machine' in l.selection ? l.selection.machine : null, selMany: l.selection && 'machines' in l.selection ? l.selection.machines : NONE, marquee: l.marquee, selTicket: l.selection && 'ticket' in l.selection ? l.selection.ticket : null,
       selTickets: l.selection && 'tickets' in l.selection ? pickedSet(l.selection.tickets) : null, pickTickets: l.pick,
-      hoverMachine: l.hover, hoverLamp: l.hoverLamp, edit: l.building, ghost: l.ghost, drag: l.drag, lens: l.building ? null : l.lens,
+      hoverMachine: l.hover, hoverPin: l.hoverPin, hoverLamp: l.hoverLamp, edit: l.building, ghost: l.ghost, drag: l.drag, lens: l.building ? null : l.lens,
       /* an area selected shows its handles, in build mode only (out of it, it is decor) */
       areaSel: l.building && l.selection && 'machine' in l.selection && s.layout.machines.some((m) => m.id === (l.selection as { machine: string }).machine && m.kind === 'area') ? l.selection.machine : null,
       areaGhost: l.building ? l.areaGhost : null,
@@ -591,8 +591,8 @@ function Floor() {
       const hit = v.pick(p.x, p.y, st, true);
       if (hit && 'ticketId' in hit) {
         /* one of several tickets selected together: they are all in hand */
-        const sel = live.current.selection, group = sel && 'tickets' in sel && sel.tickets.includes(hit.ticketId) ? sel.tickets : [hit.ticketId];
-        press.current = { kind: 'ticket', id: hit.ticketId, dragging: false, group };
+        const sel = live.current.selection, group = hit.group ?? (sel && 'tickets' in sel && sel.tickets.includes(hit.ticketId) ? sel.tickets : [hit.ticketId]);
+        press.current = { kind: 'ticket', id: hit.ticketId, dragging: false, group, pin: hit.pin };
       } else if (!(hit && 'lamp' in hit)) press.current = { kind: 'pick', x0: w.x, y0: w.y };   // anywhere else, a drag is a frame that takes tickets
     }
   };
@@ -604,9 +604,11 @@ function Floor() {
       const hit = v.pick(p.x, p.y, st, !live.current.building);
       live.current.hover = hit && 'machineId' in hit ? hit.machineId : null;
       live.current.hoverLamp = hit && 'lamp' in hit ? hit.lamp : null;
+      live.current.hoverPin = hit && 'ticketId' in hit ? hit.pin ?? null : null;
       live.current.ghost = ghostAt(v, w.x, w.y);
       /* a ticket says what it is as soon as the pointer is over it, and so does a machine's light */
-      if (hit && 'ticketId' in hit) tipRef.current?.show(hit.ticketId, p.x, p.y); else tipRef.current?.hide();
+      /* a pin of several lists its tickets on the floor itself */
+      if (hit && 'ticketId' in hit && !hit.pin) tipRef.current?.show(hit.ticketId, p.x, p.y); else tipRef.current?.hide();
       if (hit && 'lamp' in hit) lampTipRef.current?.show(hit.lamp, p.x, p.y); else lampTipRef.current?.hide();
       const grab = live.current.building && live.current.tool === 'select' ? grabArea(v, w.x, w.y) : null;
       const lock = live.current.building && live.current.tool === 'select' && grab?.kind !== 'machine-resize' ? lockAt(st.layout.machines, w.x, w.y, Math.max(0.04, 4 / v.cam.z)) : null;
@@ -742,7 +744,9 @@ function Floor() {
         return;
       }
       if (pr.dragging && dr) { const d = dropTarget(v, dr.x, dr.y); if (d.can) { handOver(v, pr.id, d.target); void store.move(pr.id, d.target); } else toast.warning(d.text); }
-      if (!pr.dragging && e.shiftKey) { setSelection(ticketsSel(addTo(ticketIds(live.current.selection), [pr.id], true, true))); setPeekOpen(false); }
+      /* a pin of several clicked: its tickets are selected together, and spread round it to be taken one by one */
+      if (!pr.dragging && pr.pin) { setSelection(ticketsSel(e.shiftKey ? addTo(ticketIds(live.current.selection), pr.group, true) : pr.group)); setPeekOpen(false); }
+      else if (!pr.dragging && e.shiftKey) { setSelection(ticketsSel(addTo(ticketIds(live.current.selection), [pr.id], true, true))); setPeekOpen(false); }
       else { setSelection({ ticket: pr.id }); setPeekOpen(!pr.dragging); }
     } else if (pr?.kind === 'pick' && !click) {
       const ids = ticketsIn(v.ticketPlaces(), { x0: pr.x0, y0: pr.y0, x1: w.x, y1: w.y });
@@ -843,7 +847,7 @@ function Floor() {
     if (first) return;
     setSelection(null); setPeekOpen(false); setTool('select'); setPath((p) => (p[0] === 'floors' ? p : [])); setFinder(NO_FINDER);
     setOpenMachine(null); setExitLog(null); setArchived(null); setArchivedItem(null); setFloorOpen(false); setFiltersOpen(false);
-    live.current.hover = null; live.current.hoverLamp = null; live.current.hoverLock = null; live.current.ghost = null;
+    live.current.hover = null; live.current.hoverPin = null; live.current.hoverLamp = null; live.current.hoverLock = null; live.current.ghost = null;
   }, [floorId]);
   /*
    * the ticket selected left for another floor (a teleporter took it, or someone sent it): the page stays where it
@@ -1263,7 +1267,7 @@ function Floor() {
           <canvas
             ref={canvasRef} className={cn('absolute inset-0 h-full w-full touch-none', building && tool !== 'select' && 'cursor-crosshair')}
             aria-label="Factory floor" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
-            onPointerLeave={() => { live.current.hover = null; live.current.hoverLamp = null; live.current.hoverLock = null; live.current.ghost = null; tipRef.current?.hide(); lampTipRef.current?.hide(); }} onWheel={onWheel} onDoubleClick={onDoubleClick} onContextMenu={(e) => e.preventDefault()}
+            onPointerLeave={() => { live.current.hover = null; live.current.hoverPin = null; live.current.hoverLamp = null; live.current.hoverLock = null; live.current.ghost = null; tipRef.current?.hide(); lampTipRef.current?.hide(); }} onWheel={onWheel} onDoubleClick={onDoubleClick} onContextMenu={(e) => e.preventDefault()}
           />
           {/* the console casts a shadow on the floor along its contour; the build tape lies over it */}
           {!hudHidden && <FactoryHudShadow hud={HUD} light={chrome ? chrome.light : undefined} />}

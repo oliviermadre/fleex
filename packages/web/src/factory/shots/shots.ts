@@ -63,6 +63,7 @@ const SHOTS: Shot[] = [
   { name: '3d-moving', theme: 'verdant', cam: { x: 13, y: 10, z: 38 }, st: { hoverMachine: null }, then: { tickets: later }, after: 14, skin: s3() },
   { name: '3d-turned', theme: 'light', cam: { x: 14, y: 9, z: 44, yaw: 0.7, tilt: 0.72 }, st: { selMachine: 'st_agent' }, skin: s3() },
   { name: '3d-work', theme: 'light', cam: { x: 13, y: 10, z: 28 }, st: {}, skin: s3() },
+  { name: '3d-map', theme: 'light', cam: { x: 13, y: 10, z: 18 }, st: {}, skin: s3() },
   { name: '3d-work-edit', theme: 'light', cam: { x: 13, y: 10, z: 28 }, st: { edit: true }, skin: s3() },
   { name: '3d-low-dark', theme: 'verdant', cam: { x: 12, y: 7, z: 60, yaw: -0.5, tilt: 0.5 }, st: {}, skin: s3({ hour: 23, lights: true }) },
   { name: '3d-lot-noon', theme: 'light', cam: { x: 13, y: 12, z: 16 }, st: {}, skin: s3({ hour: 13, lights: true }, true) },

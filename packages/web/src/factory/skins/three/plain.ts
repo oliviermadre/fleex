@@ -53,20 +53,26 @@ export function plainKey(v: BoxView): string | null {
   return ['plain', v.kind, m.x, m.y, m.w, m.h, JSON.stringify(s)].join('|');
 }
 
-/** A box at the working level: a plain volume, its sign, and for a station its light. */
-export function plain(v: BoxView, root: THREE.Object3D): Model | null {
+/**
+ * A box at the working level: a plain volume, its sign, and for a station its light. At the map (`flat`), only its
+ * footprint in its colour: its name and its tickets are painted over it at a fixed size on the screen.
+ */
+export function plain(v: BoxView, root: THREE.Object3D, flat = false): Model | null {
   const s = signOf(v), key = plainKey(v);
   if (!s || !key) return null;
-  const m = v.m, w = m.w, d = m.h, top = TOP[v.kind] ?? 0.36, g = grp(m.x + w / 2, 0, m.y + d / 2, root);
+  const m = v.m, w = m.w, d = m.h, top = flat ? 0.04 : TOP[v.kind] ?? 0.36, g = grp(m.x + w / 2, 0, m.y + d / 2, root);
   if (v.kind === 'zone') {
     box(w - 0.1, 0.02, d - 0.1, M(s.color, { transparent: true, opacity: 0.16, depthWrite: false }), 0, 0.012, 0, g, false);
     const rim = M(s.color), t = 0.08, rh = 0.08;
     box(w - 0.1, rh, t, rim, 0, rh / 2, -d / 2 + 0.05 + t / 2, g); box(w - 0.1, rh, t, rim, 0, rh / 2, d / 2 - 0.05 - t / 2, g);
     box(t, rh, d - 0.1, rim, -w / 2 + 0.05 + t / 2, rh / 2, 0, g); box(t, rh, d - 0.1, rim, w / 2 - 0.05 - t / 2, rh / 2, 0, g);
+  } else if (flat) {
+    box(w - 0.08, top, d - 0.08, M(s.color, { roughness: 0.8 }), 0, top / 2, 0, g);
   } else {
     box(w - 0.08, 0.08, d - 0.08, M(s.color), 0, 0.04, 0, g);
     rbox(w - 0.16, top - 0.06, d - 0.16, 0.05, M(lighter(s.color, 0.3), { roughness: 0.7 }), 0, 0.06 + (top - 0.06) / 2, 0, g);
   }
+  if (flat) return { g, key, height: top };
   const { t, aspect } = signTex(s), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, toneMapped: false }));
   const sh = Math.min(SIGN_H, 0.5 + d * 0.2), sw = Math.min(sh * aspect, Math.max(w, 2.2) * 1.3);
   sp.scale.set(sw, sw / aspect, 1); sp.center.set(0.5, 0); sp.position.set(0, Math.max(top, 0.1) + SIGN_LIFT, -d / 2 + 0.2); g.add(sp);
