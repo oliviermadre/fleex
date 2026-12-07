@@ -9,7 +9,12 @@ import type { BeltView, BridgeView } from '../../scene';
 import { DX, DY } from '../../types';
 import { CHEVRON_FAST, CHEVRON_PACE } from '../fleex';
 import { THREE, M, P, PI, rbox, box, cyl, grp, mesh, tex, rnd, board, rr, F, font, fit, clamp } from './kit';
-import { H } from './parts';
+import { H, TOTE } from './parts';
+
+/** How far a gantry's stamp comes down: from its pad's rest (1.1 - 0.18) to the top of the biggest crate a belt carries. */
+/** How long a blow's ring and flash last, in milliseconds. */
+const STAMP_FX_MS = 450;
+const STAMP_DROP = 1.1 - 0.18 - (H.belt + TOTE.h * 0.95) - 0.005;
 
 /** The angle a belt's direction turns the x axis to, round the vertical (three.js's y), the floor's y being z. */
 export const dirAng = (d: number): number => [0, -PI / 2, PI, PI / 2][((d % 4) + 4) % 4]!;
@@ -89,8 +94,8 @@ export class Belts {
   private readonly slowC = this.slowM.clone();
   private readonly fastC = this.fastM.clone();
   key = '';
-  /** Gantries: the stamp's head, that comes down on what passes under. */
-  private stamps = new Map<string, { head: THREE.Group; k: number }>();
+  /** Gantries: the stamp's head, that comes down on what passes under; at each blow, a ring of ink, a flash of its display. */
+  private stamps = new Map<string, { head: THREE.Group; k: number; ring: THREE.Mesh; ink: THREE.MeshBasicMaterial; leds: THREE.MeshStandardMaterial[]; down: boolean; hit: number }>();
   /** Tolls: the boom that comes down while one is turned aside, the pusher's pad and its rod. */
   private tolls = new Map<string, { boom: THREE.Group; pad: THREE.Object3D; rod: THREE.Object3D; a: number }>();
 
@@ -161,7 +166,10 @@ export class Belts {
     cyl(0.045, 0.045, 0.3, M(P.roller, { metalness: 0.6 }), 0, 0.05, 0, head, 12);
     rbox(0.28, 0.08, 0.26, 0.02, dk, 0, -0.12, 0, head);
     box(0.24, 0.02, 0.22, M(v.failed ? '#7f1d1d' : '#9d174d', { roughness: 0.9 }), 0, -0.17, 0, head, false);
-    this.stamps.set(b.m.id, { head, k: 0 });
+    /* the ring of ink a blow leaves, flat on the crate's lid, hidden until then */
+    const ink = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const ring = mesh(new THREE.RingGeometry(0.13, 0.17, 32), ink, 0, H.belt + TOTE.h * 0.95 + 0.012, 0, g, false); ring.rotation.x = -PI / 2; ring.visible = false;
+    const leds: THREE.MeshStandardMaterial[] = [];
     /* the display, on the beam, read from both sides: what it sets */
     const lines = (v.lines.length ? v.lines : ['SET']).slice(0, Math.max(1, v.set)).slice(0, 3), h = 0.1 + 0.1 * lines.length;
     rbox(1.3, h + 0.04, 0.07, 0.02, M('#0a0a0c'), 0, 1.4 + h / 2, 0, g);
@@ -172,7 +180,9 @@ export class Belts {
         lines.forEach((l, i) => { const f = fit(c, l, W - 30, lh * 0.72, 12, F.mono); c.font = font(F.mono, f.s); c.fillStyle = v.failed ? '#f87171' : '#f472b6'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(f.text, W / 2, 8 + lh * (i + 0.5)); });
       }, g, 512, 0.9);
       bd.position.set(0, 1.4 + h / 2, back ? -0.04 : 0.04); if (back) bd.rotation.y = PI;
+      leds.push(bd.material as THREE.MeshStandardMaterial);
     }
+    this.stamps.set(b.m.id, { head, k: 0, ring, ink, leds, down: false, hit: -1 });
   }
   /**
    * A toll, as the bestiary drew it: past the junction a red and white boom that comes down while a crate is turned
@@ -224,9 +234,19 @@ export class Belts {
     /* a band texture is a tile long, two chevrons on it: it moves as many tiles as the chevrons do */
     this.slow.offset.x = -(turn * CHEVRON_PACE) % 1; this.fast.offset.x = -(turn * CHEVRON_FAST) % 1;
     this.slowC.map!.offset.x = this.slow.offset.x; this.fastC.map!.offset.x = this.fast.offset.x;
+    const now = performance.now();
     for (const b of belts) {
       const st = b.gantry && this.stamps.get(b.m.id);
-      if (st) { st.k += ((b.gantry!.under ? 1 : 0) - st.k) * 0.25; st.head.position.y = 1.1 - 0.42 * st.k; }
+      if (st) {
+        st.k += ((b.gantry!.under ? 1 : 0) - st.k) * 0.25; st.head.position.y = 1.1 - STAMP_DROP * st.k;
+        /* the blow: once per crate, when the head reaches it */
+        if (!st.down && st.k > 0.92) { st.down = true; st.hit = now; } else if (st.down && st.k < 0.5) st.down = false;
+        const u = st.hit < 0 ? 1 : (now - st.hit) / STAMP_FX_MS;
+        st.head.scale.y = u < 0.3 ? 1 - 0.22 * Math.sin(PI * (u / 0.3)) : 1;
+        st.ring.visible = u < 1;
+        if (u < 1) { st.ring.scale.setScalar(1 + 1.6 * u); st.ink.opacity = 0.9 * (1 - u) * (1 - u); }
+        for (const m of st.leds) m.emissiveIntensity = 0.9 + (u < 1 ? 2.6 * (1 - u) * (1 - u) : 0);
+      }
       if (!b.toll) continue;
       const k = this.tolls.get(b.m.id); if (!k) continue;
       /* the boom comes down while one is turned aside; the pad stays behind the crate, the rod stretched to it */
