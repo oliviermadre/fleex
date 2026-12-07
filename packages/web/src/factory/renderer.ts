@@ -8,7 +8,7 @@
  */
 import { basis, hitBox, onPlane, project, scaleAt, TILT, TILT_MAX, TILT_MIN, type Basis } from './eye';
 import { CamHold, levelOf, turns, type Level } from './zoomLevel';
-import { chase, Flight, lessMotion, type CamAt } from './flight';
+import { Flight, lessMotion, type CamAt } from './flight';
 import type { LensLayer } from './lens';
 import type { FloorPace } from './types';
 import { inRect, machineParts } from './machineArt';
@@ -327,28 +327,30 @@ export class FactoryView {
     this.zoomTo(this.glideAt.x, this.glideAt.y, next);
     if (next === to) { this.cam.z = to; this.glideTo = null; }
   }
-  /** The camera on its way to a place (`flyTo`), and the point it keeps in the middle while it is followed (`follow`). */
+  /** The camera on its way to a place (`flyTo`), and who waits for it to land. */
   private flight: Flight | null = null;
-  private followed: (() => { x: number; y: number } | null) | null = null;
+  private landed: ((ok: boolean) => void) | null = null;
   /**
-   * Take the camera to a place, as a globe app takes you to a pin: up while it travels, then down onto it. `to` is
-   * asked at each frame (a ticket moves on its way). Anything else that moves the camera meanwhile ends the flight.
+   * Take the camera to a place on this floor, as a globe app takes you to a pin (`flight.ts`): with an `arc`, it backs
+   * away first and comes down onto it; without, it goes straight there (from a camera already backed away, or to back
+   * away). `to` is asked at each frame (a ticket moves on its way). Says, once over, whether it got there: anything
+   * else that moves the camera meanwhile ends it, as does another flight.
    */
-  flyTo(to: () => CamAt | null): void {
+  flyTo(to: () => CamAt | null, { arc = true }: { arc?: boolean } = {}): Promise<boolean> {
+    this.endFlight(false);
     const first = to();
-    this.followed = null;
-    if (!first) return;
+    if (!first) return Promise.resolve(false);
     this.resize();
-    if (lessMotion()) { this.cam.x = first.x; this.cam.y = first.y; this.cam.z = first.z; this.flight = null; return; }
-    this.flight = new Flight({ x: this.cam.x, y: this.cam.y, z: this.cam.z }, to, first, this.w);
+    if (lessMotion()) { this.cam.x = first.x; this.cam.y = first.y; this.cam.z = first.z; return Promise.resolve(true); }
+    return new Promise((done) => { this.flight = new Flight({ x: this.cam.x, y: this.cam.y, z: this.cam.z }, to, first, this.w, arc); this.landed = done; });
   }
-  /** Keep that point in the middle of the view, at each frame, until told otherwise (null). The zoom stays the user's. */
-  follow(at: (() => { x: number; y: number } | null) | null): void { this.followed = at; if (at) this.flight = null; }
-  /** Is the camera being taken somewhere, or kept on something that moves? The floor is then drawn at its full rate. */
-  get steering(): boolean { return !!this.flight || !!this.followed; }
+  /** Is the camera being taken somewhere? The floor is then drawn at its full rate. */
+  get steering(): boolean { return !!this.flight; }
+  private endFlight(ok: boolean): void { const done = this.landed; this.flight = null; this.landed = null; done?.(ok); }
   private steer(dt: number): void {
-    if (this.followed) { const p = this.followed(); if (p) chase(this.cam, p, dt); return; }
-    if (this.flight && !this.flight.step(this.cam, dt)) this.flight = null;
+    if (!this.flight) return;
+    const at = this.flight.step(this.cam, dt);
+    if (at !== 'flying') this.endFlight(at === 'landed');
   }
   /** Is the zoom resting where its skin lets it (always, for a skin without steps)? */
   get resting(): boolean { return !this.skin.steps || (this.glideTo == null && this.stepsHere().some((s) => Math.abs(s - this.cam.z) < 1e-6)); }
@@ -357,6 +359,14 @@ export class FactoryView {
    * being edited. `room`: the tiles kept round what is built, more when walls stand there (`FRAME_HALL`).
    */
   fit(layout: FactoryLayout, whole: boolean, room = 1.5): void {
+    const at = this.framing(layout, whole, room);
+    this.cam.z = at.z; this.cam.x = at.x; this.cam.y = at.y;
+    this.constrain(layout);
+    /* with steps: the closest step that still frames it all (at once: framing is not zooming) */
+    if (this.skin.steps) { const all = this.stepsHere(), z = this.cam.z; this.cam.z = [...all].reverse().find((s) => s <= z + 1e-6) ?? all[0]!; this.glideTo = null; this.constrain(layout); }
+  }
+  /** Where `fit` puts the camera, without putting it there: what a flight backs away to before it changes floor. */
+  framing(layout: FactoryLayout, whole: boolean, room = 1.5): CamAt {
     this.resize();
     const f = whole ? this.floorOf(layout) : around(layout, FRAME_MIN_W, FRAME_MIN_H), pad = whole || layout.machines.length <= 1 ? 0 : FLOOR_MARGIN - Math.min(FLOOR_MARGIN, room);
     const x0 = f.x + pad, y0 = f.y + pad, x1 = f.x + f.w - pad, y1 = f.y + f.h - pad;
@@ -365,11 +375,7 @@ export class FactoryView {
     const eye = !!this.skin.eye, deep = eye ? Math.sin(this.cam.tilt) + 0.15 : 1;
     /* and what stands at the back (the hall's wall) shows over it: room for it above */
     const up = eye ? Math.min(4, WALL_SEEN / Math.max(0.3, Math.tan(this.cam.tilt))) : 0;
-    this.cam.z = clamp(Math.min(this.w / bw, this.h / ((bh + up) * deep)), Z_MIN, 60);
-    this.cam.x = (x0 + x1) / 2; this.cam.y = (y0 + y1 - up) / 2;
-    this.constrain(layout);
-    /* with steps: the closest step that still frames it all (at once: framing is not zooming) */
-    if (this.skin.steps) { const all = this.stepsHere(), z = this.cam.z; this.cam.z = [...all].reverse().find((s) => s <= z + 1e-6) ?? all[0]!; this.glideTo = null; this.constrain(layout); }
+    return { z: clamp(Math.min(this.w / bw, this.h / ((bh + up) * deep)), Z_MIN, 60), x: (x0 + x1) / 2, y: (y0 + y1 - up) / 2 };
   }
 
   /**

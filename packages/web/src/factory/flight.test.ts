@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { along, chase, easeInOut, Flight, plan } from './flight';
+import { along, easeInOut, Flight, plan } from './flight';
 
 describe('a flight of the camera', () => {
   const a = { x: 0, y: 0, z: 20 }, far = { x: 200, y: 0, z: 56 }, near = { x: 2, y: 0, z: 56 };
@@ -14,12 +14,20 @@ describe('a flight of the camera', () => {
 
   it('rises over a long way, so both ends show at its top, and not over a short one', () => {
     const long = plan(a, far, 1000), short = plan(a, near, 1000);
-    expect(long.rise).toBeGreaterThan(0);
-    expect(short.rise).toBe(0);
+    expect(long.rise).toBeGreaterThan(short.rise);
     /* at the top of the arc the view is wider than the way */
     expect(1000 / along(a, far, long.rise, 0.5).z).toBeGreaterThan(200);
     expect(long.seconds).toBeGreaterThan(short.seconds);
     expect(long.seconds).toBeLessThanOrEqual(1.8);
+  });
+
+  it('with an arc, always backs away from where it is first, even to end closer', () => {
+    const { rise } = plan(a, near, 1000);
+    expect(along(a, near, rise, 0.05).z).toBeLessThan(a.z);
+    /* without one, the zoom goes straight from one end's to the other's */
+    const straight = plan(a, near, 1000, false);
+    expect(straight.rise).toBe(0);
+    expect(along(a, near, 0, 0.05).z).toBeGreaterThan(a.z);
   });
 
   it('eases in and out', () => {
@@ -31,27 +39,20 @@ describe('a flight of the camera', () => {
     const cam = { ...a }, target = { x: 10, y: 0, z: 40 };
     const f = new Flight({ ...a }, () => target, target, 1000);
     let going = true, frames = 0;
-    while (going && frames++ < 1000) { target.x += 0.05; going = f.step(cam, 1 / 60); f.settled(cam); }
+    while (going && frames++ < 1000) { target.x += 0.05; going = f.step(cam, 1 / 60) === 'flying'; f.settled(cam); }
     expect(cam.x).toBeCloseTo(target.x); expect(cam.z).toBeCloseTo(40);
   });
 
   it('gives way when something else moves the camera', () => {
     const cam = { ...a }, f = new Flight({ ...a }, () => far, far, 1000);
-    expect(f.step(cam, 1 / 60)).toBe(true); f.settled(cam);
+    expect(f.step(cam, 1 / 60)).toBe('flying'); f.settled(cam);
     cam.x += 5;
-    expect(f.step(cam, 1 / 60)).toBe(false);
+    expect(f.step(cam, 1 / 60)).toBe('lost');
   });
 
   it('stops when its target is gone', () => {
     const f = new Flight({ ...a }, () => null, far, 1000);
-    expect(f.step({ ...a }, 1 / 60)).toBe(false);
+    expect(f.step({ ...a }, 1 / 60)).toBe('lost');
   });
 
-  it('catches up with a followed point, quickly but not at once', () => {
-    const cam = { x: 0, y: 0 };
-    chase(cam, { x: 10, y: -10 }, 1 / 60);
-    expect(cam.x).toBeGreaterThan(0); expect(cam.x).toBeLessThan(10);
-    for (let i = 0; i < 120; i++) chase(cam, { x: 10, y: -10 }, 1 / 60);
-    expect(cam.x).toBeCloseTo(10, 3); expect(cam.y).toBeCloseTo(-10, 3);
-  });
 });

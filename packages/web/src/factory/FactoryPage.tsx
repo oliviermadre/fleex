@@ -30,6 +30,8 @@ import { factoryMenu } from './factoryMenu';
 import { byKey, menuAt, type Command } from './menu';
 import { FLOOR_CODES, slotOfCode } from './keys';
 import type { CamAt } from './flight';
+import { Voyager } from './voyage';
+import { ride, stillOf } from './elevator';
 import { hasDesktop } from '../components/work/panel/browser/webview';
 import { ROOM } from './decor';
 import { FactoryView, FRAME_HALL, type DragState, type Ghost, type ViewState } from './renderer';
@@ -86,12 +88,10 @@ const STATS_EVERY_MS = 60_000;
 const SOON_MS = 12, EARLY_MS = 4;
 /** Saved selections: keys 1 to 9, then 0. */
 const GROUPS = 10;
-/** A group's key held this long follows what it holds with the camera, for as long as it stays down. */
-const HOLD_MS = 280;
 /** How close the camera comes down onto what it flies to (pixels per tile): past the 3D skin's close level. */
 const CLOSE_UP_Z = 56;
-/** In the desktop app, F1 to F12 go to floors 1 to 12 from the ground (a browser keeps those keys for itself). */
-const FLOOR_FKEY = /^F([1-9]|1[0-2])$/;
+/** In the desktop app, F1 to F12 go to floors 1 to 12 from the ground (a browser keeps those keys for itself); not F11, the system's. */
+const FLOOR_FKEY = /^F([1-9]|10|12)$/;
 /** The pointer over an edge of the page, where the view glides: an arrowhead towards that edge. */
 const EDGE_CSS = edgeCursorCss('.factory-page');
 /** Above this many, the tickets a filter keeps are ringed but not all named: the floor would be covered in text. */
@@ -834,18 +834,39 @@ function Floor() {
   }, []);
   /* the camera is set moving: the draw loop comes back now, whatever it was waiting for */
   const steerNow = useCallback(() => { owed.current = true; wokeAt.current = performance.now(); hurry.current(); }, []);
+  /* the floor drawn now, whatever the loop's pace: a still of it is about to be taken */
+  const drawNow = useCallback(() => { const v = viewRef.current, st = viewState(); if (v && st) v.draw(st, 0); }, [viewState]);
   /**
-   * Select a ticket and fly the camera to it (`flight.ts`): close, down onto it (a double-click in Needs you), or just
-   * near enough to see it, as a jump to it does.
+   * The camera taken anywhere in the factory (`voyage.ts`): back from where it is, up or down the floors, down onto
+   * what it goes to. The page lends it the view, the floors and the ride between them.
    */
-  const flyToTicket = useCallback((ticketId: string, close: boolean) => {
-    const v = viewRef.current;
-    setSelection({ ticket: ticketId });
-    if (!v) return;
-    const z = Math.max(v.cam.z, close ? CLOSE_UP_Z : 22);
-    v.flyTo(() => { const p = v.ticketPos(ticketId); return p ? { x: p.x, y: p.y, z } : null; });
-    steerNow();
-  }, [steerNow]);
+  const floorsRef = useRef(floorsNow); floorsRef.current = floorsNow;
+  const voyager = useMemo(() => new Voyager({
+    camera: () => viewRef.current,
+    shownFloor: () => useFactoryStore.getState().floorId,
+    floors: () => floorsRef.current,
+    overview: () => { const v = viewRef.current, l = useFactoryStore.getState().layout; return v && l ? v.framing(l, false, frameRoom.current) : null; },
+    showFloor: async (id) => {
+      setStackOpen(false);
+      await useFactoryStore.getState().goToFloor(id);
+      const s = useFactoryStore.getState(), v = viewRef.current;
+      if (s.floorId !== id || s.snapshot?.floor.id !== id || !s.layout || !v) return false;
+      /* standing back over it, as the camera left the floor before: not where it was last left on it */
+      const at = v.framing(s.layout, false, frameRoom.current);
+      v.cam.x = at.x; v.cam.y = at.y; v.cam.z = at.z; fitted.current = true;
+      drawNow();
+      return true;
+    },
+    still: () => (canvasRef.current ? stillOf(canvasRef.current) : null),
+    ride: (from, to, passed, dir) => (canvasRef.current ? ride(canvasRef.current, from, to, passed, dir) : Promise.resolve()),
+    wake: steerNow,
+    frame: () => new Promise((done) => { requestAnimationFrame(() => { drawNow(); done(); }); }),
+  }), [steerNow, drawNow]);
+  /** Where the camera comes down onto a ticket: close, over it, wherever it has gone meanwhile. */
+  const closeOn = useCallback((ticketId: string) => () => {
+    const v = viewRef.current, p = v?.ticketPos(ticketId);
+    return v && p ? { x: p.x, y: p.y, z: Math.max(v.cam.z, CLOSE_UP_Z) } : null;
+  }, []);
   /**
    * The portrait of what is selected, clicked: the camera flies to it and comes down onto it. One ticket close up; a
    * machine or several things framed, no closer than a ticket would be. Tickets that move are followed on the way.
@@ -865,9 +886,8 @@ function Floor() {
       const z = Math.min(CLOSE_UP_Z, 0.5 * Math.min(v.w / (x1 - x0 + 2), v.h / (y1 - y0 + 2)));
       return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z };
     };
-    v.flyTo(frame);
-    steerNow();
-  }, [steerNow]);
+    void voyager.go({ at: frame });
+  }, [voyager]);
   /* what waits for someone: listed top-left, and walked with the left and right arrows */
   /* one list for the whole factory: what waits on another floor is listed with the floor it is on, and going to it goes there */
   const needs = useMemo(() => (several ? needsEverywhere(floorsNow, layout?.machines) : snapshot && layout ? needsOf(snapshot.tickets, layout.machines, snapshot.serverTime) : []), [several, floorsNow, snapshot, layout]);
@@ -875,12 +895,24 @@ function Floor() {
     const s = useFactoryStore.getState();
     /* on another floor: the page goes there, then to the ticket once that floor shows it (the link's way in) */
     if (!s.snapshot?.tickets.some((t) => t.ticketId === ticketId)) { s.requestFocus(ticketId); return; }
-    flyToTicket(ticketId, false); setPeekOpen(true);
-  }, [flyToTicket]);
-  /* a double-click on a card of Needs you: down close onto its ticket (one of this floor: a click on one of another floor went there) */
+    goTo(ticketId); setPeekOpen(true);
+  }, [goTo]);
+  /* a click on a card of Needs you selects its ticket, where it is; one of another floor is gone to, as before */
+  const selectNeed = useCallback((ticketId: string) => {
+    if (!useFactoryStore.getState().snapshot?.tickets.some((t) => t.ticketId === ticketId)) { pickNeed(ticketId); return; }
+    setSelection({ ticket: ticketId }); setPeekOpen(true);
+  }, [pickNeed]);
+  /* a double-click flies there, whatever floor it is on: back, up or down the floors, and down onto it */
   const focusNeed = useCallback((ticketId: string) => {
-    if (useFactoryStore.getState().snapshot?.tickets.some((t) => t.ticketId === ticketId)) { flyToTicket(ticketId, true); setPeekOpen(true); }
-  }, [flyToTicket]);
+    const s = useFactoryStore.getState(), here = s.snapshot?.tickets.some((t) => t.ticketId === ticketId);
+    const floor = here ? null : floorHolding(floorsRef.current, ticketId)?.id;
+    if (!here && !floor) return;
+    if (here) { setSelection({ ticket: ticketId }); setPeekOpen(true); }
+    void voyager.go({
+      floorId: floor, at: closeOn(ticketId),
+      onFloor: here ? undefined : () => { setSelection({ ticket: ticketId }); setPeekOpen(true); },
+    });
+  }, [voyager, closeOn]);
   /* the floors: go to one (what is being built there is put down first), up, down, a new one */
   const goToFloor = useCallback((id: string) => { setStackOpen(false); if (id !== useFactoryStore.getState().floorId) void useFactoryStore.getState().goToFloor(id); }, []);
   const stepFloors = useCallback((dir: 1 | -1) => { const to = stepFloor(floorsNow, dir); if (to) goToFloor(to.id); }, [floorsNow, goToFloor]);
@@ -1252,31 +1284,6 @@ function Floor() {
     if (at.length) { v.cam.x = (Math.min(...at.map((p) => p.x)) + Math.max(...at.map((p) => p.x))) / 2; v.cam.y = (Math.min(...at.map((p) => p.y)) + Math.max(...at.map((p) => p.y))) / 2; }
   }, []);
 
-  /* a group's key held down: the camera follows what the group holds until it is let go */
-  const held = useRef<{ code: string; timer: number } | null>(null);
-  const letGo = useCallback(() => {
-    const h = held.current;
-    if (!h) return;
-    window.clearTimeout(h.timer); held.current = null;
-    viewRef.current?.follow(null);
-  }, []);
-  const holdGroup = useCallback((code: string, i: number) => {
-    letGo();
-    const timer = window.setTimeout(() => {
-      const g = groupsRef.current[i], v = viewRef.current;
-      if (held.current?.code !== code || !g || !v || ticketIds(g).length === 0) return;
-      /* the middle of its tickets still on this floor, at each frame */
-      const ids = ticketIds(g);
-      v.follow(() => {
-        const at = ids.map((id) => v.ticketPos(id)).filter((p): p is { x: number; y: number } => !!p);
-        if (!at.length) return null;
-        return { x: (Math.min(...at.map((p) => p.x)) + Math.max(...at.map((p) => p.x))) / 2, y: (Math.min(...at.map((p) => p.y)) + Math.max(...at.map((p) => p.y))) / 2 };
-      });
-      steerNow();
-    }, HOLD_MS);
-    held.current = { code, timer };
-  }, [letGo, steerNow]);
-
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
@@ -1324,30 +1331,19 @@ function Floor() {
       /* H frames the floor, as the minimap's button does: a key outside the card, which uses all fifteen of its own */
       if (e.code === FLOOR_CODES.fit) { e.preventDefault(); fit(); return; }
       const digit = /^Digit([0-9])$/.exec(e.code);
-      /* a group's key: once selects, twice centres, held follows (the repeats of a key held down are not presses) */
-      if (digit) {
-        e.preventDefault();
-        if (e.repeat) return;
-        const i = (Number(digit[1]) + GROUPS - 1) % GROUPS;
-        onGroup(i, e.shiftKey);
-        if (!e.shiftKey) holdGroup(e.code, i);
-        return;
-      }
+      if (digit) { e.preventDefault(); onGroup((Number(digit[1]) + GROUPS - 1) % GROUPS, e.shiftKey); return; }
       /* the card's keys: the one of a command's place on the keyboard, whatever it types; then the named keys (Escape, Delete) */
       const slot = slotOfCode(e.code), key = e.key === 'Backspace' ? 'Delete' : e.key;
       const cmd = (slot >= 0 ? card.menu.slots[slot] : null) ?? byKey(card.menu, key);
       if (cmd) { e.preventDefault(); if (!cmd.disabled) runCommand(cmd); }
       else if (key === 'Escape' && selection) setSelection(null);
     };
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === held.current?.code) letGo();
-      if (e.code === 'Space') { live.current.space = false; if (canvasRef.current && !press.current) canvasRef.current.style.cursor = ''; }
-    };
+    const onKeyUp = (e: KeyboardEvent) => { if (e.code === 'Space') { live.current.space = false; if (canvasRef.current && !press.current) canvasRef.current.style.cursor = ''; } };
     /* a key released while the window is elsewhere never says so: let go of it */
-    const onBlur = () => { live.current.space = false; letGo(); };
+    const onBlur = () => { live.current.space = false; };
     window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKeyUp); window.addEventListener('blur', onBlur);
     return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', onBlur); };
-  }, [card, runCommand, fit, selection, transferOpen, deskForm, openItem, newItemAt, openTicket, openMachine, exitLog, archived, archivedItem, building, floorOpen, limitsOpen, flipHud, onGroup, copy, paste, selTicket, selMachine, stepWaiting, talkOpen, stackOpen, floorEdit, stepFloors, several, floorByKey, holdGroup, letGo]);
+  }, [card, runCommand, fit, selection, transferOpen, deskForm, openItem, newItemAt, openTicket, openMachine, exitLog, archived, archivedItem, building, floorOpen, limitsOpen, flipHud, onGroup, copy, paste, selTicket, selMachine, stepWaiting, talkOpen, stackOpen, floorEdit, stepFloors, several, floorByKey]);
 
   /* another skin chosen while the page is open, or its decor switched: the floor is painted with it from the next frame */
   const skinShown = useRef(skinKey);
@@ -1379,7 +1375,7 @@ function Floor() {
           <FactoryTicketTip ref={tipRef} />
           <FactoryLampTip ref={lampTipRef} />
           {several && floorHere && !stackOpen && <FactoryFloorPlate floor={floorHere} count={floorsNow.length} low={halted || !!snapshot?.notice || !!snapshot?.github} onOpen={() => { if (live.current.selection) { keepPath.current = true; setSelection(null); } setTool('select'); setPath(['floors']); }} />}
-          {!building && needs.length + unset.length > 0 && <FactoryNeeds needs={needs} unset={unset} shownFloor={floorId} selected={selTicket?.ticketId ?? selMachine?.id ?? null} onPick={pickNeed} onFocus={focusNeed} onPickMachine={pickUnset} below={hudHidden ? 40 : HUD.step + 12} />}
+          {!building && needs.length + unset.length > 0 && <FactoryNeeds needs={needs} unset={unset} shownFloor={floorId} selected={selTicket?.ticketId ?? selMachine?.id ?? null} onPick={selectNeed} onFocus={focusNeed} onPickMachine={pickUnset} below={hudHidden ? 40 : HUD.step + 12} />}
           {peekFor.current && selTicket?.item && <FactoryItemPeek key={peekFor.current} hudHidden={hudHidden} itemId={peekFor.current} onOpen={() => setOpenItem(peekFor.current)} onClose={() => setPeekOpen(false)} />}
           {peekFor.current && !selTicket?.item && <FactoryPeek key={peekFor.current} hudHidden={hudHidden} ticketId={peekFor.current} onOpen={() => setOpenTicket(peekFor.current)} onClose={() => setPeekOpen(false)} onPopOut={(executionId, title) => setRunLog({ executionId, title })} />}
           {runLog && <FloatingExecutionPanel key={runLog.executionId} executionId={runLog.executionId} title={runLog.title} onClose={() => setRunLog(null)} />}

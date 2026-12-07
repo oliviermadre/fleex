@@ -4,6 +4,10 @@ import { cn } from '../lib/cn';
 import { span } from './format';
 import { complexityOf, priorityOf, TicketToken } from './FactoryTicketMeta';
 import { NEED_LABEL, type Need } from './needs';
+import { useEffect, useRef } from 'react';
+
+/** How long a click on a card of another floor waits to be the first of a double-click, before it goes there. */
+const DOUBLE_MS = 260;
 
 const INK: Record<Need['kind'], string> = {
   decision: 'text-[var(--theme-warning)]', question: 'text-[var(--theme-warning)]', failed: 'text-[var(--theme-danger)]',
@@ -17,8 +21,8 @@ const BAR: Record<Need['kind'], string> = {
 /**
  * The tickets that wait for someone, top-left over the floor, the way a party's frames sit over a game: what each
  * ticket is, where it stands and what it waits for, and for how long. Nothing else is listed here. A click selects
- * the ticket, takes the camera to it and shows its thread beside its machine; a double-click flies down close onto it.
- * The list never runs under the console: past the room it has, it scrolls. In a factory of several floors the list
+ * the ticket and shows its thread beside its machine; a double-click flies the camera down close onto it, from any
+ * floor. The list never runs under the console: past the room it has, it scrolls. In a factory of several floors the list
  * is the whole factory's: each card says which floor its ticket is on, and a click on one of another floor goes there.
  */
 /** A station that cannot run yet, and what it lacks ("no persona"); in a factory of several floors, the floor it stands on. */
@@ -42,7 +46,7 @@ function FloorChip({ floor }: { floor: NonNullable<Need['floor']> }) {
  */
 export function FactoryNeeds({ needs, unset = [], selected, shownFloor, onPick, onFocus, onPickMachine, below = 0 }: {
   needs: Need[]; unset?: Unset[]; selected: string | null; onPick: (ticketId: string) => void;
-  /** A double-click on a card: the camera flies to its ticket and comes down close onto it. */
+  /** A double-click on a card: the camera flies to its ticket, on whatever floor, and comes down close onto it. */
   onFocus: (ticketId: string) => void;
   /**
    * How much of the floor's foot is taken by what stands over it (the console's minimap block): the list stops above
@@ -55,6 +59,16 @@ export function FactoryNeeds({ needs, unset = [], selected, shownFloor, onPick, 
   onPickMachine?: (machineId: string) => void;
 }) {
   const longest = Math.max(3_600_000, ...needs.map((n) => n.waitMs));
+  /* a click on a card of another floor goes there: it waits a moment, in case it is the first of a double-click (a flight there) */
+  const later = useRef(0);
+  useEffect(() => () => window.clearTimeout(later.current), []);
+  const click = (n: Need, detail: number) => {
+    window.clearTimeout(later.current);
+    if (detail > 1) return;
+    if (!n.floor || n.floor.id === shownFloor) { onPick(n.ticket.ticketId); return; }
+    later.current = window.setTimeout(() => onPick(n.ticket.ticketId), DOUBLE_MS);
+  };
+  const doubleClick = (n: Need) => { window.clearTimeout(later.current); onFocus(n.ticket.ticketId); };
   return (
     <div className="pointer-events-none absolute left-2.5 top-2.5 z-[5] flex w-[272px] flex-col gap-1" style={{ maxHeight: `calc(100% - ${20 + below}px)` }} aria-label="Needs you">
       <h2 className="flex items-center gap-2 pl-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--theme-text-secondary)] [text-shadow:0_1px_2px_var(--theme-bg-base)]">
@@ -67,7 +81,7 @@ export function FactoryNeeds({ needs, unset = [], selected, shownFloor, onPick, 
           const t = n.ticket, info = t.info, on = selected === t.ticketId;
           return (
             <button
-              key={t.ticketId} type="button" onClick={(e) => { if (e.detail <= 1) onPick(t.ticketId); }} onDoubleClick={() => { if (!n.floor || n.floor.id === shownFloor) onFocus(t.ticketId); }}
+              key={t.ticketId} type="button" onClick={(e) => click(n, e.detail)} onDoubleClick={() => doubleClick(n)} title="Click to select, double-click to fly there"
               className={cn('relative grid grid-cols-[30px_minmax(0,1fr)] items-center gap-x-2 overflow-hidden rounded-lg border px-2 pb-[7px] pt-1.5 text-left',
                 'bg-[color-mix(in_srgb,var(--theme-bg-base)_94%,transparent)]', on ? 'border-[var(--theme-text-primary)]' : 'border-[var(--theme-border)] hover:border-[var(--theme-border-input)]')}>
               <span className="row-span-2"><TicketToken info={info ? { ...info, favorite: false } : null} size={26} /></span>
