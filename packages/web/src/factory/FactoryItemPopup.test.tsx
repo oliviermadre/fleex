@@ -132,6 +132,9 @@ describe('an item at the first click', () => {
     const when = card.querySelector('time')!;
     expect(when.getAttribute('title')).toBe(fullDate(MAIL_AT));
     expect(when.parentElement!.textContent).toBe(`Gmail · Alexandra <alexandra@tech.rocks> · ${when.textContent}`);
+    /* a long « Name <email> » is what gets cut, never the date (QA: « … · toda… ») */
+    expect(when.parentElement!.querySelector('.truncate')!.contains(when)).toBe(false);
+    expect(when.className).toContain('shrink-0');
     expect(card.textContent).toContain('Action · 1 message');                            // where it stands, under the head
     expect(card.textContent).toContain('To Olivier');
     expect(card.textContent).toContain('Cc Compta');

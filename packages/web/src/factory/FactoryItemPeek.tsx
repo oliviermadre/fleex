@@ -49,7 +49,12 @@ export function FactoryItemPeek({ itemId, onOpen, onClose, hudHidden = false }: 
         <TicketToken info={t.info} size={26} />
         <div className="min-w-0 flex-1">
           <b className="block truncate text-[13px] text-[var(--theme-text-primary)]">{t.info?.title ?? 'Item'}</b>
-          <span className="block truncate text-[11px] text-[var(--theme-text-muted)]">{source}{item.author ? ` · ${item.author}` : ''} · <time dateTime={item.lastActivityAt} title={fullDate(item.lastActivityAt)}>{shippedWhen(item.lastActivityAt, new Date(now))}</time></span>
+          {/* Only the sender is cut: the date always stays readable, however long « Name <email> » is. */}
+          <span className="flex min-w-0 text-[11px] text-[var(--theme-text-muted)]">
+            <span className="truncate" title={item.author ?? undefined}>{source}{item.author ? ` · ${item.author}` : ''}</span>
+            <span className="shrink-0 whitespace-pre"> · </span>
+            <time className="shrink-0 whitespace-nowrap" dateTime={item.lastActivityAt} title={fullDate(item.lastActivityAt)}>{shippedWhen(item.lastActivityAt, new Date(now))}</time>
+          </span>
         </div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2.5 text-[12.5px]">
