@@ -17,7 +17,9 @@ import { basis, FOV, type EyeCam } from '../../eye';
 import type { ArmView, BoxView, Placed, Scene } from '../../scene';
 import { LIGHT_COLOR, lightOf } from '../../ticketLight';
 import { DX, DY, type FactoryLayout, type MachineSpec } from '../../types';
+import { armColor } from '../../armRules';
 import { armHeight, restHeight, type Level } from '../../zoomLevel';
+import { WAY } from '../fleex';
 import { Belts, dirAng } from './belts';
 import { Hall } from './hall';
 import { THREE, PI, clamp, lerp, decal, rr, fit, F, font } from './kit';
@@ -83,7 +85,7 @@ export class World {
   private readonly decor = new THREE.Group();
   private decorKey = '';
   private readonly models = new Map<string, Model>();
-  private readonly arms = new Map<string, { rig: ArmRig; key: string; cup: number }>();
+  private readonly arms = new Map<string, { rig: ArmRig; key: string; cup: number; /** Its arrow on the floor, which stands for it at the working level and the map. */ way: THREE.Mesh }>();
   private readonly crates = new THREE.Group();
   private readonly totes = new Map<string, Tote>();
   private readonly spare: Tote[] = [];
@@ -209,18 +211,18 @@ export class World {
   }
 
   /** Each arm: its claw where the scene puts its cup, as high as what it takes from and drops on, higher in between. */
-  /** At the working level an arm is its base only: where a ticket is taken (its rig, hidden, still carries the crate); at the map, nothing. */
+  /** At the working level and the map an arm is its arrow on the floor (its rig, hidden, still says where the crate is). */
   private syncArms(S: Scene, working = false, map = false): void {
     const seen = new Set<string>();
     for (const a of S.arms) {
       seen.add(a.m.id);
       const color = armHue(a.m), k = `${a.bx},${a.by},${a.dx},${a.dy},${color},${a.tag ?? ''}`;
       let r = this.arms.get(a.m.id);
-      if (!r || r.key !== k) { if (r) this.drop(r.rig.g); const rig = armRig(color, this.scene); rig.g.position.set(a.bx, 0, a.by); r = { rig, key: k, cup: 1 }; this.arms.set(a.m.id, r); this.armTag(a, rig); }
+      if (!r || r.key !== k) { if (r) { this.drop(r.rig.g); this.drop(r.way); } const rig = armRig(color, this.scene); rig.g.position.set(a.bx, 0, a.by); r = { rig, key: k, cup: 1, way: this.wayOf(a) }; this.arms.set(a.m.id, r); this.armTag(a, rig); }
       this.pose(a, r);
-      r.rig.turret.visible = !working; r.rig.g.visible = !map;
+      r.rig.g.visible = !working; r.way.visible = working;
     }
-    for (const [id, r] of this.arms) if (!seen.has(id)) { this.drop(r.rig.g); this.arms.delete(id); }
+    for (const [id, r] of this.arms) if (!seen.has(id)) { this.drop(r.rig.g); this.drop(r.way); this.arms.delete(id); }
   }
   private pose(a: ArmView, r: { rig: ArmRig; cup: number }): void {
     const hS = this.restOn(a.bx - a.dx, a.by - a.dy), hD = this.restOn(a.bx + a.dx, a.by + a.dy);
@@ -233,6 +235,16 @@ export class World {
     r.cup = y + 0.2;
     /* a fast arm's ring glows brighter: a look, not a pace */
       r.rig.ring.emissiveIntensity = a.m.fast ? RING_FAST : RING;
+  }
+  /**
+   * An arm as the flat skin draws it, an arrow on the floor from where it takes to where it drops: grey when it takes
+   * whatever comes, amber when it sorts (or the colour it was given). What it takes is written over it by the skin.
+   */
+  private wayOf(a: ArmView): THREE.Mesh {
+    const shape = new THREE.Shape(WAY.map(([u, v]) => new THREE.Vector2(a.bx + u * a.dx - v * a.dy, a.by + u * a.dy + v * a.dx)));
+    const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshBasicMaterial({ color: armColor(a.m, { plain: '#9ca3af', sorts: '#e9b23c' }), side: THREE.DoubleSide, toneMapped: false }));
+    mesh.rotation.x = PI / 2; mesh.position.y = 0.03; this.scene.add(mesh);
+    return mesh;
   }
   /** What an arm takes, written on its base (when it takes only some). */
   private armTag(a: ArmView, rig: ArmRig): void {

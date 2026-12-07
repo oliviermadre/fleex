@@ -54,3 +54,12 @@ export function restHeight(level: Level, close: number, top: number | undefined)
 }
 /** How tall an arm stands, for the pointer: at the working level only its base shows. */
 export function armHeight(level: Level): number { return level !== 'close' ? 0.3 : 1.3; }
+
+/**
+ * Whether an arm's rule (what it takes) is written on the floor: always for the arm the pointer is on or that is
+ * selected; at rest while the arm tags are on (the view's toggle, on unless turned off), but never on the map, where
+ * the arm's colour says it sorts.
+ */
+export function tagShown(level: Level, asked: boolean, toggle: boolean | undefined): boolean {
+  return asked || (level !== 'map' && toggle !== false);
+}

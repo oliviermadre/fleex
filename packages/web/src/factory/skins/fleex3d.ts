@@ -15,7 +15,8 @@
  * three.js is loaded the first time the skin paints (`ready`); until then, and in a browser without WebGL, the floor
  * is the Fleex skin's, flat.
  */
-import { fades, levelOf, type Level } from '../zoomLevel';
+import { fades, levelOf, tagShown, type Level } from '../zoomLevel';
+import { armColor } from '../armRules';
 import { basis, onPlane, project, scaleAt, type Basis, type EyeCam } from '../eye';
 import type { Placed, Scene } from '../scene';
 import type { MachineSpec } from '../types';
@@ -222,8 +223,32 @@ export class Fleex3DSkin extends FleexSkin {
       this.overlay(st, S, pal);
     } finally { this.on = on; this.pen = null; on.ctx.restore(); }
     this.flushLabels();
+    this.armRules(S, st);
     if (this.level === 'map') this.map(S, st, pal); else { this.pins = []; this.pinOf.clear(); }
     this.names(st, S, pal);
+  }
+
+  /**
+   * What each arm takes, written past its head on the side it drops on (behind it when that is a machine), at a fixed
+   * size on the screen, on a plate in its colour: when the pointer is on it or it is selected, or while the arm tags
+   * are on (never at rest on the map). `tagShown` decides.
+   */
+  private armRules(S: Scene, st: ViewState): void {
+    const B = this.B; if (!B) return;
+    const level = this.level ?? 'close', ctx = this.ctx;
+    ctx.save(); ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.font = `700 11px ${this.fonts.mono}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const a of S.arms) {
+      if (!a.tag || !tagShown(level, a.asked, st.armTags)) continue;
+      const f = a.solidDst ? -1 : 1, both = a.solidDst && a.solidSrc;
+      const q = project(B, a.bx + (both ? 0 : f * a.dx * 0.95), a.by + (both ? 0 : f * a.dy * 0.95), 0.05);
+      if (q.d <= 0 || q.x < -60 || q.y < -20 || q.x > this.w + 60 || q.y > this.h + 20) continue;
+      const text = a.tag.length > 26 ? a.tag.slice(0, 25) + '…' : a.tag, tw = ctx.measureText(text).width + 12, y = both ? q.y - 16 : q.y;
+      this.plate(ctx, q.x - tw / 2, y - 9, tw, 18, 4); ctx.fillStyle = signBg(armColor(a.m, { plain: '#9ca3af', sorts: '#e9b23c' })); ctx.fill();
+      if (a.asked) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.5; ctx.stroke(); }
+      ctx.fillStyle = '#ffffff'; ctx.fillText(text, q.x, y + 0.5);
+    }
+    ctx.restore();
   }
 
   /**

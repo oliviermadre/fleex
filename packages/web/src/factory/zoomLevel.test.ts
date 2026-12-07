@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TILT_MAX } from './eye';
-import { armHeight, CamHold, CLOSE_Z, fades, levelOf, MAP_Z, restHeight, turns } from './zoomLevel';
+import { armHeight, CamHold, CLOSE_Z, fades, levelOf, MAP_Z, restHeight, tagShown, turns } from './zoomLevel';
 
 describe('levelOf', () => {
   it('close when zoomed in', () => {
@@ -79,5 +79,17 @@ describe('CamHold', () => {
   it('leaves the camera alone away from the map', () => {
     const h = new CamHold(), cam = { yaw: 0.3, tilt: 0.8 };
     h.hold(cam, 'working'); h.hold(cam, 'close'); expect(cam).toEqual({ yaw: 0.3, tilt: 0.8 });
+  });
+});
+
+describe("an arm's rule", () => {
+  it('written when the arm is hovered or selected, at every level', () => {
+    for (const l of ['close', 'working', 'map'] as const) expect(tagShown(l, true, false)).toBe(true);
+  });
+  it('at rest, written while the arm tags are on, never on the map', () => {
+    expect(tagShown('working', false, true)).toBe(true);
+    expect(tagShown('close', false, undefined)).toBe(true);
+    expect(tagShown('working', false, false)).toBe(false);
+    expect(tagShown('map', false, true)).toBe(false);
   });
 });
