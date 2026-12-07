@@ -71,6 +71,8 @@ const SHOTS: Shot[] = [
   { name: '3d-tower', theme: 'light', cam: { x: 13, y: 12, z: 11 }, st: { storey: { at: 6, w: 44, d: 30 } }, skin: s3({ hour: 15, lights: true }, true) },
   { name: '3d-tower-turned', theme: 'light', cam: { x: 13, y: 12, z: 10, yaw: 0.6, tilt: 0.6 }, st: { storey: { at: 6, w: 44, d: 30 } }, skin: s3({ hour: 9, lights: true }, true) },
   { name: '3d-tower-night', theme: 'light', cam: { x: 13, y: 12, z: 11, yaw: -0.4, tilt: 0.65 }, st: { storey: { at: 3, w: 30, d: 24 } }, skin: s3({ hour: 22, lights: true }, true) },
+  { name: '3d-gantry', theme: 'light', cam: { x: 7.5, y: 1.8, z: 190, yaw: 0.5, tilt: 0.75 }, st: {}, skin: s3() },
+  { name: '3d-toll', theme: 'light', cam: { x: 17.6, y: 5.6, z: 170, yaw: -0.5, tilt: 0.75 }, st: {}, skin: s3() },
   { name: '3d-close-top', theme: 'light', cam: { x: 16, y: 6, z: 90, tilt: 1.45 }, st: { allNames: true }, skin: s3() },
   { name: '3d-lens', theme: 'verdant', cam: { x: 13, y: 10, z: 38 }, st: { lens }, skin: s3() },
   { name: '3d-drag', theme: 'light', cam: { x: 13, y: 10, z: 38 }, skin: s3(),

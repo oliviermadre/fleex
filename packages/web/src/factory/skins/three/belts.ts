@@ -8,7 +8,7 @@
 import type { BeltView, BridgeView } from '../../scene';
 import { DX, DY } from '../../types';
 import { CHEVRON_FAST, CHEVRON_PACE } from '../fleex';
-import { THREE, M, P, PI, rbox, box, cyl, grp, mesh, tex, rnd, board, frameBoard, F, font, fit } from './kit';
+import { THREE, M, P, PI, rbox, box, cyl, grp, mesh, tex, rnd, board, rr, F, font, fit, clamp } from './kit';
 import { H } from './parts';
 
 /** The angle a belt's direction turns the x axis to, round the vertical (three.js's y), the floor's y being z. */
@@ -89,8 +89,10 @@ export class Belts {
   private readonly slowC = this.slowM.clone();
   private readonly fastC = this.fastM.clone();
   key = '';
-  /** Gantries and tolls: what is said on their plates, and the toll's little arm. */
-  private tolls = new Map<string, { arm: THREE.Group; bx: number; by: number }>();
+  /** Gantries: the stamp's head, that comes down on what passes under. */
+  private stamps = new Map<string, { head: THREE.Group; k: number }>();
+  /** Tolls: the boom that comes down while one is turned aside, the pusher's pad and its rod. */
+  private tolls = new Map<string, { boom: THREE.Group; pad: THREE.Object3D; rod: THREE.Object3D; a: number }>();
 
   constructor(root: THREE.Object3D) {
     root.add(this.g);
@@ -103,7 +105,7 @@ export class Belts {
 
   build(belts: BeltView[], bridges: BridgeView[]): void {
     for (const c of [...this.g.children]) { this.g.remove(c); c.traverse((o) => { if (o instanceof THREE.InstancedMesh) o.dispose(); }); }
-    this.tolls.clear();
+    this.tolls.clear(); this.stamps.clear();
     const frame = M(P.steel, { roughness: 0.45, metalness: 0.2 }), trim = M(P.brass, { roughness: 0.4 }), leg = M(P.leg);
     const straight = belts.filter((b) => b.bend < 0), n = straight.length + bridges.length;
     const bandS = new Many(new THREE.BoxGeometry(1, 0.04, 0.78), this.slowM, n, this.g, false);
@@ -140,33 +142,81 @@ export class Belts {
       box(0.3, 0.3, 0.3, leg, (DX[dO]! - DX[di]!) * 0.18, 0.15, (DY[dO]! - DY[di]!) * 0.18, g, false);
     }
     for (const b of belts) {
-      if (b.gantry) this.gantry(b);
+      if (b.gantry && (!b.toll || b.gantry.set > 0)) this.gantry(b);
       if (b.toll) this.toll(b);
     }
   }
 
-  /** A gantry over its belt: two posts, a beam, and its plate (what it sets, what it rejects). */
+  /**
+   * A gantry over its belt, as the bestiary drew it: two pink posts on steel feet, a beam, an LED display on it that says
+   * what it writes, and under it an inked stamp that comes down on every crate that passes.
+   */
   private gantry(b: BeltView): void {
     const v = b.gantry!, x = b.m.x + 0.5, z = b.m.y + 0.5, g = grp(x, 0, z, this.g); g.rotation.y = dirAng(b.m.dir) + PI / 2;
-    const col = v.failed ? '#d9473b' : '#f0619f', mP = M(P.navy);
-    for (const s of [-1, 1]) rbox(0.1, 1.15, 0.1, 0.03, mP, s * 0.5, 0.58, 0, g);
-    rbox(1.12, 0.12, 0.14, 0.04, M(col), 0, 1.15, 0, g);
-    const lines = v.lines.length ? v.lines : ['SET'];
+    const col = v.failed ? '#d9473b' : '#f472b6', pk = M(col, { roughness: 0.45 }), dk = M('#3a3f47', { roughness: 0.4, metalness: 0.5 });
+    for (const s of [-1, 1]) { rbox(0.12, 1.25, 0.12, 0.03, pk, s * 0.55, 0.62, 0, g); box(0.28, 0.03, 0.28, dk, s * 0.55, 0.015, 0, g, false); }
+    rbox(1.3, 0.2, 0.2, 0.04, pk, 0, 1.3, 0, g);
+    /* the stamp: a rod, a block, its pad of ink */
+    const head = grp(0, 1.1, 0, g);
+    cyl(0.045, 0.045, 0.3, M(P.roller, { metalness: 0.6 }), 0, 0.05, 0, head, 12);
+    rbox(0.28, 0.08, 0.26, 0.02, dk, 0, -0.12, 0, head);
+    box(0.24, 0.02, 0.22, M(v.failed ? '#7f1d1d' : '#9d174d', { roughness: 0.9 }), 0, -0.17, 0, head, false);
+    this.stamps.set(b.m.id, { head, k: 0 });
+    /* the display, on the beam, read from both sides: what it sets */
+    const lines = (v.lines.length ? v.lines : ['SET']).slice(0, Math.max(1, v.set)).slice(0, 3), h = 0.1 + 0.1 * lines.length;
+    rbox(1.3, h + 0.04, 0.07, 0.02, M('#0a0a0c'), 0, 1.4 + h / 2, 0, g);
     for (const back of [false, true]) {
-      const bd = board(1.05, 0.12 + 0.11 * Math.min(4, lines.length), (c, W, Hh) => {
-        frameBoard(c, W, Hh, null, { edge: col });
-        const lh = (Hh - 30) / Math.min(4, lines.length);
-        lines.slice(0, 4).forEach((l, i) => { const f = fit(c, l, W - 50, lh * 0.7, 12, F.mono); c.font = font(F.mono, f.s); c.fillStyle = i < v.set ? (v.pass ? '#2fbf65' : P.cream) : '#f2574b'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(f.text, W / 2, 15 + lh * (i + 0.5)); });
-      }, g, 384);
-      bd.position.set(0, 1.4 + 0.05 * Math.min(4, lines.length), back ? -0.08 : 0.08); if (back) bd.rotation.y = PI;
+      const bd = board(1.24, h, (c, W, Hh) => {
+        c.fillStyle = '#0a0a0c'; c.fillRect(0, 0, W, Hh);
+        const lh = (Hh - 16) / lines.length;
+        lines.forEach((l, i) => { const f = fit(c, l, W - 30, lh * 0.72, 12, F.mono); c.font = font(F.mono, f.s); c.fillStyle = v.failed ? '#f87171' : '#f472b6'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(f.text, W / 2, 8 + lh * (i + 0.5)); });
+      }, g, 512, 0.9);
+      bd.position.set(0, 1.4 + h / 2, back ? -0.04 : 0.04); if (back) bd.rotation.y = PI;
     }
   }
-  /** A toll: a little arm on the edge of its belt, that lifts a ticket off when it may not pass. */
+  /**
+   * A toll, as the bestiary drew it: past the junction a red and white boom that comes down while a crate is turned
+   * aside, a pneumatic pusher on the far side whose pad pushes it off, and a plate on a post that says its rule.
+   */
   private toll(b: BeltView): void {
-    const t = b.toll!, g = grp(t.ex, 0, t.ey, this.g);
-    cyl(0.16, 0.2, 0.36, M(P.dark), 0, 0.18, 0, g); cyl(0.17, 0.17, 0.04, M('#f5c330'), 0, 0.38, 0, g, 16, false);
-    const arm = grp(0, 0.45, 0, g); rbox(0.6, 0.08, 0.1, 0.03, M('#f5c330'), 0.28, 0, 0, arm); cyl(0.05, 0.05, 0.12, M(P.dark), 0.55, -0.06, 0, arm);
-    this.tolls.set(b.m.id, { arm, bx: t.ex, by: t.ey });
+    const v = b.gantry, out = b.m.toll!.out, ox = DX[out]!, oy = DY[out]!;
+    /* a frame whose z points to the side it rejects to, its x along the belt; `along`: which way the belt runs in it */
+    const g = grp(b.m.x + 0.5, 0, b.m.y + 0.5, this.g); g.rotation.y = Math.atan2(ox, oy);
+    const along = DX[b.m.dir]! * oy - DY[b.m.dir]! * ox >= 0 ? 1 : -1;
+    const red = M('#ef4444', { roughness: 0.5 }), white = M('#f5f5f4', { roughness: 0.5 }), dk = M('#3a3f47', { roughness: 0.4, metalness: 0.5 });
+    /* the boom, past the junction on the far side; down, it stops what goes straight on */
+    const post = grp(along * 0.42, 0, -0.62, g);
+    rbox(0.16, 0.8, 0.16, 0.03, white, 0, 0.4, 0, post); box(0.2, 0.08, 0.2, red, 0, 0.66, 0, post);
+    const boom = grp(0, 0.74, 0, post);
+    for (let i = 0; i < 6; i++) box(0.06, 0.06, 0.2, i % 2 ? red : white, 0, 0, 0.1 + i * 0.2, boom, false);
+    boom.rotation.x = -1.2;
+    /* the pusher: its cylinder outside the far rail, its rod, its red pad */
+    const pu = grp(0, 0, -0.66, g);
+    rbox(0.46, 0.28, 0.26, 0.04, dk, 0, H.belt + 0.12, 0, pu); box(0.3, H.belt, 0.18, dk, 0, H.belt / 2, 0, pu);
+    const rod = cyl(0.03, 0.03, 1, M(P.roller, { metalness: 0.7 }), 0, H.belt + 0.12, 0.13, pu, 10); rod.rotation.x = PI / 2;
+    const pad = rbox(0.42, 0.18, 0.04, 0.02, red, 0, H.belt + 0.12, 0.15, pu, false);
+    /* the plate of its rule, on a post at the far side, before the junction */
+    const rules = (v?.lines ?? []).slice(v?.set ?? 0).slice(0, 3);
+    if (rules.length) {
+      const sp = grp(-along * 0.42, 0, -0.66, g);
+      cyl(0.025, 0.025, 1.15, M(P.roller, { metalness: 0.6 }), 0, 0.58, 0, sp, 8);
+      const h = 0.1 + 0.11 * rules.length, ink = v?.pass ? '#15803d' : '#18181b';
+      for (const back of [false, true]) {
+        const pl = board(1.0, h, (c, W, Hh) => {
+          c.fillStyle = '#f5f5f4'; rr(c, 2, 2, W - 4, Hh - 4, 10); c.fill(); c.strokeStyle = v?.pass ? '#2fbf65' : '#ef4444'; c.lineWidth = 12; rr(c, 8, 8, W - 16, Hh - 16, 8); c.stroke();
+          const lh = (Hh - 28) / rules.length;
+          rules.forEach((l, i) => { const f = fit(c, l, W - 50, lh * 0.7, 12, F.mono); c.font = font(F.mono, f.s); c.fillStyle = ink; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(f.text, W / 2, 14 + lh * (i + 0.5)); });
+        }, sp, 384);
+        pl.position.set(0, 1.15 + h / 2, back ? -0.012 : 0.012); if (back) pl.rotation.y = PI;
+      }
+    }
+    this.tolls.set(b.m.id, { boom, pad, rod, a: 0 });
+  }
+
+  /** Where a crate a toll turns aside is: pushed straight across, as far into the side tile as the scene has it. */
+  static tollPush(b: BeltView): number {
+    const t = b.toll!, out = b.m.toll!.out;
+    return clamp((t.hx - (b.m.x + 0.5)) * DX[out]! + (t.hy - (b.m.y + 0.5)) * DY[out]!);
   }
 
   /** At each frame: the bands run with the belts' clock, a toll's arm points at its cup. */
@@ -175,9 +225,15 @@ export class Belts {
     this.slow.offset.x = -(turn * CHEVRON_PACE) % 1; this.fast.offset.x = -(turn * CHEVRON_FAST) % 1;
     this.slowC.map!.offset.x = this.slow.offset.x; this.fastC.map!.offset.x = this.fast.offset.x;
     for (const b of belts) {
+      const st = b.gantry && this.stamps.get(b.m.id);
+      if (st) { st.k += ((b.gantry!.under ? 1 : 0) - st.k) * 0.25; st.head.position.y = 1.1 - 0.42 * st.k; }
       if (!b.toll) continue;
       const k = this.tolls.get(b.m.id); if (!k) continue;
-      k.arm.rotation.y = -Math.atan2(b.toll.hy - k.by, b.toll.hx - k.bx);
+      /* the boom comes down while one is turned aside; the pad stays behind the crate, the rod stretched to it */
+      const busy = !!b.toll.carried, push = busy ? Belts.tollPush(b) : 0;
+      k.a += ((busy ? 1 : 0) - k.a) * 0.2; k.boom.rotation.x = -1.2 * (1 - k.a);
+      const z = busy ? Math.max(0.15, push + 0.66 - 0.22) : 0.15; /* the pusher stands 0.66 behind the belt's middle; a crate is 0.22 deep to its middle */
+      k.pad.position.z = z; k.rod.scale.y = Math.max(0.01, z - 0.13); k.rod.position.z = 0.13 + (z - 0.13) / 2;
     }
   }
 }

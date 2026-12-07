@@ -15,7 +15,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { hallOf } from '../../decor';
 import { basis, FOV, type EyeCam } from '../../eye';
 import type { ArmView, BoxView, Placed, Scene } from '../../scene';
-import type { FactoryLayout, MachineSpec } from '../../types';
+import { DX, DY, type FactoryLayout, type MachineSpec } from '../../types';
 import { Belts, dirAng } from './belts';
 import { Hall } from './hall';
 import { THREE, PI, clamp, lerp, decal, rr, fit, F, font } from './kit';
@@ -156,7 +156,8 @@ export class World {
     for (const b of S.bridges) for (const r of b.riders) put(r, H.belt + 0.04, 0);
     for (const v of S.boxes) this.boxCrates(v, put);
     for (const p of S.loose) put(p, H.floor);
-    for (const b of S.belts) if (b.toll?.carried) put(b.toll.carried, 0.5);
+    /* what a toll turns aside is pushed straight across onto the side tile, on the belt (the flat skins swing it on an arm) */
+    for (const b of S.belts) if (b.toll?.carried) { const k = Belts.tollPush(b), o = b.m.toll!.out; put({ ...b.toll.carried, x: b.m.x + 0.5 + DX[o]! * k, y: b.m.y + 0.5 + DY[o]! * k }, H.belt, dirAng(b.m.dir)); }
     const w = new THREE.Vector3();
     for (const a of S.arms) {
       const r = a.carried && this.arms.get(a.m.id);
