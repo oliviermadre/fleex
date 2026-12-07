@@ -6,7 +6,7 @@ type T = FactorySnapshot['tickets'][number];
 const ticket = (id: string, over: Partial<T> = {}): T => ({ ticketId: id, machineId: 'b1', phase: 'belt', x: 1, y: 1, since: '2026-11-15T10:00:00.000Z', info: null, handedAt: '' , ...over } as T);
 const snap = (tickets: T[], over: Partial<FactorySnapshot> = {}): FactorySnapshot => ({
   notice: null, floor: { id: 'default', name: 'Factory', layout: { w: 4, h: 4, machines: [] }, settings: {} } as FactorySnapshot['floor'],
-  tickets, arms: [], armSwing: 1.1, beltSpeed: 1, fastBelt: 2, runsLastHour: 0, running: 0, serverTime: '2026-11-15T10:00:00.000Z', ...over,
+  tickets, arms: [], armSwing: 1.1, beltSpeed: 1, fastBelt: 2, pace: { beltSpeed: 1, fastBelt: 2, armSwing: 1.1, fastArm: 2, tollSwing: 0.6, stationRestMs: 1000, teleportRestMs: 800 }, runsLastHour: 0, running: 0, serverTime: '2026-11-15T10:00:00.000Z', ...over,
 });
 
 describe('FactoryFeed', () => {
@@ -32,6 +32,11 @@ describe('FactoryFeed', () => {
     expect(f.diff(snap([item], { intakes: { in: { dropped: 0 } } }))).toBeNull();
     /* an item dropped by a rule never reaches the floor: only the count says so */
     expect(f.diff(snap([item], { intakes: { in: { dropped: 1 } } }))).toMatchObject({ tickets: [], removed: [], intakes: { in: { dropped: 1 } } });
+  });
+
+  it('carries every pace of the floor in each patch', () => {
+    const p = new FactoryFeed().diff(snap([ticket('a')]))!;
+    expect(p.pace).toEqual({ beltSpeed: 1, fastBelt: 2, armSwing: 1.1, fastArm: 2, tollSwing: 0.6, stationRestMs: 1000, teleportRestMs: 800 });
   });
 
   it('makes no patch when only the clock moved', () => {

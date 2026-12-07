@@ -7,6 +7,7 @@
  * paint of its own.
  */
 import type { LensLayer } from './lens';
+import type { FloorPace } from './types';
 import { inRect, machineParts } from './machineArt';
 import { FloorScene, isBox, type Scene } from './scene';
 import { CHEVRON_PACE, FleexSkin } from './skins/fleex';
@@ -26,10 +27,8 @@ export interface ViewState {
   arms: Map<string, { p: number; state: 'rest' | 'carry' | 'back' }>;
   /** Seconds since that snapshot, and seconds a swing takes: an arm keeps turning between two snapshots. */
   armAge?: number;
-  armSwing?: number;
-  /** Tiles a belt carries a ticket per second, and how many times faster a fast belt does (from the server). */
-  beltSpeed?: number;
-  fastBelt?: number;
+  /** The engine's paces (from the server, through `paceOf`): a skin never holds one of its own. */
+  pace?: FloorPace;
   /** Board id → name, for the tag of an arm that sorts by board. */
   boardName?: (id: string) => string;
   /** The model a station runs on (see `stationModel.ts`), written under it; null for what calls none. */

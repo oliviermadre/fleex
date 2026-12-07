@@ -13,6 +13,7 @@ import { span, since } from '../format';
 import { frameGap, MAX_STEP_S } from '../frameRate';
 import { TicketToken } from '../FactoryTicketMeta';
 import { needsOf, standing } from '../needs';
+import { paceOf } from '../pace';
 import { FactoryView, type ViewState } from '../renderer';
 import { isBox } from '../scene';
 import { stationModel, modelTag } from '../stationModel';
@@ -80,7 +81,7 @@ export function MobileFactoryMap({ onNewTicket }: { onNewTicket: (desk: DeskSpec
     const halted = s.snapshot.floor.settings.halted === true;
     return {
       layout: s.layout, tickets: s.snapshot.tickets, arms: new Map(s.snapshot.arms.map((a) => [a.id, { p: a.p, state: a.state ?? 'rest' }])),
-      halted, armAge: halted ? 0 : (performance.now() - s.receivedAt) / 1000, armSwing: s.snapshot.armSwing, beltSpeed: s.snapshot.beltSpeed, fastBelt: s.snapshot.fastBelt, boardName, modelOf,
+      halted, armAge: halted ? 0 : (performance.now() - s.receivedAt) / 1000, pace: paceOf(s.snapshot), boardName, modelOf,
       selMachine: l.drop?.target.machineId ?? (l.sel && 'machine' in l.sel ? l.sel.machine : null), selMany: NONE, marquee: null,
       selTicket: l.hand ?? (l.sel && 'ticket' in l.sel ? l.sel.ticket : null), hoverMachine: null, edit: false, ghost: null,
       /* the ticket in hand is shown where it would go, with what putting it there does */

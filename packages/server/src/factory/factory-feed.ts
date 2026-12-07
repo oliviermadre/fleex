@@ -25,6 +25,8 @@ export interface FactoryPatch {
   armSwing: FactorySnapshot['armSwing'];
   beltSpeed: FactorySnapshot['beltSpeed'];
   fastBelt: FactorySnapshot['fastBelt'];
+  /** Every pace of the floor (`FloorPace`): the page holds no copy of them. */
+  pace: FactorySnapshot['pace'];
   runsLastHour: number;
   running: number;
   notice?: string | null;
@@ -63,7 +65,7 @@ export class FactoryFeed {
     }
     const removed = [...this.sent.keys()].filter((id) => !live.has(id));
     const floorKey = JSON.stringify(snap.floor);
-    const rest = { arms: snap.arms, armSwing: snap.armSwing, beltSpeed: snap.beltSpeed, fastBelt: snap.fastBelt, runsLastHour: snap.runsLastHour, running: snap.running, notice: snap.notice ?? null, github: snap.github ?? null, intakes: snap.intakes ?? {}, schedulers: snap.schedulers ?? {}, webhooks: snap.webhooks ?? {}, githubIntakes: snap.githubIntakes ?? {}, lots: snap.lots ?? {} };
+    const rest = { arms: snap.arms, armSwing: snap.armSwing, beltSpeed: snap.beltSpeed, fastBelt: snap.fastBelt, pace: snap.pace, runsLastHour: snap.runsLastHour, running: snap.running, notice: snap.notice ?? null, github: snap.github ?? null, intakes: snap.intakes ?? {}, schedulers: snap.schedulers ?? {}, webhooks: snap.webhooks ?? {}, githubIntakes: snap.githubIntakes ?? {}, lots: snap.lots ?? {} };
     const restKey = JSON.stringify(rest);
     if (!tickets.length && !removed.length && floorKey === this.floorKey && restKey === this.restKey) return null;
 
