@@ -7,8 +7,8 @@ import { needKind } from '../needs';
 import { exitStatus, type FactoryLayout, type FactoryTicket, type MachineSpec } from '../types';
 
 /** Where the view looks from, and its size on screen: what turns a place of the floor into a point of the screen. */
-export interface Lens { cam: { x: number; y: number; z: number }; w: number; h: number }
-export const toScreen = (v: Lens, wx: number, wy: number): { x: number; y: number } => ({ x: (wx - v.cam.x) * v.cam.z + v.w / 2, y: (wy - v.cam.y) * v.cam.z + v.h / 2 });
+export interface Lens { cam: { x: number; y: number; z: number }; w: number; h: number; /** The view's own, when it is seen through a camera (`FactoryView.toScreen`). */ toScreen?(wx: number, wy: number): { x: number; y: number } }
+export const toScreen = (v: Lens, wx: number, wy: number): { x: number; y: number } => (v.toScreen ? v.toScreen(wx, wy) : { x: (wx - v.cam.x) * v.cam.z + v.w / 2, y: (wy - v.cam.y) * v.cam.z + v.h / 2 });
 
 /**
  * The ticket a finger is on: the nearest one drawn within `radius` pixels of where it touched, whatever the zoom. A

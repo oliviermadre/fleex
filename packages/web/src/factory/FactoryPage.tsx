@@ -87,6 +87,8 @@ const GROUPS = 10;
 const EDGE_CSS = edgeCursorCss('.factory-page');
 /** Above this many, the tickets a filter keeps are ringed but not all named: the floor would be covered in text. */
 const NAMED_MAX = 30;
+/** Seen through a camera: how far a pixel dragged turns the view (radians), and a step of Shift with an arrow. */
+const ORBIT_RAD_PX = 0.006, ORBIT_STEP = Math.PI / 12;
 const MOD = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+';
 /** What was copied or cut in build mode. Kept for the session, so it survives leaving the page and coming back. */
 let clipboard: Clip | null = null;
@@ -129,6 +131,8 @@ type Press =
   | { kind: 'machine'; id: string; sx: number; sy: number; dragging: boolean; group: string[] }
   | { kind: 'marquee'; x0: number; y0: number }
   | { kind: 'pan' }
+  /* a skin seen through a camera: the right button, or Alt with the left, turns round the floor and tilts over it */
+  | { kind: 'orbit' }
   | { kind: 'place' }
   | { kind: 'ticket'; id: string; dragging: boolean; group: string[] }
   /* out of build mode: a frame dragged over the floor, which takes tickets */
@@ -543,6 +547,8 @@ function Floor() {
       return;
     }
     moved.current = 0; lastPt.current = p; press.current = null; tipRef.current?.hide(); lampTipRef.current?.hide();
+    /* seen through a camera, the right button (or Alt with the left) turns the view round the floor */
+    if (v.eye && (e.button === 2 || (e.button === 0 && e.altKey && !live.current.building))) { press.current = { kind: 'orbit' }; e.currentTarget.style.cursor = 'grabbing'; return; }
     /* right or middle button, or Space held: move the view, whatever the tool */
     if (e.button !== 0 || live.current.space) { press.current = { kind: 'pan' }; e.currentTarget.style.cursor = 'grabbing'; return; }
     if (live.current.building) {
@@ -631,7 +637,8 @@ function Floor() {
         const d = dropTarget(v, w.x, w.y), many = pr.group.length > 1, box = many && groupTarget(v, d.target);
         live.current.drag = { ticketId: pr.id, x: w.x, y: w.y, ok: many ? !!box : d.ok, text: many ? (box ? `${pr.group.length} tickets: ${d.text}` : `${pr.group.length} tickets go together into a zone, a station or an exit`) : d.text };
       }
-    } else if (pr?.kind === 'pan') { v.cam.x -= dx / v.cam.z; v.cam.y -= dy / v.cam.z; }
+    } else if (pr?.kind === 'pan') v.pan(dx, dy);
+    else if (pr?.kind === 'orbit') v.orbit(-dx * ORBIT_RAD_PX, dy * ORBIT_RAD_PX);
   };
 
   const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -925,7 +932,7 @@ function Floor() {
     const r = root.getBoundingClientRect();
     return { left: r.left, top: cv.getBoundingClientRect().top, right: r.right, bottom: r.bottom };
   }, []);
-  const edgeMove = useCallback((dx: number, dy: number) => { wokeAt.current = performance.now(); const v = viewRef.current; if (v) { v.cam.x += dx / v.cam.z; v.cam.y += dy / v.cam.z; } }, []);
+  const edgeMove = useCallback((dx: number, dy: number) => { wokeAt.current = performance.now(); const v = viewRef.current; if (v) v.pan(-dx, -dy); }, []);
   /* not while the view is being dragged: one hand moves it at a time */
   const edgePaused = useCallback(() => press.current?.kind === 'pan', []);
   useEdgeScroll(rootRef, edgeRect, edgeMove, edgePaused);
@@ -1204,7 +1211,11 @@ function Floor() {
       if (e.key === 'Enter' && selMachine && hasPopup(selMachine)) { e.preventDefault(); setOpenMachine(selMachine.id); return; }
       if (e.key === 'Escape' && peekFor.current) { e.preventDefault(); setPeekOpen(false); return; }
       const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-      if (arrow && viewRef.current) { e.preventDefault(); viewRef.current.cam.x += arrow[0]! * 3; viewRef.current.cam.y += arrow[1]! * 3; return; }
+      /* seen through a camera, Shift with the arrows turns round the floor and tilts over it; the arrows alone move the view as it is turned */
+      const v0 = viewRef.current;
+      if (arrow && v0?.eye && e.shiftKey) { e.preventDefault(); v0.orbit(-arrow[0]! * ORBIT_STEP, -arrow[1]! * ORBIT_STEP * 0.5); return; }
+      if (arrow && v0?.eye) { e.preventDefault(); v0.pan(-arrow[0]! * 3 * v0.cam.z, -arrow[1]! * 3 * v0.cam.z); return; }
+      if (arrow && v0) { e.preventDefault(); v0.cam.x += arrow[0]! * 3; v0.cam.y += arrow[1]! * 3; return; }
       /* H frames the floor, as the minimap's button does: a key outside the card, which uses all fifteen of its own */
       if (e.code === FLOOR_CODES.fit) { e.preventDefault(); fit(); return; }
       const digit = /^Digit([0-9])$/.exec(e.code);

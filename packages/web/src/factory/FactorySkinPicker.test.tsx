@@ -5,6 +5,9 @@ import { useFactoryStore } from './factoryStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { decorOn, SKINS, skinInfo } from './skins';
 
+/** The Fleex card, not the Fleex 3D one. */
+const FLEEX = /^Fleex(?! 3D)/;
+
 afterEach(() => { cleanup(); useFactoryStore.setState({ enabled: false }); });
 
 describe('choosing the skin of the Factory', () => {
@@ -19,10 +22,12 @@ describe('choosing the skin of the Factory', () => {
     useFactoryStore.setState({ enabled: true });
     useSettingsStore.setState((s) => ({ settings: { ...s.settings, factorySkin: undefined }, saveSettings: save }));
     render(<FactorySkinPicker />);
-    expect(screen.getByRole('button', { name: /Fleex/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: FLEEX }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: /Neon/ }).getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(screen.getByRole('button', { name: /Neon/ }));
     expect(save).toHaveBeenCalledWith({ factorySkin: 'neon' });
+    fireEvent.click(screen.getByRole('button', { name: /Fleex 3D/ }));
+    expect(save).toHaveBeenCalledWith({ factorySkin: 'fleex-3d' });
   });
 
   it('switches the decor of the skin in use, off by default, and keeps it skin by skin', () => {
@@ -46,15 +51,15 @@ describe('choosing the skin of the Factory', () => {
     useFactoryStore.setState({ enabled: true });
     useSettingsStore.setState((s) => ({ settings: { ...s.settings, factorySkin: old, factoryDecor: { [old]: true } }, saveSettings: vi.fn(async () => {}) }));
     render(<FactorySkinPicker />);
-    expect(screen.getAllByRole('button', { name: /Fleex|Neon/ })).toHaveLength(2);
-    expect(screen.getByRole('button', { name: /Fleex/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getAllByRole('button', { name: /Fleex|Neon/ })).toHaveLength(3);
+    expect(screen.getByRole('button', { name: FLEEX }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('switch', { name: /Decor for/ }).getAttribute('aria-checked')).toBe('false');
   });
 });
 
 describe('the skins offered', () => {
-  it('are Fleex and neon only', () => {
-    expect(SKINS.map((s) => s.id)).toEqual(['fleex', 'neon']);
+  it('are Fleex, neon and Fleex 3D', () => {
+    expect(SKINS.map((s) => s.id)).toEqual(['fleex', 'neon', 'fleex-3d']);
   });
 
   it.each(['pixel', 'pixel-3d', 'nope', null, undefined])('fall back to Fleex for a saved skin that is not known: %s', (old) => {

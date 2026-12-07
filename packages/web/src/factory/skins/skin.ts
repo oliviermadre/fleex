@@ -23,7 +23,7 @@ export interface Surface {
   readonly w: number;
   readonly h: number;
   /** Where the view looks from (in tiles) and how close (pixels per tile). */
-  readonly cam: { readonly x: number; readonly y: number; readonly z: number };
+  readonly cam: { readonly x: number; readonly y: number; readonly z: number; /** Seen through a camera (`Skin.eye`): its turn and its height, as an angle (`../eye.ts`). */ readonly yaw?: number; readonly tilt?: number };
   toWorld(sx: number, sy: number): { x: number; y: number };
   floorOf(layout: FactoryLayout): { x: number; y: number; w: number; h: number };
   machine(id: string | null): MachineSpec | null;
@@ -105,8 +105,30 @@ export function order(pieces: readonly Piece[]): Piece[] {
 /** What the scene keeps that the minimap reads: where tickets are drawn, and the machines by id. */
 export interface SceneLookup { readonly shown: ReadonlyMap<string, { x: number; y: number }>; machine(id: string | null): MachineSpec | null }
 
+/**
+ * A skin that shows the floor through a camera, in perspective (`../eye.ts`): the view then answers the pointer as that
+ * camera sees, and asks the skin how high what it shows stands.
+ */
+export interface SkinEye {
+  /** How high a machine stands, in tiles: the box from its tiles up that the pointer finds it in. */
+  heightOf(m: MachineSpec): number;
+  /** Where a ticket is shown (on what carries it) and how high: none, where the scene draws it, on the floor. */
+  seat?(ticketId: string): { x: number; y: number; h: number } | null;
+  /** Where the light of a station that runs something is, its switch. */
+  lampAt?(m: MachineSpec): { x: number; y: number; h: number } | null;
+  /** How high an arm holds what it carries. */
+  cupHeight?(a: { m: MachineSpec; bx: number; by: number; hx: number; hy: number }): number;
+}
+
 export interface Skin {
   readonly id: string;
+  /** It shows the floor through a camera (`SkinEye`), once it can: none, it is flat. */
+  readonly eye?: SkinEye | null;
+  /**
+   * Settled once what it needs to paint as it means to is loaded (three.js, for the 3D skin): a picture painted once
+   * and kept, as the picker's, waits for it. None: it paints as it is from the first frame.
+   */
+  readonly ready?: Promise<void>;
   /** The zooms the view may rest on, in pixels per tile; it glides between them. None: the zoom is free. */
   readonly steps?: readonly number[];
   /**

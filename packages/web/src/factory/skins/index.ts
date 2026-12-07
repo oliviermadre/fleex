@@ -7,11 +7,12 @@
 import type { Theme } from '../../lib/themes';
 import { themeVars } from '../../lib/themes';
 import { FleexSkin } from './fleex';
+import { Fleex3DSkin } from './fleex3d';
 import { NeonSkin, nightTheme, NIGHT_FONT } from './neon';
 import type { DecorOptions } from '../decor';
 import type { PeopleOptions } from '../people';
 
-export type SkinId = 'fleex' | 'neon';
+export type SkinId = 'fleex' | 'neon' | 'fleex-3d';
 export const DEFAULT_SKIN: SkinId = 'fleex';
 
 /** The page around the floor, painted in the skin's colours: CSS variables over the theme's, and a font. */
@@ -32,6 +33,7 @@ export interface SkinInfo {
 export const SKINS: readonly SkinInfo[] = [
   { id: 'fleex', name: 'Fleex', blurb: 'Follows the theme', make: () => new FleexSkin(), decor: false, chrome: () => null },
   { id: 'neon', name: 'Neon', blurb: 'Night floor, your accent', make: () => new NeonSkin(), decor: false, chrome: (theme) => ({ vars: themeVars(nightTheme(theme)), font: NIGHT_FONT, light: false }) },
+  { id: 'fleex-3d', name: 'Fleex 3D', blurb: 'Machines that stand, belts that run', make: () => new Fleex3DSkin(), decor: false, chrome: () => null },
 ];
 
 /**

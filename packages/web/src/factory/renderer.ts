@@ -6,13 +6,14 @@
  * (`skins/`): the view hands the scene to it, orders the pieces it paints (`order` in `skins/skin.ts`), and keeps no
  * paint of its own.
  */
+import { basis, hitBox, onPlane, project, scaleAt, TILT, TILT_MAX, TILT_MIN, type Basis } from './eye';
 import type { LensLayer } from './lens';
 import type { FloorPace } from './types';
 import { inRect, machineParts } from './machineArt';
 import { FloorScene, isBox, type Scene } from './scene';
 import { CHEVRON_PACE, FleexSkin } from './skins/fleex';
 import type { FarPorts } from './teleport';
-import { LAYERS, order, paintPieces, type Piece, type Skin, type Surface } from './skins/skin';
+import { LAYERS, order, paintPieces, type Piece, type Skin, type SkinEye, type Surface } from './skins/skin';
 import type { ArmSpec, FactoryLayout, FactoryTicket, IntakeState, SchedulerState, MachineSpec, StationSpec, WebhookState, GithubIntakeView, ZoneLotView } from './types';
 
 /** A ticket's colour on the floor: the hue Fleex gives its type everywhere else. */
@@ -155,8 +156,16 @@ const NOTCH = 40, GLIDE = 14;
 /** How far two fingers spread or close, as a ratio, to make a step of the zoom for a skin whose zoom goes by steps. */
 const PINCH_STEP = 1.3;
 
+/** How high what stands at the back of the floor rises, in tiles, for a skin seen through a camera (`fit`). */
+const WALL_SEEN = 3.2;
+
 export class FactoryView {
-  cam = { x: 24, y: 15, z: 18 };
+  /**
+   * Where the view looks: the point of the floor in its middle, and how close (pixels per tile there). Seen through a
+   * camera (a skin with an `eye`), also how far round the floor it has turned and how high over it it stands (`eye.ts`);
+   * a flat skin does not read them.
+   */
+  cam = { x: 24, y: 15, z: 18, yaw: 0, tilt: TILT };
   w = 0; h = 0;
   dpr = 1;
   /** What the floor shows, and what it remembers from one frame to the next. */
@@ -174,7 +183,33 @@ export class FactoryView {
     this.w = w; this.h = h; this.dpr = d;
     this.cv.width = Math.max(1, Math.round(w * d)); this.cv.height = Math.max(1, Math.round(h * d));
   }
-  toWorld(sx: number, sy: number): { x: number; y: number } { return { x: (sx - this.w / 2) / this.cam.z + this.cam.x, y: (sy - this.h / 2) / this.cam.z + this.cam.y }; }
+  toWorld(sx: number, sy: number): { x: number; y: number } {
+    if (this.skin.eye) return onPlane(this.basis(), sx, sy);
+    return { x: (sx - this.w / 2) / this.cam.z + this.cam.x, y: (sy - this.h / 2) / this.cam.z + this.cam.y };
+  }
+  /** The pixel of the view a point of the floor falls on, as high over it as `h` (seen through a camera: a flat skin has no height). */
+  toScreen(x: number, y: number, h = 0): { x: number; y: number } {
+    if (this.skin.eye) return project(this.basis(), x, y, h);
+    return { x: (x - this.cam.x) * this.cam.z + this.w / 2, y: (y - this.cam.y) * this.cam.z + this.h / 2 };
+  }
+  /** The camera of a skin that has one (`Skin.eye`), for this view as it now is. */
+  basis(): Basis { return basis(this.cam, this.w, this.h); }
+  /** Seen through a camera: the skin's. */
+  get eye(): SkinEye | null { return this.skin.eye ?? null; }
+  /** Move the view as a hand would drag the floor: what was under a pixel goes `dx`, `dy` pixels further. */
+  pan(dx: number, dy: number): void {
+    if (!this.skin.eye) { this.cam.x -= dx / this.cam.z; this.cam.y -= dy / this.cam.z; return; }
+    const B = this.basis(), a = onPlane(B, this.w / 2, this.h / 2), b = onPlane(B, this.w / 2 - dx, this.h / 2 - dy);
+    this.cam.x += b.x - a.x; this.cam.y += b.y - a.y;
+  }
+  /** Seen through a camera: turn round the point looked at by `yaw` (radians), and rise over it by `tilt`. */
+  orbit(yaw: number, tilt: number): void {
+    if (!this.skin.eye) return;
+    this.cam.yaw = (((this.cam.yaw + yaw) % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI;
+    this.cam.tilt = clamp(this.cam.tilt + tilt, TILT_MIN, TILT_MAX);
+  }
+  /** Seen through a camera: back to how it first looks, the floor the right way up. */
+  straighten(): void { this.cam.yaw = 0; this.cam.tilt = TILT; }
   /** The view's shape, for the floor to take. */
   private get aspect(): number { return this.h > 0 ? this.w / this.h : 0; }
   /** The floor as this view sees it: shaped like the view. */
@@ -189,6 +224,14 @@ export class FactoryView {
   constrain(layout: FactoryLayout): void {
     if (!this.w || !this.h) return;
     const F = this.floorOf(layout);
+    if (this.skin.eye) {
+      /* seen through a camera, the floor is seen whole from as far as it takes, and the point looked at stays on it */
+      this.zMin = Math.max(Z_MIN * 0.5, 0.8 * Math.min(this.w / F.w, this.h / F.h));
+      this.cam.z = clamp(this.cam.z, this.zMin, Z_MAX);
+      this.cam.tilt = clamp(this.cam.tilt, TILT_MIN, TILT_MAX);
+      this.cam.x = clamp(this.cam.x, F.x, F.x + F.w); this.cam.y = clamp(this.cam.y, F.y, F.y + F.h);
+      return;
+    }
     this.zMin = Math.max(Z_MIN, this.w / F.w, this.h / F.h);
     this.cam.z = clamp(this.cam.z, this.zMin, Z_MAX);
     const hw = this.w / 2 / this.cam.z, hh = this.h / 2 / this.cam.z;
@@ -267,8 +310,12 @@ export class FactoryView {
     const f = whole ? this.floorOf(layout) : around(layout, FRAME_MIN_W, FRAME_MIN_H), pad = whole || layout.machines.length <= 1 ? 0 : FLOOR_MARGIN - Math.min(FLOOR_MARGIN, room);
     const x0 = f.x + pad, y0 = f.y + pad, x1 = f.x + f.w - pad, y1 = f.y + f.h - pad;
     const bw = x1 - x0, bh = y1 - y0;
-    this.cam.z = clamp(Math.min(this.w / bw, this.h / bh), Z_MIN, 60);
-    this.cam.x = (x0 + x1) / 2; this.cam.y = (y0 + y1) / 2;
+    /* seen through a camera, the floor's depth shows shorter as the camera stands lower */
+    const eye = !!this.skin.eye, deep = eye ? Math.sin(this.cam.tilt) + 0.15 : 1;
+    /* and what stands at the back (the hall's wall) shows over it: room for it above */
+    const up = eye ? Math.min(4, WALL_SEEN / Math.max(0.3, Math.tan(this.cam.tilt))) : 0;
+    this.cam.z = clamp(Math.min(this.w / bw, this.h / ((bh + up) * deep)), Z_MIN, 60);
+    this.cam.x = (x0 + x1) / 2; this.cam.y = (y0 + y1 - up) / 2;
     this.constrain(layout);
     /* with steps: the closest step that still frames it all (at once: framing is not zooming) */
     if (this.skin.steps) { const all = this.stepsHere(), z = this.cam.z; this.cam.z = [...all].reverse().find((s) => s <= z + 1e-6) ?? all[0]!; this.glideTo = null; this.constrain(layout); }
@@ -293,6 +340,7 @@ export class FactoryView {
   private raised(m: MachineSpec | null): number { const st = this.lastState, f = this.skin.liftOf; return m && st && f ? f.call(this.skin, m, st) : 0; }
   /** Where a ticket is seen: where it is drawn, as high as what carries it. */
   ticketPos(ticketId: string): { x: number; y: number } | null {
+    if (this.skin.eye) return this.seenOnFloor(ticketId);
     const p = this.scene.shown.get(ticketId);
     if (!p || !this.skin.liftOf) return p ?? null;
     const t = this.lastState?.tickets.find((q) => q.ticketId === ticketId);
@@ -300,10 +348,28 @@ export class FactoryView {
   }
   /** Where every ticket is seen, for a frame to be laid over them. */
   ticketPlaces(): Iterable<[string, { x: number; y: number }]> {
+    if (this.skin.eye) { const out: [string, { x: number; y: number }][] = []; for (const id of this.scene.shown.keys()) { const p = this.seenOnFloor(id); if (p) out.push([id, p]); } return out; }
     if (!this.skin.liftOf || !this.lastState) return this.scene.shown;
     const on = new Map(this.lastState.tickets.map((t) => [t.ticketId, t.machineId])), out: [string, { x: number; y: number }][] = [];
     for (const [id, p] of this.scene.shown) out.push([id, { x: p.x, y: p.y - this.raised(this.machine(on.get(id) ?? null)) }]);
     return out;
+  }
+  /**
+   * Seen through a camera: where a ticket is shown (`SkinEye.seat`: on what carries it, as high), and the point of the
+   * floor seen behind it, which is where it is for whatever is drawn or framed on the floor.
+   */
+  private seat(ticketId: string): { x: number; y: number; h: number } | null {
+    const s = this.skin.eye?.seat?.(ticketId);
+    if (s) return s;
+    const p = this.scene.shown.get(ticketId);
+    return p ? { x: p.x, y: p.y, h: 0 } : null;
+  }
+  private seenOnFloor(ticketId: string): { x: number; y: number } | null {
+    const s = this.seat(ticketId);
+    if (!s) return null;
+    if (!s.h) return { x: s.x, y: s.y };
+    const B = this.basis(), q = project(B, s.x, s.y, s.h);
+    return onPlane(B, q.x, q.y);
   }
   /** What failed to be painted, told once per message: the floor is painted without it (`paintPieces`). */
   private readonly told = new Set<string>();
@@ -327,11 +393,11 @@ export class FactoryView {
    */
   private layers: { under: HTMLCanvasElement; over: HTMLCanvasElement; /** Over what moves by itself. */ last: HTMLCanvasElement; words: HTMLCanvasElement; mid: Piece[]; /** What moves by itself, painted at every frame between `over` and `last`. */ run: Piece[]; at: number; /** Where a frame of the picture kept is painted (`part`); null: all of it. */ part: { tiles: Rect[]; boxes: (() => Rect)[]; was: Rect[] } | null; /** The skin's light, kept too, and the picture it was worked out from. */ glow: { cv: HTMLCanvasElement; alpha: number } | null; lit: HTMLCanvasElement | null } | null = null;
   /** The state and the view of the last frame: the picture is kept only from the second frame that shows the same. */
-  private seen: { st: ViewState; x: number; y: number; z: number; w: number; h: number; dpr: number; skin: Skin } | null = null;
+  private seen: { st: ViewState; x: number; y: number; z: number; yaw: number; tilt: number; w: number; h: number; dpr: number; skin: Skin } | null = null;
   private unchanged(st: ViewState): boolean {
     const p = this.seen, c = this.cam, same = this.sameState(st);
-    this.seen = { st, x: c.x, y: c.y, z: c.z, w: this.w, h: this.h, dpr: this.dpr, skin: this.skin };
-    return same && !!p && p.x === c.x && p.y === c.y && p.z === c.z && p.w === this.w && p.h === this.h && p.dpr === this.dpr && p.skin === this.skin;
+    this.seen = { st, x: c.x, y: c.y, z: c.z, yaw: c.yaw, tilt: c.tilt, w: this.w, h: this.h, dpr: this.dpr, skin: this.skin };
+    return same && !!p && p.x === c.x && p.y === c.y && p.z === c.z && p.yaw === c.yaw && p.tilt === c.tilt && p.w === this.w && p.h === this.h && p.dpr === this.dpr && p.skin === this.skin;
   }
   /** Is this the state of the last frame, but for what passes (`PASSING`)? */
   private sameState(st: ViewState): boolean {
@@ -548,6 +614,7 @@ export class FactoryView {
   private fastArms(S: Scene, c: CanvasRenderingContext2D): void {
     const fast = S.arms.filter((v) => v.m.fast);
     if (!fast.length) { this.trails.clear(); return; }
+    if (this.skin.eye) { this.fastArmsSeen(fast, c); return; }
     const z = this.cam.z, sx = (x: number) => (x - this.cam.x) * z + this.w / 2, sy = (y: number) => (y - this.cam.y) * z + this.h / 2;
     const seen = new Set<string>();
     c.save();
@@ -577,12 +644,36 @@ export class FactoryView {
     c.restore();
   }
 
+  /** The fast arms, seen through a camera: the rings round the pivot lie on the floor, the trail is the cup's, as high as it goes. */
+  private fastArmsSeen(fast: Scene['arms'], c: CanvasRenderingContext2D): void {
+    const B = this.basis(), eye = this.skin.eye!, seen = new Set<string>();
+    c.save(); c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0); c.strokeStyle = FAST_INK; c.lineCap = 'round';
+    for (const v of fast) {
+      seen.add(v.m.id);
+      const k = scaleAt(B, v.bx, v.by), cup = eye.cupHeight?.(v) ?? 0;
+      const trail = this.trails.get(v.m.id) ?? [], last = trail[0];
+      if (!last || Math.hypot(last.x - v.hx, last.y - v.hy) > 0.01) trail.unshift({ x: v.hx, y: v.hy }); else trail.pop();
+      if (trail.length > 7) trail.length = 7;
+      this.trails.set(v.m.id, trail);
+      c.lineWidth = Math.max(1.5, k * 0.09);
+      for (let i = 1; i < trail.length; i++) {
+        const a = project(B, trail[i - 1]!.x, trail[i - 1]!.y, cup), b = project(B, trail[i]!.x, trail[i]!.y, cup);
+        c.globalAlpha = 0.5 * (1 - i / trail.length); c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke();
+      }
+      c.globalAlpha = 1; c.lineWidth = Math.max(1, k * 0.05);
+      for (const r of [0.34, 0.16]) { c.beginPath(); for (let i = 0; i <= 32; i++) { const a = (i / 32) * Math.PI * 2, p = project(B, v.bx + Math.cos(a) * r * 1.6, v.by + Math.sin(a) * r * 1.6, 0.02); if (i) c.lineTo(p.x, p.y); else c.moveTo(p.x, p.y); } c.stroke(); }
+    }
+    for (const id of this.trails.keys()) if (!seen.has(id)) this.trails.delete(id);
+    c.restore();
+  }
+
   /**
    * A station that is not set up, whatever the skin: a dashed amber outline round it (its front face too, on a skin
    * seen from three quarters) and a "!" on its corner. Painted last, in the page's pixels, so no skin hides it.
    */
   private unsetMarks(st: ViewState, c: CanvasRenderingContext2D): void {
     if (!st.unset?.size) return;
+    if (this.skin.eye) { this.unsetSeen(st, c); return; }
     const z = this.cam.z;
     c.save();
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -597,6 +688,26 @@ export class FactoryView {
       c.fillStyle = UNSET_INK; c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.fill();
       c.fillStyle = '#18181b'; c.font = `700 ${Math.round(r * 1.3)}px Inter, system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
       c.fillText('!', cx, cy + r * 0.06);
+    }
+    c.restore();
+  }
+
+  /** A station that is not set up, seen through a camera: the dashed outline round its top, the "!" over its corner. */
+  private unsetSeen(st: ViewState, c: CanvasRenderingContext2D): void {
+    const B = this.basis(), eye = this.skin.eye!;
+    c.save(); c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    for (const m of st.layout.machines) {
+      if (!st.unset!.has(m.id)) continue;
+      const h = eye.heightOf(m), k = scaleAt(B, m.x + m.w / 2, m.y + m.h / 2, h);
+      const P = [[m.x, m.y], [m.x + m.w, m.y], [m.x + m.w, m.y + m.h], [m.x, m.y + m.h]].map(([x, y]) => project(B, x!, y!, 0.14));
+      if (P.every((p) => p.d <= 0) || P.every((p) => p.x > this.w) || P.every((p) => p.x < 0) || P.every((p) => p.y > this.h) || P.every((p) => p.y < 0)) continue;
+      c.setLineDash([Math.max(3, k * 0.35), Math.max(2, k * 0.25)]); c.lineWidth = Math.max(1.5, k * 0.08); c.strokeStyle = UNSET_INK;
+      c.beginPath(); P.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y))); c.closePath(); c.stroke();
+      c.setLineDash([]);
+      const top = project(B, m.x + m.w - 0.3, m.y + 0.3, h + 0.35), r = Math.max(7, Math.min(16, k * 0.45));
+      c.fillStyle = UNSET_INK; c.beginPath(); c.arc(top.x, top.y, r, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#18181b'; c.font = `700 ${Math.round(r * 1.3)}px Inter, system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText('!', top.x, top.y + r * 0.06);
     }
     c.restore();
   }
@@ -628,6 +739,7 @@ export class FactoryView {
   miniToWorld(mx: number, my: number): { x: number; y: number } | null { const m = this.mini; return m ? { x: (mx - m.ox) / m.s, y: (my - m.oy) / m.s } : null; }
 
   pick(sx: number, sy: number, st: ViewState, withTickets: boolean): Hit {
+    if (this.skin.eye) return this.pickSeen(sx, sy, st, withTickets, this.skin.eye);
     const p = this.toWorld(sx, sy);
     this.use(st.layout);
     /* seen from three quarters, things stand higher than their tiles: a ticket is where it is drawn, a machine where it is seen */
@@ -641,6 +753,39 @@ export class FactoryView {
     /* out of build mode, the light of a machine is its own target: its switch, and what it has to say */
     if (m && withTickets && m.kind === 'station' && m.exec !== 'native' && inRect(machineParts(m).lamp, p.x, p.y + up)) return { lamp: m.id };
     if (m) return { machineId: m.id };
+    for (const l of st.layout.machines) if (l.kind === 'label' && Math.floor(p.x) === l.x && Math.floor(p.y) === l.y) return { machineId: l.id };
+    return null;
+  }
+
+  /**
+   * Seen through a camera: the ticket nearest the pointer on the screen, where it is shown; else the first machine the
+   * line of sight meets, as high as it stands; else the floor's (a belt, an area's label).
+   */
+  private pickSeen(sx: number, sy: number, st: ViewState, withTickets: boolean, eye: SkinEye): Hit {
+    this.use(st.layout);
+    const B = this.basis();
+    if (withTickets) {
+      let best: string | null = null, bd = 14;
+      for (const t of st.tickets) {
+        const s = this.seat(t.ticketId); if (!s) continue;
+        const q = project(B, s.x, s.y, s.h + 0.15); if (q.d <= 0) continue;
+        const dd = Math.hypot(q.x - sx, q.y - sy), room = Math.max(10, scaleAt(B, s.x, s.y, s.h) * 0.34);
+        if (dd < room && dd < bd) { bd = dd; best = t.ticketId; }
+      }
+      if (best) return { ticketId: best };
+    }
+    let m: MachineSpec | null = null, near = Infinity;
+    for (const q of st.layout.machines) {
+      if (q.kind === 'label' || q.kind === 'area') continue;
+      const t = hitBox(B, sx, sy, q.x, q.y, q.x + q.w, q.y + q.h, Math.max(0.05, eye.heightOf(q)));
+      if (t != null && t < near) { near = t; m = q; }
+    }
+    if (m && withTickets && m.kind === 'station' && m.exec !== 'native') {
+      const l = eye.lampAt?.(m);
+      if (l) { const q = project(B, l.x, l.y, l.h); if (Math.hypot(q.x - sx, q.y - sy) < Math.max(9, scaleAt(B, l.x, l.y, l.h) * 0.3)) return { lamp: m.id }; }
+    }
+    if (m) return { machineId: m.id };
+    const p = onPlane(B, sx, sy);
     for (const l of st.layout.machines) if (l.kind === 'label' && Math.floor(p.x) === l.x && Math.floor(p.y) === l.y) return { machineId: l.id };
     return null;
   }

@@ -1,0 +1,267 @@
+/**
+ * The 3D skin: the floor built in three.js, the cartoon factory of the 3D mock-up (`docs/factory/`), seen through a
+ * camera that turns round it and tilts over it (`../eye.ts`).
+ *
+ * It is a skin like the others (`skin.ts`): it paints only, at the places and times the scene gives it, which are the
+ * server's (`../pace.ts`). The world (`three/world.ts`) builds each machine from what the scene says of it and puts
+ * each crate where the scene puts its ticket; its own clock moves nothing a ticket waits for.
+ *
+ * The view sees the floor through that camera as soon as the world is there (`eye`): a click finds what is seen under
+ * the pointer, a drag of the floor moves it under the hand, a frame dragged over the floor lies on it. What the Fleex
+ * skin draws over the floor (the selection, the frame, what is being placed, an arm's way, a lens's readings) is drawn
+ * here too, by the same code, on a pen that lays it on the floor in perspective (`Laid`); the names and the marks of the
+ * tickets (selected, found, a question, a failure, a run) stand over their crates.
+ *
+ * three.js is loaded the first time the skin paints (`ready`); until then, and in a browser without WebGL, the floor
+ * is the Fleex skin's, flat.
+ */
+import { basis, onPlane, project, scaleAt, type Basis, type EyeCam } from '../eye';
+import type { Placed, Scene } from '../scene';
+import type { MachineSpec } from '../types';
+import type { ViewState } from '../renderer';
+import { FleexSkin, PICK, type Palette } from './fleex';
+import type { Piece, SkinEye, Surface } from './skin';
+import type { World } from './three/world';
+
+/** The world, once three.js is loaded: one module for every 3D skin of the page. */
+let loading: Promise<typeof import('./three/world') | null> | null = null;
+function load(): Promise<typeof import('./three/world') | null> {
+  loading ??= import('./three/world').then((w) => (w.canPaint() ? w : null)).catch(() => null);
+  return loading;
+}
+
+/** How high over the floor what is drawn on it is laid: over the plinths, under the crates. */
+const LAID_H = 0.14;
+
+/**
+ * A pen that draws on the floor seen in perspective: given points of the floor (as the Fleex skin draws, in tiles),
+ * it draws where they are seen, at a height. Straight lines stay straight in perspective, so a rectangle is drawn by
+ * its corners; a curve is drawn in short lines. Widths and dashes, given in tiles, are as wide as a tile is seen
+ * where the path starts. Everything else is the canvas's own.
+ */
+class Laid {
+  private path0: { x: number; y: number } | null = null;
+  private cur: { x: number; y: number } | null = null;
+  private lw = 1;
+  private dash: number[] = [];
+  h = LAID_H;
+  constructor(private readonly c: CanvasRenderingContext2D, private readonly B: Basis) {}
+  private p(x: number, y: number): { x: number; y: number } { return project(this.B, x, y, this.h); }
+  private k(): number { const a = this.path0 ?? { x: this.B.ex, y: this.B.ey }; return scaleAt(this.B, a.x, a.y, this.h); }
+  private to(x: number, y: number): void { const q = this.p(x, y); if (!this.cur) { this.c.moveTo(q.x, q.y); this.path0 ??= { x, y }; } else this.c.lineTo(q.x, q.y); this.cur = { x, y }; }
+  beginPath(): void { this.c.beginPath(); this.path0 = null; this.cur = null; }
+  moveTo(x: number, y: number): void { const q = this.p(x, y); this.c.moveTo(q.x, q.y); this.path0 ??= { x, y }; this.cur = { x, y }; }
+  lineTo(x: number, y: number): void { if (!this.cur) { this.moveTo(x, y); return; } const q = this.p(x, y); this.c.lineTo(q.x, q.y); this.cur = { x, y }; }
+  closePath(): void { this.c.closePath(); }
+  rect(x: number, y: number, w: number, h: number): void { this.cur = null; this.to(x, y); this.to(x + w, y); this.to(x + w, y + h); this.to(x, y + h); this.c.closePath(); this.cur = null; }
+  roundRect(x: number, y: number, w: number, h: number, r: number | number[] = 0): void {
+    const q = Math.max(0, Math.min(typeof r === 'number' ? r : r[0] ?? 0, Math.abs(w) / 2, Math.abs(h) / 2));
+    this.cur = null;
+    const corner = (cx: number, cy: number, a0: number) => { for (let i = 0; i <= 4; i++) { const a = a0 + (i / 4) * (Math.PI / 2); this.to(cx + Math.cos(a) * q, cy + Math.sin(a) * q); } };
+    corner(x + w - q, y + q, -Math.PI / 2); corner(x + w - q, y + h - q, 0); corner(x + q, y + h - q, Math.PI / 2); corner(x + q, y + q, Math.PI);
+    this.c.closePath(); this.cur = null;
+  }
+  arc(cx: number, cy: number, r: number, a0: number, a1: number, ccw = false): void {
+    let span = a1 - a0;
+    if (ccw) { if (span > 0) span -= Math.PI * 2; } else if (span < 0) span += Math.PI * 2;
+    span = Math.max(-Math.PI * 2, Math.min(Math.PI * 2, span));
+    const n = Math.max(6, Math.ceil(Math.abs(span) / (Math.PI / 16)));
+    for (let i = 0; i <= n; i++) { const a = a0 + (span * i) / n; this.to(cx + Math.cos(a) * r, cy + Math.sin(a) * r); }
+  }
+  arcTo(x1: number, y1: number, x2: number, y2: number, r: number): void {
+    const p0 = this.cur ?? { x: x1, y: y1 };
+    const ax = p0.x - x1, ay = p0.y - y1, bx = x2 - x1, by = y2 - y1, la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+    if (!la || !lb || r <= 0) { this.lineTo(x1, y1); return; }
+    const th = Math.acos(Math.max(-1, Math.min(1, (ax * bx + ay * by) / (la * lb)))), t = Math.min(r / Math.tan(th / 2), la, lb);
+    const t1 = { x: x1 + (ax / la) * t, y: y1 + (ay / la) * t }, t2 = { x: x1 + (bx / lb) * t, y: y1 + (by / lb) * t };
+    this.lineTo(t1.x, t1.y); this.quadraticCurveTo(x1, y1, t2.x, t2.y);
+  }
+  quadraticCurveTo(cx: number, cy: number, x: number, y: number): void {
+    const p0 = this.cur ?? { x: cx, y: cy };
+    for (let i = 1; i <= 8; i++) { const u = i / 8, v = 1 - u; this.to(v * v * p0.x + 2 * v * u * cx + u * u * x, v * v * p0.y + 2 * v * u * cy + u * u * y); }
+  }
+  bezierCurveTo(c1x: number, c1y: number, c2x: number, c2y: number, x: number, y: number): void {
+    const p0 = this.cur ?? { x: c1x, y: c1y };
+    for (let i = 1; i <= 12; i++) { const u = i / 12, v = 1 - u; this.to(v * v * v * p0.x + 3 * v * v * u * c1x + 3 * v * u * u * c2x + u * u * u * x, v * v * v * p0.y + 3 * v * v * u * c1y + 3 * v * u * u * c2y + u * u * u * y); }
+  }
+  ellipse(cx: number, cy: number, rx: number, ry: number, rot: number, a0: number, a1: number): void {
+    const n = 32;
+    for (let i = 0; i <= n; i++) { const a = a0 + ((a1 - a0) * i) / n, ex = Math.cos(a) * rx, ey = Math.sin(a) * ry; this.to(cx + ex * Math.cos(rot) - ey * Math.sin(rot), cy + ex * Math.sin(rot) + ey * Math.cos(rot)); }
+  }
+  fill(): void { this.c.fill(); }
+  stroke(): void { const k = this.k(); this.c.lineWidth = Math.max(1, this.lw * k); this.c.setLineDash(this.dash.map((d) => d * k)); this.c.stroke(); }
+  fillRect(x: number, y: number, w: number, h: number): void { this.beginPath(); this.rect(x, y, w, h); this.fill(); }
+  strokeRect(x: number, y: number, w: number, h: number): void { this.beginPath(); this.rect(x, y, w, h); this.stroke(); }
+  set lineWidth(v: number) { this.lw = v; }
+  get lineWidth(): number { return this.lw; }
+  setLineDash(d: number[]): void { this.dash = d; }
+  getLineDash(): number[] { return this.dash; }
+  drawImage(img: CanvasImageSource, x: number, y: number, w?: number, h?: number): void {
+    if (w == null || h == null) return;
+    const q = this.p(x + w / 2, y + h / 2), k = scaleAt(this.B, x + w / 2, y + h / 2, this.h);
+    this.c.drawImage(img, q.x - (w * k) / 2, q.y - (h * k) / 2, w * k, h * k);
+  }
+  fillText(t: string, x: number, y: number): void { const q = this.p(x, y); this.c.fillText(t, q.x, q.y); }
+  /* the floor's transform is the pen's: what would set another is let be */
+  setTransform(): void { /* kept */ }
+  translate(): void { /* kept */ }
+  scale(): void { /* kept */ }
+  rotate(): void { /* kept */ }
+  /** The canvas this pen draws on, every other thing passed through. */
+  static on(c: CanvasRenderingContext2D, B: Basis): { pen: Laid; ctx: CanvasRenderingContext2D } {
+    const pen = new Laid(c, B);
+    const ctx = new Proxy(c, {
+      get(target, k) { if (k in pen) { const v = (pen as unknown as Record<string | symbol, unknown>)[k]; return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(pen) : v; } const v = Reflect.get(target, k, target); return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v; },
+      set(target, k, v) { if (k === 'lineWidth') { pen.lineWidth = v as number; return true; } return Reflect.set(target, k, v, target); },
+    });
+    return { pen, ctx };
+  }
+}
+
+export class Fleex3DSkin extends FleexSkin {
+  override readonly id: string = 'fleex-3d';
+  private world: World | null = null;
+  /** three.js is loaded, the world built (or the skin stays flat for good: no WebGL). */
+  readonly ready: Promise<void>;
+  /** What the view asks of a skin seen through a camera, once the world is there. */
+  private readonly asked: SkinEye = {
+    heightOf: (m) => this.world?.heightOf(m) ?? 0,
+    seat: (id) => this.world?.seat(id) ?? null,
+    lampAt: (m) => this.world?.lampAt(m) ?? null,
+    cupHeight: (a) => this.world?.cupHeight(a) ?? 1,
+  };
+  /** The camera at this frame, and the pen laid on the floor while the Fleex skin's overlays are drawn. */
+  private B: Basis | null = null;
+  private pen: Laid | null = null;
+
+  constructor() {
+    super();
+    this.ready = load().then((w) => { if (w) this.world = new w.World(); });
+  }
+
+  get eye(): SkinEye | null { return this.world ? this.asked : null; }
+  /** Painted straight, every frame: the world is one picture. */
+  override get layered(): boolean { return false; }
+
+  private camOf(on: Surface): EyeCam { return { x: on.cam.x, y: on.cam.y, z: on.cam.z, yaw: on.cam.yaw ?? 0, tilt: on.cam.tilt ?? 0.9 }; }
+
+  override ground(on: Surface, S: Scene, st: ViewState): void {
+    const w = this.world;
+    if (!w) { super.ground(on, S, st); return; }
+    this.clockNow = S.clock; this.on = on; this.turn = S.turn;
+    /* robots work, pads swirl, lights pulse: the floor is drawn often enough for them, unless it stands still */
+    this.animated = !st.halted;
+    const pal = this.palette(), cam = this.camOf(on);
+    this.B = basis(cam, on.w, on.h);
+    w.sync(S, !!st.edit && st.grid !== false, pal.light, this.floorOf(st.layout));
+    const cv = w.render({ w: on.w, h: on.h, dpr: on.dpr, cam });
+    const ctx = on.ctx;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
+    if (cv) ctx.drawImage(cv, 0, 0, on.cv.width, on.cv.height);
+  }
+
+  /** The marks of the tickets, over their crates; everything else is the world's picture. */
+  override pieces(S: Scene, st: ViewState, out: Piece[]): void {
+    if (!this.world) { super.pieces(S, st, out); return; }
+    out.push({ layer: 'overhead', depth: 0, draw: () => this.marks(S, st) });
+  }
+
+  override top(S: Scene, st: ViewState): void {
+    if (!this.world || !this.B) { super.top(S, st); return; }
+    const pal = this.palette(), on = this.on, { pen, ctx } = Laid.on(on.ctx, this.B);
+    on.ctx.save(); on.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.pen = pen; this.on = Object.create(on, { ctx: { value: ctx } }) as Surface;
+    try {
+      if (st.lens) this.lens(st.lens, st.layout, pal);
+      this.overlay(st, S, pal);
+    } finally { this.on = on; this.pen = null; on.ctx.restore(); }
+    this.flushLabels();
+    this.names(st, S, pal);
+  }
+
+  /** A word asked for over the floor: written where that point is seen, as large as a tile is seen there. */
+  protected override label(text: string, wx: number, wy: number, size: number, color: string, opts: Parameters<FleexSkin['label']>[5] = {}): void {
+    const B = this.B;
+    if (!this.world || !B) { super.label(text, wx, wy, size, color, opts); return; }
+    const h = this.pen?.h ?? LAID_H, q = project(B, wx, wy, h), z = this.cam.z, k = scaleAt(B, wx, wy, h);
+    if (q.d <= 0) return;
+    super.label(text, (q.x - this.w / 2) / z + this.cam.x, (q.y - this.h / 2) / z + this.cam.y, (size * k) / z, color, opts);
+  }
+
+  /** A ticket that carries its name: over its crate. */
+  protected override nameAt(id: string, x: number, y: number, lift: number): { x: number; y: number } {
+    const B = this.B;
+    if (!this.world || !B) return super.nameAt(id, x, y, lift);
+    const s = this.world.seat(id), q = s ? project(B, s.x, s.y, s.h) : project(B, x, y, 0);
+    return { x: q.x, y: q.y };
+  }
+  /** A machine on the screen: round the corners of its top. */
+  protected override rectOnScreen(b: { x: number; y: number; w: number; h: number }, m: MachineSpec): { x: number; y: number; w: number; h: number } {
+    const B = this.B;
+    if (!this.world || !B) return super.rectOnScreen(b, m);
+    const hh = this.world.heightOf(m), pts = [[b.x, b.y, 0], [b.x + b.w, b.y, 0], [b.x, b.y + b.h, 0], [b.x + b.w, b.y + b.h, 0], [b.x, b.y, hh], [b.x + b.w, b.y, hh], [b.x, b.y + b.h, hh], [b.x + b.w, b.y + b.h, hh]].map(([x, y, z]) => project(B, x!, y!, z!));
+    const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y), x0 = Math.min(...xs), y0 = Math.min(...ys);
+    return { x: x0, y: y0, w: Math.max(...xs) - x0, h: Math.max(...ys) - y0 };
+  }
+
+  /** On the minimap: the part of the floor the camera sees, its four corners where the edges of the view fall. */
+  protected override viewFrame(c: CanvasRenderingContext2D, s: number, ox: number, oy: number, pal: Palette): void {
+    if (!this.world || !this.B) { super.viewFrame(c, s, ox, oy, pal); return; }
+    const B = basis(this.camOf(this.on), this.w, this.h), pts = [[0, 0], [this.w, 0], [this.w, this.h], [0, this.h]].map(([x, y]) => onPlane(B, x!, y!));
+    c.strokeStyle = pal.text; c.lineWidth = 1; c.beginPath();
+    pts.forEach((p, i) => (i ? c.lineTo(ox + p.x * s, oy + p.y * s) : c.moveTo(ox + p.x * s, oy + p.y * s)));
+    c.closePath(); c.stroke();
+  }
+
+  /**
+   * The marks of the tickets, over their crates: the one selected ringed, those a filter keeps ringed in the accent,
+   * those a frame would take in its blue; a question or a failure in a bubble over the crate; a run turning.
+   */
+  private marks(S: Scene, st: ViewState): void {
+    const B = this.B, world = this.world;
+    if (!B || !world) return;
+    const pal = this.palette(), ctx = this.ctx, all: Placed[] = [];
+    for (const b of S.belts) { all.push(...b.riders); if (b.toll?.carried) all.push(b.toll.carried); }
+    for (const b of S.bridges) all.push(...b.riders);
+    for (const a of S.arms) if (a.carried) all.push(a.carried);
+    all.push(...S.loose);
+    for (const v of S.boxes) {
+      if (v.kind === 'station') { for (const p of v.places) if (p.t) all.push(p.t); all.push(...v.deciding, ...v.stuck, ...v.aside); for (const q of v.quays) all.push(...q.line); }
+      else if (v.kind === 'status') { for (const p of v.slots) if (p.t) all.push(p.t); all.push(...v.out); for (const q of v.quays) all.push(...q.line); }
+      else if (v.kind === 'zone' || v.kind === 'dock') { all.push(...v.held); for (const q of v.quays) all.push(...q.line); }
+      else if (v.kind === 'port' && v.held) all.push(v.held);
+    }
+    ctx.save(); ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const t = this.clock;
+    for (const p of all) {
+      if (p.dim && !p.selected) continue;
+      const s = world.seat(p.t.ticketId); if (!s) continue;
+      const q = project(B, s.x, s.y, s.h), k = scaleAt(B, s.x, s.y, s.h);
+      if (q.d <= 0 || q.x < -40 || q.y < -40 || q.x > this.w + 40 || q.y > this.h + 40) continue;
+      const r = Math.max(7, k * 0.4);
+      const ring = (color: string, width: number, rr: number) => { ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath(); ctx.ellipse(q.x, q.y + r * 0.35, rr, rr * 0.62, 0, 0, Math.PI * 2); ctx.stroke(); };
+      if (p.picked) ring(PICK, 2, r * 1.1);
+      if (p.found) ring(pal.accent, 2.5, r * 1.2);
+      if (p.selected) { ring(pal.light ? '#18181b' : '#ffffff', 3, r * 1.3); ring(pal.accent, 1.5, r * 1.3); }
+      if (p.t.info?.favorite) { ctx.fillStyle = '#facc15'; this.star(ctx, q.x + r * 0.9, q.y - r * 0.5, Math.max(3, r * 0.28)); }
+      /* a question, a failure: a bubble over the crate; a run: an arc that turns */
+      const say = p.call ? (p.mark === 'fail' ? '!' : '?') : p.mark === 'fail' ? '!' : null;
+      if (say) {
+        const bx = q.x, by = q.y - Math.max(16, k * 0.55), br = Math.max(7, Math.min(14, k * 0.22));
+        ctx.fillStyle = say === '!' ? pal.danger : '#f5a524'; ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.moveTo(bx - br * 0.35, by + br * 0.8); ctx.lineTo(bx, by + br * 1.5); ctx.lineTo(bx + br * 0.35, by + br * 0.8); ctx.fill();
+        ctx.fillStyle = '#ffffff'; ctx.font = `800 ${Math.round(br * 1.3)}px ${this.fonts.sans}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(say, bx, by + br * 0.05);
+      } else if (p.mark === 'run') {
+        const a = (t * 3) % (Math.PI * 2), rr = Math.max(5, Math.min(10, k * 0.16)), by = q.y - Math.max(12, k * 0.42);
+        ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(q.x, by, rr, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = '#8ff7d4'; ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(q.x, by, rr, a, a + Math.PI * 1.2); ctx.stroke(); ctx.lineCap = 'butt';
+      }
+    }
+    ctx.restore();
+  }
+  private star(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, q = i % 2 ? r * 0.45 : r; ctx.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
+    ctx.closePath(); ctx.fill();
+  }
+}
