@@ -55,7 +55,8 @@ export const factoryApi = {
   ackNotice: () => post<FactorySnapshot>('/notice/ack'),
   setLayout: (layout: FactoryLayout) => call<FactorySnapshot>('/layout', { method: 'PUT', body: JSON.stringify({ layout }) }),
   setSettings: (settings: Partial<FactorySettings>) => call<FactorySnapshot>('/settings', { method: 'PUT', body: JSON.stringify(settings) }),
-  transfer: (ticketId: string, target: Target) => post<FactorySnapshot>(`/tickets/${ticketId}/transfer`, target),
+  /** Hand a ticket over: to the floor shown, or to `floor` (its Inbound, or the machine `target` names there). */
+  transfer: (ticketId: string, target: Target, floor?: string | null) => post<FactorySnapshot>(`/tickets/${ticketId}/transfer${floor ? `?floor=${encodeURIComponent(floor)}` : ''}`, target),
   move: (ticketId: string, target: Target) => post<FactorySnapshot>(`/tickets/${ticketId}/move`, target),
   release: (ticketId: string) => post<FactorySnapshot>(`/tickets/${ticketId}/release`),
   /** A batch zone's lot: form one now of what waits, run again the action of one that failed, let one out as it is. */

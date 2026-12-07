@@ -1,4 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { MobileSheet } from '../../mobile/MobileSheet';
+import { FloorHead, useHandoverTargets } from '../FactoryHandover';
+import { FIcon } from '../icons';
+import { hasChoice, type HandoverTarget } from '../handoverTargets';
 import { useTicketStore } from '../../stores/ticketStore';
 import { cn } from '../../lib/cn';
 import { tint } from '../../lib/tints';
@@ -74,15 +78,22 @@ export function MobileFactoryHandover({ ticketId, displayId, status }: { ticketI
   const enabled = useFactoryStore((s) => s.enabled), managed = useFactoryStore((s) => s.managed.has(ticketId));
   const ticket = useFactoryStore((s) => s.snapshot?.tickets.find((t) => t.ticketId === ticketId) ?? null);
   const waiting = useMobileFactoryStore((s) => s.pending[ticketId]);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false), [choosing, setChoosing] = useState(false);
+  const targets = useHandoverTargets();
+  useEffect(() => { if (enabled && !managed) void useFactoryStore.getState().loadFloors(); }, [enabled, managed]);
   if (!enabled) return null;
   const closed = status === 'done' || status === 'cancelled';
+  const send = (to: HandoverTarget | null) => { setChoosing(false); setBusy(true); void sendToFactory(ticketId, `#${displayId}`, to).finally(() => setBusy(false)); };
   const head = <h2 className="pb-1.5 pt-4 text-[10.5px] font-semibold tracking-[0.06em] text-[var(--theme-text-muted)]">FACTORY</h2>;
   if (!managed) {
     return (
       <div role="group" aria-label="Who drives this ticket">
         {head}
-        <div className="flex"><button type="button" className={BTN.plain} disabled={busy || closed} onClick={() => { setBusy(true); void sendToFactory(ticketId, `#${displayId}`).finally(() => setBusy(false)); }}>Send to Factory</button></div>
+        <div className="flex gap-2">
+          <button type="button" className={BTN.plain} disabled={busy || closed} onClick={() => send(null)}>Send to Factory</button>
+          {hasChoice(targets) && <button type="button" className={BTN.ghost} disabled={busy || closed} onClick={() => setChoosing(true)} aria-label="Send to Factory: choose where">Elsewhere…</button>}
+        </div>
+        {choosing && <SendSheet ticket={`#${displayId}`} targets={targets} onPick={send} onClose={() => setChoosing(false)} />}
         <p className="mt-1.5 text-[12px] text-[var(--theme-text-faint)]">{closed ? 'A ticket that is done or cancelled has nothing left to go through.' : 'It lands in the Inbound zone of the floor and waits there. From then on its status and what runs on it are driven from the floor.'}</p>
       </div>
     );
@@ -100,5 +111,29 @@ export function MobileFactoryHandover({ ticketId, displayId, status }: { ticketI
       )}
       <p className="mt-1.5 text-[12px] text-[var(--theme-text-faint)]">Take: put it on another machine of the floor, on the map. Take back: it leaves the floor and is an ordinary ticket again, in the status it has{ticket?.phase === 'running' ? '; the run in progress is left to finish, and its result is ignored' : ''}.</p>
     </div>
+  );
+}
+
+/** Where a ticket can be sent from the phone: a block a floor in its colour, its Inbound then its desks. */
+function SendSheet({ ticket, targets, onPick, onClose }: { ticket: string; targets: ReturnType<typeof useHandoverTargets>; onPick: (t: HandoverTarget) => void; onClose: () => void }) {
+  return (
+    <MobileSheet grabber title={`Send ${ticket} to`} onClose={onClose}>
+      <div className="flex flex-col gap-2.5">
+        {targets.map((f) => (
+          <div key={f.floorId} role="group" aria-label={f.floor} className="overflow-hidden rounded-2xl border border-l-4 border-[var(--theme-border)] bg-[var(--theme-bg-surface)]" style={{ borderLeftColor: f.color }}>
+            <FloorHead f={f} big />
+            {f.targets.map((t) => (
+              <button key={t.key} type="button" aria-label={t.label} className="flex min-h-[52px] w-full items-center gap-3 border-t border-[var(--theme-border)] px-3 py-2 text-left active:bg-[var(--theme-bg-overlay)]" onClick={() => onPick(t)}>
+                <FIcon name={t.deskId ? 'desk' : 'inbound'} size={18} className="flex-none text-[var(--theme-text-muted)]" />
+                <span className="min-w-0 flex-1">
+                  <b className="block text-[15px] font-semibold text-[var(--theme-text-primary)]">{t.name}{t.isDefault ? <span className="ml-1.5 text-[12px] font-normal text-[var(--theme-text-muted)]">default</span> : null}</b>
+                  <span className="block text-[12.5px] text-[var(--theme-text-muted)]">{t.deskId ? 'Born at the desk, released at once. It keeps its board, type and priority.' : 'It lands in Inbound and waits to be released.'}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>
+    </MobileSheet>
   );
 }

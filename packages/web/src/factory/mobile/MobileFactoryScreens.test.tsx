@@ -22,7 +22,7 @@ const api = vi.hoisted(() => ({ fetchTicketComments: vi.fn(async (_id: string): 
 vi.mock('../../services/api', async (orig) => ({ ...(await orig<typeof import('../../services/api')>()), ...api }));
 
 function seed(tickets: FactoryTicket[]) {
-  const acts = { resolve: vi.fn(async () => {}), putBack: vi.fn(async () => {}), release: vi.fn(async () => {}), setAside: vi.fn(async () => {}), giveBack: vi.fn(async () => {}), move: vi.fn(async () => {}), transfer: vi.fn(async () => {}) };
+  const acts = { resolve: vi.fn(async () => {}), putBack: vi.fn(async () => {}), release: vi.fn(async () => {}), setAside: vi.fn(async () => {}), giveBack: vi.fn(async () => {}), move: vi.fn(async () => {}), transfer: vi.fn(async () => {}), loadFloors: vi.fn(async () => {}) };
   useFactoryStore.setState({ enabled: true, managed: new Set(tickets.map((t) => t.ticketId)), snapshot: snapshotOf(tickets), loadManaged: async () => {}, refresh: async () => {}, ...acts });
   return acts;
 }
@@ -196,6 +196,21 @@ describe('a ticket of the floor, on its own screen', () => {
     expect((screen.getByRole('button', { name: 'Send to Factory' }) as HTMLButtonElement).disabled).toBe(true);
     act(() => useFactoryStore.setState({ enabled: false }));
     expect(container.textContent).toBe('');
+  });
+
+  it('sends a ticket elsewhere from a sheet: another floor\'s Inbound or a desk', async () => {
+    const acts = seed([]);
+    const f = (id: string, name: string, n: number) => ({ id, name, color: '#fff', position: n, home: n === 1, machines: 0, tickets: 0, items: 0, running: 0, needs: 0 });
+    const up = { floor: { id: 'f-up', name: 'Upstairs', layout: { w: 0, h: 0, machines: [{ id: 'desk-1', kind: 'desk', x: 0, y: 0, w: 2, h: 2, name: 'Triage' }] }, settings: {} }, tickets: [], arms: [], runsLastHour: 0, running: 0, serverTime: '' };
+    useFactoryStore.setState({ floorId: snapshotOf([]).floor.id, floors: [f(snapshotOf([]).floor.id, 'Floor', 1), f('f-up', 'Upstairs', 2)], floorStates: { 'f-up': up } } as never);
+    render(<MobileFactoryHandover ticketId="other" displayId={9} status="todo" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Send to Factory: choose where' }));
+    const sheet = screen.getByRole('group', { name: 'Upstairs' });
+    expect(sheet.textContent).toContain('Triage');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Desk · Triage/ })); await vi.advanceTimersByTimeAsync(0); });
+    expect(acts.transfer).toHaveBeenCalledWith('other', { machineId: 'desk-1' }, 'f-up');
+    expect(screen.queryByRole('group', { name: 'Upstairs' })).toBeNull();
+    useFactoryStore.setState({ floorId: null, floors: [], floorStates: {} } as never);
   });
 });
 

@@ -7,6 +7,8 @@ import { toast } from '../../lib/toast';
 import { useFactoryStore } from '../factoryStore';
 import type { FactoryTicket, MachineSpec, Target } from '../types';
 import { useMobileFactoryStore } from './mobileFactoryStore';
+import { sendTicket } from '../FactoryHandover';
+import type { HandoverTarget } from '../handoverTargets';
 
 const tag = (t: FactoryTicket): string => `#${t.info?.displayId ?? '?'}`;
 const at = (m: MachineSpec | null | undefined, fallback: string): string => (m && 'name' in m && m.name) || fallback;
@@ -36,8 +38,13 @@ export const gestures = {
       postTicketComment(t.ticketId, body).catch((err: unknown) => { toast.error(`Not sent to ${tag(t)}`, { detail: err instanceof Error ? err.message : String(err) }); })),
 };
 
-/** Send a ticket Fleex drives to the Factory: it lands in Inbound. Sent at once: taking it back undoes it. */
-export async function sendToFactory(ticketId: string, label: string): Promise<void> {
-  await floor().transfer(ticketId, {});
-  if (floor().managed.has(ticketId)) toast.success(`${label} sent to the Factory`, { detail: 'It waits in Inbound to be released' });
+/**
+ * Send a ticket Fleex drives to the Factory: it lands in the Inbound of the floor shown, or where it is sent (another
+ * floor's Inbound, a desk). Sent at once: taking it back undoes it.
+ */
+export async function sendToFactory(ticketId: string, label: string, to: HandoverTarget | null = null): Promise<void> {
+  await sendTicket(ticketId, to);
+  if (!floor().managed.has(ticketId)) return;
+  if (to?.deskId) toast.success(`${label} sent to ${to.label}`, { detail: `Born there on ${to.floor}, released at once` });
+  else toast.success(`${label} sent to the Factory`, { detail: `It waits in Inbound${to ? ` on ${to.floor}` : ''} to be released` });
 }

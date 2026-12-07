@@ -94,7 +94,7 @@ describe('<FactoryContextGroup/>', () => {
 });
 
 describe('<FactoryHandover/>', () => {
-  const hand = () => { const acts = { transfer: vi.fn(async () => {}), giveBack: vi.fn(async () => {}) }; useFactoryStore.setState(acts); return acts; };
+  const hand = () => { const acts = { transfer: vi.fn(async () => {}), giveBack: vi.fn(async () => {}), loadFloors: vi.fn(async () => {}) }; useFactoryStore.setState(acts); return acts; };
 
   it('sends to the Factory a ticket plain Fleex drives: it lands in Inbound, no target given', () => {
     seed(null, false);
@@ -104,6 +104,28 @@ describe('<FactoryHandover/>', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send to Factory' }));
     expect(acts.transfer).toHaveBeenCalledWith('t1', {});
     expect(screen.getByRole('group', { name: 'Who drives this ticket' }).textContent).toContain('Inbound zone');
+  });
+
+  it('sends it elsewhere from its chevron: another floor\'s Inbound, or a desk; no chevron when there is nothing to choose', async () => {
+    seed(null, false);
+    const acts = hand();
+    const { unmount } = render(<FactoryHandover ticketId="t1" status="todo" />);
+    expect(screen.queryByRole('button', { name: 'Send to Factory: choose where' })).toBeNull();
+    unmount();
+    const f = (id: string, name: string, n: number) => ({ id, name, color: '#fff', position: n, home: n === 1, machines: 0, tickets: 0, items: 0, running: 0, needs: 0 });
+    const up = { floor: { id: 'f-up', name: 'Upstairs', layout: { w: 0, h: 0, machines: [{ id: 'desk-1', kind: 'desk', x: 0, y: 0, w: 2, h: 2, name: 'Triage' }] }, settings: {} }, tickets: [], arms: [], runsLastHour: 0, running: 0, serverTime: '' };
+    useFactoryStore.setState({ floorId: 'f', floors: [f('f', 'Floor', 1), f('f-up', 'Upstairs', 2)], floorStates: { 'f-up': up } } as never);
+    render(<FactoryHandover ticketId="t1" status="todo" />);
+    expect(screen.getByRole('group', { name: 'Who drives this ticket' }).textContent).toContain('Inbound zone of Floor');
+    fireEvent.click(screen.getByRole('button', { name: 'Send to Factory: choose where' }));
+    expect(screen.getByRole('group', { name: 'Floor' }).textContent).toContain('Inbounddefault');
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Desk · Triage' })); });
+    expect(acts.transfer).toHaveBeenCalledWith('t1', { machineId: 'desk-1' }, 'f-up');
+    fireEvent.click(screen.getByRole('button', { name: 'Send to Factory: choose where' }));
+    const upstairs = screen.getByRole('group', { name: 'Upstairs' });
+    await act(async () => { fireEvent.click(upstairs.querySelector('[role="menuitem"]')!); });
+    expect(acts.transfer).toHaveBeenLastCalledWith('t1', {}, 'f-up');
+    useFactoryStore.setState({ floorId: null, floors: [], floorStates: {} } as never);
   });
 
   it('takes back a ticket the Factory drives, and says what happens to a run in progress', () => {
