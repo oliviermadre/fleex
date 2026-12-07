@@ -26,7 +26,7 @@ import { armHue, armRig, floorWord, H, reach, TOTE, tote, type ArmRig, type Tote
 /** What the view looks with: its size in CSS pixels, its pixel ratio and its camera; the hour it is lit at (0 to 24) and whether the hall's lights are on. */
 export interface Look { w: number; h: number; dpr: number; cam: EyeCam; hour: number; lights: boolean }
 /** What the world is told at each frame, besides the scene: the floor's rectangle, whether it is being built, its grid shown, the lot round the hall drawn. */
-export interface Frame { floor: { x: number; y: number; w: number; h: number }; edit: boolean; grid: boolean; lot: boolean; storey?: { at: number; w: number; d: number } | null }
+export interface Frame { floor: { x: number; y: number; w: number; h: number }; edit: boolean; grid: boolean; lot: boolean; storey?: { at: number; w: number; d: number } | null; /** The floor's colour, when it has one among others: its walls are painted in it. */ tint?: string | null }
 /** How long the camera takes to rise or come down to another floor of the building, in milliseconds. */
 const LIFT_MS = 900;
 /** The most pixels a picture is painted at: past it, it is painted smaller and stretched. */
@@ -113,8 +113,8 @@ export class World {
     /* in a building, the walls of every floor stand on one envelope, and the storeys under this one are drawn; not while building */
     this.lotShown = f.lot && !f.edit;
     const st = this.lotShown ? f.storey ?? null : null, env = st ? { w: st.w, d: st.d } : null, below = st?.at ?? 0;
-    const hall = hallOf(S.layout, floor, 'built'), hk = `${floor.x},${floor.y},${floor.w},${floor.h}|${hall.x},${hall.y},${hall.w},${hall.h}|${env ? `${env.w}x${env.d}` : ''}`;
-    if (hk !== this.hall.key) { this.hall.build({ x0: floor.x, y0: floor.y, x1: floor.x + floor.w, y1: floor.y + floor.h }, { x0: hall.x, y0: hall.y, x1: hall.x + hall.w, y1: hall.y + hall.h }, env); this.hall.key = hk; }
+    const hall = hallOf(S.layout, floor, 'built'), hk = `${floor.x},${floor.y},${floor.w},${floor.h}|${hall.x},${hall.y},${hall.w},${hall.h}|${env ? `${env.w}x${env.d}` : ''}|${f.tint ?? ''}`;
+    if (hk !== this.hall.key) { this.hall.build({ x0: floor.x, y0: floor.y, x1: floor.x + floor.w, y1: floor.y + floor.h }, { x0: hall.x, y0: hall.y, x1: hall.x + hall.w, y1: hall.y + hall.h }, env, f.tint ?? null); this.hall.key = hk; }
     const U = this.hall.box, lk = this.lotShown ? `${U.x0},${U.y0},${U.x1},${U.y1}|${below}` : this.lot.key;
     if (lk !== this.lot.key) { this.lot.build(U, below); this.lot.key = lk; }
     this.lot.g.visible = this.lotShown; this.lot.g.position.y = -below * STOREY; this.hall.lot(this.lotShown);
@@ -247,8 +247,8 @@ export class World {
     for (const l of labels) {
       if (l.kind !== 'label') continue;
       const txt = (l.text ?? '').trim(); if (!txt) continue;
-      const w = Math.max(1.5, txt.length * 0.45 + 0.4);
-      floorWord(txt.toUpperCase(), w, 0.8, l.x + w / 2, l.y + 0.5, 0.007, l.color || '#f6ecd6', this.decor);
+      const w = Math.max(1.8, txt.length * 0.56 + 0.5);
+      floorWord(txt.toUpperCase(), w, 1, l.x + w / 2, l.y + 0.5, 0.007, l.color || '#f6ecd6', this.decor);
     }
   }
 

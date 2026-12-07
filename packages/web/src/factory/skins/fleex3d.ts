@@ -158,7 +158,7 @@ export class Fleex3DSkin extends FleexSkin {
     this.animated = !st.halted;
     const cam = this.camOf(on);
     this.B = basis(cam, on.w, on.h);
-    w.sync(S, { floor: this.floorOf(st.layout), edit: !!st.edit, grid: st.grid !== false, lot: !!this.decorOpts, storey: st.storey ?? null });
+    w.sync(S, { floor: this.floorOf(st.layout), edit: !!st.edit, grid: st.grid !== false, lot: !!this.decorOpts, storey: st.storey ?? null, tint: st.floorColor ?? null });
     const sky = this.sky ?? getSky();
     const cv = w.render({ w: on.w, h: on.h, dpr: on.dpr, cam, hour: hourOf(sky), lights: sky.lights });
     const ctx = on.ctx;

@@ -3,13 +3,13 @@
  * the sky behind them, lamps on the walls and a few things standing in the corners. Every wall always stands: they are
  * built round what is built with room kept, far enough from the machines to never hide them.
  */
-import { THREE, M, P, PI, TAU, rbox, box, cyl, ball, grp, mesh, flat, tex, rr, grain, rnd, reseed, board, F, font, G } from './kit';
+import { THREE, M, P, PI, TAU, rbox, box, cyl, ball, grp, mesh, flat, tex, rr, grain, rnd, reseed, board, F, font, G, lighter, deep } from './kit';
 import { pool, type Night } from './lot';
 
 export interface Bounds { x0: number; y0: number; x1: number; y1: number }
 const WALL_H = 4.4, WIN_Y0 = 1.15, WIN_Y1 = 3.35, THICK = 0.3;
 
-let T: { floor: THREE.CanvasTexture; brick: THREE.CanvasTexture; sky: THREE.CanvasTexture } | null = null;
+let T: { floor: THREE.CanvasTexture; brick: THREE.CanvasTexture; pale: THREE.CanvasTexture; sky: THREE.CanvasTexture } | null = null;
 function textures() {
   if (T) return T;
   reseed(11);
@@ -29,6 +29,16 @@ function textures() {
     }
     grain(g, w, h, 14);
   });
+  /* the same bricks, pale: painted in the colour of the floor */
+  const pale = tex(512, 512, (g, w, h) => {
+    g.fillStyle = '#f4f1ea'; g.fillRect(0, 0, w, h); const bh = 32, bw = 96;
+    for (let r = 0; r < h / bh; r++) for (let c = -1; c < w / bw + 1; c++) {
+      const x = c * bw + (r % 2) * bw / 2, y = r * bh, k = rnd();
+      g.fillStyle = k < 0.15 ? '#c9c4bb' : k < 0.3 ? '#e2ddd4' : k < 0.5 ? '#d8d3ca' : '#d0cbc2'; rr(g, x + 3, y + 3, bw - 6, bh - 6, 5); g.fill();
+      g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(x + 6, y + 5, bw - 14, 4); g.fillStyle = 'rgba(40,30,20,.12)'; g.fillRect(x + 4, y + bh - 9, bw - 8, 4);
+    }
+    grain(g, w, h, 12);
+  });
   const sky = tex(512, 256, (g, w, h) => {
     const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, '#6f86c9'); gr.addColorStop(0.45, '#f3a86b'); gr.addColorStop(0.75, '#ffd48a'); gr.addColorStop(1, '#ffe6b0'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
     g.fillStyle = 'rgba(255,240,200,.85)'; g.beginPath(); g.arc(w * 0.2, h * 0.66, 26, 0, TAU); g.fill();
@@ -36,7 +46,7 @@ function textures() {
     while (x < w) { const bw = 20 + rnd() * 40, bh = 10 + rnd() * 26; g.fillRect(x, h - bh, bw, bh); if (rnd() < 0.35) g.fillRect(x + bw * 0.3, h - bh - 24 - rnd() * 16, 5, 40); x += bw + 4; }
   });
   sky.wrapS = THREE.RepeatWrapping;
-  T = { floor, brick, sky };
+  T = { floor, brick, pale, sky };
   return T;
 }
 
@@ -46,13 +56,13 @@ function hatch(): THREE.CanvasTexture {
   return (HATCH ??= tex(64, 64, (g, w, h) => { g.fillStyle = '#b9b5ab'; g.fillRect(0, 0, w, h); g.strokeStyle = 'rgba(60,55,45,.35)'; g.lineWidth = 5; for (let i = -1; i < 3; i++) { g.beginPath(); g.moveTo(i * 32, h); g.lineTo(i * 32 + h, 0); g.stroke(); } }));
 }
 
-/** A wall along x from -len/2 to len/2, its windows where `wins` says (centre, width). */
-function wall(len: number, wins: [number, number][], p: THREE.Object3D, skies: THREE.MeshBasicMaterial[]): THREE.Group {
+/** A wall along x from -len/2 to len/2, its windows where `wins` says (centre, width); red brick, or painted in `tint`, the floor's colour. */
+function wall(len: number, wins: [number, number][], p: THREE.Object3D, skies: THREE.MeshBasicMaterial[], tint: string | null): THREE.Group {
   const g = grp(0, 0, 0, p), t = textures();
   const seg = (a: number, b: number, ya: number, yb: number) => {
     if (b - a < 0.01 || yb - ya < 0.01) return;
-    const map = t.brick.clone(); map.needsUpdate = true; map.repeat.set((b - a) / 2.2, (yb - ya) / 1.4);
-    box(b - a, yb - ya, THICK, new THREE.MeshStandardMaterial({ map, roughness: 0.85 }), (a + b) / 2, (ya + yb) / 2, 0, g);
+    const map = (tint ? t.pale : t.brick).clone(); map.needsUpdate = true; map.repeat.set((b - a) / 2.2, (yb - ya) / 1.4);
+    box(b - a, yb - ya, THICK, new THREE.MeshStandardMaterial({ map, roughness: 0.85, color: tint ? lighter(tint, 0.22) : '#ffffff' }), (a + b) / 2, (ya + yb) / 2, 0, g);
   };
   const frame = M('#2b3a4a', { roughness: 0.5 }), sill = M('#e8dcc4');
   let x = -len / 2;
@@ -64,7 +74,7 @@ function wall(len: number, wins: [number, number][], p: THREE.Object3D, skies: T
     mesh(new THREE.PlaneGeometry(w - 0.1, WIN_Y1 - WIN_Y0 - 0.1), M('#ffe7b8', { transparent: true, opacity: 0.14, roughness: 0.05, depthWrite: false }), c, (WIN_Y0 + WIN_Y1) / 2, 0, g, false);
   }
   seg(x, len / 2, 0, WALL_H);
-  box(len + 0.2, 0.22, THICK + 0.16, M('#7a3526'), 0, WALL_H + 0.02, 0, g);
+  box(len + 0.2, 0.22, THICK + 0.16, M(tint ? deep(tint, 0.18) : '#7a3526'), 0, WALL_H + 0.02, 0, g);
   /* the sky, behind the windows */
   const sky = t.sky.clone(); sky.needsUpdate = true; sky.repeat.set(Math.max(1, len / 24), 1);
   const skyM = new THREE.MeshBasicMaterial({ map: sky }); skies.push(skyM);
@@ -112,9 +122,9 @@ export class Hall {
    * The floor (`floor`: its whole rectangle) and the walls round what is built (`built`, the room kept round it
    * included). In a building (`env`: the envelope every floor shares, in tiles), the walls stand on the envelope,
    * centred on what is built and flush with its back: what this floor does not use of it is a reserve, hatched, its
-   * own plan outlined in yellow.
+   * own plan outlined in yellow. `tint`: the floor's colour, its walls painted in it (red brick without).
    */
-  build(floor: Bounds, built: Bounds, env: { w: number; d: number } | null = null): void {
+  build(floor: Bounds, built: Bounds, env: { w: number; d: number } | null = null, tint: string | null = null): void {
     for (const c of [...this.g.children]) this.g.remove(c);
     this.walls = []; this.skies = []; this.night.pools.length = 0;
     reseed(17);
@@ -148,7 +158,7 @@ export class Hall {
     const nx = Math.max(1, Math.round(ew / 6)), ny = Math.max(1, Math.round(ed / 6));
     for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) pool(this.g, b.x0 + ((i + 0.5) * ew) / nx, 0.02, b.y0 + ((j + 0.5) * ed) / ny, 3.6, this.night, 0.35, '#fff1d6');
     const wins = (len: number): [number, number][] => { const n = Math.max(1, Math.floor(len / 6)); return Array.from({ length: n }, (_, k) => [-len / 2 + ((k + 0.5) * len) / n, Math.min(2.2, len / n - 1)] as [number, number]); };
-    const put = (x: number, z: number, ry: number, len: number) => { const g = grp(x, 0, z, this.g); g.rotation.y = ry; wall(len, wins(len), g, this.skies); this.walls.push(g); };
+    const put = (x: number, z: number, ry: number, len: number) => { const g = grp(x, 0, z, this.g); g.rotation.y = ry; wall(len, wins(len), g, this.skies, tint); this.walls.push(g); };
     const bw = b.x1 - b.x0, bd = b.y1 - b.y0;
     put((b.x0 + b.x1) / 2, b.y0 - THICK / 2, 0, bw + THICK * 2);           // the back wall: its inside faces +y
     put((b.x0 + b.x1) / 2, b.y1 + THICK / 2, PI, bw + THICK * 2);          // the front: inside faces -y

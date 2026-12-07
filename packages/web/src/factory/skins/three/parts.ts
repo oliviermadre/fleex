@@ -305,9 +305,14 @@ export function reach(r: ArmRig, dx: number, y: number, dz: number, open: number
 export const armHue = (m: Parameters<typeof armColor>[0]): string => armColor(m, { plain: '#f26b38', sorts: '#e9b23c' });
 
 /* ---------- small things ---------- */
-/** A word painted flat on a plinth or the floor. */
+/** A word painted flat on a plinth or the floor, outlined dark so that it reads on whatever it lies on. */
 export function floorWord(text: string, w: number, h: number, x: number, z: number, y: number, color: string, p: THREE.Object3D): THREE.Mesh {
-  return decal((g, W, Hh) => { const f = fit(g, text, W * 0.96, Hh * 0.8, Hh * 0.3); g.font = font(F.sign, f.s); g.fillStyle = color; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(f.text, W / 2, Hh / 2 + Hh * 0.05); }, w, h, x, z, y, p, 96);
+  return decal((g, W, Hh) => {
+    const f = fit(g, text, W * 0.9, Hh * 0.72, Hh * 0.3), cx = W / 2, cy = Hh / 2 + Hh * 0.05;
+    g.font = font(F.sign, f.s); g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    g.strokeStyle = 'rgba(28,22,18,.82)'; g.lineWidth = Math.max(4, f.s * 0.2); g.strokeText(f.text, cx, cy);
+    g.fillStyle = color; g.fillText(f.text, cx, cy);
+  }, w, h, x, z, y, p, 256);
 }
 /** A tray with rollers: what is done and waits, on a station's side. */
 export function tray(w: number, d: number, p: THREE.Object3D): THREE.Group {
