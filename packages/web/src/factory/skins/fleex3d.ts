@@ -169,7 +169,7 @@ export class Fleex3DSkin extends FleexSkin {
     this.B = basis(cam, on.w, on.h);
     const sky = this.sky ?? getSky(), look = { w: on.w, h: on.h, dpr: on.dpr, cam, hour: hourOf(sky), lights: sky.lights };
     /* a change of level: the picture as it was (the world still holds the last frame's level) fades out over the new one */
-    const level = levelOf(cam.z, !!st.edit, this.level);
+    const level = on.level ?? levelOf(cam.z, !!st.edit, this.level);
     if (fades(this.level, level) && !w.lifting && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       const was = w.render(look);
       if (was) { const c = this.fadeCv ?? document.createElement('canvas'); c.width = on.cv.width; c.height = on.cv.height; c.getContext('2d')!.drawImage(was, 0, 0, c.width, c.height); this.fadeCv = c; this.fadeT0 = performance.now(); }

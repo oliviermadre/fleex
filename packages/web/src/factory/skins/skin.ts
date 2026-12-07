@@ -12,6 +12,7 @@
 import type { FactoryLayout, FactoryTicket, MachineSpec } from '../types';
 import type { Scene } from '../scene';
 import type { ViewState } from '../renderer';
+import type { Level } from '../zoomLevel';
 
 /** What a skin paints on: the view's canvas and where it looks from. Read only. */
 export interface Surface {
@@ -24,6 +25,8 @@ export interface Surface {
   readonly h: number;
   /** Where the view looks from (in tiles) and how close (pixels per tile). */
   readonly cam: { readonly x: number; readonly y: number; readonly z: number; /** Seen through a camera (`Skin.eye`): its turn and its height, as an angle (`../eye.ts`). */ readonly yaw?: number; readonly tilt?: number };
+  /** Seen through a camera: how much of the floor shows (`../zoomLevel.ts`), as the view decided it; none, the skin decides. */
+  readonly level?: Level | null;
   toWorld(sx: number, sy: number): { x: number; y: number };
   floorOf(layout: FactoryLayout): { x: number; y: number; w: number; h: number };
   machine(id: string | null): MachineSpec | null;

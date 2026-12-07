@@ -7,6 +7,7 @@
  * paint of its own.
  */
 import { basis, hitBox, onPlane, project, scaleAt, TILT, TILT_MAX, TILT_MIN, type Basis } from './eye';
+import { CamHold, levelOf, turns, type Level } from './zoomLevel';
 import type { LensLayer } from './lens';
 import type { FloorPace } from './types';
 import { inRect, machineParts } from './machineArt';
@@ -172,6 +173,12 @@ export class FactoryView {
    * a flat skin does not read them.
    */
   cam = { x: 24, y: 15, z: 18, yaw: 0, tilt: TILT };
+  /**
+   * How much a skin seen through a camera shows of the floor (`zoomLevel.ts`), from how close the view is; null for a
+   * flat skin. The view owns it, as it owns the camera the map straightens (`hold`).
+   */
+  level: Level | null = null;
+  private readonly hold = new CamHold();
   w = 0; h = 0;
   dpr = 1;
   /** What the floor shows, and what it remembers from one frame to the next. */
@@ -210,12 +217,21 @@ export class FactoryView {
   }
   /** Seen through a camera: turn round the point looked at by `yaw` (radians), and rise over it by `tilt`. */
   orbit(yaw: number, tilt: number): void {
-    if (!this.skin.eye) return;
+    if (!this.skin.eye || (this.level && !turns(this.level))) return;
     this.cam.yaw = (((this.cam.yaw + yaw) % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI;
     this.cam.tilt = clamp(this.cam.tilt + tilt, TILT_MIN, TILT_MAX);
   }
   /** Seen through a camera: back to how it first looks, the floor the right way up. */
-  straighten(): void { this.cam.yaw = 0; this.cam.tilt = TILT; }
+  straighten(): void { if (this.level && !turns(this.level)) return; this.cam.yaw = 0; this.cam.tilt = TILT; }
+  /**
+   * The level for this frame, and the camera held to it: at the map straight down and north up, out of it the turn and
+   * the height it had before. A flat skin has no level, and gets back a camera the map had straightened.
+   */
+  settle(edit: boolean): void {
+    if (!this.skin.eye) { this.hold.hold(this.cam, 'close'); this.level = null; return; }
+    this.level = levelOf(this.cam.z, edit, this.level);
+    this.hold.hold(this.cam, this.level);
+  }
   /** The view's shape, for the floor to take. */
   private get aspect(): number { return this.h > 0 ? this.w / this.h : 0; }
   /** The floor as this view sees it: shaped like the view. */
@@ -428,6 +444,7 @@ export class FactoryView {
     this.lastState = st;
     this.glide(dtReal);
     this.constrain(st.layout);
+    this.settle(!!st.edit);
     let trailing = false;
     for (const t of this.trails.values()) if (t.length > 1) { trailing = true; break; }
     const moving = S.moving || trailing || !this.resting, same = this.unchanged(st);
@@ -465,7 +482,7 @@ export class FactoryView {
   why: string | null = null;
   /** The view, on another canvas of the same size. */
   private surface(cv: HTMLCanvasElement, ctx: CanvasRenderingContext2D): Surface {
-    return { ctx, cv, dpr: this.dpr, w: this.w, h: this.h, cam: this.cam, toWorld: (x, y) => this.toWorld(x, y), floorOf: (l) => this.floorOf(l), machine: (id) => this.machine(id) };
+    return { ctx, cv, dpr: this.dpr, w: this.w, h: this.h, cam: this.cam, level: this.level, toWorld: (x, y) => this.toWorld(x, y), floorOf: (l) => this.floorOf(l), machine: (id) => this.machine(id) };
   }
   /** The floor painted on its layers, then the frame made of them. */
   private layered(S: Scene, st: ViewState, now: number): void {

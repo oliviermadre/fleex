@@ -1,5 +1,7 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { FactoryView, FLOOR_MARGIN, floorRect } from './renderer';
+import { TILT_MAX } from './eye';
+import { MAP_Z } from './zoomLevel';
 import type { FactoryLayout, MachineSpec } from './types';
 
 const station = (id: string, x: number, y: number): MachineSpec => ({ id, kind: 'station', x, y, w: 5, h: 4, name: id, exec: 'agent', outcomes: ['ok'], cap: 2 });
@@ -258,5 +260,28 @@ describe('a skin whose zoom goes by steps', () => {
     v.glide(1 / 60);
     expect(v.cam.z).toBeCloseTo(24.2);
     expect(v.resting).toBe(true);
+  });
+});
+
+describe('the level of a skin seen through a camera', () => {
+  const eyed = { id: 'eyed', eye: { heightOf: () => 0 }, ground: () => {}, pieces: () => {}, top: () => {}, minimap: () => {} };
+  const eyeView = () => { const v = new FactoryView({ getContext: () => null, clientWidth: 800, clientHeight: 600, width: 0, height: 0 } as unknown as HTMLCanvasElement, eyed); v.resize(); return v; };
+
+  it('zoomed out to the map, the camera looks straight down, and turns back as it was when zoomed in', () => {
+    const v = eyeView(); Object.assign(v.cam, { x: 10, y: 10, z: 60, yaw: 0.5, tilt: 0.7 });
+    v.settle(false); v.cam.z = MAP_Z * 0.5; v.settle(false);
+    expect(v.level).toBe('map'); expect(v.cam.yaw).toBe(0); expect(v.cam.tilt).toBe(TILT_MAX);
+    v.orbit(0.3, -0.2); v.straighten(); expect(v.cam.yaw).toBe(0); expect(v.cam.tilt).toBe(TILT_MAX);
+    v.cam.z = 60; v.settle(false);
+    expect(v.level).toBe('close'); expect(v.cam.yaw).toBe(0.5); expect(v.cam.tilt).toBe(0.7);
+  });
+  it('entering build mode at map zoom gives the camera back', () => {
+    const v = eyeView(); Object.assign(v.cam, { x: 10, y: 10, z: MAP_Z * 0.5, yaw: 0.5, tilt: 0.7 });
+    v.settle(false); v.settle(true);
+    expect(v.level).toBe('close'); expect(v.cam.yaw).toBe(0.5); expect(v.cam.tilt).toBe(0.7);
+  });
+  it('a flat skin has no level and leaves the camera alone', () => {
+    const v = view(800, 600); v.cam.z = MAP_Z * 0.5; v.cam.yaw = 0.4; v.settle(false);
+    expect(v.level).toBeNull(); expect(v.cam.yaw).toBe(0.4);
   });
 });
