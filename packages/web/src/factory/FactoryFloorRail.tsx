@@ -13,8 +13,8 @@ const SCROLL_EDGE = 14, SCROLL_BY = 8;
 /**
  * The floors of the factory, piled beside the minimap: the top floor at the top, the ground floor at the bottom, the
  * one shown lit in its colour. Each row says what the floor is (its colour, its number from the ground, its name)
- * and what is on it: how many of its tickets wait for someone, in a badge (red when a run failed there), or else
- * how many it carries. So what waits elsewhere is seen without going there.
+ * and what is on it: how many it carries, and when some of them wait for someone, how many out of it (`2/7`, or `2` when
+ * all of them do) in a badge (red when a run failed there). So what waits elsewhere is seen without going there.
  *
  * A click goes to a floor, a double-click opens its settings, and a floor dragged up or down the rail is moved among
  * the others: a line shows where it would go, Escape puts it back. Under the pile, a new floor and every floor at
@@ -94,7 +94,7 @@ export function FactoryFloorRail({ floors, lit, onGo, onEdit, onMove, onStack, o
                 <span aria-hidden className="flex-none font-mono text-[9.5px] font-normal tabular-nums text-[var(--theme-text-muted)]">{f.n}</span>
                 <span className="min-w-0 flex-1 truncate">{f.name}</span>
                 {f.needs > 0
-                  ? <span className={cn('min-w-[14px] flex-none rounded-full px-[3px] text-center font-mono text-[9.5px] font-bold leading-[13px] text-[var(--theme-bg-base)]', f.bad ? 'bg-[var(--theme-danger)]' : 'bg-[var(--theme-warning)]')} aria-label={`${f.needs} need you`}>{f.needs}</span>
+                  ? <span className={cn('min-w-[14px] flex-none rounded-full px-[4px] tabular-nums text-center font-mono text-[9.5px] font-bold leading-[13px] text-[var(--theme-bg-base)]', f.bad ? 'bg-[var(--theme-danger)]' : 'bg-[var(--theme-warning)]')} aria-label={f.needs >= on ? `${f.needs} need you` : `${f.needs} need you, of ${on} on it`}>{f.needs >= on ? f.needs : `${f.needs}/${on}`}</span>
                   : <span className="flex-none font-mono text-[9.5px] font-normal tabular-nums text-[var(--theme-text-muted)]" aria-label={`${on} on it`}>{on}</span>}
               </button>
             </Tooltip>

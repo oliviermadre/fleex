@@ -15,8 +15,8 @@ const floor = (n: number, name: string, over: Partial<FloorView> = {}): FloorVie
   id: n === 1 ? 'default' : `f-${n}`, name, color: ['#60a5fa', '#f59e0b', '#34d399', '#f472b6'][n - 1]!, position: n, home: n === 1,
   machines: 3, tickets: 0, items: 0, running: 0, needs: 0, n, shown: false, bad: false, state: null, ...over,
 } as FloorView);
-/* from the ground up: Product (shown), Dev (two need you, a run failed), QA (one needs you), Release (four tickets and an item) */
-const floors = [floor(1, 'Product', { shown: true, tickets: 5 }), floor(2, 'Dev', { needs: 2, bad: true, tickets: 14 }), floor(3, 'QA', { needs: 1 }), floor(4, 'Release', { tickets: 4, items: 1 })];
+/* from the ground up: Product (shown), Dev (two need you, a run failed), QA (its one ticket needs you), Release (four tickets and an item) */
+const floors = [floor(1, 'Product', { shown: true, tickets: 5 }), floor(2, 'Dev', { needs: 2, bad: true, tickets: 14 }), floor(3, 'QA', { needs: 1, tickets: 1 }), floor(4, 'Release', { tickets: 4, items: 1 })];
 const mount = (lit: string | null = null) => {
   const on = { onGo: vi.fn(), onEdit: vi.fn(), onMove: vi.fn(), onStack: vi.fn(), onNew: vi.fn() };
   render(<FactoryFloorRail floors={floors} lit={lit} {...on} />);
@@ -35,13 +35,13 @@ describe('the rail of the floors, beside the minimap', () => {
   it('lists them from the top floor down, each with its number, its name and what is on it', () => {
     const { rows } = mount();
     expect(rows.map((r) => r.getAttribute('aria-label'))).toEqual(['Floor 4, Release', 'Floor 3, QA', 'Floor 2, Dev', 'Floor 1, Product']);
-    expect(rows.map((r) => r.textContent)).toEqual(['4Release5', '3QA1', '2Dev2', '1Product5']);
+    expect(rows.map((r) => r.textContent)).toEqual(['4Release5', '3QA1', '2Dev2/14', '1Product5']);
     expect(rows.map((r) => r.getAttribute('aria-checked'))).toEqual(['false', 'false', 'false', 'true']);
   });
 
-  it('counts what needs someone in a badge, red where a run failed; else what the floor carries', () => {
+  it('counts what the floor carries, and what needs someone out of it in a badge (alone when it is all of it), red where a run failed', () => {
     const { rows } = mount();
-    expect(within(rows[2]!).getByLabelText('2 need you').className).toContain('--theme-danger');
+    expect(within(rows[2]!).getByLabelText('2 need you, of 14 on it').className).toContain('--theme-danger');
     expect(within(rows[1]!).getByLabelText('1 need you').className).toContain('--theme-warning');
     expect(within(rows[0]!).getByLabelText('5 on it')).toBeTruthy();
   });
