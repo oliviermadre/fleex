@@ -285,7 +285,7 @@ describe('the level of a skin seen through a camera', () => {
     expect(v.level).toBeNull(); expect(v.cam.yaw).toBe(0.4);
   });
 
-  const pinned = (pinAt: (sx: number, sy: number) => { ids: string[]; key: string } | null) => {
+  const pinned = (pinAt: (sx: number, sy: number) => { ids: string[]; key: string; fanned?: boolean } | null) => {
     const skin = { ...eyed, eye: { heightOf: () => 0, pinAt } };
     const v = new FactoryView({ getContext: () => null, clientWidth: 800, clientHeight: 600, width: 0, height: 0 } as unknown as HTMLCanvasElement, skin); v.resize(); return v;
   };
@@ -301,5 +301,16 @@ describe('the level of a skin seen through a camera', () => {
   it('in build mode pins are not asked', () => {
     const v = pinned(() => ({ ids: ['a'], key: 'a' })); v.cam.z = MAP_Z * 0.5; v.settle(true);
     expect(v.pick(100, 100, st(true), false)).toBeNull();
+  });
+  it('at the map a click off the pins does not take a hidden crate', () => {
+    const skin = { ...eyed, eye: { heightOf: () => 0, pinAt: () => null, seat: () => ({ x: 10, y: 10, h: 0.2, box: { r: 0.5, d: 0.4 } }) } };
+    const v = new FactoryView({ getContext: () => null, clientWidth: 800, clientHeight: 600, width: 0, height: 0 } as unknown as HTMLCanvasElement, skin); v.resize();
+    Object.assign(v.cam, { x: 10, y: 10, z: MAP_Z * 0.5 }); v.settle(false);
+    const s0 = { ...(st() as object), tickets: [{ ticketId: 'a', machineId: null, info: null }] } as unknown as Parameters<FactoryView['pick']>[2];
+    expect(v.pick(400, 300, s0, true)).toBeNull();
+  });
+  it('a fanned pin answers as itself alone, so it is dragged alone', () => {
+    const v = pinned(() => ({ ids: ['a'], key: 'a', fanned: true })); v.cam.z = MAP_Z * 0.5; v.settle(false);
+    expect(v.pick(100, 100, st(), true)).toEqual({ ticketId: 'a', fanned: true });
   });
 });

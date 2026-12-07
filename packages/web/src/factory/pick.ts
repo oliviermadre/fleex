@@ -3,6 +3,7 @@
  * are in it (machines are not selected there: they are in build mode). And what a group of tickets can be asked to do
  * together, for the command card.
  */
+import type { Hit } from './renderer';
 import { canSetAside, type FactoryTicket, type MachineSpec, type Selection } from './types';
 
 export interface Frame { x0: number; y0: number; x1: number; y1: number }
@@ -77,4 +78,14 @@ export function groupOf(tickets: readonly FactoryTicket[], machines: readonly Ma
     starred: known.length > 0 && known.every((t) => t.info!.favorite),
     items: tickets.filter((t) => t.item).length,
   };
+}
+
+/**
+ * What a double-click opens: a ticket; at the map a pin of several (`Hit.pin`, `box:<id>`) is not one ticket, so the
+ * box that holds them; a machine. Nothing for a light (its switch) or the floor.
+ */
+export function openOf(hit: Hit): { ticket: string } | { machine: string } | null {
+  if (!hit) return null;
+  if ('ticketId' in hit) return hit.pin?.startsWith('box:') ? { machine: hit.pin.slice(4) } : { ticket: hit.ticketId };
+  return 'machineId' in hit ? { machine: hit.machineId } : null;
 }

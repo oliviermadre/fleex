@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { addTo, areaGrip, outOfBuild, sameSelection } from './pick';
 import { groupOf, ticketsIn } from './pick';
+import { openOf } from './pick';
 import type { FactoryTicket, MachineSpec, TicketPhase } from './types';
 
 const station: MachineSpec = { id: 'dev', kind: 'station', x: 0, y: 0, w: 5, h: 4, name: 'Dev', exec: 'agent', outcomes: ['ok'], cap: 2 };
@@ -110,5 +111,15 @@ describe('the selection when build mode is left', () => {
     expect(outOfBuild(null, machines)).toBeNull();
     const tickets = { tickets: ['t1', 't2'] };
     expect(outOfBuild(tickets, machines)).toBe(tickets);
+  });
+});
+
+describe('what a double-click opens', () => {
+  it('a ticket opens; a pin of several opens the box that holds them', () => {
+    expect(openOf({ ticketId: 'a' })).toEqual({ ticket: 'a' });
+    expect(openOf({ ticketId: 'a', group: ['a', 'b'], pin: 'box:z1' })).toEqual({ machine: 'z1' });
+    expect(openOf({ machineId: 'm' })).toEqual({ machine: 'm' });
+    expect(openOf({ lamp: 'm' })).toBeNull();
+    expect(openOf(null)).toBeNull();
   });
 });

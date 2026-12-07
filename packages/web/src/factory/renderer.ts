@@ -111,7 +111,7 @@ export interface ViewState {
 }
 /** What is under the pointer: a ticket, a machine, or the light of a machine (its switch). */
 /** A ticket; at the map, a pin of several (`group`, the tickets of one box together, `pin` its key) answers as its first. */
-export type Hit = { ticketId: string; group?: string[]; pin?: string } | { machineId: string } | { lamp: string } | null;
+export type Hit = { ticketId: string; group?: string[]; pin?: string; /** A pin spread round its box: taken alone, not with the selection it is part of. */ fanned?: boolean } | { machineId: string } | { lamp: string } | null;
 
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 /** The same value, or two empty lists: a state is often given a fresh `[]` for "none". */
@@ -791,11 +791,13 @@ export class FactoryView {
     this.use(st.layout);
     const B = this.basis();
     /* at the map the tickets are pins of a fixed size on the screen: the skin knows where it painted them */
-    if (withTickets && this.level === 'map' && eye.pinAt) {
-      const pin = eye.pinAt(sx, sy);
-      if (pin?.ids.length) return pin.ids.length > 1 ? { ticketId: pin.ids[0]!, group: pin.ids, pin: pin.key } : { ticketId: pin.ids[0]! };
+    const pins = withTickets && this.level === 'map' && !!eye.pinAt;
+    if (pins) {
+      const pin = eye.pinAt!(sx, sy);
+      if (pin?.ids.length) return pin.ids.length > 1 ? { ticketId: pin.ids[0]!, group: pin.ids, pin: pin.key } : pin.fanned ? { ticketId: pin.ids[0]!, fanned: true } : { ticketId: pin.ids[0]! };
     }
-    if (withTickets) {
+    /* at the map the crates are not drawn: off the pins, the pointer is on the boxes or the floor */
+    if (withTickets && !pins) {
       /* first the crate the line of sight goes through, the nearest one: what is under the pointer, from any angle */
       let hit: string | null = null, ht = Infinity;
       for (const t of st.tickets) {

@@ -23,36 +23,50 @@ export interface Pin {
   ids: string[];
   x: number; y: number;
   box: string | null;
-  /** Spread round the box's centre: its place among the selected of that box; null where it stands. */
-  fan: number | null;
+  /**
+   * Spread round the box's centre: its slot among all the tickets of that box that may be grouped (`i` of `n`), so it
+   * stays where it is while the selection changes (a double-click lands on it); null where it stands.
+   */
+  fan: { i: number; n: number } | null;
 }
 
+/** Group pins first: a ticket that must show is drawn over them, and the pointer finds it first. */
 export function pinsOf(tickets: readonly PinIn[], centre: (box: string) => { x: number; y: number }): Pin[] {
-  const rest = new Map<string, string[]>(), chosen = new Map<string, string[]>();
+  const members = new Map<string, string[]>(), rest = new Map<string, string[]>(), chosen = new Map<string, number>();
+  const push = <V>(m: Map<string, V[]>, k: string, v: V) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]); };
   for (const t of tickets) {
     if (!t.box || t.alone) continue;
-    const m = t.selected ? chosen : rest;
-    m.set(t.box, [...(m.get(t.box) ?? []), t.id]);
+    push(members, t.box, t.id);
+    if (t.selected) chosen.set(t.box, (chosen.get(t.box) ?? 0) + 1); else push(rest, t.box, t.id);
   }
-  const out: Pin[] = [], done = new Set<string>();
+  const groups: Pin[] = [], singles: Pin[] = [], done = new Set<string>();
   for (const t of tickets) {
-    if (!t.box || t.alone) { out.push({ key: t.id, ids: [t.id], x: t.x, y: t.y, box: t.box, fan: null }); continue; }
-    const c = centre(t.box), others = rest.get(t.box) ?? [], sel = chosen.get(t.box) ?? [];
+    if (!t.box || t.alone) { singles.push({ key: t.id, ids: [t.id], x: t.x, y: t.y, box: t.box, fan: null }); continue; }
+    const c = centre(t.box), others = rest.get(t.box) ?? [], all = members.get(t.box)!;
     if (t.selected) {
-      const fans = sel.length > 1 || others.length > 0;
-      out.push({ key: t.id, ids: [t.id], x: c.x, y: c.y, box: t.box, fan: fans ? sel.indexOf(t.id) : null });
+      const fans = (chosen.get(t.box) ?? 0) > 1 || others.length > 0;
+      singles.push({ key: t.id, ids: [t.id], x: c.x, y: c.y, box: t.box, fan: fans ? { i: all.indexOf(t.id), n: all.length } : null });
     } else if (!done.has(t.box)) {
       done.add(t.box);
-      out.push(others.length > 1
-        ? { key: `box:${t.box}`, ids: others, x: c.x, y: c.y, box: t.box, fan: null }
-        : { key: t.id, ids: [t.id], x: c.x, y: c.y, box: t.box, fan: null });
+      if (others.length > 1) groups.push({ key: `box:${t.box}`, ids: others, x: c.x, y: c.y, box: t.box, fan: null });
+      else singles.push({ key: t.id, ids: [t.id], x: c.x, y: c.y, box: t.box, fan: null });
     }
   }
-  return out;
+  return [...groups, ...singles];
+}
+
+/** The tickets a box holds that the scene does not draw (past what it has room for): by the box their ticket says. */
+export function unplaced<T extends { ticketId: string; machineId: string | null }>(tickets: readonly T[], placed: ReadonlySet<string>, boxes: ReadonlySet<string>): T[] {
+  return tickets.filter((t) => !placed.has(t.ticketId) && t.machineId != null && boxes.has(t.machineId));
 }
 
 /** Where the i-th of n spread pins goes round the centre, on a circle of radius 1: the first straight up. */
 export function fanAt(i: number, n: number): { dx: number; dy: number } {
   const a = (i / Math.max(1, n)) * Math.PI * 2;
   return { dx: Math.sin(a), dy: -Math.cos(a) };
+}
+
+/** How far spread pins of `size` pixels stand from the centre: 30 px, or enough that `n` of them do not touch. */
+export function fanRadius(n: number, size: number): number {
+  return n < 2 ? 30 : Math.max(30, (size + 4) / (2 * Math.sin(Math.PI / n)));
 }

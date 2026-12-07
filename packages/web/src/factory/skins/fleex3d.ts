@@ -24,7 +24,7 @@ import { getSky, hourOf, type Sky } from '../sky';
 import { FleexSkin, PICK, STAR, TYPE_COLORS, type Palette } from './fleex';
 import { refOf } from '../items';
 import { tokenSprite } from '../ticketToken';
-import { fanAt, pinsOf, type PinIn } from '../mapPins';
+import { fanAt, fanRadius, pinsOf, unplaced, type PinIn } from '../mapPins';
 import { signBg, signOf } from '../signs';
 import { LIGHT_COLOR, lightOf } from '../ticketLight';
 import { needsHuman, type FactoryTicket } from '../types';
@@ -135,6 +135,8 @@ export class Fleex3DSkin extends FleexSkin {
   /** The picture of the level left, fading out over the new one since `fadeT0`. */
   private fadeCv: HTMLCanvasElement | null = null;
   private fadeT0: number | null = null;
+  /** The camera of the last frame: the picture left at a change of level is seen from it (the map straightens the camera). */
+  private lastCam: EyeCam | null = null;
   override readonly id: string = 'fleex-3d';
   private world: World | null = null;
   /** three.js is loaded, the world built (or the skin stays flat for good: no WebGL). */
@@ -184,10 +186,10 @@ export class Fleex3DSkin extends FleexSkin {
     /* a change of level: the picture as it was (the world still holds the last frame's level) fades out over the new one */
     const level = on.level ?? levelOf(cam.z, !!st.edit, this.level);
     if (fades(this.level, level) && !w.lifting && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const was = w.render(look);
+      const was = w.render(this.lastCam ? { ...look, cam: this.lastCam } : look);
       if (was) { const c = this.fadeCv ?? document.createElement('canvas'); c.width = on.cv.width; c.height = on.cv.height; c.getContext('2d')!.drawImage(was, 0, 0, c.width, c.height); this.fadeCv = c; this.fadeT0 = performance.now(); }
     }
-    this.level = level;
+    this.level = level; this.lastCam = cam;
     w.sync(S, { level, floor: this.floorOf(st.layout), edit: !!st.edit, grid: st.grid !== false, lot: !!this.decorOpts, storey: st.storey ?? null, tint: st.floorColor ?? null });
     const cv = w.render(look);
     const ctx = on.ctx;
@@ -265,16 +267,18 @@ export class Fleex3DSkin extends FleexSkin {
       for (const p of all) add(p, id);
     }
     const boxOf = new Map(S.boxes.map((v) => [v.m.id, v.m]));
+    /* what a box holds past the room the scene draws it in is on the map too: in its count, and alone if it must show */
+    for (const t of unplaced(st.tickets, new Set(byId.keys()), new Set(boxOf.keys()))) {
+      const m = boxOf.get(t.machineId!)!, id = t.ticketId, selected = st.selTicket === id || !!st.selTickets?.has(id);
+      add({ t, x: m.x + m.w / 2, y: m.y + m.h / 2, s: 0, mark: null, dragging: false, picked: !!st.pickTickets?.has(id), selected, found: !!st.found?.has(id), dim: !!st.dim?.has(id) && !selected, call: null } as unknown as Placed, m.id);
+    }
     const pins = pinsOf(ins, (b) => { const m = boxOf.get(b)!; return { x: m.x + m.w / 2, y: m.y + m.h / 2 }; });
-    const fans = new Map<string, number>();
-    for (const q of pins) if (q.fan != null && q.box) fans.set(q.box, (fans.get(q.box) ?? 0) + 1);
     this.pins = []; this.pinOf.clear();
-    const FAN = 30;
     for (const q of pins) {
       const c = project(B, q.x, q.y, 0.05); if (c.d <= 0) continue;
       let x = c.x, y = c.y;
       if (q.fan != null && q.box) {
-        const o = fanAt(q.fan, fans.get(q.box)!); x += o.dx * FAN; y += o.dy * FAN;
+        const o = fanAt(q.fan.i, q.fan.n), R = fanRadius(q.fan.n, 26); x += o.dx * R; y += o.dy * R;
         ctx.strokeStyle = pal.light ? 'rgba(24,24,27,0.5)' : 'rgba(244,244,245,0.55)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(x, y); ctx.stroke();
       }
       if (x < -30 || y < -30 || x > this.w + 30 || y > this.h + 30) continue;

@@ -53,7 +53,7 @@ import { FactoryPeek } from './FactoryPeek';
 import { FloatingExecutionPanel } from '../components/tickets/ExecutionModal';
 import { needsOf, stepNeed } from './needs';
 import { edgeCursorCss, useEdgeScroll } from './edgeScroll';
-import { addTo, areaGrip, groupOf, machineIds, machinesSel, outOfBuild, sameSelection, ticketIds, ticketsIn, ticketsSel } from './pick';
+import { addTo, areaGrip, groupOf, machineIds, machinesSel, openOf, outOfBuild, sameSelection, ticketIds, ticketsIn, ticketsSel } from './pick';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { FactoryWorkbench } from './FactoryWorkbench';
 import { FactoryDeskForm } from './FactoryDeskForm';
@@ -591,7 +591,7 @@ function Floor() {
       const hit = v.pick(p.x, p.y, st, true);
       if (hit && 'ticketId' in hit) {
         /* one of several tickets selected together: they are all in hand */
-        const sel = live.current.selection, group = hit.group ?? (sel && 'tickets' in sel && sel.tickets.includes(hit.ticketId) ? sel.tickets : [hit.ticketId]);
+        const sel = live.current.selection, group = hit.group ?? (!hit.fanned && sel && 'tickets' in sel && sel.tickets.includes(hit.ticketId) ? sel.tickets : [hit.ticketId]);
         press.current = { kind: 'ticket', id: hit.ticketId, dragging: false, group, pin: hit.pin };
       } else if (!(hit && 'lamp' in hit)) press.current = { kind: 'pick', x0: w.x, y0: w.y };   // anywhere else, a drag is a frame that takes tickets
     }
@@ -765,12 +765,12 @@ function Floor() {
   const onWheel = (e: React.WheelEvent<HTMLCanvasElement>) => { const v = viewRef.current; if (!v) return; const p = local(e); v.wheel(p.x, p.y, e.deltaY, e.ctrlKey, e.deltaMode === 1); };
   const onDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const v = viewRef.current, st = viewState(); if (!v || !st) return;
-    const p = local(e), hit = v.pick(p.x, p.y, st, true);
-    if (hit && 'ticketId' in hit) { setOpenTicket(hit.ticketId); return; }
+    const p = local(e), hit = v.pick(p.x, p.y, st, true), open = openOf(hit);
+    if (open && 'ticket' in open) { setOpenTicket(open.ticket); return; }
     /* two quick clicks on a padlock turn it twice: they do not open the zone */
     if (live.current.hoverLock) return;
     /* a machine opens in its popup: its settings, what it holds, what it did. In build mode too, with nothing in hand */
-    const m = hit && 'machineId' in hit && (!live.current.building || live.current.tool === 'select') ? v.machine(hit.machineId) : null;
+    const m = open && 'machine' in open && (!live.current.building || live.current.tool === 'select') ? v.machine(open.machine) : null;
     /* a desk opens its form out of build mode, which is what it is for; its settings are Edit */
     if (m?.kind === 'desk' && !live.current.building) { setDeskForm({ desk: m }); return; }
     /* an exit opens on what left by it; its settings are a button away there, and in build mode */
