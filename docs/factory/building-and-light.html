@@ -85,6 +85,7 @@ ul{padding-inline-start:20px}li{margin-bottom:6px}
       <button id="play" aria-pressed="false">Faire tourner la journée</button>
       <button id="now" aria-pressed="true">Heure réelle</button>
       <button data-h="7.2">Matin</button><button data-h="13">Midi</button><button data-h="19.3">Soir</button><button data-h="23">Nuit</button>
+      <button id="lights" aria-pressed="true">Lumières allumées</button>
     </div>
   </div>
   <div>
@@ -122,7 +123,8 @@ ul{padding-inline-start:20px}li{margin-bottom:6px}
     <li><strong>L'heure réelle du navigateur</strong>, par défaut. Régler le curseur ou choisir Matin, Midi, Soir, Nuit fige l'heure ; « Heure réelle » la remet en marche.</li>
     <li><strong>Un soleil qui suit l'heure.</strong> Il se lève à droite à 6 h et se couche à gauche à 20 h, en passant derrière la caméra : les ombres tombent vers le fond, derrière les machines. Teinte orangée bas sur l'horizon, blanc chaud à midi.</li>
     <li><strong>Pas de toit qui filtre.</strong> Le soleil éclaire tout le sol, comme aujourd'hui, avec des ombres à 20 % : on devine les volumes, aucune trace ne gêne la lecture. Pas de sheds.</li>
-    <li><strong>La nuit, l'intérieur reste éclairé comme en plein jour.</strong> L'éclairage du plafond prend le relais du soleil, droit au-dessus de l'étage : les machines, les tickets, les écritures se lisent à minuit comme à midi. Dehors, c'est la pénombre bleutée. Seuls brillent les fenêtres allumées des étages du dessous, les lampadaires et leurs flaques de lumière, les phares et feux des voitures, l'enseigne FLEEX, les suspensions et leurs halos.</li>
+    <li><strong>La nuit, l'intérieur reste éclairé comme en plein jour.</strong> L'éclairage du plafond prend le relais du soleil, droit au-dessus de l'étage : les machines, les tickets, les écritures se lisent à minuit comme à midi. Les plafonniers ne sont pas dessinés, seule la lumière qu'ils posent au sol se voit. Dehors, c'est la pénombre bleutée : seuls brillent les fenêtres allumées des étages du dessous, les lampadaires et leurs flaques de lumière, les phares et feux des voitures, l'enseigne FLEEX.</li>
+    <li><strong>Un interrupteur.</strong> « Lumières allumées / éteintes », à côté de l'heure : éteintes, la nuit de l'étage n'est plus éclairée que par la lune, comme dehors. Le jour, rien ne change.</li>
   </ul>
 </section>
 
@@ -170,7 +172,7 @@ const PRESETS = {
   pyr: [['Production', 90, 44], ['Triage', 64, 34], ['R&D', 40, 26], ['Labo', 22, 16]],
   mush: [['Accueil', 30, 20], ['Triage', 50, 30], ['Production', 80, 40]],
 };
-const S = { floors: PRESETS.mine.map(([name, w, d]) => ({ name, w, d })), cur: 2, mode: 'envelope', hour: 17.5, live: true, roof: false, sheds: false, ghost: false, shadow: 0.2, play: false };
+const S = { floors: PRESETS.mine.map(([name, w, d]) => ({ name, w, d })), cur: 2, mode: 'envelope', hour: 17.5, live: true, lights: true, roof: false, sheds: false, ghost: false, shadow: 0.2, play: false };
 
 /* ---------- textures, painted once ---------- */
 function canvasTex(w, h, paint, rep = 1) {
@@ -287,7 +289,7 @@ function openStorey(p, r) {
     brickBox(g, len / 2 - x, WALL, .3, (x + len / 2) / 2, WALL / 2, 0);
     box(g, len + .3, .22, .45, M('#6d3022'), 0, WALL, 0);
     /* lamps on the inner face */
-    for (let xx = -len / 2 + 4; xx < len / 2 - 2; xx += 10) { const b = new THREE.Mesh(BALL, M('#ffd28a', { emissive: '#ffd28a', emissiveIntensity: .3 })); b.scale.setScalar(.12); b.position.set(xx, 3.4, .35); g.add(b); halo(g, xx, 3.4, .5, 1.6, '#ffd28a', .8); }
+    for (let xx = -len / 2 + 4; xx < len / 2 - 2; xx += 10) { const b = new THREE.Mesh(BALL, M('#ffd28a', { emissive: '#ffd28a', emissiveIntensity: .3 })); b.scale.setScalar(.12); b.position.set(xx, 3.4, .35); g.add(b); halo(g, xx, 3.4, .5, 1.6, '#ffd28a', .8).userData.inside = true; }
     cutaway.push({ g, nx, nz, x: ax, z: az, hidden: false });
   };
   wall(w + .3, cx, r.z0 - .15, 0, 0, -1);
@@ -299,15 +301,9 @@ function openStorey(p, r) {
     const strip = (z0, z1) => { const m = new THREE.Mesh(BOX, CASTER); m.scale.set(w + 1, .2, z1 - z0); m.position.set(cx, y + WALL + .2, (z0 + z1) / 2); m.castShadow = true; p.add(m); };
     if (S.sheds) { for (let z = r.z0; z < r.z1; z += 7) strip(z, Math.min(r.z1, z + 5.6)); } else strip(r.z0 - .5, r.z1 + .5);
   }
-  /* pendant lamps, and the pool of light under each */
+  /* the lights of the ceiling are not drawn: only the pool each lays on the floor */
   const o = r.own;
-  for (let x = o.x0 + 6; x < o.x1 - 3; x += 12) for (let z = o.z0 + 5; z < o.z1 - 2; z += 10) {
-    const cable = cyl(p, .02, .7, M('#222'), x, y + WALL - .35, z); cable.castShadow = false;
-    const sh = new THREE.Mesh(CONE, M('#2e5d5a', { side: THREE.DoubleSide })); sh.scale.set(.45, .35, .45); sh.position.set(x, y + WALL - .8, z); p.add(sh);
-    const bulb = new THREE.Mesh(BALL, new THREE.MeshStandardMaterial({ color: '#fff3d6', emissive: '#ffd79a', emissiveIntensity: 0 })); bulb.scale.setScalar(.14); bulb.position.set(x, y + WALL - .95, z); p.add(bulb); night.lamps.push(bulb.material);
-    halo(p, x, y + WALL - 1, z, 2.2, '#ffd9a0', .9);
-    pool(p, x, y + .05, z, 5.5).userData.inside = true;
-  }
+  for (let x = o.x0 + 6; x < o.x1 - 3; x += 12) for (let z = o.z0 + 5; z < o.z1 - 2; z += 10) pool(p, x, y + .05, z, 5.5).userData.inside = true;
   machines(p, r.own, y, r.f.name);
 }
 
@@ -480,14 +476,16 @@ function light() {
   const U = lot.U, cx = (U.x0 + U.x1) / 2, cz = (U.z0 + U.z1) / 2, R = 160, y0 = L[S.cur].y;
   /* by day the sun; by night the lights of the ceiling, from right above: the floor reads as well at midnight as at noon */
   const a = Math.PI * clamp(t, 0, 1), day = new THREE.Vector3(cx + Math.cos(a) * R, y0 + 8 + el * R * .85, cz + R * .55), ceil = new THREE.Vector3(cx + 8, y0 + R, cz + 20);
+  /* lights off, the night is only the moon's, inside as outside */
+  const on = S.lights;
   sun.position.copy(day.lerp(ceil, n));
-  sun.color.copy(C('#ff8c4a').lerp(C('#fff3e2'), smooth(0, .55, el)).lerp(C('#fff6ea'), n));
-  sun.intensity = 3.4 * (1 - n) + 2.9 * n;
+  sun.color.copy(C('#ff8c4a').lerp(C('#fff3e2'), smooth(0, .55, el)).lerp(C(on ? '#fff6ea' : '#9db4ff'), n));
+  sun.intensity = 3.4 * (1 - n) + (on ? 2.9 : .45) * n;
   sun.target.position.set(cx, y0, cz); sun.target.updateMatrixWorld();
   const span = Math.max(U.x1 - U.x0, U.z1 - U.z0) / 2 + 40;
   Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span, near: 1, far: 600 }); sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.intensity = S.shadow * (1 - n * .5);
-  hemi.intensity = lerp(1.0, .95, n); hemi.color.copy(C('#bcd3ff').lerp(C('#f4efe6'), n)); hemi.groundColor.copy(C('#6a5846').lerp(C('#5a5048'), n));
+  hemi.intensity = lerp(1.0, on ? .95 : .4, n); hemi.color.copy(C('#bcd3ff').lerp(C(on ? '#f4efe6' : '#5b6ea8'), n)); hemi.groundColor.copy(C('#6a5846').lerp(C(on ? '#5a5048' : '#1a1824'), n));
   const daySky = C('#f3a06b').lerp(C('#9cc6ee'), smooth(.08, .45, el)), sky = daySky.lerp(C('#0a1022'), n);
   scene.background = sky; scene.fog.color.copy(sky);
   renderer.toneMappingExposure = 1.05;
@@ -495,8 +493,8 @@ function light() {
   /* outside, the dusk: everything but what glows goes dark and blue */
   const k = lerp(1, .07, glow); TINT.setRGB(k, k * 1.1, Math.min(1, k * 1.7));
   for (const m of dim) m.color.copy(m.userData.base).multiply(TINT);
-  for (const m of night.pools) m.material.opacity = glow * m.userData.k * (m.userData.inside ? .35 : .6);
-  for (const s of night.halos) s.material.opacity = glow * s.userData.k * .9;
+  for (const m of night.pools) m.material.opacity = glow * m.userData.k * (m.userData.inside ? (on ? .35 : 0) : .6);
+  for (const s of night.halos) s.material.opacity = glow * s.userData.k * .9 * (s.userData.inside && !on ? 0 : 1);
   for (const m of night.lit) m.emissiveIntensity = glow * 1.6;
   for (const m of night.signs) m.emissiveIntensity = .15 + glow * 1.6;
   for (const m of night.lamps) m.emissiveIntensity = glow * 3;
@@ -544,6 +542,7 @@ const freeze = (h) => { live(false); setHour(h); };
 $('hour').addEventListener('input', () => freeze(+$('hour').value));
 document.querySelectorAll('[data-h]').forEach((b) => b.addEventListener('click', () => freeze(+b.dataset.h)));
 $('now').addEventListener('click', () => live(true));
+$('lights').addEventListener('click', () => { S.lights = !S.lights; $('lights').setAttribute('aria-pressed', S.lights); $('lights').textContent = S.lights ? 'Lumières allumées' : 'Lumières éteintes'; light(); });
 $('play').addEventListener('click', () => { live(false); S.play = !S.play; $('play').setAttribute('aria-pressed', S.play); });
 
 function resize() { const w = stage.clientWidth, h = stage.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
