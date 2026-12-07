@@ -82,3 +82,24 @@ export function configPlates(S: Pick<Scene, 'boxes' | 'belts' | 'arms'>): Config
   }
   return out;
 }
+
+/** A plate on the screen, in pixels: its top-left corner and its size. */
+export interface PlateBox { x: number; y: number; w: number; h: number }
+/**
+ * How far up each plate is moved so that none covers another, in the order given (the farthest first: the nearer ones
+ * give way). A plate is moved above every one already placed that it would cover, `gap` pixels clear; none is dropped.
+ */
+export function stackPlates(boxes: PlateBox[], gap = 3): number[] {
+  const placed: PlateBox[] = [];
+  return boxes.map((b) => {
+    let y = b.y;
+    for (let moved = true; moved;) {
+      moved = false;
+      for (const p of placed) {
+        if (b.x < p.x + p.w && p.x < b.x + b.w && y < p.y + p.h && p.y < y + b.h) { y = p.y - b.h - gap; moved = true; }
+      }
+    }
+    placed.push({ ...b, y });
+    return b.y - y;
+  });
+}

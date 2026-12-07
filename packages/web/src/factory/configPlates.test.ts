@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { configPlates } from './configPlates';
+import { configPlates, stackPlates, type PlateBox } from './configPlates';
 import { EXEC } from './skins/three/words';
 import type { ArmView, BeltView, BoxView, Scene } from './scene';
 
@@ -68,5 +68,24 @@ describe('configPlates', () => {
   it('exit: its name', () => {
     const [p] = configPlates(S({ boxes: [{ kind: 'exit', m: { id: 'e', kind: 'exit', name: 'Shipped', x: 0, y: 0, w: 2, h: 2 } }] }));
     expect(texts(p!)).toEqual(['Shipped']);
+  });
+});
+
+describe('stackPlates', () => {
+  const hit = (a: PlateBox, b: PlateBox) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  it('no overlap, no move', () => {
+    expect(stackPlates([{ x: 0, y: 0, w: 50, h: 20 }, { x: 100, y: 0, w: 50, h: 20 }])).toEqual([0, 0]);
+  });
+  it('the later one moves up past the earlier', () => {
+    expect(stackPlates([{ x: 0, y: 100, w: 100, h: 20 }, { x: 10, y: 105, w: 100, h: 20 }])).toEqual([0, 28]);
+  });
+  it('a pile of five: none overlap after, each higher than the one before', () => {
+    const boxes = Array.from({ length: 5 }, () => ({ x: 0, y: 200, w: 80, h: 20 }));
+    const up = stackPlates(boxes), moved = boxes.map((b, i) => ({ ...b, y: b.y - up[i]! }));
+    for (let i = 1; i < 5; i++) expect(up[i]!).toBeGreaterThan(up[i - 1]!);
+    for (let i = 0; i < 5; i++) for (let j = i + 1; j < 5; j++) expect(hit(moved[i]!, moved[j]!)).toBe(false);
+  });
+  it('nothing is dropped', () => {
+    expect(stackPlates([{ x: 0, y: 0, w: 1, h: 1 }, { x: 0, y: 0, w: 1, h: 1 }, { x: 5, y: 5, w: 1, h: 1 }])).toHaveLength(3);
   });
 });
