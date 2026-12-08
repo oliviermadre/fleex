@@ -22,7 +22,7 @@ const api = vi.hoisted(() => ({ fetchTicketComments: vi.fn(async (_id: string): 
 vi.mock('../../services/api', async (orig) => ({ ...(await orig<typeof import('../../services/api')>()), ...api }));
 
 function seed(tickets: FactoryTicket[]) {
-  const acts = { resolve: vi.fn(async () => {}), putBack: vi.fn(async () => {}), release: vi.fn(async () => {}), setAside: vi.fn(async () => {}), giveBack: vi.fn(async () => {}), move: vi.fn(async () => {}), transfer: vi.fn(async () => {}), loadFloors: vi.fn(async () => {}) };
+  const acts = { resolve: vi.fn(async () => {}), putBack: vi.fn(async () => {}), release: vi.fn(async () => {}), setAside: vi.fn(async () => {}), giveBack: vi.fn(async () => {}), move: vi.fn(async () => {}), transfer: vi.fn(async () => true), loadFloors: vi.fn(async () => {}) };
   useFactoryStore.setState({ enabled: true, managed: new Set(tickets.map((t) => t.ticketId)), snapshot: snapshotOf(tickets), loadManaged: async () => {}, refresh: async () => {}, ...acts });
   return acts;
 }

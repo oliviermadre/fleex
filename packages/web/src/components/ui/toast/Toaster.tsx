@@ -94,6 +94,7 @@ export function FloorLine({ toast: t, linksEnabled = true, live = false }: { toa
           <>
             <span className={cn('min-w-0 truncate', open && 'cursor-pointer hover:underline')} onClick={open} title={t.message}>
               {t.title && <b className="font-semibold">{t.title} </b>}{t.message.replace(/\s+/g, ' ')}
+              {t.detail && <span className="font-mono text-[10.5px] text-[var(--theme-text-muted)]"> {t.detail}</span>}
             </span>
             {!!t.choices?.length && <span className="flex-none text-[11px] text-[var(--theme-text-muted)]">· Enter to answer</span>}
             {t.action && (

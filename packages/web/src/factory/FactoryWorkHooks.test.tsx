@@ -94,7 +94,7 @@ describe('<FactoryContextGroup/>', () => {
 });
 
 describe('<FactoryHandover/>', () => {
-  const hand = () => { const acts = { transfer: vi.fn(async () => {}), giveBack: vi.fn(async () => {}), loadFloors: vi.fn(async () => {}) }; useFactoryStore.setState(acts); return acts; };
+  const hand = () => { const acts = { transfer: vi.fn(async () => true), giveBack: vi.fn(async () => {}), loadFloors: vi.fn(async () => {}) }; useFactoryStore.setState(acts); return acts; };
 
   it('sends to the Factory a ticket plain Fleex drives: it lands in Inbound, no target given', () => {
     seed(null, false);

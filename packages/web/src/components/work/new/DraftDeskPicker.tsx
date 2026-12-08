@@ -1,9 +1,9 @@
 /**
  * The DESK cell of the composer, in the Factory only: the desk the ticket is born at. A menu when there is a choice,
- * a plain label when there is not (one desk, or the phone that chose it before). When the chosen desk left the floor,
- * it asks for another one. `DeskLocked` is how a field the desk imposes reads: its value, a lock, no menu.
+ * a plain label when there is not (one desk, or the phone that chose it before). The desks of other floors are listed
+ * under their floor's name. When the chosen desk is gone, it asks for another one. `DeskLocked` is how a field the desk imposes reads: its value, a lock, no menu.
  */
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { usePopover, FloatingPortal } from '../../../hooks/usePopover';
 import { cn } from '../../../lib/cn';
 import { Tooltip } from '../../ui/Tooltip';
@@ -12,7 +12,7 @@ import type { NewTaskDesk } from './newTaskDraft';
 export function DraftDeskPicker({ desk }: { desk: NewTaskDesk }) {
   const { open, setOpen, refs, floatingStyles, getReferenceProps, getFloatingProps } = usePopover();
   const current = desk.options.find((o) => o.id === desk.selectedId);
-  const label = current?.name ?? 'Choose a desk';
+  const label = current ? (current.label ?? current.name) : 'Choose a desk';
   const menu = !current || (desk.pickable && desk.options.length > 1);
 
   if (!menu) return <span className="block px-1 py-0.5 text-[12px] font-medium text-[var(--theme-text-primary)]">{label}</span>;
@@ -43,23 +43,27 @@ export function DraftDeskPicker({ desk }: { desk: NewTaskDesk }) {
             aria-label="Desks"
             className="z-50 max-h-72 min-w-[160px] overflow-y-auto rounded-lg border border-[var(--theme-border)] bg-[var(--theme-bg-surface)] py-1 shadow-xl"
           >
-            {desk.options.map((o) => (
-              <button
-                key={o.id}
-                type="button"
-                role="menuitem"
-                className={cn(
-                  'flex w-full px-3 py-1.5 text-left text-[12px] text-[var(--theme-text-primary)] transition-colors hover:bg-[var(--theme-bg-hover)]',
-                  o.id === desk.selectedId ? 'bg-[var(--theme-bg-hover)]' : '',
+            {desk.options.map((o, i) => (
+              <Fragment key={o.id}>
+                {o.group && o.group !== desk.options[i - 1]?.group && (
+                  <div role="presentation" className="px-3 pb-0.5 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--theme-text-faint)]">{o.group}</div>
                 )}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  desk.select(o.id);
-                  setOpen(false);
-                }}
-              >
-                {o.name}
-              </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={cn(
+                    'flex w-full px-3 py-1.5 text-left text-[12px] text-[var(--theme-text-primary)] transition-colors hover:bg-[var(--theme-bg-hover)]',
+                    o.id === desk.selectedId ? 'bg-[var(--theme-bg-hover)]' : '',
+                  )}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    desk.select(o.id);
+                    setOpen(false);
+                  }}
+                >
+                  {o.name}
+                </button>
+              </Fragment>
             ))}
           </div>
         </FloatingPortal>
