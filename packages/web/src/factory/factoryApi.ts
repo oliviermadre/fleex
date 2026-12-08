@@ -3,7 +3,7 @@ import { toast } from '../lib/toast';
 import type { ItemSource } from './items';
 import type { ItemFields } from './types';
 import type { GithubIntakeView, GithubLogRow, GithubProject, SchedulerRun, SchedulerSchedule, WebhookCalls } from './types';
-import type { ArchivedItem, ExitLog, FactoryFloorInfo, FactoryFloorSummary, FactoryLayout, FactoryRun, FactorySettings, FactorySnapshot, FactoryStats, Target } from './types';
+import type { ArchivedItem, ExitLog, FactoryFloorInfo, FactoryFloorSummary, FactoryLayout, FactoryRun, FactorySettings, FactorySnapshot, FactoryStats, StatsBucket, Target } from './types';
 
 /** What the server answered when it refused: its message, and what else it said (`code`, `command`, `login`…). */
 export class FactoryApiError extends Error {
@@ -116,5 +116,5 @@ export const factoryApi = {
   resumeScheduler: (machineId: string) => post<FactorySnapshot>(`/schedulers/${encodeURIComponent(machineId)}/resume`),
   schedulerHistory: (machineId: string, limit = 50, before?: string) => call<SchedulerRun[]>(`/schedulers/${encodeURIComponent(machineId)}/history?limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ''}`, undefined, true),
   schedulerPreview: (schedule: SchedulerSchedule | undefined, timezone: string | undefined) => call<{ error: string | null; runs: string[] }>('/schedulers/preview', { method: 'POST', body: JSON.stringify({ schedule, timezone }) }, true),
-  stats: (days: number, scope?: string | null) => call<FactoryStats>(`/stats?days=${days}${scoped(scope)}`, undefined, true),
+  stats: (days: number, scope?: string | null, bucket?: StatsBucket) => call<FactoryStats>(`/stats?days=${days}${scoped(scope)}${bucket ? `&bucket=${bucket}` : ''}`, undefined, true),
 };

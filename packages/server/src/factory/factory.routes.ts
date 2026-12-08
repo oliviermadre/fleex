@@ -8,6 +8,7 @@ import type { FactoryFloor, FactoryModule } from './factory.module.js';
 import { FactoryError } from './engine.js';
 import type { FactoryLayout, FactorySettings, ItemInput, SchedulerSchedule } from './types.js';
 import { mergeExitLogs, mergeStats } from './allFloors.js';
+import { STATS_BUCKETS, statsSpan, type StatsBucket } from './stats.js';
 import { previewRuns, scheduleError } from './scheduler.js';
 import { machine, machines, needs, overview, overviewOf, token, tokens, withMachinePatched, withMachines, withoutMachine } from './operate.js';
 
@@ -409,11 +410,18 @@ export function factoryRoutes(factory: FactoryModule | null) {
       try { return await f.reattachRuns({ apply: apply === true, map: (map ?? {}) as Record<string, string> }); } catch (err) { return refused(reply, err); }
     });
 
-    /** Runs, failures, time and cost per machine over the last `days` days (7 by default, 90 at most). */
-    app.get<{ Querystring: { days?: string } }>('/api/factory/stats', async (request) => {
-      const days = Number(request.query.days) || 7;
-      if (!everyFloor(request)) return (await ready(request)).stats(days);
-      const parts = await Promise.all((await listed(request)).map(async (f) => ({ ...floorOf(f), value: await f.stats(days) })));
+    /**
+     * Runs, failures, time and cost per machine over the last `days` days (7 by default, 90 at most), and the totals
+     * bucket by bucket (`bucket`: hour, day or week; by default by the hour up to 2 days, the day up to 60, the week beyond).
+     */
+    app.get<{ Querystring: { days?: string; bucket?: string } }>('/api/factory/stats', async (request, reply) => {
+      const days = Number(request.query.days) || 7, { bucket } = request.query;
+      if (bucket !== undefined && !STATS_BUCKETS.includes(bucket as StatsBucket)) return reply.code(400).send({ error: 'VALIDATION_ERROR', message: 'bucket is hour, day or week' });
+      /* more than 49 bars by the hour say nothing a day would not */
+      if (bucket === 'hour' && statsSpan(days) > 2) return reply.code(400).send({ error: 'VALIDATION_ERROR', message: 'bucket=hour reads 2 days at most' });
+      const cut = bucket as StatsBucket | undefined;
+      if (!everyFloor(request)) return (await ready(request)).stats(days, cut);
+      const parts = await Promise.all((await listed(request)).map(async (f) => ({ ...floorOf(f), value: await f.stats(days, cut) })));
       const now = new Date(), first = parts[0]?.value;
       return mergeStats(parts, first?.days ?? days, first?.since ?? now.toISOString(), first?.until ?? now.toISOString());
     });

@@ -731,3 +731,10 @@ html, body {
   .fx-floor-run-halo::after { animation: none; transition: none; box-shadow: 0 0 2px 1px color-mix(in srgb, var(--fx-run) 60%, transparent); }
   .fx-floor-run-bar { display: none; }
 }
+
+/* The floor's production graph: bars rise from the baseline in a cascade (each bar's delay set inline); the bucket in progress pulses. */
+@keyframes factory-bar-rise { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes factory-bar-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+.factory-bar-rise { transform-box: fill-box; transform-origin: bottom; animation: factory-bar-rise 160ms ease-out both; }
+.factory-bar-live { animation: factory-bar-pulse 2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .factory-bar-rise, .factory-bar-live { animation: none; } }

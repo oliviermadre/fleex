@@ -8,7 +8,7 @@ import { FactoryItemPopup } from './FactoryItemPopup';
 import { FactoryMachinePopup, machineKind } from './FactoryMachinePopup';
 import { FactoryFloorPopup } from './FactoryFloorPopup';
 import { FactoryLimitsPopup } from './FactoryLimits';
-import { useFactoryStore } from './factoryStore';
+import { grainFor, useFactoryStore } from './factoryStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { hasPopup } from './types';
 import { DEFAULT_MACHINE_SORT } from './machineSort';
@@ -523,7 +523,8 @@ describe('<FactoryFloorPopup/>', () => {
     const popup = screen.getByRole('region', { name: 'Factory floor' });
     const order = () => within(popup).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[0]!.textContent);
     const bars = () => within(popup).getAllByTestId('machine-bar').map((b) => (b as HTMLElement).style.width);
-    const head = (label: string) => within(popup).getByRole('button', { name: new RegExp(`^${label}`) }).closest('th')!;
+    /* the column's own button: the tiles above are buttons named alike since they pick the graph's figure */
+    const head = (label: string) => within(within(popup).getByRole('table')).getByRole('button', { name: new RegExp(`^${label}`) }).closest('th')!;
     const sorted = () => within(popup).getAllByRole('columnheader').filter((th) => th.hasAttribute('aria-sort')).map((th) => [th.textContent, th.getAttribute('aria-sort')]);
     /* as it always was: the most expensive first */
     expect(order()).toEqual(['Pricey', 'Middle', 'Cheap']);
@@ -557,9 +558,9 @@ describe('<FactoryFloorPopup/>', () => {
     const popup = screen.getByRole('region', { name: 'Factory floor' });
     const tint = () => (within(popup).getAllByTestId('machine-bar')[0] as HTMLElement).style.background;
     expect(tint()).toContain('--theme-accent');
-    fireEvent.click(within(popup).getByRole('button', { name: /^Failed/ }));
+    fireEvent.click(within(within(popup).getByRole('table')).getByRole('button', { name: /^Failed/ }));
     expect(tint()).toContain('--theme-danger');
-    fireEvent.click(within(popup).getByRole('button', { name: /^Questions/ }));
+    fireEvent.click(within(within(popup).getByRole('table')).getByRole('button', { name: /^Questions/ }));
     expect(tint()).toContain('--theme-warning');
   });
 
@@ -637,6 +638,67 @@ describe('<FactoryFloorPopup/>', () => {
     render(<FactoryFloorPopup onClose={vi.fn()} onGoTo={vi.fn()} />);
     expect(document.querySelectorAll('[data-standing]')).toHaveLength(8);
     expect(screen.queryByRole('button', { name: /more$/ })).toBeNull();
+  });
+
+  it('draws Shipped by default under the tiles; a tile chosen is what the graph draws, in its colour, for the session (CA9)', () => {
+    seed([]);
+    const series = [0, 1, 2].map((i) => ({ t: `2026-12-0${i + 1}T00:00:00.000Z`, shipped: i, runs: 2, failed: i === 2 ? 1 : 0, costUsd: 1, humanMs: 0, avgLeadMs: null }));
+    useFactoryStore.setState({ stats: { ...stats, bucket: 'day', series }, statsMetric: 'shipped' } as never);
+    render(<FactoryFloorPopup onClose={vi.fn()} onGoTo={vi.fn()} />);
+    const popup = screen.getByRole('region', { name: 'Factory floor' });
+    const tile = (label: string) => within(popup).getAllByRole('button', { pressed: undefined }).find((b) => b.getAttribute('aria-pressed') !== null && b.textContent?.startsWith(label))!;
+    const pressed = () => within(popup).getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.textContent);
+    const fill = () => (popup.querySelector('[data-bar="0"] rect') as SVGRectElement).style.fill;
+    expect(tile('Shipped').getAttribute('aria-pressed')).toBe('true');
+    expect(within(popup).getByRole('img', { name: /^Shipped per day, last 7 days/ })).toBeTruthy();
+    expect(fill()).toBe('var(--theme-success)');
+    const colours: [string, string][] = [['Lead time', 'accent'], ['Cost', 'accent'], ['Runs', 'accent'], ['Failed', 'danger'], ['Human wait', 'warning'], ['Shipped', 'success']];
+    for (const [label, colour] of colours) {
+      fireEvent.click(tile(label));
+      expect(tile(label).getAttribute('aria-pressed')).toBe('true');
+      expect(pressed()).toHaveLength(1);
+      expect(within(popup).getByRole('img', { name: new RegExp(`^${label} per day`) })).toBeTruthy();
+      expect(fill()).toBe(`var(--theme-${colour})`);
+    }
+    fireEvent.click(tile('Failed'));
+    expect(useFactoryStore.getState().statsMetric).toBe('failed');
+    /* the Day | Week choice is only over 30 and 90 days */
+    expect(within(popup).queryByRole('group', { name: 'Graph by' })).toBeNull();
+    useFactoryStore.setState({ statsMetric: 'shipped' } as never);
+  });
+
+  it('over 30 days, Day or Week is chosen for the session and asked of the server (CA10)', async () => {
+    const acts = seed([]);
+    const series = [{ t: '2026-11-09T00:00:00.000Z', shipped: 1, runs: 1, failed: 0, costUsd: 0, humanMs: 0, avgLeadMs: null }];
+    useFactoryStore.setState({ stats: { ...stats, days: 30, bucket: 'day', series }, statsDays: 30, statsGrain: null } as never);
+    const { unmount } = render(<FactoryFloorPopup onClose={vi.fn()} onGoTo={vi.fn()} />);
+    const group = within(screen.getByRole('region', { name: 'Factory floor' })).getByRole('group', { name: 'Graph by' });
+    expect(within(group).getByRole('button', { name: 'day' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(within(group).getByRole('button', { name: 'week' }));
+    expect(useFactoryStore.getState().statsGrain).toBe('week');
+    expect(acts.loadStats).toHaveBeenCalled();                                    // the floor shown is read again, cut by the week
+    expect(within(group).getByRole('button', { name: 'week' }).getAttribute('aria-pressed')).toBe('true');
+    expect(grainFor(30, 'week')).toBe('week');
+    expect(grainFor(7, 'week')).toBeUndefined();                                  // 24 h and 7 days: the server's cut
+    unmount();
+    /* another scope is read here, and asks the cut chosen */
+    const floor = (id: string, name: string, n: number) => ({ id, name, color: '#fff', position: n, home: n === 1, machines: 0, tickets: 0, items: 0, running: 0, needs: 0 });
+    useFactoryStore.setState({ floorId: 'f', floors: [floor('f', 'Floor', 1), floor('f-up', 'Upstairs', 2)], statsScope: 'all' } as never);
+    statsApi.mockResolvedValueOnce({ ...stats, days: 30, bucket: 'week', series });
+    render(<FactoryFloorPopup onClose={vi.fn()} onGoTo={vi.fn()} />);
+    expect(await screen.findByRole('img', { name: /per week/ })).toBeTruthy();
+    expect(statsApi).toHaveBeenCalledWith(30, 'all', 'week');
+    useFactoryStore.setState({ statsGrain: null, statsDays: 7 } as never);
+  });
+
+  it('draws no graph from an older server, which gives no series; the tiles still choose (CA15)', () => {
+    seed([]);
+    useFactoryStore.setState({ stats } as never);
+    render(<FactoryFloorPopup onClose={vi.fn()} onGoTo={vi.fn()} />);
+    const popup = screen.getByRole('region', { name: 'Factory floor' });
+    expect(within(popup).queryByTestId('production-graph')).toBeNull();
+    expect(within(popup).queryByRole('group', { name: 'Graph by' })).toBeNull();
+    expect(within(popup).getAllByRole('button').filter((b) => b.getAttribute('aria-pressed') === 'true')).toHaveLength(1);
   });
 
   it('the run limits have a popup of their own: both fields, and where the floor stands against each', () => {

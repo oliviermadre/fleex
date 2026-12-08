@@ -131,6 +131,34 @@ describe('the floors of a factory, over HTTP', () => {
     expect((await call('GET', '/api/factory/items/archived?floor=all')).statusCode).toBe(200);
   });
 
+  it('stats carry the period bucket by bucket: by the hour, the day or the week, as asked or as the period says; anything else refused (CA1, CA2)', async () => {
+    type Cut = { bucket: string; series: { t: string }[] };
+    const day = await get<Cut>('/api/factory/stats?days=7');
+    expect(day.bucket).toBe('day');
+    expect([7, 8]).toContain(day.series.length);
+    expect(day.series.every((p) => p.t.endsWith('T00:00:00.000Z'))).toBe(true);
+    const hour = await get<Cut>('/api/factory/stats?days=1');
+    expect(hour.bucket).toBe('hour');
+    expect([24, 25]).toContain(hour.series.length);
+    const week = await get<Cut>('/api/factory/stats?days=90');
+    expect(week.bucket).toBe('week');
+    expect([13, 14]).toContain(week.series.length);
+    expect(week.series.every((p) => new Date(p.t).getUTCDay() === 1)).toBe(true);
+    const asked = await get<Cut>('/api/factory/stats?days=30&bucket=week');
+    expect(asked.bucket).toBe('week');
+    expect([5, 6]).toContain(asked.series.length);
+    for (const url of ['/api/factory/stats?days=30&bucket=hour', '/api/factory/stats?days=30&bucket=month', '/api/factory/stats?days=7&bucket=foo']) {
+      const res = await call('GET', url);
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ error: 'VALIDATION_ERROR' });
+    }
+    /* the whole factory: every floor's buckets merged, by the same cut */
+    await add('Dev');
+    const all = await get<Cut>('/api/factory/stats?floor=all&days=30&bucket=week');
+    expect(all.bucket).toBe('week');
+    expect([5, 6]).toContain(all.series.length);
+  });
+
   it('a machine id is unique over the factory, so a route about a machine finds its floor', async () => {
     const dev = await add('Dev');
     await call('PUT', `/api/factory/layout?floor=${dev}`, { layout: layout(zone('dev-in', 0, 0, { inbound: true }), gate('Review', 10, 0)) });

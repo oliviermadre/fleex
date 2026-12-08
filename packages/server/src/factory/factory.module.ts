@@ -44,7 +44,7 @@ import type { CommentStorePort } from '../application/ports/comment-store.port.j
 import type { DeliverableStorePort } from '../application/ports/deliverable-store.port.js';
 import { buildTicketWorkspaceId } from '@fleex/shared';
 import { basename } from 'node:path';
-import { computeStatsWithPrevious, type ExecutionCost, type FactoryStats } from './stats.js';
+import { computeStatsWithPrevious, defaultBucket, statsSpan, type ExecutionCost, type FactoryStats, type StatsBucket } from './stats.js';
 import { planRunRepair, type RepairMachine, type RunRepairPlan } from './run-repair.js';
 import { DEFAULT_FLOOR_ID, FLOOR_COLORS, type ExitLog, type FactoryFloorInfo, type FactoryFloorRow, type FactoryFloorSummary, type FactoryItemRow, type FactorySettings, type FactoryTicketInfo, type StationSpec } from './types.js';
 import { randomUUID } from 'node:crypto';
@@ -255,7 +255,7 @@ export class FactoryFloor {
     }
     return res;
   }
-  private statsCache = new Map<number, { at: number; value: Promise<FactoryStats> }>();
+  private statsCache = new Map<string, { at: number; value: Promise<FactoryStats> }>();
 
   constructor(private readonly deps: FactoryModuleDeps & { store: FactoryStorePort }, private readonly seat: FloorSeat) {
     const runner = new StationRunner({
@@ -571,21 +571,21 @@ export class FactoryFloor {
   /**
    * What the floor did over the last `days` days, machine by machine. Read-only,
    * and kept for a few seconds: pricing the runs reads the executions of every
-   * ticket that ran in the period.
+   * ticket that ran in the period. `bucket` cuts its series (by default as `defaultBucket` says for the period).
    */
-  stats(days: number): Promise<FactoryStats> {
-    const span = Math.max(1, Math.min(90, Math.floor(days) || 7));
-    const hit = this.statsCache.get(span);
+  stats(days: number, bucket?: StatsBucket): Promise<FactoryStats> {
+    const span = statsSpan(days), cut = bucket ?? defaultBucket(span), key = `${span}:${cut}`;
+    const hit = this.statsCache.get(key);
     if (hit && Date.now() - hit.at < STATS_TTL_MS) return hit.value;
-    const value = this.computeStats(span).catch((err) => { this.statsCache.delete(span); throw err; });
-    this.statsCache.set(span, { at: Date.now(), value });
+    const value = this.computeStats(span, cut).catch((err) => { this.statsCache.delete(key); throw err; });
+    this.statsCache.set(key, { at: Date.now(), value });
     return value;
   }
 
   /** What was counted is counted again at the next ask: runs changed machine or floor. */
   forgetStats(): void { this.statsCache.clear(); }
 
-  private async computeStats(days: number): Promise<FactoryStats> {
+  private async computeStats(days: number, bucket: StatsBucket): Promise<FactoryStats> {
     /* read from the start of the period before, to give its totals too (`days` is 90 at most: 180 days read at most) */
     const now = Date.now(), since = new Date(now - 2 * days * DAY_MS).toISOString();
     const floor = this.engine.snapshot().floor;
@@ -604,7 +604,7 @@ export class FactoryFloor {
     if (byId.length && this.deps.agentEventStore.getExecutionsByIds) {
       for (const e of await this.deps.agentEventStore.getExecutionsByIds(byId).catch(() => [])) executions.push({ id: e.id, ticketId: e.ticketId, startedAt: e.startedAt, costUsd: e.costUsd ?? null });
     }
-    return computeStatsWithPrevious({ runs, executions, layout: floor.layout, now, days, exitItems, schedulerRuns });
+    return computeStatsWithPrevious({ runs, executions, layout: floor.layout, now, days, exitItems, schedulerRuns, bucket });
   }
 
 
@@ -714,7 +714,7 @@ export class FactoryModule {
   get webhooks(): WebhookService | null { return this.home.webhooks; }
   get githubIntakes(): GithubIntakeService | null { return this.home.githubIntakes; }
   state(): FactorySnapshot & { epoch: string; seq: number } { return this.home.state(); }
-  stats(days: number): Promise<FactoryStats> { return this.home.stats(days); }
+  stats(days: number, bucket?: StatsBucket): Promise<FactoryStats> { return this.home.stats(days, bucket); }
   exitLog(machineId: string | null, days: number): Promise<ExitLog> { return this.home.exitLog(machineId, days); }
 
   // ---------- which floor ----------
