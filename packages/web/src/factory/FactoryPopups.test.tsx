@@ -578,6 +578,11 @@ describe('<FactoryFloorPopup/>', () => {
     expect(row('dev').querySelector('[data-pip]')!.getAttribute('title')).toBe('#412 Retry on 502 · waiting for your decision · 2h 05m');
     expect(pips('qa')).toEqual([...Array(11).fill('muted'), 'more']);                       // 15 tickets: 11 pips and +4
     expect(row('qa').querySelector('[data-pip="more"]')!.textContent).toBe('+4');
+    /* a waiting pip is hollow, a running one filled: told apart by shape where a theme draws both in near greens (Matrix) */
+    const muted = row('qa').querySelector('[data-pip="muted"]')!.className, running = row('dev').querySelector('[data-pip="accent"]')!.className;
+    expect(muted).toContain('border-[var(--theme-text-muted)]');
+    expect(muted).not.toMatch(/\bbg-/);
+    expect(running).toContain('bg-[var(--theme-accent)]');
     expect(row('qa').querySelector('[data-pip="more"]')!.getAttribute('title')).toBe('4 more tickets');
     expect(row('qa').querySelector('button, a')).toBeNull();                                 // nothing interactive nested in the row
     fireEvent.click(row('qa').querySelector('[data-pip]')!);                                  // a pip is the row: it leads to the machine

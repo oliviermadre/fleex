@@ -36,6 +36,8 @@ function SortHead({ column, sort, onSort }: { column: (typeof COLUMNS)[number]; 
 }
 /** A tone as a background, on the theme's tokens. */
 const BG: Record<Tone, string> = { accent: 'bg-[var(--theme-accent)]', warning: 'bg-[var(--theme-warning)]', danger: 'bg-[var(--theme-danger)]', muted: 'bg-[var(--theme-text-muted)]' };
+/** A pip by its tone. A muted pip is hollow, the others filled: told apart by shape, not by hue alone, since a theme may draw accent and muted in near shades (Matrix: two greens). */
+const PIP: Record<Tone, string> = { ...BG, muted: 'border border-[var(--theme-text-muted)]' };
 /** What a pip says on hover: the ticket, what it is doing, and how long it has been here. */
 const pipLabel = (t: StandingTicket): string => `${t.title} · ${t.phase === 'held' ? 'held in the zone' : t.phase === 'zone' ? 'released, waiting for an arm' : PHASE[t.phase]} · ${span(t.waitMs)}`;
 const Hint = ({ children }: { children: React.ReactNode }) => <p className="text-xs text-[var(--theme-text-muted)]">{children}</p>;
@@ -137,7 +139,7 @@ export function FactoryFloorPopup({ onClose, onGoTo }: { onClose: () => void; on
                 <span className="flex flex-wrap items-center gap-1">
                   {pips.map((t) => {
                     const tone = pipTone(t.phase), label = pipLabel(t);
-                    return <span key={t.id} data-pip={tone} title={label} aria-label={label} className={cn('h-2 w-2 flex-none rounded-sm', BG[tone], tone === 'accent' && 'motion-safe:animate-pulse')} />;
+                    return <span key={t.id} data-pip={tone} title={label} aria-label={label} className={cn('h-2 w-2 flex-none rounded-sm', PIP[tone], tone === 'accent' && 'motion-safe:animate-pulse')} />;
                   })}
                   {more > 0 && <span data-pip="more" title={`${more} more tickets`} className="flex-none font-mono text-[10px] leading-[8px] text-[var(--theme-text-muted)]">+{more}</span>}
                 </span>
