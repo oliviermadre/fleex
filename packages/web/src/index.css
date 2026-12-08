@@ -702,3 +702,32 @@ html, body {
 .fx-belt-run { animation: fx-belt 24s linear infinite; }
 .fx-belt-stripes { background-image: repeating-linear-gradient(90deg, transparent 0 14px, color-mix(in srgb, var(--theme-text-muted) 22%, transparent) 14px 16px); }
 @media (prefers-reduced-motion: reduce) { .fx-belt-run { animation: none; } }
+
+/* Factory floor rail (FactoryFloorRail): a floor where runs are going (`data-running` on its row) is lit as producing.
+   Its colour square pulses and a striped belt runs along the row's foot, both in the floor's colour (`--fx-run`). When
+   the runs end, both fade out over 300ms with their animation paused where it was, so nothing jumps. */
+.fx-floor-run-halo { position: relative; }
+.fx-floor-run-halo::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  opacity: 0; transition: opacity 300ms ease;
+  animation: fx-floor-run-pulse 1.6s ease-in-out infinite paused;
+}
+[data-running] .fx-floor-run-halo::after { opacity: 1; animation-play-state: running; }
+@keyframes fx-floor-run-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--fx-run) 60%, transparent); }
+  50% { box-shadow: 0 0 3px 2px color-mix(in srgb, var(--fx-run) 60%, transparent); }
+}
+/* diagonal stripes on a 6px tile: 6px across is exactly one period of the 45° stripes, so sliding by 6px loops seamlessly */
+.fx-floor-run-bar {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 2px; pointer-events: none;
+  background-image: repeating-linear-gradient(-45deg, var(--fx-run) 0 2.12px, transparent 2.12px 4.243px);
+  background-size: 6px 100%;
+  opacity: 0; transition: opacity 300ms ease;
+  animation: fx-floor-run-belt 0.8s linear infinite paused;
+}
+[data-running] .fx-floor-run-bar { opacity: 1; animation-play-state: running; }
+@keyframes fx-floor-run-belt { from { background-position: 0 0; } to { background-position: 6px 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .fx-floor-run-halo::after { animation: none; transition: none; box-shadow: 0 0 2px 1px color-mix(in srgb, var(--fx-run) 60%, transparent); }
+  .fx-floor-run-bar { display: none; }
+}

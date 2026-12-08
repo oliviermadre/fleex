@@ -17,9 +17,9 @@ const floor = (n: number, name: string, over: Partial<FloorView> = {}): FloorVie
 } as FloorView);
 /* from the ground up: Product (shown), Dev (two need you, a run failed), QA (its one ticket needs you), Release (four tickets and an item) */
 const floors = [floor(1, 'Product', { shown: true, tickets: 5 }), floor(2, 'Dev', { needs: 2, bad: true, tickets: 14 }), floor(3, 'QA', { needs: 1, tickets: 1 }), floor(4, 'Release', { tickets: 4, items: 1 })];
-const mount = (lit: string | null = null) => {
+const mount = (lit: string | null = null, pile: FloorView[] = floors) => {
   const on = { onGo: vi.fn(), onEdit: vi.fn(), onMove: vi.fn(), onStack: vi.fn(), onNew: vi.fn() };
-  render(<FactoryFloorRail floors={floors} lit={lit} {...on} />);
+  render(<FactoryFloorRail floors={pile} lit={lit} {...on} />);
   /* the rows as a browser lays them out: 22 high, 25 apart, the top floor first */
   const rows = screen.getAllByRole('radio');
   rows.forEach((el, i) => { el.getBoundingClientRect = () => ({ top: i * 25, bottom: i * 25 + 22, height: 22, left: 0, right: 126, width: 126, x: 0, y: i * 25, toJSON: () => ({}) }); });
@@ -91,6 +91,36 @@ describe('the rail of the floors, beside the minimap', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     fireEvent.pointerUp(rows[0]!, { clientY: 90 });
     expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it('shows nothing of a production light on floors where nothing runs: the row reads as it did before', () => {
+    const { rows } = mount();
+    expect(rows.map((r) => r.getAttribute('data-running'))).toEqual([null, null, null, null]);
+    expect(screen.queryAllByLabelText(/running$/)).toEqual([]);
+  });
+
+  it('lights a floor where runs are going, shown or not, and says how many before its count or badge', () => {
+    /* Dev (not shown, never loaded: what runs comes from the server's summary) has one run going, Product (shown) two */
+    const pile = [floor(1, 'Product', { shown: true, tickets: 5, running: 2 }), floor(2, 'Dev', { needs: 2, bad: true, tickets: 14, running: 1 }), floors[2]!, floors[3]!];
+    const { rows } = mount(null, pile);
+    expect(rows.map((r) => r.getAttribute('data-running'))).toEqual([null, null, '1', '2']);
+    expect(within(rows[3]!).getByLabelText('2 running').textContent).toBe('▸2');
+    /* the run count comes before the badge, which keeps its red */
+    expect(rows[2]!.textContent).toBe('2Dev▸12/14');
+    const pill = within(rows[2]!).getByLabelText('1 running'), badge = within(rows[2]!).getByLabelText('2 need you, of 14 on it');
+    expect(pill.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(badge.className).toContain('--theme-danger');
+  });
+
+  it('still goes, opens and moves a floor that is producing', () => {
+    const pile = [floors[0]!, floors[1]!, floor(3, 'QA', { needs: 1, tickets: 1, running: 1 }), floors[3]!];
+    const { rows, onGo, onEdit, onMove } = mount(null, pile);
+    fireEvent.click(rows[1]!); fireEvent.doubleClick(rows[1]!);
+    expect([onGo.mock.calls, onEdit.mock.calls]).toEqual([[['f-3']], [['f-3']]]);
+    /* QA dropped under the ground floor */
+    drag(rows[1]!, 30, 95);
+    fireEvent.pointerUp(rows[1]!, { clientY: 95 });
+    expect(onMove.mock.calls).toEqual([['f-3', 1]]);
   });
 
   it('has a new floor and every floor at once under the pile', () => {
