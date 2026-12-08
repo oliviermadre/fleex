@@ -75,14 +75,15 @@ export function FactoryNeeds({ needs, unset = [], selected, shownFloor, onPick, 
         Needs you · {needs.length + unset.length}
         <span className="font-normal normal-case tracking-normal text-[var(--theme-text-muted)]" title="N goes to the next one, Shift+N to the one before"><kbd className="rounded border border-[var(--theme-border-input)] bg-[var(--theme-bg-base)] px-1 font-mono">N</kbd> next</span>
       </h2>
-      {/* never past the room it has: the cards scroll (the wheel over them scrolls them, it does not zoom the floor) */}
-      <div className="pointer-events-auto flex min-h-0 flex-col gap-1 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-width:thin]" data-testid="needs-list">
+      {/* a window on the cards, 400px at most and never past the room the page leaves it: the cards keep their size and
+          scroll in it (the wheel over them scrolls them, it does not zoom the floor) */}
+      <div className="pointer-events-auto flex max-h-[400px] min-h-0 flex-col gap-1 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-width:thin]" data-testid="needs-list">
         {needs.map((n) => {
           const t = n.ticket, info = t.info, on = selected === t.ticketId;
           return (
             <button
               key={t.ticketId} type="button" onClick={(e) => click(n, e.detail)} onDoubleClick={() => doubleClick(n)} title="Click to select, double-click to fly there"
-              className={cn('relative grid grid-cols-[30px_minmax(0,1fr)] items-center gap-x-2 overflow-hidden rounded-lg border px-2 pb-[7px] pt-1.5 text-left',
+              className={cn('relative grid flex-none grid-cols-[30px_minmax(0,1fr)] items-center gap-x-2 overflow-hidden rounded-lg border px-2 pb-[7px] pt-1.5 text-left',
                 'bg-[color-mix(in_srgb,var(--theme-bg-base)_94%,transparent)]', on ? 'border-[var(--theme-text-primary)]' : 'border-[var(--theme-border)] hover:border-[var(--theme-border-input)]')}>
               <span className="row-span-2"><TicketToken info={info ? { ...info, favorite: false } : null} size={26} /></span>
               <span className="flex min-w-0 items-center gap-1.5">
@@ -102,7 +103,7 @@ export function FactoryNeeds({ needs, unset = [], selected, shownFloor, onPick, 
         })}
         {unset.map((u) => (
           <button key={u.id} type="button" onClick={() => onPickMachine?.(u.id)} title="Choose what it runs: until then it takes tickets in and starts nothing"
-            className={cn('grid grid-cols-[30px_minmax(0,1fr)] items-center gap-x-2 rounded-lg border border-dashed px-2 py-1.5 text-left',
+            className={cn('grid flex-none grid-cols-[30px_minmax(0,1fr)] items-center gap-x-2 rounded-lg border border-dashed px-2 py-1.5 text-left',
               'border-[var(--theme-warning)] bg-[color-mix(in_srgb,var(--theme-bg-base)_94%,transparent)]', selected === u.id && 'border-solid')}>
             <span className="row-span-2 flex h-[26px] w-[26px] items-center justify-center rounded-full bg-[var(--theme-warning)] text-sm font-bold text-[var(--theme-bg-base)]" aria-hidden>!</span>
             <b className="min-w-0 truncate text-xs font-semibold text-[var(--theme-text-primary)]">{u.name}</b>

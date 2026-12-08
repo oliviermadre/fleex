@@ -45,6 +45,10 @@ describe('Needs you', () => {
   it('stops above what stands at the foot of the floor, and scrolls', () => {
     render(<FactoryNeeds needs={[need('a')]} selected={null} onPick={vi.fn()} onFocus={vi.fn()} below={84} />);
     expect(screen.getByLabelText('Needs you').style.maxHeight).toBe('calc(100% - 104px)');
-    expect(screen.getByTestId('needs-list').className).toContain('overflow-y-auto');
+    const list = screen.getByTestId('needs-list');
+    expect(list.className).toContain('overflow-y-auto');
+    expect(list.className).toContain('max-h-[400px]');
+    /* the cards keep their size: the list scrolls, it does not squeeze them */
+    for (const card of list.querySelectorAll('button')) expect(card.className).toContain('flex-none');
   });
 });
