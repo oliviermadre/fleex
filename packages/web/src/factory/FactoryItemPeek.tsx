@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { ticketAnywhere } from './floors';
 import { htmlToText, looksLikeHtml } from '@fleex/shared';
 import { Button } from '../components/ui/Button';
 import { cn } from '../lib/cn';
@@ -25,8 +26,10 @@ const POPUP_ONLY = new Set(['labels', 'attachment']);
  */
 export function FactoryItemPeek({ itemId, onOpen, onClose, hudHidden = false }: { itemId: string; onOpen: () => void; onClose: () => void; hudHidden?: boolean }) {
   const store = useFactoryStore();
-  const t = store.snapshot?.tickets.find((x) => x.ticketId === itemId) ?? null;
-  const machine = t?.machineId ? store.layout?.machines.find((m) => m.id === t.machineId) ?? null : null;
+  /* on the floor shown, or selected from Needs you on another floor: its own floor's machines say where it is */
+  const found = ticketAnywhere(store.snapshot, store.floorStates, itemId), t = found?.ticket ?? null;
+  const machines = found?.here ? store.layout?.machines : found?.state.floor.layout.machines;
+  const machine = t?.machineId ? machines?.find((m) => m.id === t.machineId) ?? null : null;
   const runs = useItemVisits(itemId), delivered = useItemDeliverables(runs), openDeliverable = useOpenDeliverable();
 
   /* its first lines as text: an item kept before mails had their text apart came with HTML there */
@@ -34,7 +37,7 @@ export function FactoryItemPeek({ itemId, onOpen, onClose, hudHidden = false }: 
   const lines = useMemo(() => (looksLikeHtml(excerpt) ? htmlToText(excerpt) : excerpt), [excerpt]);
 
   if (!t?.item) return null;
-  const item = t.item, source = SOURCE_LABEL[item.source], now = store.snapshot?.serverTime ?? new Date().toISOString();
+  const item = t.item, source = SOURCE_LABEL[item.source], now = found?.state.serverTime ?? new Date().toISOString();
   const quietFor = Math.max(0, Date.parse(now) - Date.parse(item.lastActivityAt));
   const inIntake = machine?.kind === 'intake';
   const where = machine ? machine.name || (inIntake ? `${source} intake` : machine.kind) : 'On the floor';

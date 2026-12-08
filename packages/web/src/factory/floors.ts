@@ -6,7 +6,7 @@
  */
 import { needsOf, type Need } from './needs';
 import { portName, type FarPorts, type FarPort } from './teleport';
-import type { FactoryFloorSummary, FactoryLayout, FactorySnapshot, MachineSpec } from './types';
+import type { FactoryFloorSummary, FactoryLayout, FactorySnapshot, FactoryTicket, MachineSpec } from './types';
 
 /** A floor as the page lists it: its place from the ground up (1 for the ground floor), and what it carries. */
 export interface FloorView extends FactoryFloorSummary {
@@ -73,6 +73,22 @@ export function stepFloor(views: readonly FloorView[], dir: 1 | -1): FloorView |
 /** The floor that holds a ticket or an item, among those the page does not show. */
 export function floorHolding(views: readonly FloorView[], ticketId: string): FloorView | null {
   return views.find((f) => !f.shown && !!f.state?.tickets.some((t) => t.ticketId === ticketId)) ?? null;
+}
+
+/**
+ * A ticket or an item wherever it is in the factory, as the page holds it: on the floor shown first, else on another
+ * floor as last read. With the floor it is on (`state`), whose machines say where it stands. A ticket can be selected,
+ * peeked at and acted on from any floor: what acts on it reaches its own floor (`factoryApi`).
+ */
+export function ticketAnywhere(shown: FactorySnapshot | null, states: Readonly<Record<string, FactorySnapshot>>, ticketId: string): { ticket: FactoryTicket; state: FactorySnapshot; here: boolean } | null {
+  const mine = shown?.tickets.find((t) => t.ticketId === ticketId);
+  if (shown && mine) return { ticket: mine, state: shown, here: true };
+  for (const state of Object.values(states)) {
+    if (state.floor.id === shown?.floor.id) continue;
+    const t = state.tickets.find((q) => q.ticketId === ticketId);
+    if (t) return { ticket: t, state, here: false };
+  }
+  return null;
 }
 
 /**

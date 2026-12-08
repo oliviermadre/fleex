@@ -5,6 +5,7 @@ import { span } from './format';
 import { complexityOf, priorityOf, TicketToken } from './FactoryTicketMeta';
 import { NEED_LABEL, type Need } from './needs';
 
+
 const INK: Record<Need['kind'], string> = {
   decision: 'text-[var(--theme-warning)]', question: 'text-[var(--theme-warning)]', failed: 'text-[var(--theme-danger)]',
   aside: 'text-[var(--theme-accent)]', floor: 'text-[var(--theme-text-secondary)]', zone: 'text-[var(--theme-warning)]',
@@ -17,7 +18,8 @@ const BAR: Record<Need['kind'], string> = {
 /**
  * The tickets that wait for someone, top-left over the floor, the way a party's frames sit over a game: what each
  * ticket is, where it stands and what it waits for, and for how long. Nothing else is listed here. A click selects
- * the ticket and shows its thread beside its machine; a second one opens it. In a factory of several floors the list
+ * the ticket and shows its thread beside its machine; a double-click flies the camera down close onto it, from any
+ * floor. The list never runs under the console: past the room it has, it scrolls. In a factory of several floors the list
  * is the whole factory's: each card says which floor its ticket is on, and a click on one of another floor goes there.
  */
 /** A station that cannot run yet, and what it lacks ("no persona"); in a factory of several floors, the floor it stands on. */
@@ -39,27 +41,39 @@ function FloorChip({ floor }: { floor: NonNullable<Need['floor']> }) {
  * those frames. Measured on a real floor with eight cards, that alone was half of what the page's process spent
  * (12 % of a core against 5 %), for a frosted look that hardly showed.
  */
-export function FactoryNeeds({ needs, unset = [], selected, shownFloor, onPick, onOpen, onPickMachine }: {
-  needs: Need[]; unset?: Unset[]; selected: string | null; onPick: (ticketId: string) => void; onOpen: (ticketId: string) => void;
-  /** The floor the page shows, in a factory of several: every card names its floor, and a click on one of another floor goes there. */
+export function FactoryNeeds({ needs, unset = [], selected, shownFloor, onPick, onFocus, onPickMachine, below = 0 }: {
+  needs: Need[]; unset?: Unset[]; selected: string | null; onPick: (ticketId: string) => void;
+  /** A double-click on a card: the camera flies to its ticket, on whatever floor, and comes down close onto it. */
+  onFocus: (ticketId: string) => void;
+  /**
+   * How much of the floor's foot is taken by what stands over it (the console's minimap block): the list stops above
+   * it and scrolls, however many cards there are.
+   */
+  below?: number;
+  /** The floor the page shows, in a factory of several: every card names its floor; one of another floor is selected all the same. */
   shownFloor?: string | null;
   /** A station that is not set up: select it, and open it on a second click. One of another floor: go there. */
   onPickMachine?: (machineId: string) => void;
 }) {
   const longest = Math.max(3_600_000, ...needs.map((n) => n.waitMs));
+  /* a click selects, wherever the ticket is (the page stays on its floor); the second click of a double-click flies there instead */
+  const click = (n: Need, detail: number) => { if (detail <= 1) onPick(n.ticket.ticketId); };
+  const doubleClick = (n: Need) => onFocus(n.ticket.ticketId);
   return (
-    <div className="pointer-events-none absolute left-2.5 top-2.5 z-[5] flex max-h-[calc(100%-20px)] w-[272px] flex-col gap-1" aria-label="Needs you">
+    <div className="pointer-events-none absolute left-2.5 top-2.5 z-[5] flex w-[272px] flex-col gap-1" style={{ maxHeight: `calc(100% - ${20 + below}px)` }} aria-label="Needs you">
       <h2 className="flex items-center gap-2 pl-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--theme-text-secondary)] [text-shadow:0_1px_2px_var(--theme-bg-base)]">
         Needs you · {needs.length + unset.length}
         <span className="font-normal normal-case tracking-normal text-[var(--theme-text-muted)]" title="N goes to the next one, Shift+N to the one before"><kbd className="rounded border border-[var(--theme-border-input)] bg-[var(--theme-bg-base)] px-1 font-mono">N</kbd> next</span>
       </h2>
-      <div className="pointer-events-auto flex min-h-0 flex-col gap-1 overflow-y-auto">
+      {/* a window on the cards, 400px at most and never past the room the page leaves it: the cards keep their size and
+          scroll in it (the wheel over them scrolls them, it does not zoom the floor) */}
+      <div className="pointer-events-auto flex max-h-[400px] min-h-0 flex-col gap-1 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-width:thin]" data-testid="needs-list">
         {needs.map((n) => {
           const t = n.ticket, info = t.info, on = selected === t.ticketId;
           return (
             <button
-              key={t.ticketId} type="button" onClick={() => onPick(t.ticketId)} onDoubleClick={() => { if (!n.floor || n.floor.id === shownFloor) onOpen(t.ticketId); }}
-              className={cn('relative grid grid-cols-[30px_minmax(0,1fr)] items-center gap-x-2 overflow-hidden rounded-lg border px-2 pb-[7px] pt-1.5 text-left',
+              key={t.ticketId} type="button" onClick={(e) => click(n, e.detail)} onDoubleClick={() => doubleClick(n)} title="Click to select, double-click to fly there"
+              className={cn('relative grid flex-none grid-cols-[30px_minmax(0,1fr)] items-center gap-x-2 overflow-hidden rounded-lg border px-2 pb-[7px] pt-1.5 text-left',
                 'bg-[color-mix(in_srgb,var(--theme-bg-base)_94%,transparent)]', on ? 'border-[var(--theme-text-primary)]' : 'border-[var(--theme-border)] hover:border-[var(--theme-border-input)]')}>
               <span className="row-span-2"><TicketToken info={info ? { ...info, favorite: false } : null} size={26} /></span>
               <span className="flex min-w-0 items-center gap-1.5">
@@ -79,7 +93,7 @@ export function FactoryNeeds({ needs, unset = [], selected, shownFloor, onPick, 
         })}
         {unset.map((u) => (
           <button key={u.id} type="button" onClick={() => onPickMachine?.(u.id)} title="Choose what it runs: until then it takes tickets in and starts nothing"
-            className={cn('grid grid-cols-[30px_minmax(0,1fr)] items-center gap-x-2 rounded-lg border border-dashed px-2 py-1.5 text-left',
+            className={cn('grid flex-none grid-cols-[30px_minmax(0,1fr)] items-center gap-x-2 rounded-lg border border-dashed px-2 py-1.5 text-left',
               'border-[var(--theme-warning)] bg-[color-mix(in_srgb,var(--theme-bg-base)_94%,transparent)]', selected === u.id && 'border-solid')}>
             <span className="row-span-2 flex h-[26px] w-[26px] items-center justify-center rounded-full bg-[var(--theme-warning)] text-sm font-bold text-[var(--theme-bg-base)]" aria-hidden>!</span>
             <b className="min-w-0 truncate text-xs font-semibold text-[var(--theme-text-primary)]">{u.name}</b>

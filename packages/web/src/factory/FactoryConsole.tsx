@@ -157,7 +157,7 @@ function Tile({ c, slotKey, onRun }: { c: Command; slotKey: string; onRun: (c: C
   );
 }
 
-export function FactoryConsole({ view, snapshot, layout, selection, onSelect, menu, trail, onRun, title, hint, groups, onGroup, miniRef, lens, onLens, onFit, show, onShow, hidden = false, tab, strip, rail, floor, far, building = false }: {
+export function FactoryConsole({ view, snapshot, layout, selection, onSelect, menu, trail, onRun, title, hint, groups, onGroup, miniRef, lens, onLens, onFit, show, onShow, hidden = false, tab, strip, rail, floor, far, building = false, onFocus, away = null }: {
   view: FactoryView | null; snapshot: FactorySnapshot | null; layout: FactoryLayout | null; selection: Selection; onSelect: (s: Selection) => void;
   /** The menu shown in the command card, the menus that lead to it, and what running one of its commands does. */
   menu: Menu; trail: string[]; onRun: (c: Command) => void;
@@ -177,6 +177,10 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
   far?: FarPorts | null;
   /** Build mode: with nothing selected, the portrait is the work site and not the factory. */
   building?: boolean;
+  /** A click on the portrait of what is selected: the camera flies to it and comes down close onto it. */
+  onFocus?: () => void;
+  /** The ticket selected on another floor (from Needs you): it, the floor it is on, and that floor's machines. */
+  away?: { ticket: FactoryTicket; floor: { n: number; name: string; color: string } | null; machines: readonly MachineSpec[] } | null;
 }) {
   const boards = useTicketStore((s) => s.boards), keys = useKeyLabels();
   const stats = useFactoryStore((s) => s.stats), period = periodLabel(useFactoryStore((s) => s.statsDays)).toLowerCase();
@@ -195,7 +199,10 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
   const eye = !!view?.eye;
   const tickets = snapshot?.tickets ?? [], now = snapshot?.serverTime ?? '';
   const machine = selection && 'machine' in selection && layout ? layout.machines.find((m) => m.id === selection.machine) ?? null : null;
-  const ticket = selection && 'ticket' in selection ? tickets.find((t) => t.ticketId === selection.ticket) ?? null : null;
+  const ticket = selection && 'ticket' in selection ? tickets.find((t) => t.ticketId === selection.ticket) ?? (away?.ticket.ticketId === selection.ticket ? away.ticket : null) : null;
+  /* the ticket selected stands on another floor: where it is is said with that floor's machines, and the floor named */
+  const elsewhere = !!ticket && away?.ticket.ticketId === ticket.ticketId ? away : null;
+  const standsAt = (t: FactoryTicket) => (elsewhere ? elsewhere.machines.find((m) => m.id === t.machineId) : view?.machine(t.machineId))?.name ?? '';
   const inside = machine ? tickets.filter((t) => t.machineId === machine.id).sort((a, b) => a.since.localeCompare(b.since)) : [];
   const waiting = tickets.filter((t) => needsHuman(t));
   const many = selection && 'machines' in selection ? selection.machines.length : 0;
@@ -304,7 +311,9 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
             {ticket ? (
               <>
                 <div className="flex-none truncate text-sm font-semibold text-[var(--theme-text-primary)]"><span className="mr-1.5 font-mono text-xs font-normal text-[var(--theme-text-muted)]">{refOf(ticket.info)}</span>{ticket.info?.title ?? ticket.ticketId}</div>
-                <div className={cn('truncate text-xs', needsHuman(ticket) ? 'text-[var(--theme-warning)]' : 'text-[var(--theme-text-secondary)]')}>{view?.machine(ticket.machineId)?.name ?? ''} {PHASE[ticket.phase]}{ticket.note ? ` · ${ticket.note}` : ''}</div>
+                <div className={cn('truncate text-xs', needsHuman(ticket) ? 'text-[var(--theme-warning)]' : 'text-[var(--theme-text-secondary)]')}>
+                  {elsewhere?.floor && <span className="mr-1.5 rounded border px-1 font-mono text-[10px] font-bold" title="On another floor: the portrait flies there" style={{ color: elsewhere.floor.color, borderColor: `color-mix(in srgb, ${elsewhere.floor.color} 55%, transparent)` }}>{elsewhere.floor.n} {elsewhere.floor.name}</span>}
+                  {standsAt(ticket)} {PHASE[ticket.phase]}{ticket.note ? ` · ${ticket.note}` : ''}</div>
                 {ticket.item ? (
                   <div className="flex flex-wrap gap-x-3">
                     <Stat label="from" value={ticket.item.author || '?'} />
@@ -367,7 +376,13 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
             )}
           </div>
         </div>
-        <FactoryAvatar of={avatar} className="hidden w-[132px] flex-none @[430px]:block" />
+        {/* the portrait of what is selected is a way to it: a click flies the camera there */}
+        {onFocus && (avatar.kind === 'ticket' || avatar.kind === 'machine' || avatar.kind === 'many') ? (
+          <button type="button" onClick={onFocus} title="Fly to it" aria-label="Fly the camera to the selection"
+            className="hidden w-[132px] flex-none cursor-zoom-in rounded-lg transition-transform hover:brightness-110 active:scale-[0.98] @[430px]:block">
+            <FactoryAvatar of={avatar} className="h-full w-full" />
+          </button>
+        ) : <FactoryAvatar of={avatar} className="hidden w-[132px] flex-none @[430px]:block" />}
       </div>
 
       <Side side="right" edge={floor?.color}>
