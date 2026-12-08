@@ -272,15 +272,17 @@ describe('<FactoryMachinePopup/>', () => {
     expect(screen.getByRole('region', { name: 'Item as the Factory holds it' }).textContent).toContain('"excerpt": "It forgets its items"');
   });
 
-  it('an item a gate waits on ends its thread with the gate\'s outcomes; one set aside, with Run again; nothing to decide, nothing', () => {
+  it('an item a gate waits on ends its thread with the gate\'s outcomes and a reason to send with them; one set aside, with Run again; nothing to decide, nothing', () => {
     const mail = (phase: TicketPhase) => ticket('i2', 'qa', phase, { info: { id: 'i2', displayId: 0, title: 'Re: bot blocking', type: 'src:gmail', priority: 'none', status: 'todo', tags: ['source:gmail'], boardId: '', complexity: null, favorite: false },
       item: { source: 'gmail', author: 'Fred', excerpt: 'Hi', url: null, messages: 1, lastActivityAt: '2026-11-15T09:00:00.000Z', fields: {} } });
     const acts = seed([mail('review')]);
     render(<FactoryItemPopup itemId="i2" onClose={vi.fn()} />);
     const decide = screen.getByRole('region', { name: 'Decide' });
     expect(decide.textContent).toContain('Check spec waits for your decision');
+    /* a reason goes with the decision, as a ticket's does: the next station reads it */
+    fireEvent.change(within(decide).getByRole('textbox'), { target: { value: 'Reformule plus court,\n**sans** le numéro' } });
     fireEvent.click(within(decide).getByRole('button', { name: 'reject' }));
-    expect(acts.resolve).toHaveBeenCalledWith('i2', 'reject');
+    expect(acts.resolve).toHaveBeenCalledWith('i2', 'reject', 'Reformule plus court,\n**sans** le numéro');
     cleanup();
     const set = seed([mail('failed')]);
     render(<FactoryItemPopup itemId="i2" onClose={vi.fn()} />);

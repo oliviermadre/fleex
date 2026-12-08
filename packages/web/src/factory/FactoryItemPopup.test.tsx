@@ -15,7 +15,7 @@ const itemBody = vi.fn(async () => ({ text: 'Hello Olivier,\nla facture', html: 
 vi.mock('./factoryApi', () => ({ factoryApi: { itemRuns: () => itemRuns(), itemBody: () => itemBody() } }));
 const openOverlay = vi.fn();
 vi.mock('../stores/uiStore', () => ({ useUIStore: (pick: (s: unknown) => unknown) => pick({ openDeliverableOverlay: openOverlay }) }));
-vi.mock('../services/api', () => ({ fetchDeliverable: vi.fn(async (id: string) => ({ id, title: `Report ${id}`, type: 'report' })) }));
+vi.mock('../services/api', async (orig) => ({ ...(await orig<typeof import('../services/api')>()), fetchModels: vi.fn(async () => ({ models: [], fallback: true })), fetchDeliverable: vi.fn(async (id: string) => ({ id, title: `Report ${id}`, type: 'report' })) }));
 
 const action: MachineSpec = { id: 'act', kind: 'station', x: 1, y: 1, w: 5, h: 4, name: 'Action', exec: 'human_gate', outcomes: ['creer', 'non'], cap: 8 };
 const MAIL_AT = '2026-12-03T14:36:00.000Z';
