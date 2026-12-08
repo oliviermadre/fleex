@@ -42,9 +42,25 @@ export const JUMP_S = 0.6;
 export const GAIN_S = 1.2, GROUP_S = 0.4;
 /** Seconds an exit's count swells for when it grows. */
 export const PULSE_S = 0.3;
+/** Seconds a zone's count takes to run from what it showed to its new stock. It swells for `PULSE_S` meanwhile. */
+export const TALLY_S = 0.4;
 
 /** How far above the bottom of its dock a webhook's tickets stand: over RECEIVED and REFUSED, not on them. */
 export const WEBHOOK_HELD_UP = 1.08;
+
+/**
+ * When the oldest run in progress among these tickets started (ms since the epoch), or null when none runs. A run starts
+ * at `runStartedAt`; a server older than that field only says when the ticket came in (`since`), a wait included.
+ */
+export function runFrom(tickets: readonly FactoryTicket[]): number | null {
+  let from: number | null = null;
+  for (const t of tickets) {
+    if (t.phase !== 'running') continue;
+    const at = Date.parse(t.runStartedAt ?? t.since);
+    if (!Number.isNaN(at) && (from === null || at < from)) from = at;
+  }
+  return from;
+}
 
 export const isBox = (m: MachineSpec | null | undefined): boolean => !!m && (m.kind === 'station' || m.kind === 'zone' || m.kind === 'exit' || m.kind === 'desk' || m.kind === 'intake' || m.kind === 'scheduler' || m.kind === 'webhook' || m.kind === 'github');
 
@@ -89,6 +105,8 @@ export interface BridgeView { m: MachineSpec; flow: ReturnType<typeof bridgeFlow
 export interface LabelView { kind: 'label'; m: Extract<MachineSpec, { kind: 'label' }> }
 export interface ZoneView {
   kind: 'zone'; m: ZoneSpec; held: Placed[]; more: number; stock: number; quays: Quay[];
+  /** Its stock changed between two snapshots: the count runs from `from` to `stock`, `k` of the way (0 to 1, `TALLY_S`), and swells while `pulse` (0 to 1, `PULSE_S`) is not null. Absent once settled. */
+  tally?: { from: number; k: number; pulse: number | null };
   /** A zone that lets out by lots: what its gauge says (how full the next lot is, or where its open lot stands). */
   lot?: { text: string; k: number; tone: 'idle' | 'run' | 'bad' };
 }
@@ -103,6 +121,8 @@ export interface StationView {
   aside: Placed[]; asideCount: number; asideMore: number;
   quays: Quay[];
   model: string | null;
+  /** When the oldest of its runs in progress started (ms since the epoch), null when none runs: its run clock counts from it. A gate never runs. */
+  runFrom: number | null;
   /** What a script station runs, one line a command: only while it is selected or pointed at. */
   plate: string[] | null;
   /** A Jev station's lanes, in order: whether an arm takes each, and how many tickets left by it over the last 7 days. */
@@ -224,6 +244,8 @@ export class FloorScene {
   private gainList: Gain[] = [];
   /** Seconds since each exit's count last grew, while it swells. */
   private pulses = new Map<string, number>();
+  /** Each zone's stock as last seen, and the run of its count from what it showed: seen first, a zone's count does not run. */
+  private tallies = new Map<string, { to: number; from: number; age: number }>();
   private jumps: Jump[] = [];
   private inside = new Map<string, FactoryTicket[]>();
   /**
@@ -412,7 +434,7 @@ export class FloorScene {
     for (const b of belts) if (b.m.toll) b.toll = this.tollArm(b.m, tollCarry.get(b.m.id) ?? null);
     const leaving = this.departures(dt);
     const links = this.links(st);
-    if (leaving.length || this.jumps.length || this.gainList.length || this.pulses.size) this.stirred = true;
+    if (leaving.length || this.jumps.length || this.gainList.length || this.pulses.size || [...this.tallies.values()].some((t) => t.age < TALLY_S)) this.stirred = true;
     /* what moved keeps the floor moving a moment: a ticket between two reports, an arm about to come back */
     this.linger = this.stirred ? LINGER_S : Math.max(0, this.linger - dt);
     const busy = this.linger > 0;
@@ -547,7 +569,7 @@ export class FloorScene {
     /* a question an arm takes is on its way out: it stands at that arm's quay, not in the bay */
     const asideT = S.aside.filter((t) => !D.quay.has(t.ticketId));
     const v: StationView = {
-      kind: 'station', m, run, gate, parts: P, sorted: S, lamp: lampOf(m, tickets),
+      kind: 'station', m, run, gate, parts: P, sorted: S, lamp: lampOf(m, tickets), runFrom: gate ? null : runFrom(tickets),
       what: gate ? 'you decide' : m.exec === 'script' ? scriptSummary(m.script) : m.exec === 'jev' ? jevSummary(m.jev) : m.ref || 'nothing chosen',
       deciding: [], decidingMore: 0, places: [], extra: 0, stuck: [], stuckCount: D.stuck.length, stuckMore: 0, aside: [], asideCount: asideT.length, asideMore: 0,
       quays: [], model: null, plate: null,
@@ -624,7 +646,20 @@ export class FloorScene {
       if (i < n) placed.push(this.place(t, ox + (i % cols) * pitch, oy + Math.floor(i / cols) * pitch, 0.38, t.released ? 'out' : ''));
       else this.shown.set(t.ticketId, { x: x + w - 0.5, y: y + h - 0.4 });
     });
-    return { kind: 'zone', m, held: placed, more: held.length - n, stock, quays: this.quays(takers, D), ...(m.release === 'batch' ? { lot: this.lotGauge(m, stock) } : {}) };
+    return { kind: 'zone', m, held: placed, more: held.length - n, stock, quays: this.quays(takers, D), ...this.tally(m.id, stock), ...(m.release === 'batch' ? { lot: this.lotGauge(m, stock) } : {}) };
+  }
+
+  /** A zone's count, running from what it showed to its new stock when that changed since the last snapshot of this floor. */
+  private tally(id: string, stock: number): Pick<ZoneView, 'tally'> {
+    let t = this.tallies.get(id);
+    if (!t) { t = { to: stock, from: stock, age: TALLY_S }; this.tallies.set(id, t); }
+    else if (t.to !== stock) {
+      /* from what it shows now, mid-run or not */
+      const k = Math.min(1, t.age / TALLY_S), shown = t.from + (t.to - t.from) * (1 - (1 - k) ** 3);
+      t.from = Math.round(shown); t.to = stock; t.age = 0;
+    }
+    if (t.age >= TALLY_S) return {};
+    return { tally: { from: t.from, k: t.age / TALLY_S, pulse: t.age < PULSE_S ? t.age / PULSE_S : null } };
   }
 
   /** The gauge of a batch zone: its open lot when it has one, else how far it is from its threshold, or its next slot. */
@@ -730,6 +765,8 @@ export class FloorScene {
   private gains(dt: number): void {
     this.gainList = this.gainList.filter((g) => { g.age += dt; g.since += dt; return g.age < GAIN_S && this.byId.has(g.exit); });
     for (const [id, age] of this.pulses) if (age + dt >= PULSE_S || !this.byId.has(id)) this.pulses.delete(id); else this.pulses.set(id, age + dt);
+    /* a zone no longer on the floor shown (another floor is) is forgotten: seen again, its count does not run */
+    for (const [id, t] of this.tallies) if (!this.byId.has(id)) this.tallies.delete(id); else t.age += dt;
   }
   /** What leaves by an exit: on to the frame as it was, then an outline that fades towards the middle while the side it came in by lights up. */
   private departures(dt: number): LeavingView[] {

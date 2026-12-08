@@ -2,6 +2,7 @@ import type { ModelFamily, ModelOption } from '@fleex/shared';
 import { useModels } from '../../hooks/useModels';
 import { cn } from '../../lib/cn';
 import { tint } from '../../lib/tints';
+import { MODEL_HUE, modelFamily } from '../../factory/stationModel';
 
 interface ModelBadgeProps {
   /** Raw model id, e.g. 'claude-opus-4-8' */
@@ -14,16 +15,8 @@ interface ModelBadgeProps {
   className?: string;
 }
 
-function familyOf(id: string): ModelFamily {
-  if (id.includes('fable')) return 'fable';
-  if (id.includes('opus')) return 'opus';
-  if (id.includes('sonnet')) return 'sonnet';
-  if (id.includes('haiku')) return 'haiku';
-  return 'other';
-}
-
 /**
- * Family palette — theme-aware tints (lib/tints.ts), legible in light AND
+ * Family palette (`MODEL_HUE`, factory/stationModel.ts) — theme-aware tints (lib/tints.ts), legible in light AND
  * dark themes by construction (contrast-checked text/bg pairs + outline).
  * - fable  → purple (flagship, Claude 5 gen)
  * - opus   → red    (heavyweight, premium)
@@ -31,13 +24,7 @@ function familyOf(id: string): ModelFamily {
  * - haiku  → green  (fast, cheap)
  * - other  → gray   (unknown / unscored)
  */
-const FAMILY_STYLES: Record<ModelFamily, string> = {
-  fable: tint('purple'),
-  opus: tint('red'),
-  sonnet: tint('orange'),
-  haiku: tint('green'),
-  other: tint('gray'),
-};
+const FAMILY_STYLES = (family: ModelFamily): string => tint(MODEL_HUE[family]);
 
 /**
  * Render the bare model identifier, dropping the marketing-only 'claude-' prefix.
@@ -51,7 +38,7 @@ function shortId(id: string): string {
 
 export function ModelBadge({ modelId, size = 'compact', className }: ModelBadgeProps) {
   const { models, isLoading } = useModels();
-  const family = familyOf(modelId);
+  const family = modelFamily(modelId);
   const knownIds = new Set(models.map((m: ModelOption) => m.id));
 
   // Outdated = the persona's model is not in the live dynamic list.
@@ -69,7 +56,7 @@ export function ModelBadge({ modelId, size = 'compact', className }: ModelBadgeP
       className={cn(
         'shrink-0 inline-flex items-center gap-1 rounded font-medium font-mono',
         sizeClasses,
-        FAMILY_STYLES[family],
+        FAMILY_STYLES(family),
         className,
       )}
       title={

@@ -143,6 +143,8 @@ export class Fleex3DSkin extends FleexSkin {
   /** The camera of the last frame: the picture left at a change of level is seen from it (the map straightens the camera). */
   private lastCam: EyeCam | null = null;
   override readonly id: string = 'fleex-3d';
+  /** Its stations are crates: no run sweep nor run clock (`FleexSkin.runMarks`). */
+  protected override runMarks = false;
   private world: World | null = null;
   /** three.js is loaded, the world built (or the skin stays flat for good: no WebGL). */
   readonly ready: Promise<void>;

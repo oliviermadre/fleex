@@ -19,7 +19,8 @@ import { portColor } from '../teleport';
 import { LOCK_K, lockAnchor } from '../zoneLock';
 import { WEBHOOK_COLOR } from '../webhook';
 import { GITHUB_COLOR, githubDock } from '../githubIntake';
-import { modelTag } from '../stationModel';
+import { modelTag, modelTagLook } from '../stationModel';
+import { span } from '../format';
 import { tokenSprite, type TokenLook } from '../ticketToken';
 import { WEBHOOK_HELD_UP } from '../scene';
 import type { ArmView, ArmWay, BeltView, BridgeView, DockView, ExitView, LabelView, PortView, Placed, Quay, Scene, StationView, StatusView, ZoneView } from '../scene';
@@ -64,6 +65,11 @@ export interface Palette { bg: string; floor: string; grid: string; belt: string
 /** An exit's hue, for its frame and for what leaves by it: one that cancels is neutral, one that ships glows as a success. */
 /** Whoever looks asked for less motion: what would move stands, and only fades. */
 const stillMotion = (): boolean => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Seconds the light round a station at work takes to sweep once round its edge. */
+export const SWEEP_S = 2;
+/** How opaque a zone's count is written: a ghost at zero, plain (a little under opaque, tickets stand on it) once something is in the zone. */
+export const zoneCountAlpha = (n: number, light: boolean): number => (n > 0 ? 0.85 : light ? 0.22 : 0.14);
 
 export function exitHue(m: MachineSpec, pal: Palette): string {
   return m.kind === 'exit' && exitStatus(m) === 'cancelled' ? pal.text3 : pal.ok;
@@ -1049,6 +1055,7 @@ export class FleexSkin implements Skin {
     const kind = v.run, look = kind ? KIND_LOOK[kind] : null, tint = look?.hue ?? pal.amber, tiny = (text: string, r: Rect, color = pal.text3) => this.label(text, r.x + 0.1, r.y + 0.17, 0.15, color, { weight: 700 });
     const pit = (r: Rect) => this.pit(r, pal);
     this.stationBody(v, tint, pal);
+    if (this.runMarks && v.runFrom !== null) this.runSweep(v, pal);
     this.stationHead(v, tint, pal);
     this.lamp(v, st.hoverLamp === m.id, pal);
     /* places, or what a gate decides on */
@@ -1086,7 +1093,7 @@ export class FleexSkin implements Skin {
     this.quays(v.quays, st, pal, false);
     /* the model it runs on, under it: its own, else its persona's, or a panel's orchestrator */
     const model = v.model;
-    if (model) { const b = bodyOf(m); this.label(modelTag(model), b.x + b.w / 2, b.y + b.h + 0.26, 0.24, pal.text2, { align: 'center', mono: true, plate: 'rgba(9,9,11,0.84)', min: 9, max: 12, fit: b.w + 1 }); }
+    if (model) { const b = bodyOf(m), look = modelTagLook(model, pal.light); this.label(modelTag(model), b.x + b.w / 2, b.y + b.h + 0.26, 0.24, look.ink, { align: 'center', mono: true, plate: look.plate, min: 9, max: 12, fit: b.w + 1 }); }
     /* a script station says what it runs when it is pointed at: one line a command */
     if (v.plate) {
       const lines = v.plate, col = tint;
@@ -1187,11 +1194,29 @@ export class FleexSkin implements Skin {
     if (kind) { ctx.fillStyle = tint; ctx.fill(); } else { ctx.fillStyle = veil(tint, 0.16); ctx.fill(); ctx.lineWidth = 0.035; ctx.strokeStyle = veil(tint, 0.55); ctx.stroke(); }
     if (P.badge.w * z >= 11) this.glyph(m.exec, P.badge.x + P.badge.w * 0.15, P.badge.y + P.badge.h * 0.15, P.badge.w * 0.7, kind ? '#09090b' : tint, kind ? 2.2 : 2);
     /* the word needs room to be read: seen from far, the head keeps its two lines and the shape and the hue say the kind */
-    const fit = P.lamp.x - P.name.x - 0.1, worded = !!look && 0.17 * z >= 6;
+    /* at work: how long its oldest run has been going, just left of the light, where it can be read; the name and the word make room for it */
+    const since = this.runMarks && v.runFrom !== null && 0.17 * z >= 6 ? span(Date.now() - v.runFrom) : null, sinceW = since ? (since.length * 0.62 * Math.min(12, Math.max(9, 0.2 * z))) / z + 0.12 : 0;
+    if (since) this.label(since, P.lamp.x - 0.08, P.name.y - 0.13, 0.2, pal.ok, { mono: true, weight: 700, align: 'right', min: 9, max: 12 });
+    const fit = P.lamp.x - P.name.x - 0.1 - sinceW, worded = !!look && 0.17 * z >= 6;
     if (worded) this.label(look.word, P.name.x, P.name.y - 0.13, 0.17, tint, { mono: true, weight: 700, spacing: 0.16, fit });
     this.label(m.name || (gate ? 'Gate' : 'Station'), P.name.x, P.name.y + (worded ? 0.14 : 0), worded ? 0.31 : 0.33, pal.text, { weight: 650, min: 9, max: 17, fit, name: { m, edge: tint } });
     const what = v.what;
     this.label(worded ? what : `${gate ? 'gate' : m.exec} · ${what}`, P.name.x, P.name.y + (worded ? 0.44 : 0.36), worded ? 0.19 : 0.2, pal.text3, { fit });
+  }
+  /** A station's run marks (a sweep round its edge, a run clock on its head): this skin's alone, a skin that paints stations its own way says no. */
+  protected runMarks = true;
+  /**
+   * A station at work: a light that sweeps round its edge in the colour of what works, a turn every `SWEEP_S`.
+   * Still, the plain colour all round, for who asked for less motion or where a conic gradient cannot be made.
+   */
+  protected runSweep(v: StationView, pal: Palette): void {
+    const ctx = this.ctx, b = bodyOf(v.m);
+    this.trace(v.m);
+    ctx.lineWidth = pal.light ? 0.1 : 0.085;
+    if (stillMotion() || typeof ctx.createConicGradient !== 'function') { ctx.strokeStyle = pal.ok; ctx.stroke(); return; }
+    const g = ctx.createConicGradient((this.clock / SWEEP_S) * Math.PI * 2, b.x + b.w / 2, b.y + b.h / 2);
+    g.addColorStop(0, veil(pal.ok, 0)); g.addColorStop(0.18, pal.ok); g.addColorStop(0.36, veil(pal.ok, 0)); g.addColorStop(1, veil(pal.ok, 0));
+    ctx.strokeStyle = g; ctx.stroke();
   }
   /** The light: red off, amber it needs someone, green it works. On a machine that runs something it is the switch. */
   protected lamp(v: StationView, pointed: boolean, pal: Palette): void {
@@ -1332,7 +1357,12 @@ export class FleexSkin implements Skin {
       this.padlock(lock.x, lock.y, auto ? 1 - t : t, mix(col, to, t * 0.85), auto);
     } else this.padlock(lock.x, lock.y, auto ? 1 : 0, col, auto);
     /* the stock, on the ground: tickets stand on it */
-    if (w >= 2 && h >= 2) this.stencil(String(stock).padStart(2, '0'), x + 0.2, y + h - 0.56, 0.9, c, pal.light ? (stock ? 0.4 : 0.22) : stock ? 0.3 : 0.14, { mono: true, weight: 700 });
+    if (w >= 2 && h >= 2) {
+      /* a ghost at zero, the zone's colour as soon as something is in it; a change counts from the old figure to the new one and swells once (none of it for less motion) */
+      const t = stillMotion() ? undefined : v.tally, n = t ? Math.round(t.from + (stock - t.from) * (1 - (1 - t.k) ** 3)) : stock;
+      const swell = t?.pulse != null ? Math.sin(Math.PI * t.pulse) : 0;
+      this.stencil(String(n).padStart(2, '0'), x + 0.2, y + h - 0.56, 0.9, c, zoneCountAlpha(n, pal.light), { mono: true, weight: 700, ...(swell > 0 ? { scale: 1 + 0.15 * swell } : {}) });
+    }
     if (auto && m.status === 'todo') {
       /* it stops releasing while that many tickets are in work on the floor: the line is how close that is */
       const limit = m.limit ?? 12, k = clamp(wip / limit, 0, 1), cc = k >= 0.8 ? pal.warn : c, x0 = x + 0.24, x1 = x + w - 0.24, ly = y + h - 0.17;

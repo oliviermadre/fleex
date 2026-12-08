@@ -1406,7 +1406,7 @@ function Floor() {
           }} />}
           <FactoryTicketTip ref={tipRef} />
           <FactoryLampTip ref={lampTipRef} />
-          {several && floorHere && !stackOpen && <FactoryFloorPlate floor={floorHere} count={floorsNow.length} onOpen={() => { if (live.current.selection) { keepPath.current = true; setSelection(null); } setTool('select'); setPath(['floors']); }} />}
+          {several && floorHere && !stackOpen && <FactoryFloorPlate floor={floorHere} count={floorsNow.length} pulse={snapshot?.runPulse} onOpen={() => { if (live.current.selection) { keepPath.current = true; setSelection(null); } setTool('select'); setPath(['floors']); }} />}
           {!building && needs.length + unset.length > 0 && <FactoryNeeds needs={needs} unset={unset} shownFloor={floorId} selected={selTicket?.ticketId ?? selMachine?.id ?? null} onPick={selectNeed} onFocus={focusNeed} onPickMachine={pickUnset} below={hudHidden ? 40 : HUD.step + NEEDS_ROOM} />}
           {peekFor.current && selTicket?.item && <FactoryItemPeek key={peekFor.current} hudHidden={hudHidden} itemId={peekFor.current} onOpen={() => setOpenItem(peekFor.current)} onClose={() => setPeekOpen(false)} />}
           {peekFor.current && !selTicket?.item && <FactoryPeek key={peekFor.current} hudHidden={hudHidden} ticketId={peekFor.current} onOpen={() => setOpenTicket(peekFor.current)} onClose={() => setPeekOpen(false)} onPopOut={(executionId, title) => setRunLog({ executionId, title })} />}

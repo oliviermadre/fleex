@@ -61,6 +61,8 @@ export const NIGHT_FONT = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 
 export class NeonSkin extends FleexSkin {
   override readonly id: string = 'neon';
+  /** Its stations glow their own way: no run sweep nor run clock (`FleexSkin.runMarks`). */
+  protected override runMarks = false;
   private bloom: HTMLCanvasElement | null = null;
   constructor(private readonly opts: NeonOptions = {}) { super(); }
   /** Its decor: the plan in lit tubes. */

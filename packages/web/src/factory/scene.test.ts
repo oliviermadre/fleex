@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { FloorScene, GAIN_S, LINGER_S, type DockView, type ExitView, type StationView } from './scene';
+import { FloorScene, GAIN_S, LINGER_S, runFrom, TALLY_S, type DockView, type ExitView, type StationView, type ZoneView } from './scene';
 import { LEGACY_PACE } from './pace';
 import type { ViewState } from './renderer';
 import type { FactoryLayout, FactoryTicket, MachineSpec } from './types';
@@ -273,5 +273,62 @@ describe('a « +N » over an exit a ticket leaves by', () => {
     const S = sc.build(state(L2, []), 1.1);
     expect(exitOf(S).gains).toHaveLength(1);
     expect(S.moving).toBe(true);
+  });
+});
+
+describe('a zone\'s count', () => {
+  const todo: MachineSpec = { id: 'z', kind: 'zone', x: 0, y: 0, w: 4, h: 4, name: 'TODO', status: 'todo' } as MachineSpec;
+  const zoneOf = (S: ReturnType<FloorScene['build']>, id = 'z') => S.boxes.find((b): b is ZoneView => b.kind === 'zone' && b.m.id === id)!;
+  const inZone = (n: number) => Array.from({ length: n }, (_, i) => ticket(`t${i}`, 'z', 'zone'));
+
+  it('does not run nor swell when the floor is first shown: a count seen for the first time did not change', () => {
+    const S = new FloorScene().build(state(layout(todo), inZone(3)), 1 / 60);
+    expect(zoneOf(S).stock).toBe(3);
+    expect(zoneOf(S).tally).toBeUndefined();
+  });
+
+  it('runs from what it showed to the new stock and swells once, when a ticket comes in between two snapshots', () => {
+    const sc = new FloorScene(), L = layout(todo);
+    sc.build(state(L, []), 1 / 60);
+    const S = sc.build(state(L, inZone(1)), 1 / 60);
+    expect(zoneOf(S).tally).toEqual({ from: 0, k: 0, pulse: 0 });
+    /* the floor keeps being drawn while it runs */
+    expect(S.moving).toBe(true);
+    /* past the swell, still running; past the run, settled */
+    expect(zoneOf(sc.build(state(L, inZone(1)), 0.32)).tally?.pulse).toBeNull();
+    expect(zoneOf(sc.build(state(L, inZone(1)), TALLY_S)).tally).toBeUndefined();
+  });
+
+  it('runs down as well: a ticket leaving the zone is news too', () => {
+    const sc = new FloorScene(), L = layout(todo);
+    sc.build(state(L, inZone(1)), 1 / 60);
+    expect(zoneOf(sc.build(state(L, []), 1 / 60)).tally?.from).toBe(1);
+  });
+
+  it('forgets a zone of a floor no longer shown: back on it, its count does not run from what it was then', () => {
+    const sc = new FloorScene(), A = layout(todo), B = layout({ ...todo, id: 'other' } as MachineSpec);
+    sc.build(state(A, inZone(1)), 1 / 60);
+    sc.build(state(B, []), 1 / 60);
+    expect(zoneOf(sc.build(state(A, inZone(4)), 1 / 60)).tally).toBeUndefined();
+  });
+});
+
+describe('a station at work', () => {
+  it('counts from the start of its oldest run, not from when its ticket came in and waited for a place', () => {
+    expect(runFrom([
+      ticket('a', 's', 'running', { since: '2026-01-01T10:00:00Z', runStartedAt: '2026-01-01T10:05:00Z' }),
+      ticket('b', 's', 'running', { since: '2026-01-01T10:01:00Z', runStartedAt: '2026-01-01T10:03:00Z' }),
+      ticket('c', 's', 'wait', { since: '2026-01-01T09:00:00Z' }),
+    ])).toBe(Date.parse('2026-01-01T10:03:00Z'));
+  });
+
+  it('falls back on when the ticket came in, for a server that does not say when its run started', () => {
+    expect(runFrom([ticket('a', 's', 'running', { since: '2026-01-01T10:00:00Z' })])).toBe(Date.parse('2026-01-01T10:00:00Z'));
+  });
+
+  it('is at rest when nothing runs in it: no run clock, no sweep', () => {
+    const S = new FloorScene().build(state(layout(agent), [ticket('a', 's', 'wait')]), 1 / 60);
+    expect(S.boxes.find((b): b is StationView => b.kind === 'station')!.runFrom).toBeNull();
+    expect(runFrom([ticket('a', 's', 'out')])).toBeNull();
   });
 });

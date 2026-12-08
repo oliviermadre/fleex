@@ -39,6 +39,8 @@ const REFRESH_INFO_EVERY_MS = 30_000;
 /* how many tickets are re-read at once: on a remote database each read is a round trip */
 const REFRESH_CONCURRENCY = 8;
 const HOUR_MS = 3_600_000;
+/** The slice the run pulse of a floor counts its runs by (`runPulse`): twelve to the hour. */
+const PULSE_MS = 300_000;
 /** What an intake's DROPPED counter covers. */
 const DROPPED_WINDOW_MS = 24 * HOUR_MS;
 /** How long an intake keeps a conversation that moves, unless it says otherwise. */
@@ -72,6 +74,8 @@ interface Ticket {
   s: FactoryTicketState;
   createdAt: string;
   info: FactoryTicketInfo | null;
+  /** When its current run started (ISO): told to the page while it runs, for the station's run clock. Not saved: a run does not outlive a restart. */
+  runStartedAt?: string;
   /** Set when this is an item and not a ticket: its row, which is where it is saved. */
   item?: FactoryItemRow;
   /** What GitHub said of its pull requests: read for a ticket waiting before an arm or a toll that looks at them, let go when it moves on. */
@@ -136,7 +140,7 @@ function cleanFields(input: unknown): ItemFields {
 
 export interface FactorySnapshot {
   floor: { id: string; name: string; layout: FactoryLayout; settings: FactorySettings };
-  tickets: (FactoryTicketState & { ticketId: string; machineId: string | null; info: FactoryTicketInfo | null; /** When it was handed over to the Factory (ISO). */ handedAt: string; /** Set on an item, which is not a ticket. */ item?: FactoryItemInfo })[];
+  tickets: (FactoryTicketState & { ticketId: string; machineId: string | null; info: FactoryTicketInfo | null; /** When it was handed over to the Factory (ISO). */ handedAt: string; /** Set on an item, which is not a ticket. */ item?: FactoryItemInfo; /** While it runs: when its run started (ISO). `since` is when it came into the station, a wait for a free place included. */ runStartedAt?: string })[];
   /** What each intake dropped over the last 24 hours, by its id. */
   /** Each webhook, by its id: whether it has a key, and the calls it received and refused over the last 24 hours. */
   webhooks?: Record<string, WebhookState>;
@@ -153,6 +157,8 @@ export interface FactorySnapshot {
   /** Every pace of the floor, the ones above included: what a page needs to carry a motion on between two snapshots, whatever it draws with, and holds no copy of. */
   pace: FloorPace;
   runsLastHour: number;
+  /** This floor's runs started over the last hour (stations and Schedulers, as `runsLastHour` counts them), by slices of 5 minutes, the oldest first: the last ends at `serverTime`. */
+  runPulse?: number[];
   running: number;
   /** Where each Scheduler stands (next slot, runs in flight, last outcome, pause), by its id (`scheduler.ts`). */
   schedulers?: Record<string, unknown>;
@@ -1250,6 +1256,13 @@ export class FactoryEngine {
     while (this.runStarts.length && this.runStarts[0]! < cutoff) this.runStarts.shift();
     return this.runStarts.length;
   }
+  /** This floor's runs started over the last hour, by slices of `PULSE_MS`, the oldest first (see `FactorySnapshot.runPulse`). */
+  private runPulse(): number[] {
+    this.runsLastHour();
+    const now = this.now(), out = new Array<number>(HOUR_MS / PULSE_MS).fill(0);
+    for (const at of this.runStarts) { const i = out.length - 1 - Math.floor((now - at) / PULSE_MS); if (i >= 0 && i < out.length) out[i]!++; }
+    return out;
+  }
   /** This floor's own runs in flight and started this last hour: what the factory adds up over its floors. */
   ownRunning(): number { return this.ready ? this.runningCount() : 0; }
   ownRunsLastHour(): number { return this.ready ? this.runsLastHour() : 0; }
@@ -1284,6 +1297,7 @@ export class FactoryEngine {
   private startRun(m: Machine, t: Ticket): void {
     const spec = m.spec as StationSpec;
     t.s.phase = 'running'; t.s.note = ''; this.dirty.add(t.ticketId);
+    t.runStartedAt = new Date(this.now()).toISOString();
     this.runStarts.push(this.now());
     const run = this.openRun(spec, t, 'running');
     this.openRuns.set(run.id, run);
@@ -2188,7 +2202,7 @@ export class FactoryEngine {
       notice: this.notice,
       github: this.ghError,
       floor: { id: this.floor.id, name: this.floor.name, layout: this.floor.layout, settings: this.floor.settings },
-      tickets: [...this.tickets.values()].map((t) => ({ ticketId: t.ticketId, machineId: t.machineId, info: this.shown(t), handedAt: t.createdAt, ...t.s, ...(t.item ? { item: itemOf(t.item) } : {}) })),
+      tickets: [...this.tickets.values()].map((t) => ({ ticketId: t.ticketId, machineId: t.machineId, info: this.shown(t), handedAt: t.createdAt, ...t.s, ...(t.item ? { item: itemOf(t.item) } : {}), ...(t.s.phase === 'running' && t.runStartedAt ? { runStartedAt: t.runStartedAt } : {}) })),
       intakes: Object.fromEntries(this.machines.filter((m) => m.spec.kind === 'intake').map((m) => {
         const pull = PULLED_SOURCES[(m.spec as IntakeSpec).source] ? this.pulls.get(m.spec.id) : undefined;
         return [m.spec.id, { dropped: this.dropped.get(m.spec.id) ?? 0, ...(PULLED_SOURCES[(m.spec as IntakeSpec).source] ? { pulledAt: pull?.lastPulledAt ?? null, pullError: pull?.error ?? null } : {}) }];
@@ -2201,7 +2215,7 @@ export class FactoryEngine {
       armSwing: this.armSwing, beltSpeed: BELT_SPEED, fastBelt: FAST_BELT, pace: this.pace(),
       ...(this.schedulerViews ? { schedulers: this.schedulerViews() } : {}),
       lots: this.lotViews(),
-      runsLastHour: this.allRunsLastHour(), running: this.allRunning(), serverTime: new Date(this.now()).toISOString(),
+      runsLastHour: this.allRunsLastHour(), runPulse: this.ready ? this.runPulse() : new Array<number>(HOUR_MS / PULSE_MS).fill(0), running: this.allRunning(), serverTime: new Date(this.now()).toISOString(),
     };
   }
 }

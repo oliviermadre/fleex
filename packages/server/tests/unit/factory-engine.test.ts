@@ -1914,3 +1914,46 @@ describe('a Jev station', () => {
     expect(engine.snapshot().tickets.find((t) => t.ticketId === 'a')!.note).toContain('not set up (no question)');
   });
 });
+
+describe('FactoryEngine: what the page is told of runs (run clock, floor pulse)', () => {
+  const ticketOf = (id: string) => engine.snapshot().tickets.find((t) => t.ticketId === id)!;
+
+  it('says when a run started, not when its ticket came in and waited for a free place, and only while it runs', async () => {
+    await boot([station('s', 0, 0, { cap: 2 })]);
+    /* one run at a time: the second ticket waits in the station for the first to be done */
+    await engine.setSettings({ maxConcurrentRuns: 1, maxRunsPerHour: 20 });
+    await engine.transfer('a', { machineId: 's' });
+    await engine.transfer('b', { machineId: 's' });
+    await run(0.2);
+    expect(ticketOf('a').phase).toBe('running');
+    expect(ticketOf('a').runStartedAt).toBeDefined();
+    /* b came in at the same time, and waits: it has no run to count yet */
+    expect(ticketOf('b').phase).toBe('wait');
+    expect(ticketOf('b').runStartedAt).toBeUndefined();
+    await run(60);
+    const bCameIn = Date.parse(ticketOf('b').since);
+    pending[0]!.resolve({ status: 'completed', outcome: 'ok', executionId: null, error: null });
+    await run(0.5);
+    /* a is done: nothing to count any more; b runs now, counted from now, its minute of waiting left out */
+    expect(ticketOf('a')?.runStartedAt).toBeUndefined();
+    expect(ticketOf('b').phase).toBe('running');
+    expect(Date.parse(ticketOf('b').runStartedAt!) - bCameIn).toBeGreaterThanOrEqual(60_000);
+  });
+
+  it('counts the floor\'s runs of the last hour by slices of 5 minutes, the latest last, and forgets what is older', async () => {
+    await boot([station('s', 0, 0)]);
+    expect(engine.snapshot().runPulse).toEqual(new Array(12).fill(0));
+    engine.outsideRunStarted();                   // 50 minutes ago, once the clock has gone on
+    clock += 45 * 60_000;
+    engine.outsideRunStarted(); engine.outsideRunStarted(); // 5 minutes ago
+    clock += 5 * 60_000 + 1000;
+    const pulse = engine.snapshot().runPulse!;
+    expect(pulse).toHaveLength(12);
+    expect(pulse.reduce((a, b) => a + b, 0)).toBe(3);
+    expect(pulse[11]).toBe(0);
+    expect(pulse[10]).toBe(2);
+    expect(pulse[1]).toBe(1);
+    clock += 15 * 60_000;
+    expect(engine.snapshot().runPulse!.reduce((a, b) => a + b, 0)).toBe(2);
+  });
+});

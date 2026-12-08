@@ -282,6 +282,8 @@ export interface FactoryTicket {
   outcome: string; released: boolean; since: string; runId: string | null; note: string;
   /** When it was handed over to the Factory (ISO). */
   handedAt: string;
+  /** While it runs: when its run started (ISO); `since` counts a wait for a free place too. Absent from a server older than it. */
+  runStartedAt?: string;
   /** Set on an item, which is not a ticket: where it came from. Its `info.type` is `src:<source>`. */
   item?: FactoryItemInfo;
 }
@@ -312,6 +314,8 @@ export interface FactorySnapshot {
   /** Every pace of the floor. Absent from a server older than it: `paceOf` fills it in. */
   pace?: FloorPace;
   runsLastHour: number;
+  /** This floor's runs started over the last hour, by slices of 5 minutes, the oldest first. Absent from a server older than it. */
+  runPulse?: number[];
   running: number;
   serverTime: string;
   /** Something to tell once (the floor was started over for a new layout version). */
@@ -351,6 +355,7 @@ export interface FactoryPatch {
   fastBelt?: number;
   pace?: FloorPace;
   runsLastHour: number;
+  runPulse?: number[];
   running: number;
   notice?: string | null;
   github?: { error: string; at: string } | null;
