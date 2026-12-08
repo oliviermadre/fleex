@@ -23,7 +23,7 @@ import { opText, plateLines } from './setOps';
 import { scriptPlate, scriptSummary } from './script';
 import { PULLED_SOURCES } from './itemSources';
 import { isLocalOrigin } from './webhook';
-import { DX, DY, humanCall, type AreaSpec, type ArmSpec, type BeltSpec, type DeskSpec, type FactoryLayout, type IntakeSpec, type SchedulerSpec, type SchedulerState, type WebhookSpec, type GithubIntakeSpec, type GithubIntakeView, type FactoryTicket, type HumanCall, type MachineSpec, type StationSpec, type TeleporterSpec, type ZoneSpec } from './types';
+import { DX, DY, exitStatus, humanCall, type AreaSpec, type ArmSpec, type BeltSpec, type DeskSpec, type FactoryLayout, type IntakeSpec, type SchedulerSpec, type SchedulerState, type WebhookSpec, type GithubIntakeSpec, type GithubIntakeView, type FactoryTicket, type HumanCall, type MachineSpec, type StationSpec, type TeleporterSpec, type ZoneSpec } from './types';
 import type { DragState, ViewState } from './renderer';
 
 /** What is left of a ticket's way after a second: when it is moved (it must not jump), and when it slides to its quay (it must be seen going). */
@@ -38,6 +38,10 @@ const ELSEWHERE_MS = 600_000;
 const HANDED_MS = 15_000;
 /** Seconds a ticket is drawn jumping from a departure to its arrival. The engine moves it at once; this is for the eye. */
 export const JUMP_S = 0.6;
+/** Seconds a « +N » stands over an exit that a ticket left by; exits closer together than `GROUP_S` add to the same one. */
+export const GAIN_S = 1.2, GROUP_S = 0.4;
+/** Seconds an exit's count swells for when it grows. */
+export const PULSE_S = 0.3;
 
 /** How far above the bottom of its dock a webhook's tickets stand: over RECEIVED and REFUSED, not on them. */
 export const WEBHOOK_HELD_UP = 1.08;
@@ -109,8 +113,12 @@ export interface StatusView {
   slots: { x: number; y: number; size: number; t: Placed | null }[]; more: number; moreAt: { x: number; y: number };
   out: Placed[]; outBox: Rect | null; quays: Quay[];
 }
-/** How many tickets left by it over the last `days` days (and since the page last asked); null when that is not known. */
-export interface ExitView { kind: 'exit'; m: MachineSpec; count: number | null; days: number }
+/**
+ * How many tickets left by it over the last `days` days (and since the page last asked); null when that is not known.
+ * What has just left by it: a « +N » rising over it for each burst (`k` from 0 to 1 of its life; `neutral` for an exit
+ * that cancels), and how far its count's swell has gone (0 to 1), null while it does not swell.
+ */
+export interface ExitView { kind: 'exit'; m: MachineSpec; count: number | null; days: number; gains: { n: number; k: number; neutral: boolean }[]; pulse: number | null }
 export interface PortView {
   kind: 'port'; m: TeleporterSpec; dep: boolean; state: PortState; bad: boolean; waiting: boolean; color: string;
   /** 0 to 1: the light of a ticket that leaves or arrives. */
@@ -188,6 +196,8 @@ export interface Scene {
 interface Riding { t: FactoryTicket; pos: TrackPos }
 interface Jump { id: string; type: string; from: TeleporterSpec; to: TeleporterSpec; age: number }
 interface Leaving { type: string; from: { x: number; y: number }; edge: EdgePoint; exit: MachineSpec; age: number; travel: number }
+/** A « +N » over an exit: how many left by it in a burst, since when (`age`), and how long ago the last of them (`since`). */
+interface Gain { exit: string; n: number; neutral: boolean; age: number; since: number }
 
 /** How long the floor still counts as moving after the last thing that moved: belts do not stop and start between two reports. */
 export const LINGER_S = 1.5;
@@ -211,6 +221,9 @@ export class FloorScene {
   private lastOn = new Map<string, { m: string | null; fx: number; fy: number; type: string }>();
   private handAt = new Map<string, { x: number; y: number }>();
   private leavingList: Leaving[] = [];
+  private gainList: Gain[] = [];
+  /** Seconds since each exit's count last grew, while it swells. */
+  private pulses = new Map<string, number>();
   private jumps: Jump[] = [];
   private inside = new Map<string, FactoryTicket[]>();
   /**
@@ -339,6 +352,7 @@ export class FloorScene {
       /* the stats are those of the floor shown: they say nothing of what left by an exit of another floor */
       if (!Number.isNaN(until)) this.passed = this.passed.filter((p) => p.at + (this.byId.has(p.exit) ? COUNTED_MS : ELSEWHERE_MS) >= until);
     }
+    this.gains(dt);
     for (const id of this.shown.keys()) if (!live.has(id)) { this.left(id, st); this.shown.delete(id); }
     for (const id of this.lastOn.keys()) if (!live.has(id)) { this.lastOn.delete(id); this.quayFor.delete(id); }
     let wip = 0;
@@ -383,7 +397,10 @@ export class FloorScene {
       if (m.kind === 'label') boxes.push({ kind: 'label', m });
       else if (m.kind === 'zone') boxes.push(this.zone(m, inside.get(m.id) ?? []));
       else if (m.kind === 'station') boxes.push(m.exec === 'native' ? this.statusStation(m, inside.get(m.id) ?? []) : this.station(m, inside.get(m.id) ?? []));
-      else if (m.kind === 'exit') boxes.push({ kind: 'exit', m, count: st.exits ? (st.exits[m.id] ?? 0) + this.passed.filter((p) => p.exit === m.id).length : null, days: st.exitDays ?? 7 });
+      else if (m.kind === 'exit') {
+        const count = st.exits ? (st.exits[m.id] ?? 0) + this.passed.filter((p) => p.exit === m.id).length : null, pulse = this.pulses.get(m.id);
+        boxes.push({ kind: 'exit', m, count, days: st.exitDays ?? 7, gains: this.gainList.filter((g) => g.exit === m.id).map((g) => ({ n: g.n, k: g.age / GAIN_S, neutral: g.neutral })), pulse: count !== null && pulse !== undefined ? pulse / PULSE_S : null });
+      }
       else if (m.kind === 'teleporter') boxes.push(this.port(m, inside.get(m.id)?.[0] ?? null, noEntry));
       else if (m.kind === 'desk' || m.kind === 'intake' || m.kind === 'scheduler' || m.kind === 'webhook' || m.kind === 'github') boxes.push(this.dock(m, inside.get(m.id) ?? []));
     }
@@ -395,7 +412,7 @@ export class FloorScene {
     for (const b of belts) if (b.m.toll) b.toll = this.tollArm(b.m, tollCarry.get(b.m.id) ?? null);
     const leaving = this.departures(dt);
     const links = this.links(st);
-    if (leaving.length || this.jumps.length) this.stirred = true;
+    if (leaving.length || this.jumps.length || this.gainList.length || this.pulses.size) this.stirred = true;
     /* what moved keeps the floor moving a moment: a ticket between two reports, an arm about to come back */
     this.linger = this.stirred ? LINGER_S : Math.max(0, this.linger - dt);
     const busy = this.linger > 0;
@@ -704,6 +721,15 @@ export class FloorScene {
     this.leavingList.push({ type: was.type, from: { ...from }, edge, exit: to, age: 0, travel: Math.min(0.5, Math.hypot(edge.x - from.x, edge.y - from.y) / beltSpeedOf(st.pace ?? LEGACY_PACE, false)) });
     const at = st.now ? Date.parse(st.now) : NaN;
     this.passed.push({ exit: to.id, at: Number.isNaN(at) ? 0 : at });
+    /* seen as its count grows: a « +1 » over it, or one more on the « +N » of the burst it is part of */
+    const g = this.gainList.find((q) => q.exit === to.id && q.since < GROUP_S);
+    if (g) { g.n++; g.since = 0; } else this.gainList.push({ exit: to.id, n: 1, neutral: exitStatus(to) === 'cancelled', age: 0, since: 0 });
+    this.pulses.set(to.id, 0);
+  }
+  /** The « +N » and the swells age, and go when their time is up or their exit is no longer there. */
+  private gains(dt: number): void {
+    this.gainList = this.gainList.filter((g) => { g.age += dt; g.since += dt; return g.age < GAIN_S && this.byId.has(g.exit); });
+    for (const [id, age] of this.pulses) if (age + dt >= PULSE_S || !this.byId.has(id)) this.pulses.delete(id); else this.pulses.set(id, age + dt);
   }
   /** What leaves by an exit: on to the frame as it was, then an outline that fades towards the middle while the side it came in by lights up. */
   private departures(dt: number): LeavingView[] {
