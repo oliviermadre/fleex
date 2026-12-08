@@ -29,13 +29,14 @@ import { FactoryConsole } from './FactoryConsole';
 import { factoryMenu } from './factoryMenu';
 import { byKey, menuAt, type Command } from './menu';
 import { FLOOR_CODES, slotOfCode } from './keys';
-import type { CamAt } from './flight';
+import { lessMotion, type CamAt } from './flight';
 import { Voyager } from './voyage';
 import { ride, stillOf } from './elevator';
 import { hasDesktop } from '../components/work/panel/browser/webview';
 import { ROOM } from './decor';
 import { FactoryView, FRAME_HALL, type DragState, type Ghost, type ViewState } from './renderer';
 import { MAX_STEP_S, frameGap } from './frameRate';
+import { MinimapPings } from './minimapPing';
 import { armFacing, canPaste, canPlace, clipAt, copyOf, erase, eraseMany, machineAt, machinesIn, moveMany, newId, paintBelts, pasteAt, place, reshape, resizable, resizedMachine, rotate, setBelt, setSpeed, specFor, update, type Clip, type Tool, gantryAt } from './layoutOps';
 import { lockAt, lockHint, toggledRelease } from './zoneLock';
 import { areasOf, fits, handleAt, handleOfAny, laidArea, moved as movedArea, nameAt, resize, shapedArea, spanOf, type Handle } from './areas';
@@ -360,6 +361,8 @@ function Floor() {
   const fitOn = useRef<string | null>(null);
   /* where the view was on each floor it left: going back to a floor finds it as it was */
   const cams = useRef(new Map<string, { x: number; y: number; z: number }>());
+  /* the minimap's pings: told each snapshot as it comes, asked at each frame (minimapPing.ts) */
+  const pings = useRef(new MinimapPings());
   useToastOffset(262);   // keep toasts clear of the console
   /* Enter: the line to talk to the assistant or a ticket; while it is open, the messages are in its log, not over the floor */
   const [talkOpen, setTalkOpen] = useState(false);
@@ -388,7 +391,15 @@ function Floor() {
      * whether something moves now. One frame, not a moment at full rate: when the floor is polled, a snapshot comes
      * every 600 ms whether or not anything changed.
      */
+    /* what the floor holds as the page opens is the reference: what waits there already does not ping */
+    const opened = useFactoryStore.getState().snapshot;
+    if (opened) pings.current.observe(opened.floor.id, opened.tickets, performance.now());
     const unsub = useFactoryStore.subscribe((s, was) => {
+      /* a ticket that starts to wait pings on the minimap; a snapshot gone (another floor, read again) makes the next one the reference */
+      if (s.snapshot !== was.snapshot) {
+        if (s.snapshot) pings.current.observe(s.snapshot.floor.id, s.snapshot.tickets, s.receivedAt);
+        else pings.current.reset();
+      }
       /* another floor is shown: the view of the one left is kept for when it is come back to; a floor seen for the first time is framed */
       if (s.floorId !== was.floorId) {
         const v = viewRef.current;
@@ -429,6 +440,7 @@ function Floor() {
     const s = useFactoryStore.getState(), l = live.current;
     if (!s.snapshot || !s.layout) return null;
     tally.current.note(s.snapshot.tickets, s.snapshot.serverTime);
+    const ringing = pings.current.active(performance.now(), lessMotion());
     return {
       layout: s.layout, tickets: s.snapshot.tickets, arms: new Map(s.snapshot.arms.map((a) => [a.id, { p: a.p, state: a.state ?? 'rest' }])),
       /* stopped, an arm stays where the server last had it */
@@ -442,7 +454,7 @@ function Floor() {
       hoverLock: l.building && l.tool === 'select' ? l.hoverLock : null,
       /* a machine selected alone that can be resized shows its handles, in build mode with the pointer in hand */
       resizeSel: l.building && l.tool === 'select' && l.selection && 'machine' in l.selection ? (() => { const id = (l.selection as { machine: string }).machine, m = s.layout.machines.find((q) => q.id === id); return m && resizable(m) ? id : null; })() : null,
-      dim: l.marks.dim, found: l.marks.found, named: l.marks.named,
+      dim: l.marks.dim, found: l.marks.found, named: l.marks.named, pings: ringing.size ? ringing : null,
       allNames: l.show.names, armTags: l.show.arms, numbers: l.show.numbers, grid: l.show.grid,
       lanesOf: (id) => tally.current.counts(id, s.week),
       exits: s.stats?.exits ?? null, exitDays: s.stats?.days, exitsAt: s.stats?.until, now: s.snapshot.serverTime,
@@ -460,7 +472,7 @@ function Floor() {
     const v = new FactoryView(cv, skinRef.current()); viewRef.current = v; setView(v);
     /* for whoever measures, from the console: `__factoryView.tally` counts the frames painted each way */
     if (import.meta.env.DEV) (window as unknown as { __factoryView?: FactoryView }).__factoryView = v;
-    let raf = 0, timer = 0, last = performance.now(), miniAt = 0;
+    let raf = 0, timer = 0, last = performance.now(), miniAt = 0, rang = false;
     owed.current = true;
     /*
      * The next look at the floor: at the next animation frame when it is due by then (at full rate); otherwise after
@@ -476,7 +488,7 @@ function Floor() {
     hurry.current = () => { if (!timer) return; window.clearTimeout(timer); timer = 0; raf = requestAnimationFrame(frame); };
     const frame = (ts: number) => {
       /* drawn only as often as what is going on calls for (frameRate.ts): never more than 60 a second */
-      const gap = () => { const snap = useFactoryStore.getState().snapshot; return frameGap({ sinceWake: performance.now() - wokeAt.current, focused: focused.current, running: !!snap && snap.floor.settings.halted !== true, moving: v.moving }); };
+      const gap = () => { const snap = useFactoryStore.getState().snapshot; return frameGap({ sinceWake: performance.now() - wokeAt.current, focused: focused.current, running: !!snap && snap.floor.settings.halted !== true, moving: v.moving, pinging: rang || pings.current.busy(performance.now(), lessMotion()) }); };
       const wait = gap() - (ts - last);
       /* a hair early is due: the next refresh of the screen would be later than asked */
       if (wait > EARLY_MS / 2 && !owed.current) { again(wait); return; }
@@ -486,8 +498,10 @@ function Floor() {
       if (st) {
         if (!fitted.current) { v.fit(st.layout, false, frameRoom.current); fitted.current = true; }
         v.draw(st, dt);
-        /* a picture kept shows nothing new: the minimap, painted whole each time, is then given a second */
-        if (ts - miniAt > (v.painted === 'kept' ? MINIMAP_KEPT_MS : MINIMAP_EVERY_MS) && miniRef.current) { miniAt = ts; v.minimap(miniRef.current, st); }
+        /* a picture kept shows nothing new: the minimap, painted whole each time, is then given a second; but at every
+           frame while a ping runs on it, and once more as the last one ends, so that its rings go with it */
+        const ringing = !!st.pings, every = ringing || rang ? 0 : v.painted === 'kept' ? MINIMAP_KEPT_MS : MINIMAP_EVERY_MS;
+        if (ts - miniAt > every && miniRef.current) { miniAt = ts; v.minimap(miniRef.current, st); rang = ringing; }
       }
       /* what was just drawn says how soon the next one is due */
       again(gap());

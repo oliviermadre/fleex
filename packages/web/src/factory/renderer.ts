@@ -10,6 +10,7 @@ import { basis, hitBox, onPlane, project, scaleAt, TILT, TILT_MAX, TILT_MIN, typ
 import { CamHold, levelOf, turns, type Level } from './zoomLevel';
 import { Flight, lessMotion, type CamAt } from './flight';
 import type { LensLayer } from './lens';
+import type { ActivePing } from './minimapPing';
 import type { FloorPace } from './types';
 import { inRect, machineParts } from './machineArt';
 import { FloorScene, isBox, type Scene } from './scene';
@@ -56,6 +57,8 @@ export interface ViewState {
   lens?: LensLayer | null;
   /** Tickets a filter leaves out: drawn faded, never hidden. */
   dim?: ReadonlySet<string> | null;
+  /** The pings running on the minimap, by ticket (`minimapPing.ts`); null when none runs. */
+  pings?: ReadonlyMap<string, ActivePing> | null;
   /** Build mode: the area selected (its handles show), and the one being drawn, moved or resized (and whether it may be there). */
   areaSel?: string | null;
   areaGhost?: { x: number; y: number; w: number; h: number; ok: boolean } | null;
@@ -163,7 +166,8 @@ const TILE_ROOM = 0.2;
 /** The moments of the chevrons' run that the light kept with a picture is worked out from, and the seconds a chevron takes to come where the one before it was. */
 const GLOW_MOMENTS = 4, GLOW_RUN_S = 0.5 / CHEVRON_PACE;
 /** What of a view's state changes at every frame without changing the picture of a floor where nothing moves: how its arms were last told to be. */
-const PASSING = new Set(['arms', 'armAge']);
+/* the minimap's pings are drawn on the minimap only: the floor's picture is kept while they run */
+const PASSING = new Set(['arms', 'armAge', 'pings']);
 /** The wheel's travel that makes a notch, for a skin whose zoom goes by steps; and how fast the zoom glides to a step. */
 const NOTCH = 40, GLIDE = 14;
 /** How far two fingers spread or close, as a ratio, to make a step of the zoom for a skin whose zoom goes by steps. */

@@ -34,6 +34,14 @@ describe('frameGap', () => {
     expect(hz(frameGap({ sinceWake: 0, focused: false, running: true, moving: true }))).toBe(15);
   });
 
+  it('draws at least 30 a second while a ping runs on the minimap, stopped or behind, and as before once it is over', () => {
+    expect(hz(frameGap({ sinceWake: AWAKE_MS, focused: true, running: false, moving: false, pinging: true }))).toBe(32);
+    expect(hz(frameGap({ sinceWake: 0, focused: false, running: false, moving: false, pinging: true }))).toBe(32);
+    /* never slower than without it */
+    expect(frameGap({ sinceWake: 0, focused: true, running: true, moving: false, pinging: true })).toBe(frameGap({ sinceWake: 0, focused: true, running: true, moving: false }));
+    expect(frameGap({ sinceWake: AWAKE_MS, focused: true, running: false, moving: false, pinging: false })).toBeGreaterThan(400);
+  });
+
   it('never waits longer than the floor\'s clock may step, while it runs', () => {
     expect(frameGap({ sinceWake: 0, focused: false, running: true, moving: false })).toBeLessThan(MAX_STEP_S * 1000);
   });

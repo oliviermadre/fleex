@@ -11,6 +11,7 @@
  * - The floor is stopped and nothing moves on it: twice a second, only to catch what nothing told the loop about (the
  *   theme, a font come late). Its clock stands still, so there is nothing to animate. What changes on it (a fresh
  *   snapshot, a layout) is drawn at once: the loop is told (`FactoryPage.tsx`), it does not wait for its turn.
+ * - A ping runs on the minimap: never fewer than 30 a second while it lasts, so its rings grow smoothly.
  *
  * Most of these frames cost little: while nothing moves on the floor, the view keeps the picture and paints only the
  * chevrons anew (`FactoryView`, "the picture kept in layers").
@@ -36,13 +37,15 @@ export interface FrameState {
   running: boolean;
   /** Something moves on the floor, stopped or not: a ticket slides to where it was put (`FactoryView.moving`). */
   moving: boolean;
+  /** A ping runs on the minimap (`minimapPing.ts`): its rings need at least 30 frames a second, stopped or behind. */
+  pinging?: boolean;
 }
 
 /** The time, in ms, the loop waits after a drawn frame before it draws the next one. */
 export function frameGap(s: FrameState): number {
   const live = s.running || s.moving;
   const hz = !s.focused ? (live ? HZ.behind : HZ.still) : s.sinceWake < AWAKE_MS ? HZ.awake : live ? HZ.running : HZ.still;
-  return 1000 / hz - SLACK_MS;
+  return 1000 / (s.pinging ? Math.max(hz, HZ.running) : hz) - SLACK_MS;
 }
 
 /**
