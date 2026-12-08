@@ -484,7 +484,7 @@ export class FactoryView {
     this.flight?.settled(this.cam);
     let trailing = false;
     for (const t of this.trails.values()) if (t.length > 1) { trailing = true; break; }
-    const moving = S.moving || trailing || !this.resting || this.steering, same = this.unchanged(st);
+    const moving = S.moving || trailing || !this.resting || this.steering || !!this.skin.unfolding, same = this.unchanged(st);
     if (moving || !same || !this.skin.layered || !this.skin.aim) { this.layers = null; this.straight(S, st); this.painted = 'straight'; }
     else if (!fresh) { this.layered(S, st, now); this.painted = 'layers'; }
     else { this.compose(S, false); this.painted = 'kept'; }

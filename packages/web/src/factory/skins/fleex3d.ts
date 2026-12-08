@@ -31,6 +31,10 @@ import { LIGHT_COLOR, lightOf } from '../ticketLight';
 import { needsHuman, type FactoryTicket } from '../types';
 import type { Piece, SkinEye, Surface } from './skin';
 import type { World } from './three/world';
+import { EDGE, OPEN_MS, openWidth, plateX } from './nameplate';
+
+/** A sign holds as many characters; past them a name is cut, but on the sign of a machine under the pointer or selected. */
+const SIGN_CHARS = 28;
 
 /** The world, once three.js is loaded: one module for every 3D skin of the page. */
 let loading: Promise<typeof import('./three/world') | null> | null = null;
@@ -179,6 +183,7 @@ export class Fleex3DSkin extends FleexSkin {
     const w = this.world;
     if (!w) { super.ground(on, S, st); return; }
     this.clockNow = S.clock; this.on = on; this.turn = S.turn;
+    this.track(st);
     /* robots work, pads swirl, lights pulse: the floor is drawn often enough for them, unless it stands still */
     this.animated = !st.halted;
     const cam = this.camOf(on);
@@ -263,14 +268,33 @@ export class Fleex3DSkin extends FleexSkin {
     ctx.save(); ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     /* the names of the boxes, on their north edge */
     ctx.font = `700 12px ${sans}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    /* the sign of a machine under the pointer or selected opens to its whole name (`nameplate.ts`), over the others */
+    const open: { sg: NonNullable<ReturnType<typeof signOf>>; x: number; y: number; id: string }[] = [];
+    /* `w`: the width of a sign that opens, the whole name clipped to it */
+    const sign = (sg: NonNullable<ReturnType<typeof signOf>>, x: number, y: number, tw: number, text: string, w?: number): void => {
+      ctx.save();
+      this.plate(ctx, w == null ? x - tw / 2 : plateX(x, 'center', w, this.w), y - 10, w ?? tw, 20, 5);
+      if (sg.kind === 'zone') { ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.strokeStyle = sg.color; ctx.lineWidth = 2; ctx.stroke(); ctx.fillStyle = '#18181b'; }
+      else { ctx.fillStyle = signBg(sg.color); ctx.fill(); ctx.fillStyle = '#ffffff'; }
+      if (w != null) { ctx.clip(); x = plateX(x, 'center', tw, this.w) + tw / 2; }
+      ctx.fillText(text, x, y + 0.5);
+      ctx.restore();
+    };
     for (const v of S.boxes) {
       const sg = signOf(v); if (!sg) continue;
       const q = project(B, v.m.x + v.m.w / 2, v.m.y, 0.05); if (q.d <= 0) continue;
-      const text = sg.text.length > 28 ? sg.text.slice(0, 27) + '…' : sg.text, tw = ctx.measureText(text).width + 14;
-      this.plate(ctx, q.x - tw / 2, q.y - 10, tw, 20, 5);
-      if (sg.kind === 'zone') { ctx.fillStyle = '#ffffff'; ctx.fill(); ctx.strokeStyle = sg.color; ctx.lineWidth = 2; ctx.stroke(); ctx.fillStyle = '#18181b'; }
-      else { ctx.fillStyle = signBg(sg.color); ctx.fill(); ctx.fillStyle = '#ffffff'; }
-      ctx.fillText(text, q.x, q.y + 0.5);
+      if (sg.text.length > SIGN_CHARS && this.unfold.includes(v.m.id)) { open.push({ sg, x: q.x, y: q.y, id: v.m.id }); continue; }
+      const text = sg.text.length > SIGN_CHARS ? sg.text.slice(0, SIGN_CHARS - 1) + '…' : sg.text;
+      sign(sg, q.x, q.y, ctx.measureText(text).width + 14, text);
+    }
+    const now = performance.now(), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    for (const o of open.sort((a, b) => this.unfold.indexOf(a.id) - this.unfold.indexOf(b.id))) {
+      let text = o.sg.text;
+      const most = this.w - 2 * EDGE, cut = ctx.measureText(text.slice(0, SIGN_CHARS - 1) + '…').width + 14;
+      while (text.length > 1 && ctx.measureText(text).width + 14 > most) text = text.slice(0, -2) + '…';
+      const tw = ctx.measureText(text).width + 14, since = now - this.openedAt(o.id, now);
+      if (!still && since < OPEN_MS) this.unfolding = true;
+      sign(o.sg, o.x, o.y, tw, text, openWidth(Math.min(cut, tw), tw, since, still));
     }
     /* the tickets: where each is held at rest, or on the move */
     const ins: PinIn[] = [], byId = new Map<string, Placed>();

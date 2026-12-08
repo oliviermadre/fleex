@@ -152,6 +152,11 @@ export interface Skin {
    */
   animated?: boolean;
   /**
+   * A machine's nameplate was still opening at the last frame (`nameplate.ts`): the next frame is painted anew, not
+   * laid from a picture kept, for the plate to widen at every frame.
+   */
+  unfolding?: boolean;
+  /**
    * The picture may be kept in layers (`FactoryView`): while nothing on the floor moves, what is under the chevrons,
    * what is over them and the words are each painted once on a canvas of their own, and a frame is those three laid
    * over one another with the chevrons, painted anew, in between. A skin that can says so, and gives `top` in its

@@ -30,6 +30,7 @@ import { builtBox, hallOf, propsIn, wallThings, type DecorOptions } from '../dec
 import { Crowd, workerState, type PeopleOptions, type Person } from '../people';
 import { flatPerson, flatWorker, zees } from './peoplePaint';
 import { flatProps, flatWalls, flatYard, type DecorStyle, type FlatDecorPaint } from './flatDecor';
+import { EDGE, isTruncated, nameplateWidth, OPEN_MS, openings, openWidth, PAD, plateX, unfolding } from './nameplate';
 
 /** A ticket's colour on the floor: the hue Fleex gives its type everywhere else (see `TicketTypeBadge`). A colour with a meaning: another skin may soften it, not replace it. */
 export const TYPE_COLORS: Record<string, string> = { build: '#4ade80', fix: '#f87171', review: '#facc15', ops: '#2dd4bf', lead: '#c084fc', think: '#60a5fa', ...SOURCE_TYPE_COLORS };
@@ -66,7 +67,9 @@ export function exitHue(m: MachineSpec, pal: Palette): string {
 }
 
 export type LabelOpts = Label[5];
-type Label = [text: string, wx: number, wy: number, size: number, color: string, opts: { align?: CanvasTextAlign; weight?: number; mono?: boolean; plate?: string; min?: number; max?: number; fit?: number; /** Room between letters, as a share of the letter's size: a word in capitals reads as a marking. */ spacing?: number; /** Pixels down from where it is anchored: lines of one plate keep their distance at any zoom. */ dy?: number; /** It is written on something dark whatever the theme (a veil over the floor): its ink is left as it is. */ dark?: boolean }];
+type Label = [text: string, wx: number, wy: number, size: number, color: string, opts: { align?: CanvasTextAlign; weight?: number; mono?: boolean; plate?: string; min?: number; max?: number; fit?: number; /** Room between letters, as a share of the letter's size: a word in capitals reads as a marking. */ spacing?: number; /** Pixels down from where it is anchored: lines of one plate keep their distance at any zoom. */ dy?: number; /** It is written on something dark whatever the theme (a veil over the floor): its ink is left as it is. */ dark?: boolean; /** It is the name of this machine: cut short, it is written whole on a plate edged in `edge` while the machine is under the pointer or selected (`nameplate.ts`). */ name?: { id: string; edge: string } }];
+/** A machine's name written whole over everything (`nameplate.ts`), as `write` found it: painted last (`flushLabels`). */
+interface Nameplate { id: string; text: string; sx: number; sy: number; px: number; font: string; align: CanvasTextAlign | undefined; spacing: string | null; ink: string; bg: string; edge: string; from: number }
 
 export function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   r = Math.min(r, w / 2, h / 2);
@@ -115,6 +118,20 @@ export class FleexSkin implements Skin {
   animated = false;
   private labels: Label[] = [];
   protected boards: Board[] = [];
+  /** The machines whose name opens on a plate (`nameplate.ts`), the last painted over the others, and since when each is open. */
+  protected unfold: string[] = [];
+  private opened = new Map<string, number>();
+  private nameplates: Nameplate[] = [];
+  /** A nameplate was still opening at the last frame: the view paints the next one anew (`FactoryView.draw`). */
+  unfolding = false;
+  /** Which names open, at this frame: the machine selected and the one under the pointer. */
+  protected track(st: ViewState): void {
+    this.unfold = unfolding(st.hoverMachine, st.selMachine);
+    this.opened = openings(this.opened, this.unfold, performance.now());
+    this.unfolding = false;
+  }
+  /** When the plate of this machine's name began to open. */
+  protected openedAt(id: string, now: number): number { return this.opened.get(id) ?? now; }
   protected pal: Palette | null = null;
   protected palAt = 0;
   /** The floor as last painted, and what it was painted for. */
@@ -139,6 +156,7 @@ export class FleexSkin implements Skin {
   ground(on: Surface, S: Scene, st: ViewState): void {
     this.clockNow = S.clock; this.animated = false;
     this.on = on; this.turn = S.turn;
+    this.track(st);
     this.floor(st, S, this.palette());
     this.aim(on, S);
     this.shadows(st, this.palette());
@@ -295,7 +313,7 @@ export class FleexSkin implements Skin {
     this.overlay(st, S, pal);
   }
   light(): void { this.lit(); }
-  forget(): void { this.labels.length = 0; this.boards.length = 0; }
+  forget(): void { this.labels.length = 0; this.boards.length = 0; this.nameplates.length = 0; }
   words(S: Scene | null, st: ViewState | null): void {
     this.flushLabels();
     if (S && st) this.names(st, S, this.palette());
@@ -341,7 +359,33 @@ export class FleexSkin implements Skin {
       this.plate(ctx, x0, y0, w, h, 4); ctx.fillStyle = lit ? LIGHT_PLATE : 'rgba(9,9,11,0.92)'; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = lit ? legible(b.col, 1) : b.col; ctx.globalAlpha = 0.55; ctx.stroke(); ctx.globalAlpha = 1;
       b.lines.forEach((l, i) => { const ink = b.inks[i] ?? b.col; ctx.fillStyle = lit ? legible(ink, on) : ink; ctx.fillText(l, x0 + pad, y0 + pad / 2 + lh * (i + 0.5)); });
     }
-    ctx.restore(); this.labels.length = 0; this.boards.length = 0;
+    this.flushNameplates();
+    ctx.restore(); this.labels.length = 0; this.boards.length = 0; this.nameplates.length = 0;
+  }
+  /** The names written whole (`nameplate.ts`), over everything else: the one under the pointer last. */
+  private flushNameplates(): void {
+    if (!this.nameplates.length) return;
+    const ctx = this.ctx, now = performance.now(), still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches, lit = !!this.pal?.light;
+    const rank = (id: string) => this.unfold.indexOf(id);
+    for (const n of [...this.nameplates].sort((a, b) => rank(a.id) - rank(b.id))) {
+      ctx.font = n.font; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      if (n.spacing) ctx.letterSpacing = n.spacing;
+      const pad = n.px * PAD, ph = n.px * 1.5, most = this.w - 2 * EDGE;
+      let text = n.text, full = nameplateWidth(ctx.measureText(text).width, n.px);
+      /* wider than the screen: the one name still cut, at the width of the screen */
+      if (full > most) { while (text.length > 1 && nameplateWidth(ctx.measureText(`${text}…`).width, n.px) > most) text = text.slice(0, -1); text += '…'; full = most; }
+      const anchor = n.align === 'center' ? n.sx : n.align === 'right' || n.align === 'end' ? n.sx + pad : n.sx - pad;
+      const since = now - (this.opened.get(n.id) ?? now), w = openWidth(Math.min(n.from, full), full, since, still);
+      if (!still && since < OPEN_MS) this.unfolding = true;
+      const x0 = plateX(anchor, n.align, full, this.w), x = plateX(anchor, n.align, w, this.w), y = n.sy - ph / 2, r = Math.min(4, ph / 3);
+      ctx.save();
+      this.plate(ctx, x, y, w, ph, r); ctx.fillStyle = n.bg; ctx.fill();
+      ctx.lineWidth = 1; ctx.strokeStyle = lit ? legible(n.edge, 1) : n.edge; ctx.globalAlpha = 0.55; ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.clip();
+      ctx.fillStyle = n.ink; ctx.fillText(text, x0 + pad, n.sy);
+      ctx.restore();
+      if (n.spacing) ctx.letterSpacing = '0px';
+    }
   }
   /** Text painted on the floor itself, now, so that what is drawn after it goes over it: a stencil, not a label. */
   private stencil(text: string, wx: number, wy: number, size: number, color: string, alpha: number, opts: Label[5] = {}): void {
@@ -377,9 +421,16 @@ export class FleexSkin implements Skin {
     ctx.font = `${o.weight ?? 500} ${px.toFixed(1)}px ${o.mono ? this.fonts.mono : this.fonts.sans}`;
     ctx.textAlign = o.align ?? 'left'; ctx.textBaseline = 'middle';
     let text = raw;
-    if (o.fit) { const room = o.fit * z; if (ctx.measureText(text).width > room) { while (text.length > 3 && ctx.measureText(`${text}…`).width > room) text = text.slice(0, -1); text += '…'; } }
+    if (o.fit) { const room = o.fit * z; if (isTruncated(ctx.measureText(text).width, room)) { while (text.length > 3 && ctx.measureText(`${text}…`).width > room) text = text.slice(0, -1); text += '…'; } }
     /* on a light theme: the dark plates turn light, with a hairline to stand on a white floor, and every ink is made to read on what it is written on */
     const lit = !!this.pal?.light && !o.dark, neutral = lit && !!o.plate && DARK_PLATE.test(o.plate), plate = neutral ? LIGHT_PLATE : o.plate;
+    /* the name of a machine under the pointer or selected, cut short: written whole, on a plate of its own, once all the rest is */
+    if (o.name && text !== raw && this.unfold.includes(o.name.id)) {
+      /* a plate of its own stays (an exit's, its ink is made for it); otherwise one as opaque as the floor's plates are */
+      const bg = plate && !neutral ? plate : lit ? '#ffffff' : '#09090b';
+      this.nameplates.push({ id: o.name.id, text: raw, sx, sy, px, font: ctx.font, align: o.align, spacing: o.spacing && this.spaced ? `${(px * o.spacing).toFixed(2)}px` : null, ink: lit ? legible(color, luminance(bg) ?? 1) : color, bg, edge: o.name.edge, from: nameplateWidth(ctx.measureText(text).width, px) });
+      return;
+    }
     if (plate) {
       const tw = ctx.measureText(text).width, pad = px * 0.45, ph = px * 1.5;
       const x0 = o.align === 'center' ? sx - tw / 2 - pad : o.align === 'right' ? sx - tw - pad : sx - pad;
@@ -1128,7 +1179,7 @@ export class FleexSkin implements Skin {
     /* the word needs room to be read: seen from far, the head keeps its two lines and the shape and the hue say the kind */
     const fit = P.lamp.x - P.name.x - 0.1, worded = !!look && 0.17 * z >= 6;
     if (worded) this.label(look.word, P.name.x, P.name.y - 0.13, 0.17, tint, { mono: true, weight: 700, spacing: 0.16, fit });
-    this.label(m.name || (gate ? 'Gate' : 'Station'), P.name.x, P.name.y + (worded ? 0.14 : 0), worded ? 0.31 : 0.33, pal.text, { weight: 650, min: 9, max: 17, fit });
+    this.label(m.name || (gate ? 'Gate' : 'Station'), P.name.x, P.name.y + (worded ? 0.14 : 0), worded ? 0.31 : 0.33, pal.text, { weight: 650, min: 9, max: 17, fit, name: { id: m.id, edge: tint } });
     const what = v.what;
     this.label(worded ? what : `${gate ? 'gate' : m.exec} · ${what}`, P.name.x, P.name.y + (worded ? 0.44 : 0.36), worded ? 0.19 : 0.2, pal.text3, { fit });
   }
@@ -1235,7 +1286,7 @@ export class FleexSkin implements Skin {
     if (gate) ctx.setLineDash([0.3, 0.2]);
     ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = state; rr(ctx, x + 0.42, y + 0.2, w - 0.84, 0.08, 0.04); ctx.fill();
-    this.label(m.name || (gate ? 'Gate' : 'Station'), x + w / 2, y + (big ? 0.62 : 0.54), big ? 0.32 : 0.26, pal.text, { align: 'center', weight: 600, min: 8, max: 14, fit: w - 0.25 });
+    this.label(m.name || (gate ? 'Gate' : 'Station'), x + w / 2, y + (big ? 0.62 : 0.54), big ? 0.32 : 0.26, pal.text, { align: 'center', weight: 600, min: 8, max: 14, fit: w - 0.25, name: { id: m.id, edge: pal.ok } });
     for (const c of v.slots) {
       rr(ctx, c.x, c.y, c.size, c.size, 0.08); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
       if (c.t) this.ticket(c.t, st);
@@ -1263,7 +1314,7 @@ export class FleexSkin implements Skin {
     ctx.globalAlpha = 1; ctx.lineWidth = 0.11; ctx.lineCap = 'square'; ctx.beginPath();
     for (const [cx, cy, sx, sy] of [[x, y, 1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1]] as const) { ctx.moveTo(cx + sx * 0.4, cy + sy * 0.055); ctx.lineTo(cx + sx * 0.055, cy + sy * 0.055); ctx.lineTo(cx + sx * 0.055, cy + sy * 0.4); }
     ctx.stroke(); ctx.lineCap = 'butt';
-    this.label((m.name || 'Zone').toUpperCase(), x + 0.26, y + 0.42, 0.26, c, { mono: true, weight: 700, min: 9, max: 15, fit: w - (auto ? 1.25 : 0.95) });
+    this.label((m.name || 'Zone').toUpperCase(), x + 0.26, y + 0.42, 0.26, c, { mono: true, weight: 700, min: 9, max: 15, fit: w - (auto ? 1.25 : 0.95), name: { id: m.id, edge: c } });
     const lock = lockAnchor(m), col = auto ? pal.ok : m.release === 'batch' ? pal.warn : pal.danger;
     if (st.edit && st.hoverLock === m.id) {
       /* build mode, the pointer on it: the shackle going to and fro towards what a click makes of it, in its colour */
@@ -1321,7 +1372,7 @@ export class FleexSkin implements Skin {
       ctx.moveTo(bx + b / 2, by + 0.15); ctx.lineTo(bx + b / 2, by + b - 0.15); ctx.moveTo(bx + 0.15, by + b / 2); ctx.lineTo(bx + b - 0.15, by + b / 2); ctx.stroke(); ctx.lineCap = 'butt';
     }
     if (z >= 7) this.label(intake ? 'INTAKE' : 'NEW TICKET', bx + b + 0.16, by + 0.12, 0.17, col, { mono: true, weight: 700, min: 7, max: 10, fit: w - b - 0.6 });
-    this.label(m.name || (m.kind === 'intake' ? SOURCE_LABEL[m.source] : 'Desk'), bx + b + 0.16, by + 0.42, 0.28, pal.text, { weight: 650, min: 9, max: 15, fit: w - b - 0.6 });
+    this.label(m.name || (m.kind === 'intake' ? SOURCE_LABEL[m.source] : 'Desk'), bx + b + 0.16, by + 0.42, 0.28, pal.text, { weight: 650, min: 9, max: 15, fit: w - b - 0.6, name: { id: m.id, edge: col } });
     if (intake && z >= 10) {
       this.label(`HELD ${v.waiting}`, x + 0.26, y + h - 0.48, 0.16, v.waiting ? pal.warn : pal.text3, { mono: true, weight: 700, min: 7, max: 10 });
       if (v.pullFailed === null) this.label(`DROPPED ${v.dropped}`, x + 0.26, y + h - 0.26, 0.16, pal.text3, { mono: true, weight: 700, min: 7, max: 10 });
@@ -1361,7 +1412,7 @@ export class FleexSkin implements Skin {
     ctx.moveTo(cx + r, top); ctx.lineTo(cx + r, cy); ctx.arc(cx, cy, r, 0, Math.PI, false); ctx.lineTo(cx - r, cy - 0.08);
     ctx.stroke(); ctx.beginPath(); ctx.arc(cx + r, top, 0.04, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill(); ctx.lineCap = 'butt';
     if (z >= 7) this.label('WEBHOOK', bx + b + 0.16, by + 0.12, 0.17, col, { mono: true, weight: 700, min: 7, max: 10, fit: w - b - 0.6 });
-    this.label(m.name || 'Webhook', bx + b + 0.16, by + 0.42, 0.28, pal.text, { weight: 650, min: 9, max: 15, fit: w - b - 0.6 });
+    this.label(m.name || 'Webhook', bx + b + 0.16, by + 0.42, 0.28, pal.text, { weight: 650, min: 9, max: 15, fit: w - b - 0.6, name: { id: m.id, edge: col } });
     if (z >= 10) {
       this.label(`RECEIVED ${hook.received}`, x + 0.26, y + h - 0.48, 0.16, hook.received ? pal.ok : pal.text3, { mono: true, weight: 700, min: 7, max: 10, fit: w - 0.4 });
       this.label(`REFUSED ${hook.refused}`, x + 0.26, y + h - 0.26, 0.16, hook.refused ? pal.warn : pal.text3, { mono: true, weight: 700, min: 7, max: 10, fit: w - 0.4 });
@@ -1396,7 +1447,7 @@ export class FleexSkin implements Skin {
     rr(ctx, bx, by, b, b, 0.14); ctx.fillStyle = mix(col, pal.body, 0.82); ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 0.03; ctx.stroke();
     this.token('solid', sourceType('github'), col, bx + b / 2, by + b / 2, b * 0.78, d.unset ? 0.6 : 1);
     if (z >= 7) this.label('GITHUB', bx + b + 0.16, by + 0.12, 0.17, col, { mono: true, weight: 700, min: 7, max: 10, fit: w - b - 0.6 });
-    this.label(m.name || 'GitHub Intake', bx + b + 0.16, by + 0.42, 0.28, pal.text, { weight: 650, min: 9, max: 15, fit: w - b - 0.6 });
+    this.label(m.name || 'GitHub Intake', bx + b + 0.16, by + 0.42, 0.28, pal.text, { weight: 650, min: 9, max: 15, fit: w - b - 0.6, name: { id: m.id, edge: col } });
     if (z >= 10) {
       this.label(d.line, x + 0.26, y + 1.06, 0.16, d.pulling ? pal.accent : pal.text2, { mono: true, weight: 700, min: 7, max: 10, fit: w - 0.4 });
       const tone = (b: string) => (b === 'Pull failed' ? pal.danger : b === 'Not set up' ? pal.text3 : b === 'Importing' ? pal.accent : pal.warn);
@@ -1438,7 +1489,7 @@ export class FleexSkin implements Skin {
     ctx.beginPath(); ctx.arc(cx, cy, b * 0.32, 0, Math.PI * 2); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx, cy - b * 0.22); ctx.moveTo(cx, cy); ctx.lineTo(cx + b * 0.16, cy + b * 0.09); ctx.stroke(); ctx.lineCap = 'butt';
     if (z >= 7) this.label('SCHEDULER', bx + b + 0.16, by + 0.12, 0.17, col, { mono: true, weight: 700, min: 7, max: 10, fit: w - b - 0.6 });
-    this.label(m.name || 'Scheduler', bx + b + 0.16, by + 0.42, 0.28, pal.text, { weight: 650, min: 9, max: 15, fit: w - b - 0.6 });
+    this.label(m.name || 'Scheduler', bx + b + 0.16, by + 0.42, 0.28, pal.text, { weight: 650, min: 9, max: 15, fit: w - b - 0.6, name: { id: m.id, edge: col } });
     const lamp = d.lamp === 'ok' ? pal.ok : d.lamp === 'run' ? pal.accent : d.lamp === 'warn' ? pal.warn : d.lamp === 'bad' ? pal.danger : null;
     if (lamp) {
       const pulse = d.lamp === 'run' ? 0.6 + 0.4 * Math.sin(Date.now() / 250) : 1;
@@ -1493,7 +1544,7 @@ export class FleexSkin implements Skin {
     const count = v.count == null ? null : `${v.count} · ${v.days} d`, beside = count !== null && w * z >= 125;
     /* the name stops short of the count beside it (a monospace plate: about 0.62 of its size a character, and its padding) */
     const px = Math.min(12, Math.max(9, 0.24 * z)), countW = beside ? (count!.length * 0.62 * px + 10) / z + 0.15 : 0;
-    this.label((m.name || 'Exit').toUpperCase(), x + 0.3, y + 0.06, 0.24, ink, { ...plate, plate: ok, fit: Math.max(1.2, w - 0.6 - countW) });
+    this.label((m.name || 'Exit').toUpperCase(), x + 0.3, y + 0.06, 0.24, ink, { ...plate, plate: ok, fit: Math.max(1.2, w - 0.6 - countW), name: { id: m.id, edge: ink } });
     if (w >= 3 && h >= 2) this.label('handed back to Fleex', x + w / 2, y + h - 0.3, 0.17, pal.text3, { mono: true, align: 'center', fit: w - 0.3 });
     if (count === null) return;
     const o = { ...plate, plate: 'rgba(9,9,11,0.92)' };
