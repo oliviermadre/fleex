@@ -4,14 +4,17 @@ import { useFactoryStore } from './factoryStore';
 import { RunLimits } from './FactoryLimits';
 import { FactoryPopup } from './FactoryPopup';
 import { factoryApi } from './factoryApi';
-import { FloorScopeSelect, PeriodSelect, Tile, useStatsScope } from './FactoryStatsBits';
+import { count, FloorScopeSelect, PeriodSelect, TotalTile, TrendChip, useStatsScope } from './FactoryStatsBits';
 import { money, span } from './format';
 import { standing } from './lens';
+import { trendChip } from './trend';
 import type { FactoryStats } from './types';
 
 const Head = ({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) => (
   <div className="flex items-center justify-between gap-2"><h3 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--theme-text-muted)]">{children}</h3>{right}</div>
 );
+/** Tiles write `null` as nothing, as `span` does. */
+const countOf = (n: number | null): string => (n === null ? '–' : count(n)), moneyOf = (n: number | null): string => (n === null ? '–' : money(n));
 const Hint = ({ children }: { children: React.ReactNode }) => <p className="text-xs text-[var(--theme-text-muted)]">{children}</p>;
 
 /**
@@ -36,6 +39,7 @@ export function FactoryFloorPopup({ onClose, onGoTo }: { onClose: () => void; on
   const stats = shown ? here : other;
   if (!snapshot || !layout) return null;
   const jams = standing(layout, snapshot.tickets, snapshot.serverTime);
+  const t = stats?.totals, p = stats?.previous;
   const ran = stats ? stats.machines.filter((q) => q.runs > 0).sort((a, b) => b.costUsd - a.costUsd || b.runs - a.runs) : [];
   const go = (machineId: string) => { onGoTo(machineId); onClose(); };
   return (
@@ -43,17 +47,22 @@ export function FactoryFloorPopup({ onClose, onGoTo }: { onClose: () => void; on
       <div className="grid min-h-0 grid-cols-1 divide-y divide-[var(--theme-border)] overflow-y-auto lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:divide-x lg:divide-y-0">
         <div className="flex min-w-0 flex-col gap-3 p-4">
           <Head right={<div className="flex gap-2"><div className="w-36"><FloorScopeSelect id="factory-floor-scope" /></div><PeriodSelect id="factory-floor-period" /></div>}>{all ? 'What the factory did' : shown ? 'What the floor did' : `What ${floorName(scope)} did`}</Head>
-          {!stats ? <Hint>Loading</Hint> : (
+          {!stats || !t ? <Hint>Loading</Hint> : (
             <>
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-                <Tile label="Shipped" value={stats.totals.shipped} />
-                <Tile label="Lead time" value={span(stats.totals.avgLeadMs)} />
-                <Tile label="Cost" value={money(stats.totals.costUsd)} />
-                <Tile label="Runs" value={stats.totals.runs} />
-                <Tile label="Failed" value={stats.totals.failed} tone={stats.totals.failed ? 'danger' : undefined} />
-                <Tile label="Human wait" value={span(stats.totals.humanMs)} />
+                <TotalTile label="Shipped" value={t.shipped} prev={p?.shipped} sense="up" days={days} fmt={countOf} />
+                <TotalTile label="Lead time" value={t.avgLeadMs} prev={p?.avgLeadMs} sense="down" days={days} fmt={span} />
+                <TotalTile label="Cost" value={t.costUsd} prev={p?.costUsd} sense="down" days={days} fmt={moneyOf} />
+                <TotalTile label="Runs" value={t.runs} prev={p?.runs} sense="neutral" days={days} fmt={countOf} />
+                <TotalTile label="Failed" value={t.failed} prev={p?.failed} sense="down" days={days} fmt={countOf} tone={t.failed ? 'danger' : undefined} />
+                <TotalTile label="Human wait" value={t.humanMs} prev={p?.humanMs} sense="down" days={days} fmt={span} />
               </div>
-              {stats.totals.shipped > 0 && stats.totals.costUsd > 0 && <Hint>{money(stats.totals.costUsd / stats.totals.shipped)} per ticket shipped.</Hint>}
+              {t.shipped > 0 && t.costUsd > 0 && (
+                <Hint>
+                  {money(t.costUsd / t.shipped)} per ticket shipped.
+                  {p && <> <TrendChip trend={trendChip(t.costUsd / t.shipped, p.shipped > 0 && p.costUsd > 0 ? p.costUsd / p.shipped : null, 'down', days, money)} /></>}
+                </Hint>
+              )}
               {ran.length === 0 ? <Hint>Nothing ran over this period.</Hint> : (
                 <table className="w-full text-left text-xs">
                   <thead><tr className="text-[10px] uppercase tracking-wider text-[var(--theme-text-muted)]">

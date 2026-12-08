@@ -156,9 +156,20 @@ export class SupabaseFactoryStore implements FactoryStorePort, LotStorePort, Sch
   }
 
   async listItemRunsSince(floorId: string, sinceIso: string): Promise<FactoryRunRow[]> {
-    const { data, error } = await this.conn.client.from('factory_item_runs').select('*').eq('floor_id', floorId).or(`started_at.gte.${sinceIso},finished_at.gte.${sinceIso}`).order('started_at', { ascending: true }).limit(10000);
-    if (error) this.fail('listItemRunsSince', error.message);
-    return (data as (RunRow & { item_id: string })[]).map(runFromRow);
+    return (await this.runsSince('factory_item_runs', 'listItemRunsSince', floorId, sinceIso) as (RunRow & { item_id: string })[]).map(runFromRow);
+  }
+
+  /** The runs of a floor started or finished since a date, oldest first, 10 000 at most. Paged: PostgREST caps a read at 1000 rows, silently. */
+  private async runsSince(table: 'factory_runs' | 'factory_item_runs', op: string, floorId: string, sinceIso: string): Promise<RunRow[]> {
+    const out: RunRow[] = [];
+    for (let from = 0; from < 10000; from += 1000) {
+      const { data, error } = await this.conn.client.from(table).select('*').eq('floor_id', floorId)
+        .or(`started_at.gte.${sinceIso},finished_at.gte.${sinceIso}`).order('started_at', { ascending: true }).order('id', { ascending: true }).range(from, from + 999);
+      if (error) this.fail(op, error.message);
+      out.push(...(data as RunRow[]));
+      if ((data as unknown[]).length < 1000) break;
+    }
+    return out;
   }
 
   async listRunsByTicket(ticketId: string): Promise<FactoryRunRow[]> {
@@ -176,10 +187,7 @@ export class SupabaseFactoryStore implements FactoryStorePort, LotStorePort, Sch
   }
 
   async listRunsSince(floorId: string, sinceIso: string): Promise<FactoryRunRow[]> {
-    const { data, error } = await this.conn.client.from('factory_runs').select('*').eq('floor_id', floorId)
-      .or(`started_at.gte.${sinceIso},finished_at.gte.${sinceIso}`).order('started_at', { ascending: true }).limit(10000);
-    if (error) this.fail('listRunsSince', error.message);
-    return (data as RunRow[]).map(runFromRow);
+    return (await this.runsSince('factory_runs', 'listRunsSince', floorId, sinceIso)).map(runFromRow);
   }
 
   async countRunsSince(floorId: string, sinceIso: string): Promise<number> {

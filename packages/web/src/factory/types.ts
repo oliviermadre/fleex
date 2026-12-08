@@ -391,6 +391,8 @@ export interface FactoryStats {
   totals: { runs: number; failed: number; questions: number; costUsd: number; shipped: number; avgLeadMs: number | null; humanMs: number };
   /** How many tickets left by each exit, by machine id. */
   exits?: Record<string, number>;
+  /** The same totals over the period of the same length just before: what each total's trend compares with. Absent from an older server. */
+  previous?: FactoryStats['totals'];
 }
 /** What the floor is tinted by: nothing, money spent, run time, time waiting for a human, or what stands there now. */
 export type Lens = 'none' | 'cost' | 'time' | 'human' | 'load';

@@ -12,18 +12,29 @@ export type Floored<T> = T & { floorId: string; floor: string };
  * in the whole factory, so the exits' counters merge without clashing.
  */
 export function mergeStats(parts: OfFloor<FactoryStats>[], days: number, since: string, until: string): FactoryStats & { machines: Floored<MachineStats>[] } {
-  const totals = { runs: 0, failed: 0, questions: 0, costUsd: 0, shipped: 0, avgLeadMs: null as number | null, humanMs: 0 };
-  let lead = 0, timed = 0;
   const machines: Floored<MachineStats>[] = [], exits: Record<string, number> = {};
   for (const { floorId, floor, value: s } of parts) {
-    totals.runs += s.totals.runs; totals.failed += s.totals.failed; totals.questions += s.totals.questions;
-    totals.costUsd += s.totals.costUsd; totals.shipped += s.totals.shipped; totals.humanMs += s.totals.humanMs;
-    if (s.totals.avgLeadMs !== null && s.totals.shipped > 0) { lead += s.totals.avgLeadMs * s.totals.shipped; timed += s.totals.shipped; }
     for (const m of s.machines) machines.push({ ...m, floorId, floor });
     for (const [id, n] of Object.entries(s.exits ?? {})) exits[id] = (exits[id] ?? 0) + n;
   }
+  const totals = addTotals(parts.map((p) => p.value.totals));
+  /* the period before is merged only when every floor gives it: part of the factory would be a false comparison */
+  const previous = parts.map((p) => p.value.previous);
+  if (!previous.every((t): t is FactoryStats['totals'] => !!t)) return { since, until, days, machines, totals, exits };
+  return { since, until, days, machines, totals, exits, previous: addTotals(previous) };
+}
+
+/** Floors' totals added up, the mean lead time weighted by what each floor shipped (null when nothing shipped). */
+function addTotals(list: FactoryStats['totals'][]): FactoryStats['totals'] {
+  const totals = { runs: 0, failed: 0, questions: 0, costUsd: 0, shipped: 0, avgLeadMs: null as number | null, humanMs: 0 };
+  let lead = 0, timed = 0;
+  for (const t of list) {
+    totals.runs += t.runs; totals.failed += t.failed; totals.questions += t.questions;
+    totals.costUsd += t.costUsd; totals.shipped += t.shipped; totals.humanMs += t.humanMs;
+    if (t.avgLeadMs !== null && t.shipped > 0) { lead += t.avgLeadMs * t.shipped; timed += t.shipped; }
+  }
   totals.avgLeadMs = timed ? lead / timed : null;
-  return { since, until, days, machines, totals, exits };
+  return totals;
 }
 
 /** What left by every exit of every floor (`?floor=all`): each floor's log, one after the other, each exit saying its floor. */
