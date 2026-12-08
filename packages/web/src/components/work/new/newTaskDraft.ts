@@ -7,8 +7,12 @@ import { useWorkStore, type WorkDraft } from '../../../stores/workStore';
  * the Work view has no desk, so its composer has no DESK cell and nothing locked.
  */
 export interface NewTaskDesk {
-  /** The desks of the floor, in the layout's order. */
-  options: { id: string; name: string }[];
+  /**
+   * What the ticket can be born at, in order: Inbound first when the floor shown has no desk, then its desks, then the
+   * other floors' (in the layout's order within a floor). `group`: the floor an option is listed under, given only when
+   * desks of other floors are listed. `label`: how the cell reads once it is chosen, when not its `name` (`Desk · Floor`).
+   */
+  options: { id: string; name: string; label?: string; group?: string }[];
   /** The chosen desk; null when it left the floor while the form was open (Start waits for another one). */
   selectedId: string | null;
   /** Whether another desk can be chosen in the composer (the phone chooses it before, in the + sheet). */
