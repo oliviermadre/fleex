@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { FloorScene, LINGER_S, type DockView, type ExitView, type StationView } from './scene';
+import { FloorScene, GAIN_S, LINGER_S, type DockView, type ExitView, type StationView } from './scene';
 import { LEGACY_PACE } from './pace';
 import type { ViewState } from './renderer';
 import type { FactoryLayout, FactoryTicket, MachineSpec } from './types';
@@ -177,5 +177,101 @@ describe('a GitHub Intake on the floor', () => {
     expect(d.more).toBe(1);
     for (const p of d.held) expect(p.y + p.s).toBeLessThan(gh.y + gh.h - 0.6);
     expect(dock({}).gh).toEqual({ view: null });
+  });
+});
+
+describe('a « +N » over an exit a ticket leaves by', () => {
+  const exitOf = (S: ReturnType<FloorScene['build']>, id = 'x') => S.boxes.find((b): b is ExitView => b.kind === 'exit' && b.m.id === id)!;
+  const L = layout(belt('b', 3, 1), exitBox, { ...exitBox, id: 'y', x: 10 });
+  /* a ticket rides into the exit, then leaves the floor */
+  const leave = (sc: FloorScene, id: string, exits?: Record<string, number>, lay = L) => {
+    sc.build(state(lay, [ticket(id, 'b', 'belt', { p: 0.9 })], { exits }), 1 / 60);
+    return sc.build(state(lay, [], { exits }), 1 / 60);
+  };
+  const wait = (sc: FloorScene, s: number, exits?: Record<string, number>, lay = L) => sc.build(state(lay, [], { exits }), s);
+
+  it('rises over the exit the ticket left by, and over no other: the delivery is seen where it happened', () => {
+    const S = leave(new FloorScene(), 't');
+    expect(exitOf(S).gains).toEqual([{ n: 1, k: expect.any(Number), neutral: false }]);
+    expect(exitOf(S, 'y').gains).toEqual([]);
+  });
+
+  it('shows nothing for a ticket taken back without passing an exit: only what leaves by one counts', () => {
+    const sc = new FloorScene(), L2 = layout(agent, { ...exitBox, x: 8 });
+    sc.build(state(L2, [ticket('t', 's', 'wait')]), 1 / 60);
+    const S = sc.build(state(L2, []), 1 / 60);
+    expect(exitOf(S).gains).toEqual([]);
+    expect(exitOf(S).pulse).toBeNull();
+  });
+
+  it('rises for a ticket put down on an exit by hand, as for one carried there', () => {
+    const sc = new FloorScene(), L2 = layout(agent, { ...exitBox, x: 8 });
+    sc.build(state(L2, [ticket('t', 's', 'wait')]), 1 / 60);
+    sc.handOver('t', 'x');
+    expect(exitOf(sc.build(state(L2, []), 1 / 60)).gains.map((g) => g.n)).toEqual([1]);
+  });
+
+  it('adds tickets that leave close together to one « +N » instead of piling texts up', () => {
+    const sc = new FloorScene();
+    leave(sc, 'a');
+    wait(sc, 0.3);
+    expect(exitOf(leave(sc, 'b')).gains.map((g) => g.n)).toEqual([2]);
+  });
+
+  it('starts a new « +1 » for a ticket that leaves after the burst is over', () => {
+    const sc = new FloorScene();
+    leave(sc, 'a');
+    wait(sc, 0.5);
+    expect(exitOf(leave(sc, 'b')).gains.map((g) => g.n)).toEqual([1, 1]);
+  });
+
+  it('goes once its time is up, and so does the swell of the count: nothing is left to animate', () => {
+    const sc = new FloorScene(), exits = { x: 4 };
+    leave(sc, 't', exits);
+    for (let k = 0; k < 5; k++) wait(sc, 0.25, exits);
+    const S = wait(sc, 1 / 60, exits);
+    expect(GAIN_S).toBeLessThan(1.25);
+    expect(exitOf(S).gains).toEqual([]);
+    expect(exitOf(S).pulse).toBeNull();
+  });
+
+  it('goes at once with its exit when the exit is taken off the floor', () => {
+    const sc = new FloorScene();
+    leave(sc, 't');
+    const S = sc.build(state(layout(belt('b', 3, 1), { ...exitBox, id: 'y', x: 10 }), []), 1 / 60);
+    expect(S.boxes.some((b) => b.kind === 'exit' && b.gains.length)).toBe(false);
+    /* it does not come back if the exit is put back */
+    expect(exitOf(sc.build(state(L, []), 1 / 60)).gains).toEqual([]);
+  });
+
+  it('is neutral over an exit that cancels: an annulment is counted, not celebrated', () => {
+    const bin = layout(belt('b', 3, 1), { ...exitBox, status: 'cancelled' } as MachineSpec);
+    expect(exitOf(leave(new FloorScene(), 't', undefined, bin)).gains[0]!.neutral).toBe(true);
+  });
+
+  it('swells the count in the very frame it grows, then lets it be', () => {
+    const sc = new FloorScene(), exits = { x: 11 };
+    const S = leave(sc, 't', exits);
+    expect(exitOf(S).count).toBe(12);
+    expect(exitOf(S).pulse).toBeGreaterThanOrEqual(0);
+    expect(exitOf(S).pulse).toBeLessThan(1);
+    expect(exitOf(wait(sc, 0.35, exits)).pulse).toBeNull();
+  });
+
+  it('does not swell a count that is not known, but still shows what left', () => {
+    const S = leave(new FloorScene(), 't');
+    expect(exitOf(S).count).toBeNull();
+    expect(exitOf(S).pulse).toBeNull();
+    expect(exitOf(S).gains).toHaveLength(1);
+  });
+
+  it('keeps the floor moving while a « +N » rises, though nothing else moves', () => {
+    const sc = new FloorScene(), L2 = layout(agent, { ...exitBox, x: 8 });
+    sc.build(state(L2, [ticket('t', 's', 'wait')]), 1 / 60);
+    sc.handOver('t', 'x');
+    sc.build(state(L2, []), 1 / 60);
+    const S = sc.build(state(L2, []), 1.1);
+    expect(exitOf(S).gains).toHaveLength(1);
+    expect(S.moving).toBe(true);
   });
 });

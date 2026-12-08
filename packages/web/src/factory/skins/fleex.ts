@@ -62,12 +62,15 @@ const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 export interface Palette { bg: string; floor: string; grid: string; belt: string; edge: string; chev: string; /** Fast belts and fast lanes of bridges: their chevrons and their rails. */ fast: string; body: string; text: string; text2: string; text3: string; ok: string; warn: string; danger: string; accent: string; /** A light theme: the floor is light, and what is written on it is dark. */ light: boolean; /** The amber of gates and of what waits for someone, as paint: a theme's warning colour is a text colour, brown on a light theme. */ amber: string }
 
 /** An exit's hue, for its frame and for what leaves by it: one that cancels is neutral, one that ships glows as a success. */
+/** Whoever looks asked for less motion: what would move stands, and only fades. */
+const stillMotion = (): boolean => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 export function exitHue(m: MachineSpec, pal: Palette): string {
   return m.kind === 'exit' && exitStatus(m) === 'cancelled' ? pal.text3 : pal.ok;
 }
 
 export type LabelOpts = Label[5];
-type Label = [text: string, wx: number, wy: number, size: number, color: string, opts: { align?: CanvasTextAlign; weight?: number; mono?: boolean; plate?: string; min?: number; max?: number; fit?: number; /** Room between letters, as a share of the letter's size: a word in capitals reads as a marking. */ spacing?: number; /** Pixels down from where it is anchored: lines of one plate keep their distance at any zoom. */ dy?: number; /** It is written on something dark whatever the theme (a veil over the floor): its ink is left as it is. */ dark?: boolean; /** It is the name of this machine: cut short, it is written whole on a plate edged in `edge`, hung above the machine, while it is under the pointer or selected (`nameplate.ts`). */ name?: { m: { id: string; x: number; y: number; w: number }; edge: string } }];
+type Label = [text: string, wx: number, wy: number, size: number, color: string, opts: { align?: CanvasTextAlign; weight?: number; mono?: boolean; plate?: string; min?: number; max?: number; fit?: number; /** Room between letters, as a share of the letter's size: a word in capitals reads as a marking. */ spacing?: number; /** Pixels down from where it is anchored: lines of one plate keep their distance at any zoom. */ dy?: number; /** It is written on something dark whatever the theme (a veil over the floor): its ink is left as it is. */ dark?: boolean; /** Times its size once it is held between `min` and `max`: a count that swells. */ scale?: number; /** How opaque it is written. */ alpha?: number; /** A halo of this colour round its letters. */ glow?: string; /** Its plate lit with this colour, `k` of the way. */ flash?: { color: string; k: number }; /** It is the name of this machine: cut short, it is written whole on a plate edged in `edge`, hung above the machine, while it is under the pointer or selected (`nameplate.ts`). */ name?: { m: { id: string; x: number; y: number; w: number }; edge: string } }];
 /** A machine's name written whole over everything (`nameplate.ts`), as `write` found it: painted last (`flushLabels`). */
 interface Nameplate { id: string; text: string; /** The middle of the machine and the top of what is written on it, in CSS pixels: the plate hangs over them. */ cx: number; top: number; px: number; font: string; spacing: string | null; ink: string; bg: string; edge: string; from: number }
 
@@ -415,7 +418,7 @@ export class FleexSkin implements Skin {
     if (o.max) px = Math.min(px, o.max);
     const sized = this.wordSize(px, size, !!o.plate);
     if (sized == null) return;
-    px = sized;
+    px = sized * (o.scale ?? 1);
     const [sx, sy] = this.wordAt((wx - this.cam.x) * z + this.w / 2, (wy - this.cam.y) * z + this.h / 2 + (o.dy ?? 0));
     if (sx < -300 || sx > this.w + 300 || sy < -40 || sy > this.h + 40) return;
     ctx.font = `${o.weight ?? 500} ${px.toFixed(1)}px ${o.mono ? this.fonts.mono : this.fonts.sans}`;
@@ -436,10 +439,16 @@ export class FleexSkin implements Skin {
       const tw = ctx.measureText(text).width, pad = px * 0.45, ph = px * 1.5;
       const x0 = o.align === 'center' ? sx - tw / 2 - pad : o.align === 'right' ? sx - tw - pad : sx - pad;
       ctx.fillStyle = plate; this.plate(ctx, x0, sy - ph / 2, tw + pad * 2, ph, Math.min(4, ph / 3)); ctx.fill();
+      if (o.flash) { ctx.globalAlpha = o.flash.k; ctx.fillStyle = o.flash.color; ctx.fill(); ctx.globalAlpha = 1; }
       if (neutral) { ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(0,0,0,0.2)'; ctx.stroke(); }
     }
     if (o.spacing && this.spaced) ctx.letterSpacing = `${(px * o.spacing).toFixed(2)}px`;
-    ctx.fillStyle = lit ? legible(color, plate ? luminance(plate) ?? 1 : 1) : color; ctx.fillText(text, sx, sy);
+    const ink = lit ? legible(color, plate ? luminance(plate) ?? 1 : 1) : color;
+    if (o.alpha !== undefined) ctx.globalAlpha = o.alpha;
+    if (o.glow) { ctx.shadowColor = o.glow; ctx.shadowBlur = px * 0.8; }
+    ctx.fillStyle = ink; ctx.fillText(text, sx, sy);
+    if (o.glow) { ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; }
+    if (o.alpha !== undefined) ctx.globalAlpha = 1;
     if (o.spacing && this.spaced) ctx.letterSpacing = '0px';
   }
 
@@ -1548,7 +1557,9 @@ export class FleexSkin implements Skin {
     this.label((m.name || 'Exit').toUpperCase(), x + 0.3, y + 0.06, 0.24, ink, { ...plate, plate: ok, fit: Math.max(1.2, w - 0.6 - countW), name: { m, edge: ink } });
     if (w >= 3 && h >= 2) this.label('handed back to Fleex', x + w / 2, y + h - 0.3, 0.17, pal.text3, { mono: true, align: 'center', fit: w - 0.3 });
     if (count === null) return;
-    const o = { ...plate, plate: 'rgba(9,9,11,0.92)' };
+    /* it swells as it grows, and its plate lights up in the exit's hue: no swell for who asked for less motion */
+    const swell = v.pulse === null ? 0 : Math.sin(Math.PI * v.pulse);
+    const o = { ...plate, plate: 'rgba(9,9,11,0.92)', ...(swell > 0 ? { scale: stillMotion() ? 1 : 1 + 0.25 * swell, flash: { color: ok, k: 0.35 * swell } } : {}) };
     if (beside) this.label(count, x + w - 0.3, y + 0.06, 0.24, ok, { ...o, align: 'right' });
     else this.label(count, x + w / 2, y + h - 0.04, 0.24, ok, { ...o, align: 'center' });
   }
@@ -1708,6 +1719,24 @@ export class FleexSkin implements Skin {
       ctx.strokeStyle = ok; ctx.lineWidth = 0.045; rr(ctx, px - 0.2, py - 0.2, 0.4, 0.4, 0.11); ctx.stroke();
       ctx.lineWidth = 0.05; ctx.beginPath(); ctx.moveTo(px - 0.09, py); ctx.lineTo(px - 0.02, py + 0.07); ctx.lineTo(px + 0.1, py - 0.07); ctx.stroke();
       ctx.globalAlpha = 1; ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+    }
+    this.gains(S, pal);
+  }
+  /**
+   * What has just left by an exit: a « +N » rising over it as it fades, in its hue with a halo, or grey and smaller for
+   * one that cancels. Not from so far that its count is no longer written; in place for who asked for less motion.
+   */
+  protected gains(S: Scene, pal: Palette): void {
+    if (0.24 * this.cam.z < 3.6) return;
+    let still: boolean | null = null;
+    for (const v of S.boxes) {
+      if (v.kind !== 'exit' || !v.gains.length) continue;
+      const { x, y, w, h } = v.m, ok = exitHue(v.m, pal);
+      still ??= stillMotion();
+      for (const g of v.gains) {
+        const k = Math.min(1, g.k), rise = still ? 0 : 0.8 * (1 - (1 - k) * (1 - k)), alpha = k < 0.4 ? 1 : 1 - (k - 0.4) / 0.6;
+        this.label(`+${g.n}`, x + w / 2, y + h / 2 - 0.3 - rise, 0.3, g.neutral ? pal.text3 : ok, { align: 'center', mono: true, weight: 700, min: 9, max: 14, alpha, ...(g.neutral ? { scale: 0.8 } : { glow: ok }) });
+      }
     }
   }
 
