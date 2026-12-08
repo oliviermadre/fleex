@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ticketAnywhere } from './floors';
 import { TICKET_STATUS_LABELS, type AgentExecution, type TicketComment, type TicketType } from '@fleex/shared';
 import { Button } from '../components/ui/Button';
 import { Spinner } from '../components/ui/Spinner';
@@ -54,10 +55,12 @@ function Bubble({ c }: { c: TicketComment }) {
  */
 export function FactoryPeek({ ticketId, onOpen, onClose, onPopOut, hudHidden = false }: { ticketId: string; onOpen: () => void; onClose: () => void; onPopOut?: (executionId: string, title: string) => void; hudHidden?: boolean }) {
   const store = useFactoryStore();
-  const ft = store.snapshot?.tickets.find((t) => t.ticketId === ticketId) ?? null;
-  const machine = ft && store.layout ? store.layout.machines.find((m) => m.id === ft.machineId) ?? null : null;
+  /* on the floor shown, or selected from Needs you on another floor: its own floor's machines say where it is */
+  const found = ticketAnywhere(store.snapshot, store.floorStates, ticketId), ft = found?.ticket ?? null;
+  const machines = found?.here ? store.layout?.machines : found?.state.floor.layout.machines;
+  const machine = ft && machines ? machines.find((m) => m.id === ft.machineId) ?? null : null;
   const logged = machine?.kind === 'station' && !!machine.exec && LOGGED.includes(machine.exec);
-  const runs = useTicketRuns(ft, store.snapshot?.serverTime);
+  const runs = useTicketRuns(ft, found?.state.serverTime ?? store.snapshot?.serverTime);
   const [tab, setTab] = useState<'thread' | 'run'>(() => (ft?.phase === 'running' && logged ? 'run' : 'thread'));
   /* the run on screen: set once one is shown, then changed only by a click (the picker, or following the ticket) */
   const [picked, setPicked] = useState<{ id: string; base: string | null } | null>(null);

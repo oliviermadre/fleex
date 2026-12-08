@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dropPlace, farPorts, floorHolding, floorLine, floorViews, needsEverywhere, newFloorName, sameFar, stepFloor } from './floors';
+import { dropPlace, farPorts, floorHolding, floorLine, floorViews, needsEverywhere, newFloorName, sameFar, stepFloor, ticketAnywhere } from './floors';
 import { arrivalOf, destinationName, leadsAway, portColor, portDrop, portLine, portState, relink } from './teleport';
 import type { FactoryFloorSummary, FactoryLayout, FactorySnapshot, FactoryTicket, MachineSpec, TeleporterSpec } from './types';
 
@@ -125,5 +125,19 @@ describe('a teleporter that leads to another floor', () => {
     expect([copy!.to, copy!.toFloor]).toEqual(['back-2', undefined]);
     /* pasted alone, it still leads where it led, floor included */
     expect(relink([toDev], new Map())[0]).toBe(toDev);
+  });
+});
+
+describe('a ticket wherever it is in the factory', () => {
+  const t = (id: string) => ({ ticketId: id, machineId: null, phase: 'zone' }) as unknown as FactoryTicket;
+  const ground = snap('g', 'Ground', [], [t('a')]), up = snap('u', 'Upstairs', [], [t('b')]);
+  it('is found on the floor shown first, then on another as last read', () => {
+    expect(ticketAnywhere(ground, { u: up, g: ground }, 'a')).toMatchObject({ here: true, state: { floor: { id: 'g' } } });
+    expect(ticketAnywhere(ground, { u: up }, 'b')).toMatchObject({ here: false, state: { floor: { id: 'u' } }, ticket: { ticketId: 'b' } });
+    expect(ticketAnywhere(ground, { u: up }, 'zz')).toBeNull();
+  });
+  it('is not found on a stale copy of the floor shown', () => {
+    const stale = snap('g', 'Ground', [], [t('gone')]);
+    expect(ticketAnywhere(ground, { g: stale }, 'gone')).toBeNull();
   });
 });

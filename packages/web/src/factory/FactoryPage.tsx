@@ -51,7 +51,7 @@ import { FactoryFloorRail } from './FactoryFloorRail';
 import { FactoryFloorPlate } from './FactoryFloorPlate';
 import { FactoryFloorEdit } from './FactoryFloorEdit';
 import { FactoryStack } from './FactoryStack';
-import { farPorts, floorHolding, floorViews, needsEverywhere, sameFar, stepFloor, tagOf, type FloorTag } from './floors';
+import { farPorts, floorHolding, floorViews, needsEverywhere, sameFar, stepFloor, tagOf, ticketAnywhere, type FloorTag } from './floors';
 import { leadsAway, type FarPorts } from './teleport';
 import { FactoryPeek } from './FactoryPeek';
 import { FloatingExecutionPanel } from '../components/tickets/ExecutionModal';
@@ -801,7 +801,16 @@ function Floor() {
   // ---------- commands and their keys ----------
   const selMachine = selection && 'machine' in selection && layout ? layout.machines.find((m) => m.id === selection.machine) ?? null : null;
   const selMany = useMemo(() => (selection && 'machines' in selection ? selection.machines : []), [selection]);
-  const selTicket = selection && 'ticket' in selection && snapshot ? snapshot.tickets.find((t) => t.ticketId === selection.ticket) ?? null : null;
+  /* the ticket selected: on the floor shown, or on another one (selected from Needs you, without going there) */
+  const floorStatesNow = store.floorStates;
+  const selFound = useMemo(() => (selection && 'ticket' in selection ? ticketAnywhere(snapshot, floorStatesNow, selection.ticket) : null), [selection, snapshot, floorStatesNow]);
+  const selTicket = selFound?.ticket ?? null;
+  /* selected on another floor: that floor, and its machines (where the ticket stands, the gate it waits at) */
+  const selAway = useMemo(() => {
+    if (!selFound || selFound.here) return null;
+    const f = floorsNow.find((q) => q.id === selFound.state.floor.id);
+    return { ticket: selFound.ticket, machines: selFound.state.floor.layout.machines, floor: f ? tagOf(f) : null };
+  }, [selFound, floorsNow]);
   /* several tickets selected together (a frame dragged out of build mode): those of them still on the floor */
   const selTickets = useMemo(() => {
     if (!selection || !('tickets' in selection) || !snapshot) return [];
@@ -864,6 +873,8 @@ function Floor() {
     wake: steerNow,
     frame: () => new Promise((done) => { requestAnimationFrame(() => { drawNow(); done(); }); }),
   }), [steerNow, drawNow]);
+  /** The voyage to a ticket on any floor (`focusNeed`, declared further down with what it needs). */
+  const focusNeedRef = useRef<(ticketId: string) => void>(() => {});
   /** Where the camera comes down onto a ticket: close, over it, wherever it has gone meanwhile. */
   const closeOn = useCallback((ticketId: string) => () => {
     const v = viewRef.current, p = v?.ticketPos(ticketId);
@@ -876,6 +887,8 @@ function Floor() {
   const focusSelection = useCallback(() => {
     const v = viewRef.current, sel = live.current.selection;
     if (!v || !sel) return;
+    /* a ticket selected on another floor: the whole voyage, up or down the floors */
+    if ('ticket' in sel && !useFactoryStore.getState().snapshot?.tickets.some((t) => t.ticketId === sel.ticket)) { focusNeedRef.current(sel.ticket); return; }
     const machines = useFactoryStore.getState().layout?.machines ?? [];
     const frame = (): CamAt | null => {
       const boxes = [
@@ -899,11 +912,8 @@ function Floor() {
     if (!s.snapshot?.tickets.some((t) => t.ticketId === ticketId)) { s.requestFocus(ticketId); return; }
     goTo(ticketId); setPeekOpen(true);
   }, [goTo]);
-  /* a click on a card of Needs you selects its ticket, where it is; one of another floor is gone to, as before */
-  const selectNeed = useCallback((ticketId: string) => {
-    if (!useFactoryStore.getState().snapshot?.tickets.some((t) => t.ticketId === ticketId)) { pickNeed(ticketId); return; }
-    setSelection({ ticket: ticketId }); setPeekOpen(true);
-  }, [pickNeed]);
+  /* a click on a card of Needs you selects its ticket where it is, on whatever floor: the page stays on the one it shows */
+  const selectNeed = useCallback((ticketId: string) => { setSelection({ ticket: ticketId }); setPeekOpen(true); }, []);
   /* a double-click flies there, whatever floor it is on: back, up or down the floors, and down onto it */
   const focusNeed = useCallback((ticketId: string) => {
     const s = useFactoryStore.getState(), here = s.snapshot?.tickets.some((t) => t.ticketId === ticketId);
@@ -915,6 +925,7 @@ function Floor() {
       onFloor: here ? undefined : () => { setSelection({ ticket: ticketId }); setPeekOpen(true); },
     });
   }, [voyager, closeOn]);
+  focusNeedRef.current = focusNeed;
   /* the floors: go to one (what is being built there is put down first), up, down, a new one */
   const goToFloor = useCallback((id: string) => { setStackOpen(false); if (id !== useFactoryStore.getState().floorId) void useFactoryStore.getState().goToFloor(id); }, []);
   const stepFloors = useCallback((dir: 1 | -1) => { const to = stepFloor(floorsNow, dir); if (to) goToFloor(to.id); }, [floorsNow, goToFloor]);
@@ -947,11 +958,14 @@ function Floor() {
    * the ticket selected left for another floor (a teleporter took it, or someone sent it): the page stays where it
    * is, and offers to follow it. Not when the page itself changed floor: nothing is selected then.
    */
-  const followFloor = useRef(floorId), followed = useRef('');
+  const followFloor = useRef(floorId), followed = useRef(''), seenHere = useRef<string | null>(null);
   useEffect(() => {
-    if (followFloor.current !== floorId) { followFloor.current = floorId; return; }
+    if (followFloor.current !== floorId) { followFloor.current = floorId; seenHere.current = null; return; }
     const id = selection && 'ticket' in selection ? selection.ticket : null;
-    if (!id || !snapshot || snapshot.tickets.some((t) => t.ticketId === id)) return;
+    if (!id || !snapshot) return;
+    if (snapshot.tickets.some((t) => t.ticketId === id)) { seenHere.current = id; return; }
+    /* selected on another floor (from Needs you): it stays selected where it is */
+    if (seenHere.current !== id) return;
     const there = floorHolding(floorsNow, id);
     if (!there || followed.current === `${id}@${there.id}`) return;
     followed.current = `${id}@${there.id}`;
@@ -1142,7 +1156,7 @@ function Floor() {
   // The command card: the menu that fits what is selected and the mode, and the sub-menus opened in it.
   const [path, setPath] = useState<string[]>([]);
   const zoneNext = selMachine?.kind === 'zone' ? snapshot?.tickets.filter((t) => t.machineId === selMachine.id && !t.released).sort((a, b) => a.since.localeCompare(b.since))[0] ?? null : null;
-  const gate = selTicket ? layout?.machines.find((q) => q.id === selTicket.machineId) : null;
+  const gate = selTicket ? (selAway ? selAway.machines : layout?.machines)?.find((q) => q.id === selTicket.machineId) : null;
   /* what the belts and arms of the selection can be made: fast when one of them is not yet, plain when all are */
   const beltSpeed = useMemo<'up' | 'down' | null>(() => {
     const ids = selMany.length > 1 ? new Set(selMany) : selMachine ? new Set([selMachine.id]) : null;
@@ -1419,7 +1433,7 @@ function Floor() {
       <FactoryConsole view={view} snapshot={snapshot} layout={layout} selection={selection} onSelect={setSelection} menu={card.menu} trail={trail} onRun={runCommand} groups={groups} onGroup={onGroup} miniRef={miniRef} lens={lens} onLens={setLens} onFit={fit} show={show} onShow={flipShow} hidden={hudHidden} building={building}
         tab={snapshot && <FiltersTab finder={finder} found={found} total={snapshot.tickets.length} open={filtersOpen} onToggle={() => setFiltersOpen((o) => !o)} tabRef={filters.refs.setReference} tabProps={filters.getReferenceProps()} />}
         strip={<ConsoleStrip halted={halted} onHalt={(on) => void store.halt(on)} hidden={hudHidden} onHide={flipHud} />}
-        far={far} floor={several && floorHere ? floorHere : null} onFocus={focusSelection}
+        far={far} floor={several && floorHere ? floorHere : null} onFocus={focusSelection} away={selAway}
         rail={several ? <FactoryFloorRail floors={floorsNow} lit={leadsAway(selMachine) ? selMachine.toFloor : null} onGo={goToFloor} onEdit={setFloorEdit} onMove={(id, position) => void useFactoryStore.getState().updateFloor(id, { position }).then((ok) => { if (!ok) toast.error('That floor could not be moved'); })} onStack={() => setStackOpen((o) => !o)} onNew={() => void newFloor()} /> : null}
         title={building ? 'Build' : 'Factory floor'}
         hint={toolHint ?? (building ? 'Pick a machine to place, or double-click one to set it up. Drag on empty floor to select several, Shift adds to the selection; then drag one of them to move them all. Space+drag, the arrow keys or the edges of the page move the view.' : 'Click to select, drag a ticket to move it, double-click a ticket or a machine to open it, drag on the floor to select several tickets, Shift adds to the selection. Space+drag, the arrow keys or the edges of the page move the view. Tab lists the tickets, hovering one shows what it is, / finds one.')} />

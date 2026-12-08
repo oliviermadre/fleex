@@ -4,10 +4,7 @@ import { cn } from '../lib/cn';
 import { span } from './format';
 import { complexityOf, priorityOf, TicketToken } from './FactoryTicketMeta';
 import { NEED_LABEL, type Need } from './needs';
-import { useEffect, useRef } from 'react';
 
-/** How long a click on a card of another floor waits to be the first of a double-click, before it goes there. */
-const DOUBLE_MS = 260;
 
 const INK: Record<Need['kind'], string> = {
   decision: 'text-[var(--theme-warning)]', question: 'text-[var(--theme-warning)]', failed: 'text-[var(--theme-danger)]',
@@ -53,22 +50,15 @@ export function FactoryNeeds({ needs, unset = [], selected, shownFloor, onPick, 
    * it and scrolls, however many cards there are.
    */
   below?: number;
-  /** The floor the page shows, in a factory of several: every card names its floor, and a click on one of another floor goes there. */
+  /** The floor the page shows, in a factory of several: every card names its floor; one of another floor is selected all the same. */
   shownFloor?: string | null;
   /** A station that is not set up: select it, and open it on a second click. One of another floor: go there. */
   onPickMachine?: (machineId: string) => void;
 }) {
   const longest = Math.max(3_600_000, ...needs.map((n) => n.waitMs));
-  /* a click on a card of another floor goes there: it waits a moment, in case it is the first of a double-click (a flight there) */
-  const later = useRef(0);
-  useEffect(() => () => window.clearTimeout(later.current), []);
-  const click = (n: Need, detail: number) => {
-    window.clearTimeout(later.current);
-    if (detail > 1) return;
-    if (!n.floor || n.floor.id === shownFloor) { onPick(n.ticket.ticketId); return; }
-    later.current = window.setTimeout(() => onPick(n.ticket.ticketId), DOUBLE_MS);
-  };
-  const doubleClick = (n: Need) => { window.clearTimeout(later.current); onFocus(n.ticket.ticketId); };
+  /* a click selects, wherever the ticket is (the page stays on its floor); the second click of a double-click flies there instead */
+  const click = (n: Need, detail: number) => { if (detail <= 1) onPick(n.ticket.ticketId); };
+  const doubleClick = (n: Need) => onFocus(n.ticket.ticketId);
   return (
     <div className="pointer-events-none absolute left-2.5 top-2.5 z-[5] flex w-[272px] flex-col gap-1" style={{ maxHeight: `calc(100% - ${20 + below}px)` }} aria-label="Needs you">
       <h2 className="flex items-center gap-2 pl-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--theme-text-secondary)] [text-shadow:0_1px_2px_var(--theme-bg-base)]">

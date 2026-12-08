@@ -1,5 +1,5 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { FactoryNeeds } from './FactoryNeeds';
 import type { Need } from './needs';
 
@@ -9,9 +9,6 @@ const need = (id: string, floor?: Need['floor']): Need => ({
 const other = { id: 'up', name: 'Upstairs', color: '#888', n: 2 };
 
 describe('Needs you', () => {
-  beforeEach(() => { vi.useFakeTimers(); });
-  afterEach(() => { vi.useRealTimers(); });
-
   it('a click selects, a double-click flies there', () => {
     const pick = vi.fn(), focus = vi.fn();
     render(<FactoryNeeds needs={[need('a')]} selected={null} onPick={pick} onFocus={focus} />);
@@ -24,21 +21,15 @@ describe('Needs you', () => {
     expect(focus).toHaveBeenCalledWith('a');
   });
 
-  it('a card of another floor goes there after a moment, unless the click was the first of a double-click', () => {
+  it('a card of another floor is selected as one of this floor, at once, and flies there on a double-click', () => {
     const pick = vi.fn(), focus = vi.fn();
     render(<FactoryNeeds needs={[need('b', other)]} shownFloor="ground" selected={null} onPick={pick} onFocus={focus} />);
     const card = screen.getByText('Ticket b').closest('button')!;
     fireEvent.click(card, { detail: 1 });
-    expect(pick).not.toHaveBeenCalled();
-    act(() => { vi.advanceTimersByTime(400); });
     expect(pick).toHaveBeenCalledWith('b');
-
-    pick.mockClear();
-    fireEvent.click(card, { detail: 1 });
     fireEvent.click(card, { detail: 2 });
     fireEvent.doubleClick(card);
-    act(() => { vi.advanceTimersByTime(400); });
-    expect(pick).not.toHaveBeenCalled();
+    expect(pick).toHaveBeenCalledTimes(1);
     expect(focus).toHaveBeenCalledWith('b');
   });
 
