@@ -480,6 +480,37 @@ describe('<FactoryFloorPopup/>', () => {
     expect(acts.setSettings).toHaveBeenCalledWith({ maxRunsPerHour: 40 });
   });
 
+  it('says under each total how it moved since the period before, coloured by whether that is better; nothing on an older server', () => {
+    seed([]);
+    useFactoryStore.setState({ stats: { ...stats, totals: { ...stats.totals, shipped: 6, costUsd: 42.6, runs: 25, failed: 2, avgLeadMs: null, humanMs: 0 }, previous: { runs: 20, failed: 2, questions: 0, costUsd: 36.1, shipped: 4, avgLeadMs: 3_600_000, humanMs: 0 } } });
+    const { unmount } = render(<FactoryFloorPopup onClose={vi.fn()} onGoTo={vi.fn()} />);
+    const popup = screen.getByRole('region', { name: 'Factory floor' });
+    const chip = (name: string) => within(popup).getByLabelText(name, { exact: false });
+    expect(chip('Up 50% vs previous 7 days (4)').className).toContain('--theme-success');           // shipped more: better
+    const cost = chip('Up 18% vs previous 7 days ($36.10)');
+    expect(cost.className).toContain('--theme-danger');                                               // cost more: worse
+    expect(cost.getAttribute('title')).toBe('Previous 7 days: $36.10');
+    expect(chip('Up 25% vs previous 7 days (20)').className).toContain('--theme-text-muted');         // runs: neither
+    expect(chip('No change vs previous 7 days (2)').textContent).toBe('=');                            // failed: as before
+    expect(chip('Nothing to compare with vs previous 7 days (1h 00m)').textContent).toBe('–');         // nothing shipped... no lead time now
+    expect(chip('Down 21% vs previous 7 days ($9.03)').className).toContain('--theme-success');       // $7.10 per ticket against $9.03
+    unmount();
+    useFactoryStore.setState({ stats });
+    render(<FactoryFloorPopup onClose={vi.fn()} onGoTo={vi.fn()} />);
+    expect(within(screen.getByRole('region', { name: 'Factory floor' })).queryByLabelText('vs previous', { exact: false })).toBeNull();
+  });
+
+  it('reads the trends of the floor chosen, over its period', async () => {
+    seed([]);
+    const floor = (id: string, name: string, n: number) => ({ id, name, color: '#fff', position: n, home: n === 1, machines: 0, tickets: 0, items: 0, running: 0, needs: 0 });
+    useFactoryStore.setState({ floorId: 'f', floors: [floor('f', 'Floor', 1), floor('f-up', 'Upstairs', 2)], statsScope: 'all', statsDays: 30 } as never);
+    statsApi.mockResolvedValueOnce({ ...stats, days: 30, previous: { ...stats.totals, shipped: 5 } });
+    render(<FactoryFloorPopup onClose={vi.fn()} onGoTo={vi.fn()} />);
+    const popup = screen.getByRole('region', { name: 'Factory floor' });
+    expect((await within(popup).findByLabelText('Up 80% vs previous 30 days (5)')).getAttribute('title')).toBe('Previous 30 days: 5');
+    expect(statsApi).toHaveBeenCalledWith(30, 'all');
+  });
+
   it('the run limits have a popup of their own: both fields, and where the floor stands against each', () => {
     const acts = seed([]);
     render(<FactoryLimitsPopup onClose={vi.fn()} />);

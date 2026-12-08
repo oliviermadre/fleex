@@ -43,6 +43,8 @@ export interface FactoryStats {
   };
   /** How many left by each exit, by machine id (the tickets it shipped and the items archived there): what an exit shows on the floor. */
   exits: Record<string, number>;
+  /** The same totals over the period of the same length just before (`days` days before `since`), to read a trend. Absent from an older server. */
+  previous?: FactoryStats['totals'];
 }
 
 const ms = (a: string, b: string): number => Math.max(0, new Date(b).getTime() - new Date(a).getTime());
@@ -148,4 +150,30 @@ export function computeStats(input: { runs: FactoryRunRow[]; executions: Executi
   totals.avgLeadMs = totals.shipped ? Math.round(leadMs / totals.shipped) : null;
   out.sort((a, b) => b.costUsd - a.costUsd || b.runs - a.runs);
   return { since, until, days, machines: out, totals, exits };
+}
+
+const DAY_MS = 86_400_000;
+const time = (iso: string | null | undefined): number => (iso ? new Date(iso).getTime() : NaN);
+
+/**
+ * The stats of the last `days` days, with the totals of the `days` days before them (`previous`), from the rows read
+ * since `now - 2·days`. Each period keeps the rule the store reads by: a run counts if it started or finished in the
+ * period (one that runs across the boundary counts in both), a Scheduler's run if it started there, an item if it was
+ * archived there. The current period is exactly what `computeStats` gives over `[now - days, now]` alone.
+ */
+export function computeStatsWithPrevious(input: { runs: FactoryRunRow[]; executions: ExecutionCost[]; layout: FactoryLayout; now: number; days: number; exitItems?: { machineId: string | null; archivedAt: string | null }[]; schedulerRuns?: SchedulerRunRow[] }): FactoryStats {
+  const { runs, executions, layout, now, days } = input;
+  const sinceMs = now - days * DAY_MS, beforeMs = now - 2 * days * DAY_MS;
+  const since = new Date(sinceMs).toISOString(), until = new Date(now).toISOString(), before = new Date(beforeMs).toISOString();
+  /* the current period has no end (as the store reads it); the previous one ends where the current one starts */
+  const inCurrent = (iso: string | null | undefined) => time(iso) >= sinceMs;
+  const inPrevious = (iso: string | null | undefined) => { const t = time(iso); return t >= beforeMs && t < sinceMs; };
+  const window = (inside: (iso: string | null | undefined) => boolean) => ({
+    runs: runs.filter((r) => inside(r.startedAt) || inside(r.finishedAt)),
+    exitItems: (input.exitItems ?? []).filter((i) => inside(i.archivedAt)),
+    schedulerRuns: (input.schedulerRuns ?? []).filter((r) => inside(r.startedAt)),
+  });
+  const current = computeStats({ ...window(inCurrent), executions, layout, since, until, days });
+  const previous = computeStats({ ...window(inPrevious), executions, layout, since: before, until: since, days });
+  return { ...current, previous: previous.totals };
 }

@@ -44,7 +44,7 @@ import type { CommentStorePort } from '../application/ports/comment-store.port.j
 import type { DeliverableStorePort } from '../application/ports/deliverable-store.port.js';
 import { buildTicketWorkspaceId } from '@fleex/shared';
 import { basename } from 'node:path';
-import { computeStats, type ExecutionCost, type FactoryStats } from './stats.js';
+import { computeStatsWithPrevious, type ExecutionCost, type FactoryStats } from './stats.js';
 import { planRunRepair, type RepairMachine, type RunRepairPlan } from './run-repair.js';
 import { DEFAULT_FLOOR_ID, FLOOR_COLORS, type ExitLog, type FactoryFloorInfo, type FactoryFloorRow, type FactoryFloorSummary, type FactoryItemRow, type FactorySettings, type FactoryTicketInfo, type StationSpec } from './types.js';
 import { randomUUID } from 'node:crypto';
@@ -586,7 +586,8 @@ export class FactoryFloor {
   forgetStats(): void { this.statsCache.clear(); }
 
   private async computeStats(days: number): Promise<FactoryStats> {
-    const now = Date.now(), since = new Date(now - days * DAY_MS).toISOString(), until = new Date(now).toISOString();
+    /* read from the start of the period before, to give its totals too (`days` is 90 at most: 180 days read at most) */
+    const now = Date.now(), since = new Date(now - 2 * days * DAY_MS).toISOString();
     const floor = this.engine.snapshot().floor;
     /* a station's visits to items count as its runs; they have no ticket, so what they cost is read by execution */
     const [ticketRuns, itemRuns, exitItems] = await Promise.all([this.store.listRunsSince(floor.id, since), this.store.listItemRunsSince(floor.id, since), this.store.listExitItems(floor.id, null, since)]);
@@ -603,7 +604,7 @@ export class FactoryFloor {
     if (byId.length && this.deps.agentEventStore.getExecutionsByIds) {
       for (const e of await this.deps.agentEventStore.getExecutionsByIds(byId).catch(() => [])) executions.push({ id: e.id, ticketId: e.ticketId, startedAt: e.startedAt, costUsd: e.costUsd ?? null });
     }
-    return computeStats({ runs, executions, layout: floor.layout, since, until, days, exitItems, schedulerRuns });
+    return computeStatsWithPrevious({ runs, executions, layout: floor.layout, now, days, exitItems, schedulerRuns });
   }
 
 

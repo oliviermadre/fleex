@@ -3,7 +3,7 @@
  * long it took, how long a human was waited for, and what it cost.
  */
 import { describe, it, expect } from 'vitest';
-import { computeStats, type ExecutionCost } from '../../src/factory/stats.js';
+import { computeStats, computeStatsWithPrevious, type ExecutionCost } from '../../src/factory/stats.js';
 import { mergeExitLogs, mergeStats } from '../../src/factory/allFloors.js';
 import type { FactoryLayout, FactoryRunRow, MachineSpec, SchedulerRunRow } from '../../src/factory/types.js';
 
@@ -141,6 +141,49 @@ describe('computeStats', () => {
   });
 });
 
+describe('the period before (a trend on each total)', () => {
+  const NOW = Date.parse(UNTIL), H = 3_600_000, D = 24 * H;
+  const iso = (ms: number) => new Date(ms).toISOString();
+  /** A run started `from` ago and finished `to` ago (null: still running). */
+  const ago = (id: string, from: number, to: number | null, over: Partial<FactoryRunRow> = {}) => run(id, { ticketId: id, startedAt: iso(NOW - from), finishedAt: to === null ? null : iso(NOW - to), ...over });
+  const both = (runs: FactoryRunRow[], more: Partial<Parameters<typeof computeStatsWithPrevious>[0]> = {}) => computeStatsWithPrevious({ runs, executions: [], layout, now: NOW, days: 7, ...more });
+
+  it('counts each run in the week it ran: three days ago now, ten days ago the week before (CA1)', () => {
+    const s = both([ago('now', 3 * D, 3 * D - H), ago('before', 10 * D, 10 * D - H), ago('too-old', 15 * D, 15 * D - H)]);
+    expect(s.totals.runs).toBe(1);
+    expect(s.previous).toMatchObject({ runs: 1 });
+    expect(Object.keys(s.previous!).sort()).toEqual(Object.keys(s.totals).sort());
+  });
+
+  it('counts a run across the boundary in both weeks, as each counts what started or finished in it; one of day 8 in the week before only (CA2)', () => {
+    const s = both([ago('across', 7 * D + H, 7 * D - H), ago('day8', 8 * D, 8 * D - H)]);
+    expect(s.totals.runs).toBe(1);
+    expect(s.previous!.runs).toBe(2);
+  });
+
+  it('gives the current period exactly what it gave alone, the rows of the week before left out (CA3)', () => {
+    const rows = [
+      ago('a', 2 * D, 2 * D - H, { executionId: 'e1' }), ago('b', 7 * D + H, 7 * D - H, { status: 'failed', outcome: null }),
+      ago('c', 9 * D, 9 * D - H, { executionId: 'e2' }), ago('x', 3 * D, 2 * D, { machineId: 'out', executor: 'exit', outcome: 'shipped' }),
+      ago('g', 1 * D, null, { machineId: 'gate', executor: 'human_gate', status: 'running', outcome: null }),
+    ];
+    const executions = [exec('e1', 0.5, { ticketId: 'a' }), exec('e2', 2, { ticketId: 'c' })];
+    const exitItems = [{ machineId: 'out', archivedAt: iso(NOW - D) }, { machineId: 'out', archivedAt: iso(NOW - 9 * D) }];
+    const schedulerRuns = [{ startedAt: iso(NOW - D) }, { startedAt: iso(NOW - 8 * D) }].map((r, i) => ({ id: `s${i}`, floorId: 'default', machineId: 'sched', ticketId: null, executionId: null, outcome: 'nothing', reason: null, finishedAt: null, ...r }) as unknown as SchedulerRunRow);
+    const s = both(rows, { executions, exitItems, schedulerRuns });
+    const since = iso(NOW - 7 * D);
+    const alone = computeStats({ runs: rows.filter((r) => r.startedAt >= since || (r.finishedAt ?? '') >= since), executions, layout, since, until: UNTIL, days: 7, exitItems: exitItems.slice(0, 1), schedulerRuns: schedulerRuns.slice(0, 1) });
+    const { previous, ...current } = s;
+    expect(current).toEqual(alone);
+    expect(previous).toMatchObject({ runs: 3, costUsd: 2, shipped: 0, failed: 1 });
+  });
+
+  it('bounds what a gate still undecided waited, in the week before, to the end of that week, not to now', () => {
+    const s = both([ago('g', 8 * D, null, { machineId: 'gate', executor: 'human_gate', status: 'running', outcome: null })]);
+    expect(s.previous!.humanMs).toBe(D);
+  });
+});
+
 describe('the whole factory (?floor=all)', () => {
   const totals = (over: Partial<ReturnType<typeof stats>['totals']>) => ({ runs: 0, failed: 0, questions: 0, costUsd: 0, shipped: 0, avgLeadMs: null, humanMs: 0, ...over });
   const floor = (machineId: string, t: Partial<ReturnType<typeof stats>['totals']>, exits: Record<string, number> = {}) => ({ since: SINCE, until: UNTIL, days: 7, machines: [{ ...of(stats([run('r1')]), 'spec'), machineId }], totals: totals(t), exits });
@@ -154,6 +197,22 @@ describe('the whole factory (?floor=all)', () => {
     expect(s.totals).toEqual({ runs: 5, failed: 1, questions: 1, costUsd: 2, shipped: 4, avgLeadMs: 2500, humanMs: 15 });
     expect(s.machines.map((m) => [m.machineId, m.floorId, m.floor])).toEqual([['a', 'default', 'Home'], ['b', 'f-1', 'Dev'], ['c', 'f-2', 'Idle']]);
     expect(s.exits).toEqual({ 'out-a': 2, 'out-b': 4 });
+  });
+
+  it('adds up the period before by the same rule: 2 and 3 shipped in 1h and 2h are 5 in 1h36m (CA5)', () => {
+    const s = mergeStats([
+      { floorId: 'default', floor: 'Home', value: { ...floor('a', {}), previous: totals({ runs: 4, shipped: 2, avgLeadMs: 3_600_000 }) } },
+      { floorId: 'f-1', floor: 'Dev', value: { ...floor('b', {}), previous: totals({ runs: 1, shipped: 3, avgLeadMs: 7_200_000 }) } },
+    ], 7, SINCE, UNTIL);
+    expect(s.previous).toEqual(totals({ runs: 5, shipped: 5, avgLeadMs: 96 * 60_000 }));
+  });
+
+  it('gives no period before when a floor does not give it: a part of the factory would be a false comparison', () => {
+    const s = mergeStats([
+      { floorId: 'default', floor: 'Home', value: { ...floor('a', {}), previous: totals({ runs: 4 }) } },
+      { floorId: 'f-1', floor: 'Dev', value: floor('b', {}) },
+    ], 7, SINCE, UNTIL);
+    expect(s.previous).toBeUndefined();
   });
 
   it('has no lead time when nothing shipped anywhere', () => {

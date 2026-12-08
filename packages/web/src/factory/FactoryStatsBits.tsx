@@ -2,6 +2,8 @@ import { Select } from '../components/ui/Select';
 import { cn } from '../lib/cn';
 import { useFactoryStore } from './factoryStore';
 import { money, span } from './format';
+import { trendChip, type Sense, type TrendTone } from './trend';
+import { useCountUp } from './useCountUp';
 import { useFloors } from './useFloors';
 import type { MachineStats } from './types';
 
@@ -35,13 +37,33 @@ export function FloorScopeSelect({ id }: { id: string }) {
   return <Select id={id} aria-label="Floor" value={scope ?? ''} onChange={(e) => setScope(e.target.value === shownId ? null : e.target.value)} options={options} />;
 }
 
-export function Tile({ label, value, tone }: { label: string; value: string | number; tone?: 'danger' | 'warning' }) {
+const TREND_TONE: Record<TrendTone, string> = { good: 'text-[var(--theme-success)]', bad: 'text-[var(--theme-danger)]', neutral: 'text-[var(--theme-text-muted)]', none: 'text-[var(--theme-text-muted)]' };
+
+/** How a figure moved since the period before, coloured by whether that is better; the figure before in its tooltip. */
+export function TrendChip({ trend, className }: { trend: ReturnType<typeof trendChip>; className?: string }) {
+  return <span title={trend.title} aria-label={trend.label} className={cn('truncate font-mono text-[10px]', TREND_TONE[trend.tone], className)}>{trend.text}</span>;
+}
+
+export function Tile({ label, value, tone, trend }: { label: string; value: string | number; tone?: 'danger' | 'warning'; trend?: ReturnType<typeof trendChip> }) {
   return (
     <div className="min-w-0 rounded-md border border-[var(--theme-border)] px-1.5 py-1.5 text-center">
       <div className="truncate text-[10px] uppercase tracking-wider text-[var(--theme-text-muted)]">{label}</div>
       <div className={cn('truncate font-mono text-sm', tone === 'danger' ? 'text-[var(--theme-danger)]' : tone === 'warning' ? 'text-[var(--theme-warning)]' : 'text-[var(--theme-text-primary)]')}>{value}</div>
+      {trend && <TrendChip trend={trend} className="block" />}
     </div>
   );
+}
+
+/** A count, written whole while it counts up. */
+export const count = (n: number): string => String(Math.round(n));
+
+/**
+ * One of the floor's totals: its value counting up as it shows or changes, and, when the period before is known, how it
+ * moved since (`prev` undefined: no chip).
+ */
+export function TotalTile({ label, value, prev, sense, days, fmt, tone }: { label: string; value: number | null; prev?: number | null; sense: Sense; days: number; fmt: (n: number | null) => string; tone?: 'danger' | 'warning' }) {
+  const shown = useCountUp(value);
+  return <Tile label={label} value={fmt(shown)} tone={tone} trend={prev === undefined ? undefined : trendChip(value, prev, sense, days, fmt)} />;
 }
 
 /** What one machine did over the period: its runs, how they ended, what they took and cost. */
