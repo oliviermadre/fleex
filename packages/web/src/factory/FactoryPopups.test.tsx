@@ -11,6 +11,7 @@ import { FactoryLimitsPopup } from './FactoryLimits';
 import { useFactoryStore } from './factoryStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { hasPopup } from './types';
+import { DEFAULT_MACHINE_SORT } from './machineSort';
 import type { FactoryView } from './renderer';
 import type { FactorySnapshot, FactoryStats, FactoryTicket, MachineSpec, MachineStats, TicketPhase } from './types';
 
@@ -47,7 +48,7 @@ const open = (machineId: string) => {
   return on;
 };
 
-afterEach(() => { cleanup(); useFactoryStore.setState({ statsScope: null, floors: [], floorStates: {}, floorId: null } as never); });
+afterEach(() => { cleanup(); useFactoryStore.setState({ statsScope: null, statsSort: DEFAULT_MACHINE_SORT, floors: [], floorStates: {}, floorId: null } as never); });
 beforeEach(() => { vi.clearAllMocks(); window.localStorage.clear(); });
 const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${name}`) }));
 
@@ -511,6 +512,55 @@ describe('<FactoryFloorPopup/>', () => {
     const popup = screen.getByRole('region', { name: 'Factory floor' });
     expect((await within(popup).findByLabelText('Up 80% vs previous 30 days (5)')).getAttribute('title')).toBe('Previous 30 days: 5');
     expect(statsApi).toHaveBeenCalledWith(30, 'all');
+  });
+
+  it('reads the machine table as a damage meter: a click sorts by a figure, largest first, a second click flips it; each row has a bar against the leader', () => {
+    seed([]);
+    useFactoryStore.setState({ stats: { ...stats, machines: [
+      figures('a', 'Pricey', { costUsd: 10, failed: 0, runs: 3 }), figures('b', 'Middle', { costUsd: 5, failed: 0, runs: 9 }), figures('c', 'Cheap', { costUsd: 2.5, failed: 0, runs: 1 }),
+    ] } });
+    render(<FactoryFloorPopup onClose={vi.fn()} onGoTo={vi.fn()} />);
+    const popup = screen.getByRole('region', { name: 'Factory floor' });
+    const order = () => within(popup).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[0]!.textContent);
+    const bars = () => within(popup).getAllByTestId('machine-bar').map((b) => (b as HTMLElement).style.width);
+    const head = (label: string) => within(popup).getByRole('button', { name: new RegExp(`^${label}`) }).closest('th')!;
+    const sorted = () => within(popup).getAllByRole('columnheader').filter((th) => th.hasAttribute('aria-sort')).map((th) => [th.textContent, th.getAttribute('aria-sort')]);
+    /* as it always was: the most expensive first */
+    expect(order()).toEqual(['Pricey', 'Middle', 'Cheap']);
+    expect(sorted()).toEqual([['Cost▼', 'descending']]);
+    expect(bars()).toEqual(['100%', '50%', '25%']);
+    expect(within(popup).getByText('$10.00').getAttribute('title')).toBe('57% of the cost');
+    expect(within(popup).queryByRole('button', { name: 'Machine' })).toBeNull();                   // the name only settles ties
+    /* each figure sorts, largest first, then flips; the share is only on the column sorted by */
+    fireEvent.click(head('Runs').querySelector('button')!);
+    expect(order()).toEqual(['Middle', 'Pricey', 'Cheap']);
+    expect(sorted()).toEqual([['Runs▼', 'descending']]);
+    expect(within(popup).getByText('$10.00').getAttribute('title')).toBeNull();
+    fireEvent.click(head('Runs').querySelector('button')!);
+    expect(order()).toEqual(['Cheap', 'Pricey', 'Middle']);
+    expect(sorted()).toEqual([['Runs▲', 'ascending']]);
+    for (const label of ['Failed', 'Questions', 'Avg run', 'Human wait', 'Cost']) {
+      fireEvent.click(head(label).querySelector('button')!);
+      expect(sorted()).toEqual([[`${label}▼`, 'descending']]);
+    }
+    /* nobody failed: no bar at all, and no share to give */
+    fireEvent.click(head('Failed').querySelector('button')!);
+    expect(bars()).toEqual(['0%', '0%', '0%']);
+    expect(within(popup).getAllByRole('row')[1]!.querySelector('[title$="of the failures"]')).toBeNull();
+    /* the choice outlives the popup, for the session */
+    expect(useFactoryStore.getState().statsSort).toEqual({ key: 'failed', dir: 'desc' });
+  });
+
+  it('tints the bar as the figures sorted by: danger for failures, warning for questions, the accent otherwise', () => {
+    seed([]);
+    render(<FactoryFloorPopup onClose={vi.fn()} onGoTo={vi.fn()} />);
+    const popup = screen.getByRole('region', { name: 'Factory floor' });
+    const tint = () => (within(popup).getAllByTestId('machine-bar')[0] as HTMLElement).style.background;
+    expect(tint()).toContain('--theme-accent');
+    fireEvent.click(within(popup).getByRole('button', { name: /^Failed/ }));
+    expect(tint()).toContain('--theme-danger');
+    fireEvent.click(within(popup).getByRole('button', { name: /^Questions/ }));
+    expect(tint()).toContain('--theme-warning');
   });
 
   it('the run limits have a popup of their own: both fields, and where the floor stands against each', () => {
