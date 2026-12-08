@@ -1,26 +1,45 @@
-import { cn } from '../lib/cn';
-import { floorLine, type FloorView } from './floors';
+import { SHEEN } from './FactoryConsole';
+import { useLightTheme } from './FactoryHudShadow';
+import type { FloorView } from './floors';
+
+/** The tab's height (its line included), and how much is cut off its two lower corners: the console's cut, to its size. */
+export const FLOOR_NOTCH = { height: 30, cut: 14 } as const;
+
+/** The tab's outline: flush with the top of the view, its two lower corners cut, as the console's side blocks are. */
+export function floorNotchShape(cut: number = FLOOR_NOTCH.cut): string {
+  return `polygon(0 0, 100% 0, 100% calc(100% - ${cut}px), calc(100% - ${cut}px) 100%, ${cut}px 100%, 0 calc(100% - ${cut}px))`;
+}
 
 /**
- * The floor shown, named on a plate at the top of the floor, in the middle: its place from the ground up, its name in
- * its colour, and what it carries. It is the only place the name is written: nothing is painted on the floor itself.
- * A click opens the Floor menu of the command card. Shown only for a factory that has several floors.
+ * The floor shown, named on a tab hung from the top edge of the view, in the middle: part of the frame, as the console
+ * is at the foot. Its place from the ground up and its name, nothing more: what the floor carries is told elsewhere
+ * (the counters, the needs, the rail). Its line runs down its sides and along its cut foot in the floor's colour, as
+ * the console's side blocks do. It is the only place the name is written. A click opens the Floor menu of the command
+ * card. Shown only for a factory that has several floors.
  */
-export function FactoryFloorPlate({ floor, count, low, onOpen }: {
+export function FactoryFloorPlate({ floor, count, onOpen }: {
   floor: FloorView;
   /** How many floors the factory has. */
   count: number;
-  /** A banner holds the top of the floor (the stop, a notice): the plate stands under it. */
-  low?: boolean;
   onOpen: () => void;
 }) {
+  const light = useLightTheme(), clip = floorNotchShape();
   return (
-    <button type="button" onClick={onOpen} title={`Floor ${floor.n} of ${count}: PgUp and PgDn go up and down, O shows them all. Click for the Floor menu`}
-      className={cn('absolute left-1/2 z-[6] flex max-w-[min(440px,calc(100%-620px))] -translate-x-1/2 items-center gap-2 rounded-full border bg-[color-mix(in_srgb,var(--theme-bg-base)_94%,transparent)] py-1 pl-1.5 pr-3 shadow-md', low ? 'top-[58px]' : 'top-2.5')}
-      style={{ borderColor: `color-mix(in srgb, ${floor.color} 70%, var(--theme-border-input))` }} aria-label={`Floor ${floor.n}, ${floor.name}: open the Floor menu`}>
-      <span className="grid h-[22px] min-w-[22px] flex-none place-items-center rounded-full px-1 font-mono text-[11px] font-bold text-[var(--theme-bg-base)]" style={{ background: floor.color }}>{floor.n}</span>
-      <b className="min-w-0 truncate text-[13px] font-semibold text-[var(--theme-text-primary)]">{floor.name}</b>
-      <span className={cn('flex-none whitespace-nowrap font-mono text-[10.5px]', floor.needs ? 'text-[var(--theme-warning)]' : 'text-[var(--theme-text-muted)]')}>{floorLine(floor)}</span>
-    </button>
+    <div className="absolute left-1/2 top-0 z-[6] flex max-w-[min(440px,calc(100%-620px))] -translate-x-1/2" style={{ height: FLOOR_NOTCH.height }} data-floor-notch="">
+      {/* the shadow it casts on the floor, as the console's (`FactoryHudShadow.tsx`): one still shape, blurred once */}
+      <div className="pointer-events-none absolute inset-0" aria-hidden="true" style={{ filter: `blur(${light ? 8 : 10}px)`, opacity: light ? 0.32 : 0.9, transform: 'translateY(5px)' }}>
+        <div className="absolute inset-0 bg-black" style={{ clipPath: clip }} />
+      </div>
+      {/* the line along its edge is the tab itself, in the floor's colour, under a copy of it two pixels smaller (no line on top) */}
+      <button type="button" onClick={onOpen} title={`Floor ${floor.n} of ${count}: PgUp and PgDn go up and down, O shows them all. Click for the Floor menu`}
+        aria-label={`Floor ${floor.n}, ${floor.name}: open the Floor menu`} data-edge={floor.color}
+        className="group relative flex min-w-0 max-w-full outline-none" style={{ clipPath: clip, background: floor.color }}>
+        <span className="flex min-w-0 items-center gap-2 bg-[var(--theme-bg-surface)] transition-colors group-hover:bg-[color-mix(in_srgb,var(--theme-bg-surface)_90%,var(--theme-text-primary))] group-focus-visible:bg-[color-mix(in_srgb,var(--theme-bg-surface)_84%,var(--theme-text-primary))]"
+          style={{ margin: '0 2px 2px', paddingInline: FLOOR_NOTCH.cut + 24 - 2, clipPath: floorNotchShape(FLOOR_NOTCH.cut - 1), backgroundImage: SHEEN }}>
+          <span className="flex-none font-mono text-[11px] text-[var(--theme-text-muted)]">{floor.n}</span>
+          <b className="min-w-0 truncate text-[13px] font-semibold text-[var(--theme-text-primary)]">{floor.name}</b>
+        </span>
+      </button>
+    </div>
   );
 }

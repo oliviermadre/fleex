@@ -48,7 +48,7 @@ import { FactoryTicketTip, type TicketTipHandle } from './FactoryTicketTip';
 import { FactoryLampTip, type LampTipHandle } from './FactoryLampTip';
 import { FactoryNeeds, type Unset } from './FactoryNeeds';
 import { FactoryFloorRail } from './FactoryFloorRail';
-import { FactoryFloorPlate } from './FactoryFloorPlate';
+import { FactoryFloorPlate, FLOOR_NOTCH } from './FactoryFloorPlate';
 import { FactoryFloorEdit } from './FactoryFloorEdit';
 import { FactoryStack } from './FactoryStack';
 import { farPorts, floorHolding, floorViews, needsEverywhere, sameFar, stepFloor, tagOf, ticketAnywhere, type FloorTag } from './floors';
@@ -301,6 +301,8 @@ function Floor() {
   /* each floor with what it carries now, from the ground up; one floor is not listed anywhere: there is nothing to tell apart */
   const floorsNow = useMemo(() => floorViews(floorList, floorStates, snapshot, layout), [floorList, floorStates, snapshot, layout]);
   const several = floorsNow.length > 1, floorHere = floorsNow.find((f) => f.shown) ?? null;
+  /* the floor's tab hangs from the top edge: a banner (the stop, a notice, GitHub) stands under it, never over it */
+  const bannerTop = several && floorHere && !stackOpen ? { top: FLOOR_NOTCH.height + 8 } : undefined;
   /* what the other floors have to do with this one's teleporters: the same object as long as it says the same, so the view keeps its picture */
   const farKept = useRef<FarPorts | null>(null);
   const far = useMemo(() => {
@@ -1390,25 +1392,25 @@ function Floor() {
           }} />}
           <FactoryTicketTip ref={tipRef} />
           <FactoryLampTip ref={lampTipRef} />
-          {several && floorHere && !stackOpen && <FactoryFloorPlate floor={floorHere} count={floorsNow.length} low={halted || !!snapshot?.notice || !!snapshot?.github} onOpen={() => { if (live.current.selection) { keepPath.current = true; setSelection(null); } setTool('select'); setPath(['floors']); }} />}
+          {several && floorHere && !stackOpen && <FactoryFloorPlate floor={floorHere} count={floorsNow.length} onOpen={() => { if (live.current.selection) { keepPath.current = true; setSelection(null); } setTool('select'); setPath(['floors']); }} />}
           {!building && needs.length + unset.length > 0 && <FactoryNeeds needs={needs} unset={unset} shownFloor={floorId} selected={selTicket?.ticketId ?? selMachine?.id ?? null} onPick={selectNeed} onFocus={focusNeed} onPickMachine={pickUnset} below={hudHidden ? 40 : HUD.step + NEEDS_ROOM} />}
           {peekFor.current && selTicket?.item && <FactoryItemPeek key={peekFor.current} hudHidden={hudHidden} itemId={peekFor.current} onOpen={() => setOpenItem(peekFor.current)} onClose={() => setPeekOpen(false)} />}
           {peekFor.current && !selTicket?.item && <FactoryPeek key={peekFor.current} hudHidden={hudHidden} ticketId={peekFor.current} onOpen={() => setOpenTicket(peekFor.current)} onClose={() => setPeekOpen(false)} onPopOut={(executionId, title) => setRunLog({ executionId, title })} />}
           {runLog && <FloatingExecutionPanel key={runLog.executionId} executionId={runLog.executionId} title={runLog.title} onClose={() => setRunLog(null)} />}
           {halted && (
-            <div className={cn('absolute inset-x-3 top-3 z-10 mx-auto flex max-w-2xl items-center gap-3 rounded-lg px-3 py-2 text-xs shadow-lg', tint('red'))} role="alert">
+            <div className={cn('absolute inset-x-3 top-3 z-10 mx-auto flex max-w-2xl items-center gap-3 rounded-lg px-3 py-2 text-xs shadow-lg', tint('red'))} role="alert" style={bannerTop}>
               <span className="min-w-0 flex-1"><b>Emergency stop.</b> Nothing moves and nothing runs. The runs that were cut start again when the floor restarts. You can still move tickets and build.</span>
               <Button size="sm" variant="primary" onClick={() => void store.halt(false)}>Restart the floor</Button>
             </div>
           )}
           {snapshot?.notice && !halted && (
-            <div className={cn('absolute inset-x-3 top-3 z-10 mx-auto flex max-w-3xl items-start gap-3 rounded-lg px-3 py-2 text-xs shadow-lg', tint('yellow'))} role="status">
+            <div className={cn('absolute inset-x-3 top-3 z-10 mx-auto flex max-w-3xl items-start gap-3 rounded-lg px-3 py-2 text-xs shadow-lg', tint('yellow'))} role="status" style={bannerTop}>
               <span className="min-w-0 flex-1">{snapshot.notice}</span>
               <Button size="sm" onClick={() => void store.ackNotice()}>Got it</Button>
             </div>
           )}
           {snapshot?.github && !halted && !snapshot.notice && (
-            <div className={cn('absolute inset-x-3 top-3 z-10 mx-auto flex max-w-3xl items-start gap-3 rounded-lg px-3 py-2 text-xs shadow-lg', tint('red'))} role="status">
+            <div className={cn('absolute inset-x-3 top-3 z-10 mx-auto flex max-w-3xl items-start gap-3 rounded-lg px-3 py-2 text-xs shadow-lg', tint('red'))} role="status" style={bannerTop}>
               <span className="min-w-0 flex-1">GitHub can't be reached (last try {new Date(snapshot.github.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}). Pull request conditions don't hold until it answers: tickets follow the other arms.</span>
             </div>
           )}

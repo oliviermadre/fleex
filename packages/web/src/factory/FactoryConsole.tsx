@@ -119,7 +119,8 @@ const HUE: Record<Tone, TintHue | null> = { go: null, move: 'blue', station: 'pu
  * The console stands over the floor: its top edge catches the light (a line stronger than a border), its surface is a
  * little lighter at the top on a dark theme, and it casts a shadow on the floor (`FactoryHudShadow.tsx`).
  */
-const EDGE = 'color-mix(in srgb, var(--theme-text-primary) 26%, var(--theme-border-input))', SHEEN = 'linear-gradient(to bottom, rgba(255,255,255,0.055), rgba(255,255,255,0) 64px)';
+const EDGE = 'color-mix(in srgb, var(--theme-text-primary) 26%, var(--theme-border-input))';
+export const SHEEN = 'linear-gradient(to bottom, rgba(255,255,255,0.055), rgba(255,255,255,0) 64px)';
 
 /**
  * A side block of the console: taller than the middle, its inner top corner cut. The line along its edge follows
