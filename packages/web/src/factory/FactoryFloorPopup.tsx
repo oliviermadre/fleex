@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { cn } from '../lib/cn';
-import { useFactoryStore } from './factoryStore';
+import { grainFor, useFactoryStore } from './factoryStore';
 import { RunLimits } from './FactoryLimits';
 import { FactoryPopup } from './FactoryPopup';
 import { factoryApi } from './factoryApi';
@@ -10,7 +10,8 @@ import { barWidths, nextSort, shareTitle, sortMachines, type MachineSort, type M
 import { ageTone, MAX_PIPS, pipTone, SHOWN_ROWS, standing, type Standing, type StandingTicket, type Tone } from './lens';
 import { PHASE } from './FactoryMachinePopup';
 import { trendChip } from './trend';
-import type { FactoryStats } from './types';
+import { ProductionGraph } from './ProductionGraph';
+import type { FactoryStats, StatsMetric } from './types';
 
 const Head = ({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) => (
   <div className="flex items-center justify-between gap-2"><h3 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--theme-text-muted)]">{children}</h3>{right}</div>
@@ -50,6 +51,8 @@ const Hint = ({ children }: { children: React.ReactNode }) => <p className="text
  */
 export function FactoryFloorPopup({ onClose, onGoTo }: { onClose: () => void; onGoTo: (machineId: string) => void }) {
   const snapshot = useFactoryStore((s) => s.snapshot), layout = useFactoryStore((s) => s.layout), here = useFactoryStore((s) => s.stats), days = useFactoryStore((s) => s.statsDays);
+  const metric = useFactoryStore((s) => s.statsMetric), setMetric = useFactoryStore((s) => s.setStatsMetric), chosenGrain = useFactoryStore((s) => s.statsGrain), setGrain = useFactoryStore((s) => s.setStatsGrain);
+  const grain = grainFor(days, chosenGrain);
   const { scope, shown, all, floorName } = useStatsScope();
   const sort = useFactoryStore((s) => s.statsSort), setSort = useFactoryStore((s) => s.setStatsSort);
   useEffect(() => { if (!useFactoryStore.getState().stats) void useFactoryStore.getState().loadStats(); }, []);
@@ -61,9 +64,9 @@ export function FactoryFloorPopup({ onClose, onGoTo }: { onClose: () => void; on
     if (shown || !scope) return;
     let live = true;
     setOther(null);
-    factoryApi.stats(days, scope).then((s) => { if (live) setOther(s); }, () => {});
+    (grain ? factoryApi.stats(days, scope, grain) : factoryApi.stats(days, scope)).then((s) => { if (live) setOther(s); }, () => {});
     return () => { live = false; };
-  }, [shown, scope, days]);
+  }, [shown, scope, days, grain]);
   const stats = shown ? here : other;
   if (!snapshot || !layout) return null;
   const jams = standing(layout, snapshot.tickets, snapshot.serverTime);
@@ -73,6 +76,8 @@ export function FactoryFloorPopup({ onClose, onGoTo }: { onClose: () => void; on
   const t = stats?.totals, p = stats?.previous;
   const ran = stats ? sortMachines(stats.machines.filter((q) => q.runs > 0), sort) : [], widths = barWidths(ran, sort.key);
   const go = (machineId: string) => { onGoTo(machineId); onClose(); };
+  const pick = (m: StatsMetric) => ({ active: metric === m, onSelect: () => setMetric(m) });
+  const FMT: Record<StatsMetric, (n: number | null) => string> = { shipped: countOf, lead: span, cost: moneyOf, runs: countOf, failed: countOf, human: span };
   return (
     <FactoryPopup label="Factory floor" onClose={onClose} size="fit" maxWidth="max-w-6xl" bar={<b className="min-w-0 flex-1 truncate text-sm text-[var(--theme-text-primary)]">Factory floor</b>}>
       <div className="grid min-h-0 grid-cols-1 divide-y divide-[var(--theme-border)] overflow-y-auto lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:divide-x lg:divide-y-0">
@@ -81,13 +86,28 @@ export function FactoryFloorPopup({ onClose, onGoTo }: { onClose: () => void; on
           {!stats || !t ? <Hint>Loading</Hint> : (
             <>
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-                <TotalTile label="Shipped" value={t.shipped} prev={p?.shipped} sense="up" days={days} fmt={countOf} />
-                <TotalTile label="Lead time" value={t.avgLeadMs} prev={p?.avgLeadMs} sense="down" days={days} fmt={span} />
-                <TotalTile label="Cost" value={t.costUsd} prev={p?.costUsd} sense="down" days={days} fmt={moneyOf} />
-                <TotalTile label="Runs" value={t.runs} prev={p?.runs} sense="neutral" days={days} fmt={countOf} />
-                <TotalTile label="Failed" value={t.failed} prev={p?.failed} sense="down" days={days} fmt={countOf} tone={t.failed ? 'danger' : undefined} />
-                <TotalTile label="Human wait" value={t.humanMs} prev={p?.humanMs} sense="down" days={days} fmt={span} />
+                <TotalTile label="Shipped" value={t.shipped} prev={p?.shipped} sense="up" days={days} fmt={countOf} {...pick('shipped')} />
+                <TotalTile label="Lead time" value={t.avgLeadMs} prev={p?.avgLeadMs} sense="down" days={days} fmt={span} {...pick('lead')} />
+                <TotalTile label="Cost" value={t.costUsd} prev={p?.costUsd} sense="down" days={days} fmt={moneyOf} {...pick('cost')} />
+                <TotalTile label="Runs" value={t.runs} prev={p?.runs} sense="neutral" days={days} fmt={countOf} {...pick('runs')} />
+                <TotalTile label="Failed" value={t.failed} prev={p?.failed} sense="down" days={days} fmt={countOf} tone={t.failed ? 'danger' : undefined} {...pick('failed')} />
+                <TotalTile label="Human wait" value={t.humanMs} prev={p?.humanMs} sense="down" days={days} fmt={span} {...pick('human')} />
               </div>
+              {stats.series && stats.bucket && stats.series.length > 0 && (
+                <div className="flex flex-col gap-1">
+                  {days >= 30 && (
+                    <div className="flex justify-end">
+                      <div role="group" aria-label="Graph by" className="flex overflow-hidden rounded border border-[var(--theme-border)] text-[10px]">
+                        {(['day', 'week'] as const).map((g) => {
+                          const on = (chosenGrain ?? stats.bucket) === g;
+                          return <button key={g} type="button" aria-pressed={on} onClick={() => setGrain(g)} className={cn('px-1.5 py-0.5 capitalize', on ? 'bg-[var(--theme-accent)] text-[var(--theme-bg-base)]' : 'text-[var(--theme-text-muted)] hover:bg-[var(--theme-bg-overlay)]')}>{g}</button>;
+                        })}
+                      </div>
+                    </div>
+                  )}
+                  <ProductionGraph series={stats.series} metric={metric} bucket={stats.bucket} days={days} since={stats.since} fmt={FMT[metric]} animKey={`${days}|${scope}|${metric}|${stats.bucket}`} />
+                </div>
+              )}
               {t.shipped > 0 && t.costUsd > 0 && (
                 <Hint>
                   {money(t.costUsd / t.shipped)} per ticket shipped.

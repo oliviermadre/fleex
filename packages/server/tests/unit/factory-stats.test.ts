@@ -3,8 +3,8 @@
  * long it took, how long a human was waited for, and what it cost.
  */
 import { describe, it, expect } from 'vitest';
-import { computeStats, computeStatsWithPrevious, type ExecutionCost } from '../../src/factory/stats.js';
-import { mergeExitLogs, mergeStats } from '../../src/factory/allFloors.js';
+import { computeSeries, computeStats, computeStatsWithPrevious, defaultBucket, type ExecutionCost, type SeriesPoint } from '../../src/factory/stats.js';
+import { mergeExitLogs, mergeSeries, mergeStats } from '../../src/factory/allFloors.js';
 import type { FactoryLayout, FactoryRunRow, MachineSpec, SchedulerRunRow } from '../../src/factory/types.js';
 
 const at = (hhmm: string) => `2026-11-15T${hhmm}:00.000Z`;
@@ -227,5 +227,121 @@ describe('the whole factory (?floor=all)', () => {
     ], 7, SINCE);
     expect(log.exits).toEqual([{ machineId: 'x', name: 'Out', onFloor: true, floorId: 'default', floor: 'Home' }, { machineId: 'y', name: 'Out', onFloor: true, floorId: 'f-1', floor: 'Dev' }]);
     expect(log.tickets.map((t) => t.machineId)).toEqual(['y', 'x']);
+  });
+});
+
+describe('the series: the period bucket by bucket (the production graph)', () => {
+  const H = 3_600_000, D = 24 * H;
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const series = (runs: FactoryRunRow[], over: Partial<Parameters<typeof computeSeries>[0]> = {}) =>
+    computeSeries({ runs, executions: [], layout, since: '2026-12-01T10:00:00.000Z', until: '2026-12-08T10:00:00.000Z', bucket: 'day', ...over });
+  const sum = (s: SeriesPoint[], k: 'shipped' | 'runs' | 'failed' | 'costUsd' | 'humanMs') => s.reduce((n, p) => n + p[k], 0);
+
+  it('cuts 7 days by the UTC day: 8 buckets when the window straddles 8 days, each at midnight, every one there even empty', () => {
+    const s = series([]);
+    expect(s.map((p) => p.t)).toEqual(['01', '02', '03', '04', '05', '06', '07', '08'].map((d) => `2026-12-${d}T00:00:00.000Z`));
+    /* an empty bucket is 0 everywhere, with no lead time */
+    expect(s[3]).toEqual({ t: '2026-12-04T00:00:00.000Z', shipped: 0, runs: 0, failed: 0, costUsd: 0, humanMs: 0, avgLeadMs: null });
+    /* a window starting on midnight has 7 days and the day `until` falls in */
+    expect(series([], { since: '2026-12-01T00:00:00.000Z', until: '2026-12-07T23:59:00.000Z' })).toHaveLength(7);
+  });
+
+  it('cuts by the hour and by the ISO week (Monday 00:00 UTC)', () => {
+    const hours = series([], { since: '2026-12-07T10:30:00.000Z', until: '2026-12-08T10:30:00.000Z', bucket: 'hour' });
+    expect(hours).toHaveLength(25);
+    expect(hours[0]!.t).toBe('2026-12-07T10:00:00.000Z');
+    const weeks = series([], { since: iso(Date.parse('2026-12-08T10:00:00.000Z') - 90 * D), until: '2026-12-08T10:00:00.000Z', bucket: 'week' });
+    expect(weeks.length).toBeGreaterThanOrEqual(13);
+    expect(weeks.length).toBeLessThanOrEqual(14);
+    for (const p of weeks) { expect(new Date(p.t).getUTCDay()).toBe(1); expect(p.t.endsWith('T00:00:00.000Z')).toBe(true); }
+  });
+
+  it('counts a run whole in the bucket it started in: one across midnight in the first day only (CA3)', () => {
+    const s = series([run('r1', { startedAt: '2026-12-02T23:59:59.000Z', finishedAt: '2026-12-03T00:00:30.000Z', status: 'failed', outcome: null })]);
+    expect(s[1]).toMatchObject({ t: '2026-12-02T00:00:00.000Z', runs: 1, failed: 1 });
+    expect(s[2]).toMatchObject({ runs: 0, failed: 0 });
+  });
+
+  it('counts a run started before the period in its first bucket, and a shipment on the day it reached its exit (CA4)', () => {
+    const s = series([
+      run('early', { startedAt: '2026-12-01T09:00:00.000Z', finishedAt: '2026-12-01T10:30:00.000Z' }),
+      run('x1', { machineId: 'out', executor: 'exit', outcome: 'shipped', startedAt: '2026-12-02T08:00:00.000Z', finishedAt: '2026-12-03T10:00:00.000Z' }),
+    ]);
+    expect(s[0]).toMatchObject({ runs: 1 });
+    expect(s[1]).toMatchObject({ shipped: 0 });
+    expect(s[2]).toMatchObject({ t: '2026-12-03T00:00:00.000Z', shipped: 1, avgLeadMs: 26 * H });
+  });
+
+  it('a bucket\'s lead time is the mean of what shipped in it: 1h and 3h make 2h (CA6)', () => {
+    const ship = (id: string, from: string) => run(id, { ticketId: id, machineId: 'out', executor: 'exit', outcome: 'shipped', startedAt: from, finishedAt: '2026-12-05T12:00:00.000Z' });
+    expect(series([ship('a', '2026-12-05T11:00:00.000Z'), ship('b', '2026-12-05T09:00:00.000Z')])[4]).toMatchObject({ shipped: 2, avgLeadMs: 2 * H });
+  });
+
+  it('adds up to the totals, whatever crosses a boundary: a panel, a gate, a question answered the next day, a Scheduler, a cancelled exit (CA5)', () => {
+    const NOW = Date.parse('2026-12-08T10:00:00.000Z');
+    const runs = [
+      run('a1', { ticketId: 'a', executionId: 'ea', startedAt: '2026-12-02T23:50:00.000Z', finishedAt: '2026-12-03T00:10:00.000Z' }),
+      run('q1', { ticketId: 'q', status: 'question', outcome: 'question', executionId: 'eq', startedAt: '2026-12-03T22:00:00.000Z', finishedAt: '2026-12-03T23:00:00.000Z' }),
+      run('q2', { ticketId: 'q', executionId: 'eq2', startedAt: '2026-12-04T09:00:00.000Z', finishedAt: '2026-12-04T09:30:00.000Z' }),
+      run('q3', { ticketId: 'u', status: 'question', outcome: 'question', startedAt: '2026-12-07T08:00:00.000Z', finishedAt: '2026-12-07T08:05:00.000Z' }),
+      run('p1', { ticketId: 'p', machineId: 'panel', executor: 'panel', executionId: 'synth', startedAt: '2026-12-05T23:55:00.000Z', finishedAt: '2026-12-06T00:20:00.000Z' }),
+      run('g1', { ticketId: 'g', machineId: 'gate', executor: 'human_gate', outcome: 'approve', startedAt: '2026-12-05T10:00:00.000Z', finishedAt: '2026-12-06T10:00:00.000Z' }),
+      run('g2', { ticketId: 'h', machineId: 'gate', executor: 'human_gate', status: 'running', outcome: null, startedAt: '2026-12-08T09:00:00.000Z', finishedAt: null }),
+      run('f1', { ticketId: 'f', status: 'interrupted', outcome: null, startedAt: '2026-12-01T09:00:00.000Z', finishedAt: '2026-12-01T11:00:00.000Z' }),
+      run('x1', { ticketId: 'a', machineId: 'out', executor: 'exit', outcome: 'shipped', startedAt: '2026-12-03T01:00:00.000Z', finishedAt: '2026-12-04T01:00:00.000Z' }),
+      run('x2', { ticketId: 'c', machineId: 'bin', executor: 'exit', outcome: 'cancelled', startedAt: '2026-12-03T01:00:00.000Z', finishedAt: '2026-12-04T01:00:00.000Z' }),
+    ];
+    const executions = [
+      exec('ea', 0.33333, { ticketId: 'a' }), exec('eq', 0.1, { ticketId: 'q' }), exec('eq2', 0.2, { ticketId: 'q' }),
+      exec('synth', 0.5, { ticketId: 'p', startedAt: '2026-12-06T00:15:00.000Z' }), exec('alice', 0.25, { ticketId: 'p', startedAt: '2026-12-05T23:56:00.000Z' }),
+      exec('s1', 0.07777, { ticketId: null }),
+    ];
+    const schedulerRuns = [{ id: 's1', floorId: 'default', machineId: 'pm', trigger: 'scheduled', outcome: 'failed', dueAt: null, startedAt: '2026-12-06T04:00:00.000Z', finishedAt: '2026-12-06T04:01:00.000Z', ticketId: null, reason: null, executionId: 's1', deliverableId: null } as SchedulerRunRow];
+    const full = computeStatsWithPrevious({ runs, executions, layout, now: NOW, days: 7, schedulerRuns, bucket: 'day' });
+    const s = full.series!;
+    expect(full.bucket).toBe('day');
+    expect(s).toHaveLength(8);
+    expect(sum(s, 'shipped')).toBe(full.totals.shipped);
+    expect(sum(s, 'runs')).toBe(full.totals.runs);
+    expect(sum(s, 'failed')).toBe(full.totals.failed);
+    expect(Math.abs(sum(s, 'costUsd') - full.totals.costUsd)).toBeLessThanOrEqual(0.0001);
+    expect(Math.abs(sum(s, 'humanMs') - full.totals.humanMs)).toBeLessThanOrEqual(1);
+    /* the question's wait, which ends the next day, stays with the run that asked; the panel's personas with the panel */
+    expect(s[2]!.humanMs).toBe(10 * H);
+    expect(s[4]).toMatchObject({ t: '2026-12-05T00:00:00.000Z', costUsd: 0.75 });
+    expect(full.totals).toMatchObject({ shipped: 1, failed: 2 });
+  });
+
+  it('gives no series unless a bucket is asked: the stats stay what they were for an older caller', () => {
+    const s = computeStatsWithPrevious({ runs: [], executions: [], layout, now: Date.parse(UNTIL), days: 7 });
+    expect(s.series).toBeUndefined();
+    expect(s.bucket).toBeUndefined();
+  });
+
+  it('cuts by the hour up to 2 days, by the day up to 60, by the week beyond', () => {
+    expect([1, 2, 7, 30, 60, 90].map(defaultBucket)).toEqual(['hour', 'hour', 'day', 'day', 'day', 'week']);
+  });
+});
+
+describe('the whole factory\'s series (?floor=all)', () => {
+  const H = 3_600_000, J1 = '2026-12-01T00:00:00.000Z', J2 = '2026-12-02T00:00:00.000Z';
+  const point = (t: string, over: Partial<SeriesPoint> = {}): SeriesPoint => ({ t, shipped: 0, runs: 0, failed: 0, costUsd: 0, humanMs: 0, avgLeadMs: null, ...over });
+  const totals = { runs: 0, failed: 0, questions: 0, costUsd: 0, shipped: 0, avgLeadMs: null, humanMs: 0 };
+  const floor = (series?: SeriesPoint[]) => ({ since: SINCE, until: UNTIL, days: 7, machines: [], totals, exits: {}, ...(series ? { bucket: 'day' as const, series } : {}) });
+
+  it('merges the floors bucket by bucket by their start, adding counts and weighing the lead time by what shipped (CA7)', () => {
+    const s = mergeStats([
+      { floorId: 'a', floor: 'A', value: floor([point(J1, { shipped: 2, avgLeadMs: H, costUsd: 0.1, runs: 1 })]) },
+      { floorId: 'b', floor: 'B', value: floor([point(J1, { shipped: 1, avgLeadMs: 4 * H, costUsd: 0.2 }), point(J2, { shipped: 3, avgLeadMs: H })]) },
+    ], 7, SINCE, UNTIL);
+    expect(s.bucket).toBe('day');
+    expect(s.series).toEqual([point(J1, { shipped: 3, avgLeadMs: 2 * H, costUsd: 0.3, runs: 1 }), point(J2, { shipped: 3, avgLeadMs: H })]);
+    expect(mergeSeries([[point(J2)], [point(J1)]]).map((p) => p.t)).toEqual([J1, J2]);
+  });
+
+  it('gives no series when a floor gives none: part of the factory would be a false graph', () => {
+    const s = mergeStats([{ floorId: 'a', floor: 'A', value: floor([point(J1, { shipped: 2 })]) }, { floorId: 'b', floor: 'B', value: floor() }], 7, SINCE, UNTIL);
+    expect(s.series).toBeUndefined();
+    expect(s.bucket).toBeUndefined();
   });
 });

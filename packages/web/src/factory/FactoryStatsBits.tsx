@@ -44,13 +44,21 @@ export function TrendChip({ trend, className }: { trend: ReturnType<typeof trend
   return <span title={trend.title} aria-label={trend.label} className={cn('truncate font-mono text-[10px]', TREND_TONE[trend.tone], className)}>{trend.text}</span>;
 }
 
-export function Tile({ label, value, tone, trend }: { label: string; value: string | number; tone?: 'danger' | 'warning'; trend?: ReturnType<typeof trendChip> }) {
-  return (
-    <div className="min-w-0 rounded-md border border-[var(--theme-border)] px-1.5 py-1.5 text-center">
+/** A figure under its label. With `onSelect`, a toggle (`active`: pressed, accent border): the floor's tiles choose what its graph draws. */
+export function Tile({ label, value, tone, trend, active, onSelect }: { label: string; value: string | number; tone?: 'danger' | 'warning'; trend?: ReturnType<typeof trendChip>; active?: boolean; onSelect?: () => void }) {
+  const body = (
+    <>
       <div className="truncate text-[10px] uppercase tracking-wider text-[var(--theme-text-muted)]">{label}</div>
       <div className={cn('truncate font-mono text-sm', tone === 'danger' ? 'text-[var(--theme-danger)]' : tone === 'warning' ? 'text-[var(--theme-warning)]' : 'text-[var(--theme-text-primary)]')}>{value}</div>
       {trend && <TrendChip trend={trend} className="block" />}
-    </div>
+    </>
+  );
+  if (!onSelect) return <div className="min-w-0 rounded-md border border-[var(--theme-border)] px-1.5 py-1.5 text-center">{body}</div>;
+  return (
+    <button
+      type="button" aria-pressed={!!active} onClick={() => { if (!active) onSelect(); }} title={active ? 'Drawn in the graph below' : 'Draw this in the graph below'}
+      className={cn('min-w-0 rounded-md border px-1.5 py-1.5 text-center transition-colors hover:bg-[var(--theme-bg-overlay)]', active ? 'border-[var(--theme-accent)]' : 'border-[var(--theme-border)]')}
+    >{body}</button>
   );
 }
 
@@ -61,9 +69,9 @@ export const count = (n: number): string => String(Math.round(n));
  * One of the floor's totals: its value counting up as it shows or changes, and, when the period before is known, how it
  * moved since (`prev` undefined: no chip).
  */
-export function TotalTile({ label, value, prev, sense, days, fmt, tone }: { label: string; value: number | null; prev?: number | null; sense: Sense; days: number; fmt: (n: number | null) => string; tone?: 'danger' | 'warning' }) {
+export function TotalTile({ label, value, prev, sense, days, fmt, tone, active, onSelect }: { label: string; value: number | null; prev?: number | null; sense: Sense; days: number; fmt: (n: number | null) => string; tone?: 'danger' | 'warning'; active?: boolean; onSelect?: () => void }) {
   const shown = useCountUp(value);
-  return <Tile label={label} value={fmt(shown)} tone={tone} trend={prev === undefined ? undefined : trendChip(value, prev, sense, days, fmt)} />;
+  return <Tile label={label} value={fmt(shown)} tone={tone} trend={prev === undefined ? undefined : trendChip(value, prev, sense, days, fmt)} active={active} onSelect={onSelect} />;
 }
 
 /** What one machine did over the period: its runs, how they ended, what they took and cost. */

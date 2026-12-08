@@ -3,7 +3,7 @@ import { useTicketStore } from '../stores/ticketStore';
 import { toast } from '../lib/toast';
 import { FactoryApiError, factoryApi, setApiFloor, type PullResult } from './factoryApi';
 import { DEFAULT_MACHINE_SORT, type MachineSort } from './machineSort';
-import type { FactoryFloorInfo, FactoryFloorSummary, FactoryLayout, FactoryPatch, FactorySettings, FactorySnapshot, FactoryStats, Target } from './types';
+import type { FactoryFloorInfo, FactoryFloorSummary, FactoryLayout, FactoryPatch, FactorySettings, FactorySnapshot, FactoryStats, StatsMetric, Target } from './types';
 
 interface FactoryState {
   /** False on a storage driver without Factory tables, or before the first status call. */
@@ -59,6 +59,12 @@ interface FactoryState {
   /** The column the floor's machine table is sorted by, and which way. Kept for the session, whatever the floor or period. */
   statsSort: MachineSort;
   setStatsSort: (sort: MachineSort) => void;
+  /** The total the production graph draws (the tile chosen), for the session. */
+  statsMetric: StatsMetric;
+  setStatsMetric: (metric: StatsMetric) => void;
+  /** Day or week, as chosen over 30 and 90 days, for the session; null: as the server cuts the period. */
+  statsGrain: 'day' | 'week' | null;
+  setStatsGrain: (grain: 'day' | 'week') => void;
   loadStatus: () => Promise<void>;
   loadManaged: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -110,6 +116,9 @@ interface FactoryState {
 let pendingLayoutSaves = 0;
 /** Every layout save sent so far: settled once the server holds what the page shows. */
 let saving: Promise<void> = Promise.resolve();
+/** The cut asked of the server: the one chosen, over 30 and 90 days only (by the hour and over 7 days, the server's). */
+export const grainFor = (days: number, grain: 'day' | 'week' | null): 'day' | 'week' | undefined => (grain && days >= 30 ? grain : undefined);
+
 /**
  * Layout history, for undo in build mode. `committed` is the last layout that was saved or received,
  * as opposed to a drag in progress. It lives for the page session only: a reload starts afresh.
@@ -195,10 +204,12 @@ export const useFactoryStore = create<FactoryState>((set, get) => {
   const save = (layout: FactoryLayout) => { const sent = send(layout); saving = Promise.all([saving, sent]).then(() => undefined); return sent; };
   const act = async (fn: () => Promise<FactorySnapshot>) => { try { apply(await fn()); } catch { /* the API call already raised a toast */ } };
   return {
-    supported: false, enabled: false, snapshot: null, receivedAt: 0, layout: null, managed: new Set<string>(), stats: null, statsDays: 7, week: null, statsScope: null,
+    supported: false, enabled: false, snapshot: null, receivedAt: 0, layout: null, managed: new Set<string>(), stats: null, statsDays: 7, week: null, statsScope: null, statsMetric: 'shipped', statsGrain: null,
     setStatsScope: (statsScope) => set({ statsScope }),
     statsSort: DEFAULT_MACHINE_SORT,
     setStatsSort: (statsSort) => set({ statsSort }),
+    setStatsMetric: (statsMetric) => set({ statsMetric }),
+    setStatsGrain: (statsGrain) => { if (statsGrain === get().statsGrain) return; set({ statsGrain }); void get().loadStats(); },
     focus: null,
     floorId: null, floors: [], floorStates: {},
     loadFloors: async (force = false) => {
@@ -267,7 +278,9 @@ export const useFactoryStore = create<FactoryState>((set, get) => {
       const span = days ?? get().statsDays;
       if (span !== get().statsDays) set({ statsDays: span, stats: null });
       try {
-        const stats = await factoryApi.stats(span);
+        const grain = grainFor(span, get().statsGrain);
+        const stats = await (grain ? factoryApi.stats(span, undefined, grain) : factoryApi.stats(span));
+        if (grainFor(span, get().statsGrain) !== grain) return;   /* the cut changed meanwhile: its own load answers */
         if (get().statsDays === span) set(span === 7 ? { stats, week: stats } : { stats });
         if (span !== 7) set({ week: await factoryApi.stats(7) });
       } catch { /* keep what we had */ }

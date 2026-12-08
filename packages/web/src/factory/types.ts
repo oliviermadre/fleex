@@ -393,7 +393,17 @@ export interface FactoryStats {
   exits?: Record<string, number>;
   /** The same totals over the period of the same length just before: what each total's trend compares with. Absent from an older server. */
   previous?: FactoryStats['totals'];
+  /** How `series` cuts the period. Absent from an older server. */
+  bucket?: StatsBucket;
+  /** The totals bucket by bucket (UTC-aligned, oldest first): what the production graph draws. Absent from an older server. */
+  series?: SeriesPoint[];
 }
+/** How a period is cut for its series: by the hour, the UTC day, or the ISO week (Monday 00:00 UTC). */
+export type StatsBucket = 'hour' | 'day' | 'week';
+/** One bucket of a series: what started (or shipped) in it. `t` is its start, ISO UTC. */
+export interface SeriesPoint { t: string; shipped: number; runs: number; failed: number; costUsd: number; humanMs: number; avgLeadMs: number | null }
+/** Which total the production graph draws: the tile chosen. */
+export type StatsMetric = 'shipped' | 'lead' | 'cost' | 'runs' | 'failed' | 'human';
 /** What the floor is tinted by: nothing, money spent, run time, time waiting for a human, or what stands there now. */
 export type Lens = 'none' | 'cost' | 'time' | 'human' | 'load';
 /** When a run row belongs on a ticket's timeline: a shipment is dated by its arrival at the exit, not by the hand-over it starts from. */

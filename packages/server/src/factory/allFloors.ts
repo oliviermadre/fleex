@@ -1,4 +1,4 @@
-import type { FactoryStats, MachineStats } from './stats.js';
+import type { FactoryStats, MachineStats, SeriesPoint } from './stats.js';
 import type { ExitLog } from './types.js';
 
 /** A floor's own figures, with the floor they are of. */
@@ -18,10 +18,28 @@ export function mergeStats(parts: OfFloor<FactoryStats>[], days: number, since: 
     for (const [id, n] of Object.entries(s.exits ?? {})) exits[id] = (exits[id] ?? 0) + n;
   }
   const totals = addTotals(parts.map((p) => p.value.totals));
-  /* the period before is merged only when every floor gives it: part of the factory would be a false comparison */
+  const out: FactoryStats & { machines: Floored<MachineStats>[] } = { since, until, days, machines, totals, exits };
+  /* the period before and the series are merged only when every floor gives them: part of the factory would be a false comparison */
   const previous = parts.map((p) => p.value.previous);
-  if (!previous.every((t): t is FactoryStats['totals'] => !!t)) return { since, until, days, machines, totals, exits };
-  return { since, until, days, machines, totals, exits, previous: addTotals(previous) };
+  if (previous.every((t): t is FactoryStats['totals'] => !!t)) out.previous = addTotals(previous);
+  const bucket = parts[0]?.value.bucket;
+  if (bucket && parts.every((p) => p.value.series && p.value.bucket === bucket)) { out.bucket = bucket; out.series = mergeSeries(parts.map((p) => p.value.series!)); }
+  return out;
+}
+
+/**
+ * Floors' series merged bucket by bucket, by their start (`t`, UTC-aligned, so the same on every floor): every bucket
+ * of any floor kept, oldest first, counts and costs added, the mean lead time weighted by what each floor shipped.
+ */
+export function mergeSeries(list: SeriesPoint[][]): SeriesPoint[] {
+  const byT = new Map<string, SeriesPoint & { lead: number; timed: number }>();
+  for (const series of list) for (const p of series) {
+    let row = byT.get(p.t);
+    if (!row) { row = { t: p.t, shipped: 0, runs: 0, failed: 0, costUsd: 0, humanMs: 0, avgLeadMs: null, lead: 0, timed: 0 }; byT.set(p.t, row); }
+    row.shipped += p.shipped; row.runs += p.runs; row.failed += p.failed; row.costUsd += p.costUsd; row.humanMs += p.humanMs;
+    if (p.avgLeadMs !== null && p.shipped > 0) { row.lead += p.avgLeadMs * p.shipped; row.timed += p.shipped; }
+  }
+  return [...byT.values()].sort((a, b) => a.t.localeCompare(b.t)).map(({ lead, timed, ...p }) => ({ ...p, costUsd: Math.round(p.costUsd * 10_000) / 10_000, avgLeadMs: timed ? Math.round(lead / timed) : null }));
 }
 
 /** Floors' totals added up, the mean lead time weighted by what each floor shipped (null when nothing shipped). */
