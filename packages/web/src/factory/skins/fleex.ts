@@ -1890,11 +1890,28 @@ export class FleexSkin implements Skin {
       const q = scene.shown.get(t.ticketId); if (!q) continue;
       if (st.dim?.has(t.ticketId)) { c.fillStyle = pal.text3; c.fillRect(ox + q.x * s - 0.5, oy + q.y * s - 0.5, 1.5, 1.5); continue; }
       const hot = !!humanCall(t) || t.phase === 'loose', big = hot || !!st.found?.has(t.ticketId) || t.info?.favorite === true;
+      /* a ticket that has just started to wait stands out a little more while its ping runs */
+      const size = st.pings?.has(t.ticketId) ? 6 : big ? 4 : 2;
       c.fillStyle = hot ? pal.warn : TYPE_COLORS[t.info?.type ?? ''] ?? '#8b949e';
-      c.fillRect(ox + q.x * s - (big ? 2 : 1), oy + q.y * s - (big ? 2 : 1), big ? 4 : 2, big ? 4 : 2);
+      c.fillRect(ox + q.x * s - size / 2, oy + q.y * s - size / 2, size, size);
       if (st.found?.has(t.ticketId)) { c.strokeStyle = pal.text; c.lineWidth = 1; c.strokeRect(ox + q.x * s - 3.5, oy + q.y * s - 3.5, 7, 7); }
     }
+    if (st.pings) this.pings(c, st, scene, s, ox, oy, pal);
     this.viewFrame(c, s, ox, oy, pal);
+  }
+  /** The rings of the pings that run, over the tickets and under the view's frame: red for a failed run, else the warning's colour. */
+  protected pings(c: CanvasRenderingContext2D, st: ViewState, scene: SceneLookup, s: number, ox: number, oy: number, pal: Palette): void {
+    c.lineWidth = 1.5;
+    for (const t of st.tickets) {
+      const ping = st.pings?.get(t.ticketId), q = ping && scene.shown.get(t.ticketId);
+      /* a ticket greyed by a filter, or not on the map, does not call the eye */
+      if (!ping || !q || st.dim?.has(t.ticketId)) continue;
+      c.strokeStyle = humanCall(t) === 'failed' ? pal.danger : pal.warn;
+      for (const ring of ping.rings) {
+        c.globalAlpha = ring.alpha; c.beginPath(); c.arc(ox + q.x * s, oy + q.y * s, ring.r, 0, Math.PI * 2); c.stroke();
+      }
+    }
+    c.globalAlpha = 1;
   }
   /** What the view shows, framed on the minimap. */
   protected viewFrame(c: CanvasRenderingContext2D, s: number, ox: number, oy: number, pal: Palette): void {
