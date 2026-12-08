@@ -1,6 +1,7 @@
 /**
  * The nameplate (as in a strategy game): a machine's name cut short on its card ("Manual - Ja…") is written whole,
- * on a plate of its own over everything else, while the pointer is on the machine or it is selected. The plate opens
+ * on a plate of its own hung above the machine, centred on it and over everything else, while the pointer is on the
+ * machine or it is selected. The card itself keeps its cut name: nothing on it moves. The plate opens
  * from the width of the cut name to the full one in `OPEN_MS`; it closes at once.
  *
  * What is decided here is pure, for the checks: the skins (`fleex.ts`, `fleex3d.ts`) measure and paint.
@@ -10,6 +11,8 @@
 export const OPEN_MS = 120;
 /** Room kept between a plate and the edge of the screen, in CSS pixels. */
 export const EDGE = 4;
+/** Room between a plate and the top of the machine it names, in CSS pixels. */
+export const GAP = 4;
 /** A plate's padding on each side, as a share of the size of its letters: the one of every plate (`write`). */
 export const PAD = 0.45;
 
@@ -33,6 +36,15 @@ export function plateX(anchorX: number, align: CanvasTextAlign | undefined, w: n
   if (w >= canvasW - 2 * EDGE) return EDGE;
   if (x + w > canvasW - EDGE) return canvasW - EDGE - w;
   return x < EDGE ? EDGE : x;
+}
+
+/**
+ * Where a plate `w` × `h` hangs above a machine: centred on `cx`, its bottom `GAP` above `top` (the machine's top edge,
+ * or the top of a plate already written on that edge), moved in from the sides as `plateX`, and down to `EDGE` from
+ * the top of the screen when the machine is at it.
+ */
+export function plateAbove(cx: number, top: number, w: number, h: number, canvasW: number): { x: number; y: number } {
+  return { x: plateX(cx, 'center', w, canvasW), y: Math.max(EDGE, top - GAP - h) };
 }
 
 /** The width of a plate opening from `from` to `to`, `elapsedMs` after it began (ease-out); `still`: no motion asked, it is open at once. */

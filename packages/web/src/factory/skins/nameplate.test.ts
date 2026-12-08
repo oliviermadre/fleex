@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EDGE, isTruncated, nameplateWidth, OPEN_MS, openings, openWidth, plateX, unfolding } from './nameplate';
+import { EDGE, GAP, isTruncated, nameplateWidth, OPEN_MS, openings, openWidth, plateAbove, plateX, unfolding } from './nameplate';
 
 describe('nameplate', () => {
   it('opens only a name the card cut: one that fits keeps its look under the pointer', () => {
@@ -23,6 +23,17 @@ describe('nameplate', () => {
     expect(plateX(760, 'left', 100, 800)).toBe(800 - EDGE - 100);
     expect(plateX(20, 'center', 100, 800)).toBe(EDGE);
     expect(plateX(300, 'left', 800, 800)).toBe(EDGE);
+  });
+
+  it('hangs above its machine, centred on it, not over the card nor spilling to its right', () => {
+    /* a card from x 100 to 300 (middle 200), its top at y 120: a plate 80 × 18 */
+    expect(plateAbove(200, 120, 80, 18, 800)).toEqual({ x: 160, y: 120 - GAP - 18 });
+  });
+
+  it('stays on screen above a machine at the top or the side of it', () => {
+    expect(plateAbove(200, 10, 80, 18, 800).y).toBe(EDGE);
+    expect(plateAbove(790, 120, 80, 18, 800).x).toBe(800 - EDGE - 80);
+    expect(plateAbove(10, 120, 80, 18, 800).x).toBe(EDGE);
   });
 
   it('opens from the cut width to the whole one in OPEN_MS, at once when motion is to be reduced', () => {
