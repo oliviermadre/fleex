@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { useTicketStore } from '../stores/ticketStore';
 import { toast } from '../lib/toast';
 import { FactoryApiError, factoryApi, setApiFloor, type PullResult } from './factoryApi';
+import { DEFAULT_MACHINE_SORT, type MachineSort } from './machineSort';
 import type { FactoryFloorInfo, FactoryFloorSummary, FactoryLayout, FactoryPatch, FactorySettings, FactorySnapshot, FactoryStats, Target } from './types';
 
 interface FactoryState {
@@ -55,6 +56,9 @@ interface FactoryState {
    */
   statsScope: string | null;
   setStatsScope: (scope: string | null) => void;
+  /** The column the floor's machine table is sorted by, and which way. Kept for the session, whatever the floor or period. */
+  statsSort: MachineSort;
+  setStatsSort: (sort: MachineSort) => void;
   loadStatus: () => Promise<void>;
   loadManaged: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -193,6 +197,8 @@ export const useFactoryStore = create<FactoryState>((set, get) => {
   return {
     supported: false, enabled: false, snapshot: null, receivedAt: 0, layout: null, managed: new Set<string>(), stats: null, statsDays: 7, week: null, statsScope: null,
     setStatsScope: (statsScope) => set({ statsScope }),
+    statsSort: DEFAULT_MACHINE_SORT,
+    setStatsSort: (statsSort) => set({ statsSort }),
     focus: null,
     floorId: null, floors: [], floorStates: {},
     loadFloors: async (force = false) => {

@@ -7,6 +7,7 @@ import { factoryApi } from './factoryApi';
 import { count, FloorScopeSelect, PeriodSelect, TotalTile, TrendChip, useStatsScope } from './FactoryStatsBits';
 import { money, span } from './format';
 import { standing } from './lens';
+import { barWidths, nextSort, shareTitle, sortMachines, type MachineSort, type MachineSortKey } from './machineSort';
 import { trendChip } from './trend';
 import type { FactoryStats } from './types';
 
@@ -15,6 +16,23 @@ const Head = ({ children, right }: { children: React.ReactNode; right?: React.Re
 );
 /** Tiles write `null` as nothing, as `span` does. */
 const countOf = (n: number | null): string => (n === null ? '–' : count(n)), moneyOf = (n: number | null): string => (n === null ? '–' : money(n));
+/** The machine table's figures, each a column to sort by. Machine is not one: the name already settles ties. */
+const COLUMNS: { key: MachineSortKey; label: string; className: string }[] = [
+  { key: 'runs', label: 'Runs', className: 'px-2' }, { key: 'failed', label: 'Failed', className: 'px-2' }, { key: 'questions', label: 'Questions', className: 'px-2' },
+  { key: 'avgRun', label: 'Avg run', className: 'px-2' }, { key: 'humanWait', label: 'Human wait', className: 'px-2' }, { key: 'cost', label: 'Cost', className: 'pl-2' },
+];
+/** Each row's share bar takes the tint its column's figures are written in. */
+const BAR: Partial<Record<MachineSortKey, string>> = { failed: 'var(--theme-danger)', questions: 'var(--theme-warning)' };
+function SortHead({ column, sort, onSort }: { column: (typeof COLUMNS)[number]; sort: MachineSort; onSort: () => void }) {
+  const on = sort.key === column.key;
+  return (
+    <th aria-sort={on ? (sort.dir === 'desc' ? 'descending' : 'ascending') : undefined} className={cn('whitespace-nowrap py-1 text-right font-semibold', column.className)}>
+      <button type="button" title={`Sort by ${column.label}`} onClick={onSort} className={cn('whitespace-nowrap uppercase tracking-wider hover:text-[var(--theme-text-primary)]', on && 'text-[var(--theme-text-primary)]')}>
+        {column.label}{on && <span aria-hidden className="ml-0.5">{sort.dir === 'desc' ? '▼' : '▲'}</span>}
+      </button>
+    </th>
+  );
+}
 const Hint = ({ children }: { children: React.ReactNode }) => <p className="text-xs text-[var(--theme-text-muted)]">{children}</p>;
 
 /**
@@ -26,6 +44,7 @@ const Hint = ({ children }: { children: React.ReactNode }) => <p className="text
 export function FactoryFloorPopup({ onClose, onGoTo }: { onClose: () => void; onGoTo: (machineId: string) => void }) {
   const snapshot = useFactoryStore((s) => s.snapshot), layout = useFactoryStore((s) => s.layout), here = useFactoryStore((s) => s.stats), days = useFactoryStore((s) => s.statsDays);
   const { scope, shown, all, floorName } = useStatsScope();
+  const sort = useFactoryStore((s) => s.statsSort), setSort = useFactoryStore((s) => s.setStatsSort);
   useEffect(() => { if (!useFactoryStore.getState().stats) void useFactoryStore.getState().loadStats(); }, []);
   /* another floor or the whole factory: read here, the floor shown's figures stay the store's (the floor's counters follow them) */
   const [other, setOther] = useState<FactoryStats | null>(null);
@@ -40,7 +59,7 @@ export function FactoryFloorPopup({ onClose, onGoTo }: { onClose: () => void; on
   if (!snapshot || !layout) return null;
   const jams = standing(layout, snapshot.tickets, snapshot.serverTime);
   const t = stats?.totals, p = stats?.previous;
-  const ran = stats ? stats.machines.filter((q) => q.runs > 0).sort((a, b) => b.costUsd - a.costUsd || b.runs - a.runs) : [];
+  const ran = stats ? sortMachines(stats.machines.filter((q) => q.runs > 0), sort) : [], widths = barWidths(ran, sort.key);
   const go = (machineId: string) => { onGoTo(machineId); onClose(); };
   return (
     <FactoryPopup label="Factory floor" onClose={onClose} size="fit" maxWidth="max-w-6xl" bar={<b className="min-w-0 flex-1 truncate text-sm text-[var(--theme-text-primary)]">Factory floor</b>}>
@@ -64,29 +83,35 @@ export function FactoryFloorPopup({ onClose, onGoTo }: { onClose: () => void; on
                 </Hint>
               )}
               {ran.length === 0 ? <Hint>Nothing ran over this period.</Hint> : (
-                <table className="w-full text-left text-xs">
-                  <thead><tr className="text-[10px] uppercase tracking-wider text-[var(--theme-text-muted)]">
-                    <th className="w-full py-1 font-semibold">Machine</th><th className="whitespace-nowrap px-2 py-1 text-right font-semibold">Runs</th><th className="whitespace-nowrap px-2 py-1 text-right font-semibold">Failed</th>
-                    <th className="whitespace-nowrap px-2 py-1 text-right font-semibold">Questions</th><th className="whitespace-nowrap px-2 py-1 text-right font-semibold">Avg run</th><th className="whitespace-nowrap px-2 py-1 text-right font-semibold">Human wait</th><th className="py-1 pl-2 text-right font-semibold">Cost</th>
-                  </tr></thead>
-                  <tbody>
-                    {ran.map((q) => (
-                      <tr key={q.machineId} className="border-t border-[var(--theme-border)]">
-                        <td className="w-full max-w-0 truncate py-1.5">
-                          {all && q.floor && <span className="mr-1.5 text-[var(--theme-text-muted)]">{q.floor} ·</span>}
-                          {q.onFloor && (shown || q.floorId === snapshot.floor.id) ? <button type="button" className="max-w-full truncate text-[var(--theme-text-primary)] hover:underline" title="Go to this machine" onClick={() => go(q.machineId)}>{q.name}</button>
-                            : <span className="text-[var(--theme-text-muted)]">{q.name}{q.onFloor ? '' : ' (removed)'}</span>}
-                        </td>
-                        <td className="px-2 py-1.5 text-right font-mono text-[var(--theme-text-secondary)]">{q.runs}</td>
-                        <td className={cn('px-2 py-1.5 text-right font-mono', q.failed ? 'text-[var(--theme-danger)]' : 'text-[var(--theme-text-muted)]')}>{q.failed}</td>
-                        <td className={cn('px-2 py-1.5 text-right font-mono', q.questions ? 'text-[var(--theme-warning)]' : 'text-[var(--theme-text-muted)]')}>{q.questions}</td>
-                        <td className="px-2 py-1.5 text-right font-mono text-[var(--theme-text-secondary)]">{q.avgRunMs ? span(q.avgRunMs) : '–'}</td>
-                        <td className="px-2 py-1.5 text-right font-mono text-[var(--theme-text-secondary)]">{q.humanWaits ? span(q.humanMs) : '–'}</td>
-                        <td className="py-1.5 pl-2 text-right font-mono text-[var(--theme-text-primary)]">{money(q.costUsd)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <div className="min-w-0 overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead><tr className="text-[10px] uppercase tracking-wider text-[var(--theme-text-muted)]">
+                      <th className="w-full py-1 font-semibold">Machine</th>
+                      {COLUMNS.map((c) => <SortHead key={c.key} column={c} sort={sort} onSort={() => setSort(nextSort(sort, c.key))} />)}
+                    </tr></thead>
+                    <tbody>
+                      {ran.map((q, i) => {
+                        const share = (key: MachineSortKey) => (key === sort.key ? shareTitle(q, ran, key) : undefined);
+                        return (
+                          <tr key={q.machineId} className="relative z-0 border-t border-[var(--theme-border)]">
+                            <td className="w-full max-w-0 truncate py-1.5">
+                              <span data-testid="machine-bar" aria-hidden className="pointer-events-none absolute inset-y-0 left-0 -z-10 transition-[width] duration-300 ease-out motion-reduce:transition-none" style={{ width: `${widths[i]}%`, background: `color-mix(in srgb, ${BAR[sort.key] ?? 'var(--theme-accent)'} 15%, transparent)` }} />
+                              {all && q.floor && <span className="mr-1.5 text-[var(--theme-text-muted)]">{q.floor} ·</span>}
+                              {q.onFloor && (shown || q.floorId === snapshot.floor.id) ? <button type="button" className="max-w-full truncate text-[var(--theme-text-primary)] hover:underline" title="Go to this machine" onClick={() => go(q.machineId)}>{q.name}</button>
+                                : <span className="text-[var(--theme-text-muted)]">{q.name}{q.onFloor ? '' : ' (removed)'}</span>}
+                            </td>
+                            <td title={share('runs')} className="px-2 py-1.5 text-right font-mono text-[var(--theme-text-secondary)]">{q.runs}</td>
+                            <td title={share('failed')} className={cn('px-2 py-1.5 text-right font-mono', q.failed ? 'text-[var(--theme-danger)]' : 'text-[var(--theme-text-muted)]')}>{q.failed}</td>
+                            <td title={share('questions')} className={cn('px-2 py-1.5 text-right font-mono', q.questions ? 'text-[var(--theme-warning)]' : 'text-[var(--theme-text-muted)]')}>{q.questions}</td>
+                            <td className="px-2 py-1.5 text-right font-mono text-[var(--theme-text-secondary)]">{q.avgRunMs ? span(q.avgRunMs) : '–'}</td>
+                            <td title={share('humanWait')} className="px-2 py-1.5 text-right font-mono text-[var(--theme-text-secondary)]">{q.humanWaits ? span(q.humanMs) : '–'}</td>
+                            <td title={share('cost')} className="py-1.5 pl-2 text-right font-mono text-[var(--theme-text-primary)]">{money(q.costUsd)}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </>
           )}
