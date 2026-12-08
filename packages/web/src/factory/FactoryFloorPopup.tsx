@@ -12,6 +12,11 @@ import { PHASE } from './FactoryMachinePopup';
 import { trendChip } from './trend';
 import { ProductionGraph } from './ProductionGraph';
 import type { FactoryStats, StatsMetric } from './types';
+import { stationModel } from './stationModel';
+import { ModelBadge } from '../components/agents/ModelBadge';
+import { useAgentPersonaStore } from '../stores/agentPersonaStore';
+import { useSkillStore } from '../stores/skillStore';
+import { usePanelStore } from '../stores/panelStore';
 
 const Head = ({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) => (
   <div className="flex items-center justify-between gap-2"><h3 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--theme-text-muted)]">{children}</h3>{right}</div>
@@ -55,6 +60,7 @@ export function FactoryFloorPopup({ onClose, onGoTo }: { onClose: () => void; on
   const grain = grainFor(days, chosenGrain);
   const { scope, shown, all, floorName } = useStatsScope();
   const sort = useFactoryStore((s) => s.statsSort), setSort = useFactoryStore((s) => s.setStatsSort);
+  const personas = useAgentPersonaStore((s) => s.personas), skills = useSkillStore((s) => s.skills), panels = usePanelStore((s) => s.panels);
   useEffect(() => { if (!useFactoryStore.getState().stats) void useFactoryStore.getState().loadStats(); }, []);
   /* another floor or the whole factory: read here, the floor shown's figures stay the store's (the floor's counters follow them) */
   const [other, setOther] = useState<FactoryStats | null>(null);
@@ -76,6 +82,11 @@ export function FactoryFloorPopup({ onClose, onGoTo }: { onClose: () => void; on
   const t = stats?.totals, p = stats?.previous;
   const ran = stats ? sortMachines(stats.machines.filter((q) => q.runs > 0), sort) : [], widths = barWidths(ran, sort.key);
   const go = (machineId: string) => { onGoTo(machineId); onClose(); };
+  /* the model a station of the floor shown runs on, as written under it on the floor: none for a machine removed, of another floor, or that calls no model */
+  const modelOf = (machineId: string): string | null => {
+    const m = layout.machines.find((q) => q.id === machineId);
+    return m?.kind === 'station' ? stationModel(m, { personas, skills, panels }) : null;
+  };
   const pick = (m: StatsMetric) => ({ active: metric === m, onSelect: () => setMetric(m) });
   const FMT: Record<StatsMetric, (n: number | null) => string> = { shipped: countOf, lead: span, cost: moneyOf, runs: countOf, failed: countOf, human: span };
   return (
@@ -129,7 +140,7 @@ export function FactoryFloorPopup({ onClose, onGoTo }: { onClose: () => void; on
                             <td className="w-full max-w-0 truncate py-1.5">
                               <span data-testid="machine-bar" aria-hidden className="pointer-events-none absolute inset-y-0 left-0 -z-10 transition-[width] duration-300 ease-out motion-reduce:transition-none" style={{ width: `${widths[i]}%`, background: `color-mix(in srgb, ${BAR[sort.key] ?? 'var(--theme-accent)'} 15%, transparent)` }} />
                               {all && q.floor && <span className="mr-1.5 text-[var(--theme-text-muted)]">{q.floor} ·</span>}
-                              {q.onFloor && (shown || q.floorId === snapshot.floor.id) ? <button type="button" className="max-w-full truncate text-[var(--theme-text-primary)] hover:underline" title="Go to this machine" onClick={() => go(q.machineId)}>{q.name}</button>
+                              {q.onFloor && (shown || q.floorId === snapshot.floor.id) ? <><button type="button" className="max-w-full truncate text-[var(--theme-text-primary)] hover:underline" title="Go to this machine" onClick={() => go(q.machineId)}>{q.name}</button>{(() => { const model = modelOf(q.machineId); return model && <ModelBadge modelId={model} className="ml-1.5 align-middle" />; })()}</>
                                 : <span className="text-[var(--theme-text-muted)]">{q.name}{q.onFloor ? '' : ' (removed)'}</span>}
                             </td>
                             <td title={share('runs')} className="px-2 py-1.5 text-right font-mono text-[var(--theme-text-secondary)]">{q.runs}</td>

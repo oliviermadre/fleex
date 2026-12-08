@@ -29,8 +29,9 @@ import { useFactoryStore } from './factoryStore';
 import { periodLabel } from './FactoryStatsBits';
 import { money } from './format';
 import { projectLabel } from './githubIntake';
-import { exitStatus, needsHuman, RUNS, type FactoryLayout, type FactorySnapshot, type FactoryTicket, type Lens, type MachineSpec, type MachineStats, type Selection } from './types';
+import { exitStatus, needsHuman, RUNS, type FactoryLayout, type FactorySnapshot, type FactoryTicket, type Lens, type MachineSpec, type MachineStats, type FactoryStats, type Selection } from './types';
 import { refOf } from './items';
+import { PulseLine } from './PulseLine';
 
 /** The layers of the floor, in the order they are listed next to the minimap. */
 const LAYERS: [Lens, string, string, string][] = [
@@ -80,6 +81,41 @@ function machineSub(m: MachineSpec, view: FactoryView, boardName: (id: string) =
 const Stat = ({ label, value, tone }: { label: string; value: string | number; tone?: 'danger' | 'warning' | 'success' }) => (
   <span className="whitespace-nowrap text-[11px] text-[var(--theme-text-muted)]">{label} <b className={cn('font-mono font-medium', tone === 'danger' ? 'text-[var(--theme-danger)]' : tone === 'warning' ? 'text-[var(--theme-warning)]' : tone === 'success' ? 'text-[var(--theme-success)]' : 'text-[var(--theme-text-primary)]')}>{value}</b></span>
 );
+/** A figure of the floor sheet: big, its name under it. */
+const Kpi = ({ label, value }: { label: string; value: string | number }) => (
+  <div className="flex min-w-0 flex-col leading-none"><b className="font-mono text-lg font-semibold text-[var(--theme-text-primary)]">{value}</b><span className="mt-0.5 whitespace-nowrap text-[10px] text-[var(--theme-text-muted)]">{label}</span></div>
+);
+/**
+ * The floor at a glance, when nothing is selected: its name and colour, what it holds and runs now, what it shipped,
+ * how fast and at what cost over the last 7 days (always 7, whatever period the stats are read over elsewhere), and
+ * its shipments day by day. The help of the floor is behind the « ? ».
+ */
+export function FloorSheet({ floor, title, hint, tickets, snapshot, week }: {
+  floor?: { name: string; color: string } | null; title: string; hint: string; tickets: number;
+  snapshot: FactorySnapshot | null; week: FactoryStats | null;
+}) {
+  const t = week?.totals, shipped = week?.series?.slice(-7).map((q) => q.shipped);
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5" aria-label="The floor">
+      <div className="flex min-w-0 items-center gap-1.5">
+        {floor && <span aria-hidden className="h-2.5 w-2.5 flex-none rounded-full" style={{ background: floor.color }} />}
+        <div className="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--theme-text-primary)]">{floor ? floor.name : title}</div>
+        <Tooltip label={<span className="block max-w-72 whitespace-normal text-xs">{hint}</span>} interactive placement="top">
+          <button type="button" aria-label="Floor help" className="flex h-4 w-4 flex-none items-center justify-center rounded-full border border-[var(--theme-border-input)] text-[10px] font-semibold text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--theme-accent)]">?</button>
+        </Tooltip>
+      </div>
+      <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
+        <Kpi label="tickets" value={tickets} />
+        <Kpi label="running" value={`${snapshot?.running ?? 0}/${snapshot?.floor.settings.maxConcurrentRuns ?? 0}`} />
+        <Kpi label="shipped 7d" value={t ? t.shipped : '–'} />
+        <Kpi label="lead time 7d" value={t ? span(t.avgLeadMs) : '–'} />
+        <Kpi label="cost 7d" value={t ? money(t.costUsd) : '–'} />
+        {shipped && shipped.length > 0 && <PulseLine values={shipped} color={floor?.color ?? 'var(--theme-accent)'} width={64} height={18} label={`Shipped day by day over 7 days: ${shipped.join(', ')}`} className="mb-1 flex-none" />}
+      </div>
+    </div>
+  );
+}
+
 /** What a station did over the period, read only, on one line: the figures its popup shows in full. */
 function Did({ q, gate, period }: { q: MachineStats | null; gate: boolean; period: string }) {
   if (!q || q.runs === 0) return <div className="text-[11px] text-[var(--theme-text-muted)]">{period}: nothing {gate ? 'decided' : 'ran'} here</div>;
@@ -184,6 +220,7 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
   away?: { ticket: FactoryTicket; floor: { n: number; name: string; color: string } | null; machines: readonly MachineSpec[] } | null;
 }) {
   const boards = useTicketStore((s) => s.boards), keys = useKeyLabels();
+  const week = useFactoryStore((s) => s.week);
   const stats = useFactoryStore((s) => s.stats), period = periodLabel(useFactoryStore((s) => s.statsDays)).toLowerCase();
   const personas = useAgentPersonaStore((s) => s.personas);
   /* the page gets a fresh copy of the layout at every poll: the view must read this one before it is asked about it */
@@ -361,7 +398,12 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
                 <Units units={picked.map(ticketUnit)} onPick={(id, shift) => onSelect(shift ? ticketsSel(picked.map((t) => t.ticketId).filter((q) => q !== id)) : { ticket: id })} />
               </>
             ) : (
+              !many && !building ? (
               <>
+                <FloorSheet floor={floor} title={title} hint={hint} tickets={tickets.length} snapshot={snapshot} week={week} />
+                <Wire tickets={waiting} onSelect={onSelect} />
+              </>
+              ) : <>
                 <div className="flex-none truncate text-sm font-semibold text-[var(--theme-text-primary)]">{many ? `${many} machines selected` : title}</div>
                 <div className="line-clamp-2 flex-none text-xs text-[var(--theme-text-secondary)]" title={many ? undefined : hint}>{many ? 'Drag one of them to move them all. Delete removes them. Click one below to keep only it.' : hint}</div>
                 <div className="flex flex-wrap gap-x-3"><Stat label="tickets" value={tickets.length} /><Stat label="running" value={`${snapshot?.running ?? 0}/${snapshot?.floor.settings.maxConcurrentRuns ?? 0}`} /><Stat label="runs this hour" value={`${snapshot?.runsLastHour ?? 0}/${snapshot?.floor.settings.maxRunsPerHour ?? 0}`} /><Stat label="waiting for you" value={waiting.length} tone={waiting.length ? 'warning' : undefined} /></div>

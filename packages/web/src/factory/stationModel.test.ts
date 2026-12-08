@@ -3,7 +3,8 @@
  * persona's, a panel is its orchestrator, and what calls no model says nothing rather than something wrong.
  */
 import { describe, it, expect } from 'vitest';
-import { modelTag, stationModel, type ModelSources } from './stationModel';
+import { MODEL_HUE, modelFamily, modelTag, modelTagLook, stationModel, type ModelSources } from './stationModel';
+import { contrast } from './floorLook';
 
 const src: ModelSources = {
   personas: [{ id: 'p-builder', name: 'builder', model: 'claude-sonnet-4-6' }, { id: 'p-bare', name: 'bare' }],
@@ -40,5 +41,23 @@ describe('the model of a station', () => {
   it('reads without the claude- prefix', () => {
     expect(modelTag('claude-opus-4-8')).toBe('opus-4-8');
     expect(modelTag('gpt-5')).toBe('gpt-5');
+  });
+});
+
+describe('the colour of a model, by its family', () => {
+  it('tells the families apart on the floor as `ModelBadge` does everywhere else: one hue each, gray for the unknown', () => {
+    expect(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-fable-5-2', 'claude-haiku-4-5', 'gpt-x'].map(modelFamily)).toEqual(['opus', 'sonnet', 'fable', 'haiku', 'other']);
+    expect(MODEL_HUE).toEqual({ fable: 'purple', opus: 'red', sonnet: 'orange', haiku: 'green', other: 'gray' });
+    /* three families on a floor: three different tags, in either theme */
+    for (const light of [false, true]) expect(new Set(['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-fable-5-2'].map((id) => modelTagLook(id, light).ink)).size).toBe(3);
+  });
+
+  it('writes every tag at AA contrast on its own plate, on a dark theme and on a light one', () => {
+    for (const id of ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-fable-5-2', 'claude-haiku-4-5', 'gpt-x']) {
+      for (const light of [false, true]) {
+        const { ink, plate } = modelTagLook(id, light);
+        expect(contrast(ink, plate), `${id} ${light ? 'light' : 'dark'}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
   });
 });

@@ -34,6 +34,13 @@ describe('FactoryFeed', () => {
     expect(f.diff(snap([item], { intakes: { in: { dropped: 1 } } }))).toMatchObject({ tickets: [], removed: [], intakes: { in: { dropped: 1 } } });
   });
 
+  it('sends the floor\'s run pulse when it changes, and only then', () => {
+    const f = new FactoryFeed(), pulse = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2];
+    expect(f.diff(snap([], { runPulse: pulse }))!.runPulse).toEqual(pulse);
+    expect(f.diff(snap([], { runPulse: pulse }))).toBeNull();
+    expect(f.diff(snap([], { runPulse: [...pulse.slice(1), 0] }))!.runPulse).toEqual([...pulse.slice(1), 0]);
+  });
+
   it('carries every pace of the floor in each patch', () => {
     const p = new FactoryFeed().diff(snap([ticket('a')]))!;
     expect(p.pace).toEqual({ beltSpeed: 1, fastBelt: 2, armSwing: 1.1, fastArm: 2, tollSwing: 0.6, stationRestMs: 1000, teleportRestMs: 800 });

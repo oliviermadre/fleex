@@ -57,8 +57,25 @@ describe('the floor\'s tab, hung from the top edge of the view', () => {
   it('opens the Floor menu on a click, and still tells how to move between floors', () => {
     const { tab, onOpen } = mount();
     expect(tab.getAttribute('aria-label')).toBe('Floor 5, Routines: open the Floor menu');
-    expect(tab.getAttribute('title')).toBe('Floor 5 of 6: PgUp and PgDn go up and down, O shows them all. Click for the Floor menu');
+    expect(tab.getAttribute('title')).toBe('Floor 5 of 6: PgUp and PgDn go up and down, O shows them all. Click for the Floor menu · 0 runs in the last hour');
     fireEvent.click(tab);
     expect(onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it('beats under the name with the floor\'s runs of the last hour, in its colour, and says how many in its title', () => {
+    const pulse = [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0];
+    render(<FactoryFloorPlate floor={floor({ color: '#3b82f6' })} count={6} onOpen={vi.fn()} pulse={pulse} />);
+    const line = screen.getByRole('img', { name: '2 runs in the last hour' });
+    expect(line.getAttribute('data-flat')).toBeNull();
+    expect(line.querySelector('path')!.getAttribute('stroke')).toBe('#3b82f6');
+    expect(screen.getByRole('button', { name: /open the Floor menu/ }).getAttribute('title')).toMatch(/· 2 runs in the last hour$/);
+  });
+
+  it('lies flat and faint when nothing ran over the hour, or when the server does not say', () => {
+    render(<FactoryFloorPlate floor={floor()} count={6} onOpen={vi.fn()} pulse={new Array(12).fill(0)} />);
+    expect(screen.getByRole('img', { name: '0 runs in the last hour' }).getAttribute('data-flat')).toBe('true');
+    cleanup();
+    mount();
+    expect(screen.getByRole('img', { name: '0 runs in the last hour' }).getAttribute('data-flat')).toBe('true');
   });
 });

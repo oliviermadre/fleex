@@ -28,6 +28,8 @@ export interface FactoryPatch {
   /** Every pace of the floor (`FloorPace`): the page holds no copy of them. */
   pace: FactorySnapshot['pace'];
   runsLastHour: number;
+  /** This floor's runs over the last hour, by slices of 5 minutes (`FactorySnapshot.runPulse`). */
+  runPulse?: number[];
   running: number;
   notice?: string | null;
   /** GitHub could not be asked the last time (and when): null once it answers again. */
@@ -65,7 +67,7 @@ export class FactoryFeed {
     }
     const removed = [...this.sent.keys()].filter((id) => !live.has(id));
     const floorKey = JSON.stringify(snap.floor);
-    const rest = { arms: snap.arms, armSwing: snap.armSwing, beltSpeed: snap.beltSpeed, fastBelt: snap.fastBelt, pace: snap.pace, runsLastHour: snap.runsLastHour, running: snap.running, notice: snap.notice ?? null, github: snap.github ?? null, intakes: snap.intakes ?? {}, schedulers: snap.schedulers ?? {}, webhooks: snap.webhooks ?? {}, githubIntakes: snap.githubIntakes ?? {}, lots: snap.lots ?? {} };
+    const rest = { arms: snap.arms, armSwing: snap.armSwing, beltSpeed: snap.beltSpeed, fastBelt: snap.fastBelt, pace: snap.pace, runsLastHour: snap.runsLastHour, ...(snap.runPulse ? { runPulse: snap.runPulse } : {}), running: snap.running, notice: snap.notice ?? null, github: snap.github ?? null, intakes: snap.intakes ?? {}, schedulers: snap.schedulers ?? {}, webhooks: snap.webhooks ?? {}, githubIntakes: snap.githubIntakes ?? {}, lots: snap.lots ?? {} };
     const restKey = JSON.stringify(rest);
     if (!tickets.length && !removed.length && floorKey === this.floorKey && restKey === this.restKey) return null;
 
