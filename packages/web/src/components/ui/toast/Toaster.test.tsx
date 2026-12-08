@@ -109,6 +109,15 @@ describe('<Toaster/> on the floor skin', () => {
     expect(pick).toHaveBeenCalledWith('cut');
   });
 
+  /* the Factory always draws on the floor skin: a detail missing there is lost (where a ticket was born, why it fell back) */
+  it('over the floor, a line keeps its detail after the message, as the card and the log do', () => {
+    useToastStore.getState().pushSkin('floor');
+    renderToaster();
+    act(() => void toast.success('#2 Export CSV', { detail: 'Born at Intake · Accueil' }));
+    const line = document.querySelector<HTMLElement>('[data-skin="floor"] .fleex-floor-line')!;
+    expect(line.querySelector('.truncate')!.textContent).toBe('#2 Export CSV Born at Intake · Accueil');
+  });
+
   it('draws the floor lines with the colours of the page that set the skin, not the app theme', () => {
     useToastStore.getState().pushSkin('floor', { '--theme-text-primary': '#fafafa', '--theme-bg-base': '#0b0b10' });
     renderToaster();
