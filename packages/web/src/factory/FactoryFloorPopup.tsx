@@ -6,8 +6,9 @@ import { FactoryPopup } from './FactoryPopup';
 import { factoryApi } from './factoryApi';
 import { count, FloorScopeSelect, PeriodSelect, TotalTile, TrendChip, useStatsScope } from './FactoryStatsBits';
 import { money, span } from './format';
-import { standing } from './lens';
 import { barWidths, nextSort, shareTitle, sortMachines, type MachineSort, type MachineSortKey } from './machineSort';
+import { ageTone, MAX_PIPS, pipTone, SHOWN_ROWS, standing, type Standing, type StandingTicket, type Tone } from './lens';
+import { PHASE } from './FactoryMachinePopup';
 import { trendChip } from './trend';
 import type { FactoryStats } from './types';
 
@@ -33,6 +34,10 @@ function SortHead({ column, sort, onSort }: { column: (typeof COLUMNS)[number]; 
     </th>
   );
 }
+/** A tone as a background, on the theme's tokens. */
+const BG: Record<Tone, string> = { accent: 'bg-[var(--theme-accent)]', warning: 'bg-[var(--theme-warning)]', danger: 'bg-[var(--theme-danger)]', muted: 'bg-[var(--theme-text-muted)]' };
+/** What a pip says on hover: the ticket, what it is doing, and how long it has been here. */
+const pipLabel = (t: StandingTicket): string => `${t.title} · ${t.phase === 'held' ? 'held in the zone' : t.phase === 'zone' ? 'released, waiting for an arm' : PHASE[t.phase]} · ${span(t.waitMs)}`;
 const Hint = ({ children }: { children: React.ReactNode }) => <p className="text-xs text-[var(--theme-text-muted)]">{children}</p>;
 
 /**
@@ -48,6 +53,8 @@ export function FactoryFloorPopup({ onClose, onGoTo }: { onClose: () => void; on
   useEffect(() => { if (!useFactoryStore.getState().stats) void useFactoryStore.getState().loadStats(); }, []);
   /* another floor or the whole factory: read here, the floor shown's figures stay the store's (the floor's counters follow them) */
   const [other, setOther] = useState<FactoryStats | null>(null);
+  /* every row of where tickets stand, once asked: not kept, the popup opens folded again */
+  const [unfolded, setUnfolded] = useState(false);
   useEffect(() => {
     if (shown || !scope) return;
     let live = true;
@@ -58,6 +65,9 @@ export function FactoryFloorPopup({ onClose, onGoTo }: { onClose: () => void; on
   const stats = shown ? here : other;
   if (!snapshot || !layout) return null;
   const jams = standing(layout, snapshot.tickets, snapshot.serverTime);
+  /* the gauges read against the oldest of every row, folded ones too: widths do not move on unfolding, and a hidden older jam shows as no full bar */
+  const oldest = jams.reduce((a, j) => Math.max(a, j.oldestMs), 0);
+  const gauge = (j: Standing): number => (oldest > 0 ? Math.min(100, Math.max(4, (j.oldestMs / oldest) * 100)) : 4);
   const t = stats?.totals, p = stats?.previous;
   const ran = stats ? sortMachines(stats.machines.filter((q) => q.runs > 0), sort) : [], widths = barWidths(ran, sort.key);
   const go = (machineId: string) => { onGoTo(machineId); onClose(); };
@@ -119,12 +129,24 @@ export function FactoryFloorPopup({ onClose, onGoTo }: { onClose: () => void; on
         <div className="flex min-w-0 flex-col gap-3 p-4">
           <Head>{shown ? 'Where tickets stand' : 'Where tickets stand on this floor'}</Head>
           {jams.length === 0 && <Hint>Nothing stands in a station or a zone.</Hint>}
-          {jams.slice(0, 8).map((j) => (
-            <button key={j.machineId} type="button" onClick={() => go(j.machineId)} title="Go to this machine" className="flex w-full flex-col rounded-md border border-[var(--theme-border)] px-2 py-1.5 text-left hover:bg-[var(--theme-bg-overlay)]">
-              <span className="flex items-baseline justify-between gap-2 text-xs"><span className="min-w-0 truncate font-medium text-[var(--theme-text-primary)]">{j.name}</span><span className="flex-none font-mono text-[var(--theme-text-secondary)]">{j.count} · {span(j.oldestMs)}</span></span>
-              <span className={cn('text-[11px]', j.human ? 'text-[var(--theme-warning)]' : 'text-[var(--theme-text-muted)]')}>{j.why}</span>
-            </button>
-          ))}
+          {(unfolded ? jams : jams.slice(0, SHOWN_ROWS)).map((j) => {
+            const pips = j.tickets.length > MAX_PIPS ? j.tickets.slice(0, MAX_PIPS - 1) : j.tickets, more = j.tickets.length - pips.length;
+            return (
+              <button key={j.machineId} type="button" onClick={() => go(j.machineId)} title="Go to this machine" data-standing={j.machineId} className="flex w-full flex-col gap-1 overflow-hidden rounded-md border border-[var(--theme-border)] px-2 pb-0 pt-1.5 text-left hover:bg-[var(--theme-bg-overlay)]">
+                <span className="flex items-baseline justify-between gap-2 text-xs"><span className="min-w-0 truncate font-medium text-[var(--theme-text-primary)]">{j.name}</span><span className="flex-none font-mono text-[var(--theme-text-secondary)]">{j.count} · {span(j.oldestMs)}</span></span>
+                <span className="flex flex-wrap items-center gap-1">
+                  {pips.map((t) => {
+                    const tone = pipTone(t.phase), label = pipLabel(t);
+                    return <span key={t.id} data-pip={tone} title={label} aria-label={label} className={cn('h-2 w-2 flex-none rounded-sm', BG[tone], tone === 'accent' && 'motion-safe:animate-pulse')} />;
+                  })}
+                  {more > 0 && <span data-pip="more" title={`${more} more tickets`} className="flex-none font-mono text-[10px] leading-[8px] text-[var(--theme-text-muted)]">+{more}</span>}
+                </span>
+                <span className={cn('text-[11px]', j.human ? 'text-[var(--theme-warning)]' : 'text-[var(--theme-text-muted)]')}>{j.why}</span>
+                <span className="-mx-2 mt-0.5 block h-[3px] bg-[var(--theme-border)]"><span data-gauge={ageTone(j.oldestMs)} className={cn('block h-full transition-[width] duration-300 motion-reduce:transition-none', BG[ageTone(j.oldestMs)])} style={{ width: `${gauge(j)}%` }} /></span>
+              </button>
+            );
+          })}
+          {!unfolded && jams.length > SHOWN_ROWS && <button type="button" onClick={() => setUnfolded(true)} className="self-start text-xs text-[var(--theme-text-muted)] hover:underline">+{jams.length - SHOWN_ROWS} more</button>}
           {jams.length > 0 && <Hint>Count, and how long the oldest has been there. The worst first.</Hint>}
           <Head>Safety limits</Head>
           <RunLimits idPrefix="f" />
