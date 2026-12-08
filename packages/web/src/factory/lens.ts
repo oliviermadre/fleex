@@ -4,7 +4,16 @@
  * renderer only has to paint what it is given.
  */
 import { money, since, span } from './format';
-import type { FactoryLayout, FactoryStats, FactoryTicket, Lens, MachineSpec } from './types';
+import { refOf } from './items';
+import type { FactoryLayout, FactoryStats, FactoryTicket, Lens, MachineSpec, TicketPhase } from './types';
+
+/** A ticket standing in a machine: what it is doing there and for how long. `held` is a ticket a zone has not released. */
+export interface StandingTicket {
+  id: string;
+  title: string;
+  phase: TicketPhase | 'held';
+  waitMs: number;
+}
 
 /** A machine where tickets stand, and for how long. */
 export interface Standing {
@@ -19,7 +28,25 @@ export interface Standing {
   why: string;
   /** True when what they wait for is a human. */
   human: boolean;
+  /** Every ticket standing here, the oldest first. */
+  tickets: StandingTicket[];
 }
+
+/** How many pips a row shows before the rest fold into a `+N` one, and how many rows show before `+N more`. */
+export const MAX_PIPS = 12, SHOWN_ROWS = 8;
+/** From these ages the oldest ticket of a row reads as a warning, then as danger (both inclusive of the warning). */
+export const AGE_WARN_MS = 3_600_000, AGE_DANGER_MS = 86_400_000;
+export type Tone = 'accent' | 'warning' | 'danger' | 'muted';
+
+/** The colour of a ticket's pip: running is the accent, waiting on a human a warning, a failed run danger, the rest muted. */
+export function pipTone(phase: StandingTicket['phase']): Tone {
+  if (phase === 'running') return 'accent';
+  if (phase === 'review' || phase === 'question' || phase === 'aside') return 'warning';
+  return phase === 'failed' ? 'danger' : 'muted';
+}
+
+/** The colour of a row's age gauge, from how long its oldest ticket has been there. */
+export const ageTone = (ms: number): Tone => (ms > AGE_DANGER_MS ? 'danger' : ms >= AGE_WARN_MS ? 'warning' : 'muted');
 
 const nameOf = (m: MachineSpec): string => m.name || (m.kind === 'station' ? (m.exec === 'human_gate' ? 'Gate' : 'Station') : 'Zone');
 
@@ -55,8 +82,13 @@ export function standing(layout: FactoryLayout, tickets: FactoryTicket[], now: s
     if (m.kind === 'zone' && m.inbound) continue;
     const here = inside.get(m.id);
     if (!here?.length) continue;
-    const waits = here.map((t) => since(t.since, now));
-    out.push({ machineId: m.id, name: nameOf(m), count: here.length, oldestMs: Math.max(...waits), totalMs: waits.reduce((a, b) => a + b, 0), ...reason(m, here) });
+    const queue = here.map((t): StandingTicket => ({
+      id: t.ticketId,
+      title: t.info ? `${refOf(t.info)} ${t.info.title}`.trim() : t.ticketId,
+      phase: m.kind === 'zone' && !t.released ? 'held' : t.phase,
+      waitMs: since(t.since, now),
+    })).sort((a, b) => b.waitMs - a.waitMs || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    out.push({ machineId: m.id, name: nameOf(m), count: here.length, oldestMs: queue[0]!.waitMs, totalMs: queue.reduce((a, t) => a + t.waitMs, 0), ...reason(m, here), tickets: queue });
   }
   return out.sort((a, b) => b.totalMs - a.totalMs || b.count - a.count);
 }

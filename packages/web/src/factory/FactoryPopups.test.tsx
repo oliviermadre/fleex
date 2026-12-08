@@ -563,6 +563,82 @@ describe('<FactoryFloorPopup/>', () => {
     expect(tint()).toContain('--theme-warning');
   });
 
+  it('queues one pip per ticket in each row, oldest first and coloured by what it does, folding past twelve into +N', () => {
+    const at = (min: number) => new Date(Date.parse('2026-11-15T10:00:00.000Z') - min * 60_000).toISOString();
+    seed([
+      ticket('r', 'dev', 'running', { since: at(5) }), ticket('v', 'dev', 'review', { since: at(125), info: { ...ticket('v', 'dev', 'review').info!, displayId: 412, title: 'Retry on 502' } }), ticket('x', 'dev', 'failed', { since: at(30) }),
+      ...Array.from({ length: 15 }, (_, i) => ticket(`w${String(i).padStart(2, '0')}`, 'qa', 'wait', { since: at(10) })),
+    ]);
+    const onGoTo = vi.fn(), onClose = vi.fn();
+    render(<FactoryFloorPopup onClose={onClose} onGoTo={onGoTo} />);
+    const row = (id: string) => document.querySelector(`[data-standing="${id}"]`)!;
+    const pips = (id: string) => [...row(id).querySelectorAll('[data-pip]')].map((p) => p.getAttribute('data-pip'));
+    expect(pips('dev')).toEqual(['warning', 'danger', 'accent']);                            // review 125m, failed 30m, running 5m
+    expect(row('dev').querySelector('[data-pip="accent"]')!.className).toContain('motion-safe:animate-pulse');
+    expect(row('dev').querySelector('[data-pip]')!.getAttribute('title')).toBe('#412 Retry on 502 · waiting for your decision · 2h 05m');
+    expect(pips('qa')).toEqual([...Array(11).fill('muted'), 'more']);                       // 15 tickets: 11 pips and +4
+    expect(row('qa').querySelector('[data-pip="more"]')!.textContent).toBe('+4');
+    /* a waiting pip is hollow, a running one filled: told apart by shape where a theme draws both in near greens (Matrix) */
+    const muted = row('qa').querySelector('[data-pip="muted"]')!.className, running = row('dev').querySelector('[data-pip="accent"]')!.className;
+    expect(muted).toContain('border-[var(--theme-text-muted)]');
+    expect(muted).not.toMatch(/\bbg-/);
+    expect(running).toContain('bg-[var(--theme-accent)]');
+    expect(row('qa').querySelector('[data-pip="more"]')!.getAttribute('title')).toBe('4 more tickets');
+    expect(row('qa').querySelector('button, a')).toBeNull();                                 // nothing interactive nested in the row
+    fireEvent.click(row('qa').querySelector('[data-pip]')!);                                  // a pip is the row: it leads to the machine
+    expect(onGoTo).toHaveBeenCalledWith('qa');
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('shows exactly twelve pips without a +N', () => {
+    seed(Array.from({ length: 12 }, (_, i) => ticket(`t${i}`, 'dev', 'wait')));
+    render(<FactoryFloorPopup onClose={vi.fn()} onGoTo={vi.fn()} />);
+    expect(document.querySelectorAll('[data-standing="dev"] [data-pip="muted"]')).toHaveLength(12);
+    expect(document.querySelector('[data-pip="more"]')).toBeNull();
+  });
+
+  it('sizes each age gauge against the oldest row, coloured by its age', () => {
+    const at = (min: number) => new Date(Date.parse('2026-11-15T10:00:00.000Z') - min * 60_000).toISOString();
+    const z = (id: string): MachineSpec => ({ ...zone, id, name: id });
+    seed([ticket('a', 'z1', 'zone', { since: at(48 * 60) }), ticket('b', 'z2', 'zone', { since: at(24 * 60) }), ticket('c', 'z3', 'zone', { since: at(30) }), ticket('d', 'z4', 'zone', { since: at(0) })], [z('z1'), z('z2'), z('z3'), z('z4')]);
+    render(<FactoryFloorPopup onClose={vi.fn()} onGoTo={vi.fn()} />);
+    const gauge = (id: string) => document.querySelector<HTMLElement>(`[data-standing="${id}"] [data-gauge]`)!;
+    expect(['z1', 'z2', 'z3', 'z4'].map((id) => [gauge(id).style.width, gauge(id).getAttribute('data-gauge')])).toEqual([['100%', 'danger'], ['50%', 'warning'], ['4%', 'muted'], ['4%', 'muted']]);
+    expect(gauge('z1').className).toContain('motion-reduce:transition-none');
+  });
+
+  it('says how many rows are folded past eight and unfolds them on a click; a hidden older jam leaves no full gauge', () => {
+    const at = (min: number) => new Date(Date.parse('2026-11-15T10:00:00.000Z') - min * 60_000).toISOString();
+    const zones = Array.from({ length: 10 }, (_, i): MachineSpec => ({ ...zone, id: `z${i}`, name: `Zone ${i}` }));
+    /* nine zones of forty tickets of 2h rank before the tenth, a single ticket of three days: the oldest jam is the one folded away */
+    const tickets = zones.slice(0, 9).flatMap((m) => Array.from({ length: 40 }, (_, k) => ticket(`${m.id}-${k}`, m.id, 'zone', { since: at(120) })));
+    tickets.push(ticket('old', 'z9', 'zone', { since: at(3 * 1440) }));
+    seed(tickets, zones);
+    const { unmount } = render(<FactoryFloorPopup onClose={vi.fn()} onGoTo={vi.fn()} />);
+    const rows = () => [...document.querySelectorAll<HTMLElement>('[data-standing]')];
+    const widths = () => rows().map((r) => r.querySelector<HTMLElement>('[data-gauge]')!.style.width);
+    expect(rows()).toHaveLength(8);
+    expect(widths()).not.toContain('100%');
+    const before = widths();
+    fireEvent.click(screen.getByRole('button', { name: '+2 more' }));
+    expect(rows()).toHaveLength(10);
+    expect(rows()[9]!.getAttribute('data-standing')).toBe('z9');
+    expect(widths()[9]).toBe('100%');
+    expect(widths().slice(0, 8)).toEqual(before);
+    expect(screen.queryByRole('button', { name: /more$/ })).toBeNull();
+    unmount();
+    render(<FactoryFloorPopup onClose={vi.fn()} onGoTo={vi.fn()} />);                          // not kept: opens folded again
+    expect(screen.getByRole('button', { name: '+2 more' })).toBeTruthy();
+  });
+
+  it('shows no +N more with eight rows or fewer', () => {
+    const zones = Array.from({ length: 8 }, (_, i): MachineSpec => ({ ...zone, id: `z${i}`, name: `Zone ${i}` }));
+    seed(zones.map((m) => ticket(`t-${m.id}`, m.id, 'zone')), zones);
+    render(<FactoryFloorPopup onClose={vi.fn()} onGoTo={vi.fn()} />);
+    expect(document.querySelectorAll('[data-standing]')).toHaveLength(8);
+    expect(screen.queryByRole('button', { name: /more$/ })).toBeNull();
+  });
+
   it('the run limits have a popup of their own: both fields, and where the floor stands against each', () => {
     const acts = seed([]);
     render(<FactoryLimitsPopup onClose={vi.fn()} />);

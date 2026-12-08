@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { lensLayer, standing } from './lens';
-import type { FactoryLayout, FactoryStats, FactoryTicket, MachineSpec, MachineStats } from './types';
+import { AGE_DANGER_MS, AGE_WARN_MS, ageTone, lensLayer, pipTone, standing } from './lens';
+import type { FactoryLayout, FactoryStats, FactoryTicket, MachineSpec, MachineStats, TicketPhase } from './types';
 
 const NOW = '2026-11-15T12:00:00.000Z';
 const ago = (minutes: number) => new Date(new Date(NOW).getTime() - minutes * 60_000).toISOString();
@@ -36,6 +36,53 @@ describe('standing', () => {
   it('tells a jam at the way out from a queue at the way in', () => {
     expect(standing(layout, [ticket('a', 'spec', 'out', 40), ticket('b', 'spec', 'out', 30), ticket('c', 'spec', 'running', 2)], NOW)[0]?.why).toBe('done, but nothing takes them out');
     expect(standing(layout, [ticket('a', 'ready', 'zone', 40, { released: true })], NOW)[0]).toMatchObject({ why: 'released, but no arm takes them', human: false });
+  });
+});
+
+describe('standing: the queue of each row', () => {
+  it('lists every ticket the oldest first, the oldest being the row\'s age, so the pips read left to right as they came in', () => {
+    const [row] = standing(layout, [ticket('c', 'spec', 'running', 5), ticket('d', 'spec', 'wait', 20), ticket('e', 'spec', 'wait', 10)], NOW);
+    expect(row!.tickets.map((t) => [t.id, t.phase, t.waitMs / 60_000])).toEqual([['d', 'wait', 20], ['e', 'wait', 10], ['c', 'running', 5]]);
+    expect(row!.tickets).toHaveLength(row!.count);
+    expect(row!.tickets[0]!.waitMs).toBe(row!.oldestMs);
+  });
+
+  it('keeps tickets that came in together in a stable order, so the pips do not swap between snapshots', () => {
+    expect(standing(layout, [ticket('b', 'spec', 'wait', 10), ticket('a', 'spec', 'wait', 10)], NOW)[0]!.tickets.map((t) => t.id)).toEqual(['a', 'b']);
+  });
+
+  it('names a ticket by its reference and title, by its id when its card is not there', () => {
+    const info = { id: 'x', displayId: 412, title: 'Retry on 502', type: 'build' } as FactoryTicket['info'];
+    expect(standing(layout, [ticket('x', 'spec', 'review', 5, { info }), ticket('y', 'spec', 'wait', 1)], NOW)[0]!.tickets.map((t) => t.title)).toEqual(['#412 Retry on 502', 'y']);
+  });
+
+  it('says a zone holds a ticket it has not released, and lets a released one keep its phase', () => {
+    expect(standing(layout, [ticket('f', 'ready', 'zone', 20), ticket('g', 'ready', 'zone', 10, { released: true })], NOW)[0]!.tickets.map((t) => [t.id, t.phase])).toEqual([['f', 'held'], ['g', 'zone']]);
+  });
+
+  it('never queues the Inbound: a backlog is not a jam', () => {
+    expect(standing(layout, [ticket('a', 'inbound', 'zone', 600), ticket('b', 'spec', 'wait', 1)], NOW).map((r) => r.machineId)).toEqual(['spec']);
+  });
+});
+
+describe('pipTone', () => {
+  const tones: [TicketPhase | 'held', string][] = [
+    ['running', 'accent'], ['review', 'warning'], ['question', 'warning'], ['aside', 'warning'], ['failed', 'danger'],
+    ['wait', 'muted'], ['out', 'muted'], ['held', 'muted'], ['zone', 'muted'], ['loose', 'muted'], ['belt', 'muted'], ['arm', 'muted'], ['port', 'muted'],
+  ];
+  it.each(tones)('paints a %s ticket %s: what runs stands out, what waits on a human warns, a failed run alarms', (phase, tone) => {
+    expect(pipTone(phase)).toBe(tone);
+  });
+});
+
+describe('ageTone', () => {
+  it('stays quiet under an hour, warns from an hour to a day, alarms past a day', () => {
+    expect(AGE_WARN_MS).toBe(3_600_000);
+    expect(AGE_DANGER_MS).toBe(86_400_000);
+    expect(ageTone(59 * 60_000)).toBe('muted');
+    expect(ageTone(AGE_WARN_MS)).toBe('warning');
+    expect(ageTone(AGE_DANGER_MS)).toBe('warning');
+    expect(ageTone(AGE_DANGER_MS + 1)).toBe('danger');
   });
 });
 
