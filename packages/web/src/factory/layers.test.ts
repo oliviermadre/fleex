@@ -196,4 +196,16 @@ describe('the picture kept in layers', () => {
     expect(told.painted).toBe('kept');
     expect(clips).toBeGreaterThan(0);
   });
+
+  it('paints anew every frame while a nameplate opens, so it widens instead of staying at its first width', () => {
+    const { skin } = counting(true), v = new FactoryView(canvas(), skin);
+    v.draw(state(), 0); v.draw(state(), 1 / 30); v.draw(state(), 1 / 30);
+    expect(v.painted).toBe('kept');
+    skin.unfolding = true;
+    v.draw(state(), 1 / 30); expect(v.painted).toBe('straight');
+    v.draw(state(), 1 / 30); expect(v.painted).toBe('straight');
+    skin.unfolding = false;
+    v.draw(state(), 1 / 30); v.draw(state(), 1 / 30);
+    expect(v.painted).not.toBe('straight');
+  });
 });
