@@ -20,6 +20,14 @@ ticket follows the other arms, and the snapshot carries the error. A toll reject
 `mode: 'pass'`, lets through what all of them hold for and rejects the rest. Dispatch stations do not offer these
 fields: they decide at once and cannot wait for GitHub.
 
+Any arm can be given a name (`name`, 40 characters at most), written by it on the floor. The arms that take out of a
+zone are also lettered A, B, C… clockwise round it from its top left corner (`arm-letters.ts`, mirrored in the page's
+`armLetters.ts`): the floor shows "A · name". A ticket waiting in a zone can be released by one of them
+(`release(ticketId, arm)`, `POST …/release { arm }`, `fleex factory ticket release 42 --arm B`, Release › A / B / C on
+the command card): it remembers the arm (`releasedTo`), that arm alone takes it out, whatever its conditions, and it
+is forgotten as soon as the ticket changes machine. An arm picked that is no longer on the floor is ignored: the
+ticket leaves as any released one does.
+
 An arm takes a little over a second to swing one way, and a ticket that is done in a station rests there a second
 before an arm may take it: the floor is meant to be watched. The page draws the swing itself between two snapshots.
 
