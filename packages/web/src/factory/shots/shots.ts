@@ -23,6 +23,12 @@ const W = 1400, H = 900, FRAMES = 48, DT = 1 / 60;
 interface Shot { name: string; theme: string; cam: { x: number; y: number; z: number; yaw?: number; tilt?: number }; st: Partial<ViewState>; then?: Partial<ViewState>; after?: number; skin?: () => Skin }
 
 const base = (): ViewState => floorState();
+/** A floor of a factory with several (L'Atelier blue, Delivery green), in a light and a dark theme, at each of the three zooms. */
+function tiles(): Shot[] {
+  const floors = [['atelier', '#60a5fa'], ['delivery', '#34d399']] as const, themes = [['light', 'light'], ['dark', 'verdant']] as const;
+  const levels = [['close', { x: 18, y: 9, z: 72 }], ['working', { x: 13, y: 10, z: 38 }], ['map', { x: 13, y: 10, z: 18 }]] as const;
+  return floors.flatMap(([floor, floorColor]) => themes.flatMap(([look, theme]) => levels.map(([level, cam]) => ({ name: `tiles-${floor}-${look}-${level}`, theme, cam, st: { floorColor } }))));
+}
 /** A skin with the decor and its people, its clock stopped at ten past ten: a check picture must not change with the time. */
 const decorated = <T extends FleexSkin>(skin: T): T => { skin.setDecor(DECOR).setPeople(PEOPLE).wallClock = () => new Date(2026, 0, 1, 10, 10); return skin; };
 
@@ -83,7 +89,8 @@ const SHOTS: Shot[] = [
   {
     name: 'halted-drag', theme: 'verdant', cam: { x: 13, y: 10, z: 38 },
     st: { halted: true, selTickets: new Set(['t28', 't29']), pickTickets: new Set(['t0']), drag: { ticketId: 't1', x: 12.4, y: 5.6, ok: true, text: 'Drop on Build' } },
-  },
+  },  /* the ground tinted with its floor's colour and cut into slabs (new pictures: those above stay comparable with main) */
+  ...tiles(),
 ];
 
 /** The skins side by side on the two kinds of theme, for a mock-up: each skin and theme, the same floor. */

@@ -86,3 +86,23 @@ export function floorLook(floor: string): FloorLook {
 export function fadeIn(z: number, from: number, to: number): number {
   return z <= from ? 0 : z >= to ? 1 : (z - from) / (to - from);
 }
+
+/**
+ * How much of its floor's colour the ground of the Fleex skin takes when the factory has several floors: enough to
+ * tell one floor from another at a glance, too little to tint what is written on it. The same in light and dark themes.
+ */
+export const FLOOR_TINT = 0.04;
+/** The ground of a floor: the theme's, tinted with the floor's own colour. No colour, or one that cannot be read: the theme's, as it is. */
+export function tintedFloor(floor: string, floorColor: string | null | undefined): string {
+  return floorColor && channels(floorColor) && channels(floor) ? mix(floor, floorColor, FLOOR_TINT) : floor;
+}
+/** Every how many tiles the floor is cut into slabs (the strong dots, `MAJOR`, are their corners). */
+export const SLAB = MAJOR;
+/** The joint between two slabs: black on a light floor, white on a dark one, barely there. */
+export const slabInk = (light: boolean): string => (light ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.05)');
+/**
+ * The side, in device pixels, of the picture one slab is painted on, for a slab `px` device pixels wide on screen: the
+ * power of two at or under it. Painted with a joint one CSS pixel thick and stretched to `px`, the joint stays between
+ * 1 and 2 CSS pixels at every zoom, and a picture is only made when the zoom crosses a power of two.
+ */
+export const slabSide = (px: number): number => 2 ** Math.max(3, Math.floor(Math.log2(Math.max(1, px))));

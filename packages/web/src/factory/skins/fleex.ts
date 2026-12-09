@@ -11,7 +11,8 @@ import { layoutNames, tie, type NamedTicket } from '../nameTags';
 import { armColor } from '../armRules';
 import { mergeTimedOut } from '../linkRules';
 import type { LaneFlow } from '../bridges';
-import { fadeIn, floorLook, isLight, legible, luminance, MAJOR, mix, veil } from '../floorLook';
+import { fadeIn, floorLook, isLight, legible, luminance, MAJOR, mix, SLAB, slabInk, slabSide, tintedFloor, veil } from '../floorLook';
+import { MAP_Z } from '../zoomLevel';
 import { refOf, SOURCE_COLORS, SOURCE_LABEL, SOURCE_TYPE_COLORS, sourceType } from '../items';
 import { schedulerDock } from '../schedulerDock';
 import { BAR, bodyOf, CUT, DESK_COLOR, SCHEDULER_COLOR, KIND_LOOK, kindOf, MACHINE_ICONS, ROUND, SHOULDER, STACK, type Lamp, type Rect, type RunKind } from '../machineArt';
@@ -148,6 +149,8 @@ export class FleexSkin implements Skin {
   private backdropKey: unknown[] = [];
   private glowCache = new Map<string, HTMLCanvasElement>();
   private shadowCache = new Map<string, HTMLCanvasElement>();
+  /** The joints between slabs, one picture per ink and size (see `slabSide`): made once, never per frame. */
+  private slabCache = new Map<string, CanvasPattern | null>();
   /** What it paints on, at this frame. */
   protected on!: Surface;
   /** The fonts words are written in: the app's own. */
@@ -617,23 +620,31 @@ export class FleexSkin implements Skin {
    * theme, what a station is doing): soft light over large areas is the costliest thing on the page to paint, and it
    * changes the least. So its cost does not grow with the number of stations lit.
    */
+  /**
+   * Whether the ground is concrete: tinted with the floor's colour and cut into slabs. The Fleex skin's own look only;
+   * the skins built on it (neon, 3D) keep their plain ground.
+   */
+  protected get concrete(): boolean { return this.id === 'fleex'; }
+
   private floor(st: ViewState, S: Scene, pal: Palette): void {
     const d = this.dpr, z = this.cam.z, L = st.layout;
     /* not in build mode, and not under a lens: there, colour is the lens's reading */
     const lit: [StationSpec, Lamp][] = S.lit;
-    const key: unknown[] = [this.cv.width, this.cv.height, this.cam.x, this.cam.y, z, st.edit, st.grid !== false, L, pal, lit.map(([m, s]) => `${m.id}:${s}`).join()];
+    const key: unknown[] = [this.cv.width, this.cv.height, this.cam.x, this.cam.y, z, st.edit, st.grid !== false, L, pal, st.floorColor ?? null, lit.map(([m, s]) => `${m.id}:${s}`).join()];
     if (!this.backdrop) this.backdrop = document.createElement('canvas');
     const cv = this.backdrop;
     if (key.length === this.backdropKey.length && key.every((v, i) => v === this.backdropKey[i])) { this.ctx.setTransform(1, 0, 0, 1, 0, 0); this.ctx.drawImage(cv, 0, 0); return; }
     this.backdropKey = key;
     if (cv.width !== this.cv.width || cv.height !== this.cv.height) { cv.width = this.cv.width; cv.height = this.cv.height; }
     const ctx = cv.getContext('2d', { alpha: false })!, F = this.floorOf(L), look = floorLook(pal.floor);
+    /* the ground, tinted with this floor's colour when the factory has several (the Fleex skin only) */
+    const ground = this.concrete ? tintedFloor(pal.floor, st.floorColor) : pal.floor;
     ctx.setTransform(d, 0, 0, d, 0, 0);
     /* the view never leaves the floor: a first coat of its colour keeps a rounding at its edge from showing anything else */
-    ctx.fillStyle = pal.floor; ctx.fillRect(0, 0, this.w, this.h);
+    ctx.fillStyle = ground; ctx.fillRect(0, 0, this.w, this.h);
     ctx.setTransform(z * d, 0, 0, z * d, (this.w / 2 - this.cam.x * z) * d, (this.h / 2 - this.cam.y * z) * d);
     /* the light over the middle and the dusk at the edges are in the floor's own paint: one opaque coat */
-    rr(ctx, F.x - 0.5, F.y - 0.5, F.w + 1, F.h + 1, 0.7); ctx.fillStyle = this.floorPaint(ctx, F, st, pal); ctx.fill();
+    rr(ctx, F.x - 0.5, F.y - 0.5, F.w + 1, F.h + 1, 0.7); ctx.fillStyle = this.floorPaint(ctx, F, st, pal, ground); ctx.fill();
     ctx.strokeStyle = st.edit ? pal.accent : pal.grid; ctx.lineWidth = st.edit ? 0.08 : 0.05; ctx.stroke();
 
     if (st.edit) {
@@ -644,6 +655,7 @@ export class FleexSkin implements Skin {
         ctx.stroke(); ctx.globalAlpha = 1;
       }
     } else {
+      if (this.concrete) this.slabs(ctx, F, st, pal);
       this.dress(ctx, F, st, pal);
       /* amber around a machine that needs someone, a dimmer red around one that is off; one that simply works throws no light */
       for (const [m, s] of lit) this.glow(ctx, m, s, pal);
@@ -659,11 +671,39 @@ export class FleexSkin implements Skin {
   }
 
   /** The paint of the floor: out of build mode, a light over the middle and dusk at the edges, in one opaque coat. */
-  protected floorPaint(ctx: CanvasRenderingContext2D, F: { x: number; y: number; w: number; h: number }, st: ViewState, pal: Palette): string | CanvasGradient {
-    if (st.edit) return pal.floor;
+  protected floorPaint(ctx: CanvasRenderingContext2D, F: { x: number; y: number; w: number; h: number }, st: ViewState, pal: Palette, ground = pal.floor): string | CanvasGradient {
+    if (st.edit) return ground;
     const look = floorLook(pal.floor), cx = F.x + F.w / 2, cy = F.y + F.h / 2, g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(F.w, F.h) * 0.62);
-    g.addColorStop(0, mix(pal.floor, '#ffffff', look.light)); g.addColorStop(0.6, pal.floor); g.addColorStop(1, mix(pal.floor, '#000000', look.dusk));
+    g.addColorStop(0, mix(ground, '#ffffff', look.light)); g.addColorStop(0.6, ground); g.addColorStop(1, mix(ground, '#000000', look.dusk));
     return g;
+  }
+
+  /**
+   * The floor cut into slabs, like poured concrete: a faint joint every `SLAB` tiles, through the strong dots. Seen at
+   * work and close; at the map it fades out. One repeating picture, stretched to the zoom: a joint stays 1 to 2 CSS
+   * pixels thick, and a new picture is only made when the zoom crosses a power of two.
+   */
+  protected slabs(ctx: CanvasRenderingContext2D, F: { x: number; y: number; w: number; h: number }, st: ViewState, pal: Palette): void {
+    const seen = st.grid === false ? 0 : fadeIn(this.cam.z, MAP_Z, MAP_Z + 4);
+    if (seen <= 0) return;
+    const d = this.dpr, px = SLAB * this.cam.z * d, side = slabSide(px), ink = slabInk(pal.light);
+    const pattern = this.slabPattern(ctx, ink, side, d);
+    if (!pattern) return;
+    /* the picture is in the floor's own units (the context draws in tiles): `side` pixels are one slab, the joint centred on its line */
+    pattern.setTransform?.(new DOMMatrix().scale(SLAB / side).translate(-d / 2, -d / 2));
+    ctx.globalAlpha = seen; ctx.fillStyle = pattern; ctx.fillRect(F.x, F.y, F.w, F.h); ctx.globalAlpha = 1;
+  }
+
+  /** One slab's corner: a joint `d` pixels thick along its top and its left, on a picture `side` pixels square. Made once per ink and size. */
+  private slabPattern(ctx: CanvasRenderingContext2D, ink: string, side: number, d: number): CanvasPattern | null {
+    const key = `${ink}|${side}|${d}`;
+    if (this.slabCache.has(key)) return this.slabCache.get(key)!;
+    const cv = document.createElement('canvas'); cv.width = cv.height = side;
+    const c = cv.getContext('2d')!, t = Math.max(1, Math.round(d));
+    c.fillStyle = ink; c.fillRect(0, 0, side, t); c.fillRect(0, t, t, side - t);
+    const pattern = ctx.createPattern(cv, 'repeat');
+    this.slabCache.set(key, pattern);
+    return pattern;
   }
 
   /** What the floor is dressed with out of build mode, over its paint: a dot where tiles meet, only the ones in view. */
