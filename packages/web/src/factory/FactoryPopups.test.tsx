@@ -452,6 +452,16 @@ describe('<FactoryMachinePopup/>', () => {
 });
 
 describe('<FactoryFloorPopup/>', () => {
+  it('each machine of the table carries the icon of its kind: that of the machine on the floor, else of what it ran', async () => {
+    seed([]);
+    useFactoryStore.setState({ stats: { ...stats, machines: [figures('dev', 'Dev'), figures('qa', 'Check spec', { executor: 'human_gate' }), figures('old', 'Old splitter', { onFloor: false, executor: 'split' })] } });
+    render(<FactoryFloorPopup onClose={vi.fn()} onGoTo={vi.fn()} />);
+    const popup = screen.getByRole('region', { name: 'Factory floor' });
+    await within(popup).findByText(/Old splitter/);
+    const icon = (name: string) => within(popup).getByText(new RegExp(`^${name}`)).closest('td')!.querySelector('[data-icon]')?.getAttribute('data-icon');
+    expect([icon('Dev'), icon('Check spec'), icon('Old splitter')]).toEqual(['agent', 'gate', 'split']);
+  });
+
   it('reads what the whole factory did when All floors is chosen, each machine saying its floor; only the floor shown leads to its machines', async () => {
     seed([]);
     const floor = (id: string, name: string, n: number) => ({ id, name, color: '#fff', position: n, home: n === 1, machines: 0, tickets: 0, items: 0, running: 0, needs: 0 });

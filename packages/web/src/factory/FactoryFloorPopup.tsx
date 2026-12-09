@@ -8,7 +8,8 @@ import { count, FloorScopeSelect, PeriodSelect, TotalTile, TrendChip, useStatsSc
 import { money, span } from './format';
 import { barWidths, nextSort, shareTitle, sortMachines, type MachineSort, type MachineSortKey } from './machineSort';
 import { ageTone, MAX_PIPS, pipTone, SHOWN_ROWS, standing, type Standing, type StandingTicket, type Tone } from './lens';
-import { PHASE } from './FactoryMachinePopup';
+import { machineIcon, PHASE } from './FactoryMachinePopup';
+import { FIcon } from './icons';
 import { trendChip } from './trend';
 import { ProductionGraph } from './ProductionGraph';
 import type { FactoryStats, StatsMetric } from './types';
@@ -87,6 +88,11 @@ export function FactoryFloorPopup({ onClose, onGoTo }: { onClose: () => void; on
     const m = layout.machines.find((q) => q.id === machineId);
     return m?.kind === 'station' ? stationModel(m, { personas, skills, panels }) : null;
   };
+  /* the icon of its kind, as on the floor: that of the machine when it stands on the floor shown, else of what it ran */
+  const iconOf = (q: { machineId: string; executor: string }): string => {
+    const m = layout.machines.find((x) => x.id === q.machineId);
+    return m ? machineIcon(m) : q.executor === 'human_gate' ? 'gate' : q.executor;
+  };
   const pick = (m: StatsMetric) => ({ active: metric === m, onSelect: () => setMetric(m) });
   const FMT: Record<StatsMetric, (n: number | null) => string> = { shipped: countOf, lead: span, cost: moneyOf, runs: countOf, failed: countOf, human: span };
   return (
@@ -139,6 +145,7 @@ export function FactoryFloorPopup({ onClose, onGoTo }: { onClose: () => void; on
                           <tr key={q.machineId} className="relative z-0 border-t border-[var(--theme-border)]">
                             <td className="w-full max-w-0 truncate py-1.5">
                               <span data-testid="machine-bar" aria-hidden className="pointer-events-none absolute inset-y-0 left-0 -z-10 transition-[width] duration-300 ease-out motion-reduce:transition-none" style={{ width: `${widths[i]}%`, background: `color-mix(in srgb, ${BAR[sort.key] ?? 'var(--theme-accent)'} 15%, transparent)` }} />
+                              <span data-icon={iconOf(q)} className="mr-1.5 inline-block align-[-3px] text-[var(--theme-text-muted)]"><FIcon name={iconOf(q)} size={14} /></span>
                               {all && q.floor && <span className="mr-1.5 text-[var(--theme-text-muted)]">{q.floor} ·</span>}
                               {q.onFloor && (shown || q.floorId === snapshot.floor.id) ? <><button type="button" className="max-w-full truncate text-[var(--theme-text-primary)] hover:underline" title="Go to this machine" onClick={() => go(q.machineId)}>{q.name}</button>{(() => { const model = modelOf(q.machineId); return model && <ModelBadge modelId={model} className="ml-1.5 align-middle" />; })()}</>
                                 : <span className="text-[var(--theme-text-muted)]">{q.name}{q.onFloor ? '' : ' (removed)'}</span>}
