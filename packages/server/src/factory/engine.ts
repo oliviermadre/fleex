@@ -1308,6 +1308,8 @@ export class FactoryEngine {
    * Two can run at once (a mention, then a panel): the oldest stands for them.
    */
   private agentRunOf(t: Ticket): FactoryAgentRun | null {
+    /* its station runs it: whatever runs on it then is that run's (a skill or a panel says its executions only at the end) */
+    if (t.s.phase === 'running') return null;
     const runs = this.deps.agentRuns?.(t.ticketId);
     if (!runs?.length) return null;
     const own = new Set<string>();

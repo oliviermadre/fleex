@@ -1256,6 +1256,17 @@ describe('an agent run launched by hand (#955)', () => {
     expect(agentRun('a')).toBeUndefined();
   });
 
+  it('is not told while its station runs, even when the station never says its execution (a skill, a panel)', async () => {
+    // WHY: a skill or a panel station says its execution only at the end, if ever: the station's own run then read
+    // as "launched by hand", and the peek opened a false run instead of the station's.
+    await boot([station('s', 1, 1)]);
+    await engine.transfer('a', { machineId: 's' });
+    await run(0.3);
+    liveRuns.set('a', [{ executionId: 'skill-1', startedAt: '2026-11-15T10:00:00.000Z' }, { executionId: 'panel-member-2', startedAt: '2026-11-15T10:00:01.000Z' }]);
+    expect(where('a')).toBe('s:running');
+    expect(agentRun('a')).toBeUndefined();
+  });
+
   it('keeps a station from starting a second agent on the ticket until it ends', async () => {
     await boot([station('s', 1, 1)]);
     liveRuns.set('a', [{ executionId: 'm-1', startedAt: '2026-11-15T10:00:00.000Z' }]);
