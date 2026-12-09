@@ -389,16 +389,16 @@ describe('the floors of the factory', () => {
 });
 
 describe('release by an arm picked by hand', () => {
-  const exits = [{ id: 'arm-r', letter: 'A', label: 'A · Ship', to: 'Splitter' }, { id: 'arm-u', letter: 'B', label: 'B', to: 'Stock' }];
+  const exits = [{ id: 'arm-r', letter: 'A', label: 'Go to split', to: 'Splitter' }, { id: 'arm-u', letter: 'B', label: 'B', to: 'Stock' }];
   const zoneTicket = (over: Partial<NonNullable<MenuContext['ticket']>> = {}) => ({ phase: 'zone' as const, released: false, favorite: false, outcomes: [], ...over });
 
   it('a zone with several arms: Release opens a menu of one Release per arm, which releases by that arm', () => {
     const c = ctx({ ticket: zoneTicket({ exits }) }), m = factoryMenu(c);
     expect(m.slots[0]).toMatchObject({ label: 'Release' });
     const sub = menuAt(m, ['release']).menu;
-    expect(at(sub, 0)).toBe('Release A');
-    expect(at(sub, 1)).toBe('Release B');
-    expect(sub.slots[0]!.title).toBe('Release it by arm A · Ship, to Splitter: that arm takes it, whatever its conditions');
+    expect(at(sub, 0)).toBe('Go to split');                    // a named arm by its name
+    expect(at(sub, 1)).toBe('Release B');                      // the others by their letter
+    expect(sub.slots[0]!.title).toBe('Release it by arm Go to split, to Splitter: that arm takes it, whatever its conditions');
     expect(sub.slots[BACK_SLOT]).toBeTruthy();
     sub.slots[1]!.run!();
     expect(c.act.release).toHaveBeenCalledWith('arm-u');
@@ -423,8 +423,31 @@ describe('release by an arm picked by hand', () => {
   it('a ticket already released by an arm picked by hand can be released again, by another arm or by the conditions', () => {
     const m = factoryMenu(ctx({ ticket: zoneTicket({ released: true, picked: 'B', exits }) }));
     expect(m.slots[0]).toMatchObject({ label: 'Release' });
-    expect(at(menuAt(m, ['release']).menu, 0)).toBe('Release A');
+    expect(at(menuAt(m, ['release']).menu, 0)).toBe('Go to split');
     expect(factoryMenu(ctx({ ticket: zoneTicket({ released: true, exits }) })).slots[0]).toBeNull();
+  });
+
+  it('a long name is cut to fit its tile', () => {
+    const sub = menuAt(factoryMenu(ctx({ ticket: zoneTicket({ exits: [{ ...exits[0]!, label: 'Go to the very long splitter line' }, exits[1]!] }) })), ['release']).menu;
+    expect(at(sub, 0)).toBe('Go to the very lon…');
+  });
+
+  it('a zone selected with several arms: Release asks which, and lets out every ticket waiting there by it', () => {
+    const c = ctx({ machine: { kind: 'zone', waiting: true, popup: true, exits } }), m = factoryMenu(c);
+    expect(m.slots[0]).toMatchObject({ label: 'Release' });
+    const sub = menuAt(m, ['release']).menu;
+    expect([at(sub, 0), at(sub, 1), at(sub, 8)]).toEqual(['Go to split', 'Release B', 'Any arm']);
+    sub.slots[0]!.run!();
+    sub.slots[8]!.run!();
+    expect(c.act.releaseAll).toHaveBeenNthCalledWith(1, 'arm-r');
+    expect(c.act.releaseAll).toHaveBeenNthCalledWith(2);
+  });
+
+  it('a zone with one arm keeps Release 1', () => {
+    const c = ctx({ machine: { kind: 'zone', waiting: true, popup: true, exits: exits.slice(0, 1) } }), m = factoryMenu(c);
+    expect(at(m, 0)).toBe('Release 1');
+    m.slots[0]!.run!();
+    expect(c.act.releaseNext).toHaveBeenCalled();
   });
 
   it('several tickets of one zone get the menu; of several zones, Release alone', () => {

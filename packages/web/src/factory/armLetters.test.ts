@@ -30,8 +30,8 @@ describe('zone arm letters', () => {
 });
 
 describe('arm label', () => {
-  it('letter and name, either alone, or nothing', () => {
-    expect(armLabel(arm('a', 0, 0, 0, 'Splitter'), 'A')).toBe('A · Splitter');
+  it('its name when it has one, else its letter, or nothing', () => {
+    expect(armLabel(arm('a', 0, 0, 0, 'Splitter'), 'A')).toBe('Splitter');
     expect(armLabel(arm('a', 0, 0, 0), 'B')).toBe('B');
     expect(armLabel(arm('a', 0, 0, 0, 'Splitter'))).toBe('Splitter');
     expect(armLabel(arm('a', 0, 0, 0))).toBe('');
@@ -45,6 +45,7 @@ describe('resolve arm', () => {
     expect(resolveArm(zone, arms, 'B')).toBe('right');
     expect(resolveArm(zone, arms, 'right')).toBe('right');
     expect(resolveArm(zone, arms, 'stray')).toBeNull();
+    expect(resolveArm(zone, [...arms, arm('named', 1, 3, 1, 'Go to Split')], ' go to split ')).toBe('named');
     expect(resolveArm(zone, arms, 'Z')).toBeNull();
   });
 });
@@ -56,7 +57,7 @@ describe('zone exits (the page only)', () => {
       arm('u', 1, 3, 1), arm('r', 4, 1, 0, 'Ship'),
       { id: 's', kind: 'station', x: 5, y: 0, w: 5, h: 4, name: 'Splitter', exec: 'split', outcomes: ['ok'], cap: 2 },
     ] as MachineSpec[];
-    expect(zoneExits(machines, 'z')).toEqual([{ id: 'r', letter: 'A', label: 'A · Ship', to: 'Splitter' }, { id: 'u', letter: 'B', label: 'B', to: 'the next tile' }]);
+    expect(zoneExits(machines, 'z')).toEqual([{ id: 'r', letter: 'A', label: 'Ship', to: 'Splitter' }, { id: 'u', letter: 'B', label: 'B', to: 'the next tile' }]);
     expect(zoneExits(machines, 's')).toEqual([]);
   });
 });

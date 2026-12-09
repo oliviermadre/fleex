@@ -125,7 +125,7 @@ describe('armCaption', () => {
   const a = (over: Partial<ArmSpec> = {}): ArmSpec => ({ id: 'a', kind: 'arm', x: 0, y: 0, w: 1, h: 1, dir: 0, ...over });
   it('letter, name and conditions, each when there is one', () => {
     const bug = a({ name: 'Splitter', when: [{ field: 'type', op: 'is', values: ['fix'] }] });
-    expect(armCaption(bug, [bug], 'A')).toBe(`A · Splitter · ${armTag(bug, [bug])}`);
+    expect(armCaption(bug, [bug], 'A')).toBe(`Splitter · ${armTag(bug, [bug])}`);
     expect(armCaption(a(), [a()], 'B')).toBe('B');
     expect(armCaption(a({ name: 'Ship' }), [])).toBe('Ship');
     expect(armCaption(a(), [])).toBe('');

@@ -30,8 +30,8 @@ describe('zone arm letters', () => {
 });
 
 describe('arm label', () => {
-  it('letter and name, either alone, or nothing', () => {
-    expect(armLabel(arm('a', 0, 0, 0, 'Splitter'), 'A')).toBe('A · Splitter');
+  it('its name when it has one, else its letter, or nothing', () => {
+    expect(armLabel(arm('a', 0, 0, 0, 'Splitter'), 'A')).toBe('Splitter');
     expect(armLabel(arm('a', 0, 0, 0), 'B')).toBe('B');
     expect(armLabel(arm('a', 0, 0, 0, 'Splitter'))).toBe('Splitter');
     expect(armLabel(arm('a', 0, 0, 0))).toBe('');
@@ -45,6 +45,7 @@ describe('resolve arm', () => {
     expect(resolveArm(zone, arms, 'B')).toBe('right');
     expect(resolveArm(zone, arms, 'right')).toBe('right');
     expect(resolveArm(zone, arms, 'stray')).toBeNull();
+    expect(resolveArm(zone, [...arms, arm('named', 1, 3, 1, 'Go to Split')], ' go to split ')).toBe('named');
     expect(resolveArm(zone, arms, 'Z')).toBeNull();
   });
 });

@@ -24,17 +24,18 @@ export function zoneArmLetters(zone: Rect, arms: ArmSpec[]): Map<string, string>
   return new Map(out.map((a, i) => [a.id, letter(i)]));
 }
 
-/** How an arm is called: "A · name", its letter or its name alone, or nothing. */
+/** How an arm is called: its name when it was given one, else its letter out of a zone, or nothing. */
 export function armLabel(arm: ArmSpec, letter?: string): string {
-  return [letter, arm.name?.trim()].filter(Boolean).join(' · ');
+  return arm.name?.trim() || letter || '';
 }
 
-/** The id of the arm out of this zone that `ref` names, by its id or its letter (any case); null when none does. */
+/** The id of the arm out of this zone that `ref` names, by its id, its letter or its name (any case); null when none does. */
 export function resolveArm(zone: Rect, arms: ArmSpec[], ref: string): string | null {
   const letters = zoneArmLetters(zone, arms);
   if (letters.has(ref)) return ref;
   const want = ref.trim().toUpperCase();
   for (const [id, l] of letters) if (l === want) return id;
+  for (const id of letters.keys()) if (arms.find((a) => a.id === id)?.name?.trim().toUpperCase() === want) return id;
   return null;
 }
 

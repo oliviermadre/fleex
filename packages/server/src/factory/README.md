@@ -22,9 +22,9 @@ fields: they decide at once and cannot wait for GitHub.
 
 Any arm can be given a name (`name`, 40 characters at most), written by it on the floor. The arms that take out of a
 zone are also lettered A, B, C… clockwise round it from its top left corner (`arm-letters.ts`, mirrored in the page's
-`armLetters.ts`): the floor shows "A · name". A ticket waiting in a zone can be released by one of them
+`armLetters.ts`): the floor shows its name, or its letter when it has none. A ticket waiting in a zone can be released by one of them
 (`release(ticketId, arm)`, `POST …/release { arm }`, `fleex factory ticket release 42 --arm B`, Release › A / B / C on
-the command card): it remembers the arm (`releasedTo`), that arm alone takes it out, whatever its conditions, and it
+the command card; a zone selected with several arms lets out every ticket waiting in it by the arm picked): it remembers the arm (`releasedTo`), that arm alone takes it out, whatever its conditions, and it
 is forgotten as soon as the ticket changes machine. An arm picked that is no longer on the floor is ignored: the
 ticket leaves as any released one does.
 

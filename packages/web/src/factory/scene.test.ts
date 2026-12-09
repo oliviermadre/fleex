@@ -344,9 +344,9 @@ describe('arms out of a zone', () => {
   const backlog: MachineSpec = { id: 'z', kind: 'zone', x: 1, y: 1, w: 2, h: 2, name: 'Backlog', release: 'manual' };
   const right: MachineSpec = { id: 'r', kind: 'arm', x: 3, y: 1, w: 1, h: 1, dir: 0, name: 'Ship' };
   const under: MachineSpec = { id: 'u', kind: 'arm', x: 1, y: 3, w: 1, h: 1, dir: 1 };
-  it('are tagged with their letter, then their name', () => {
+  it('are tagged with their name, or their letter when they have none', () => {
     const S = new FloorScene().build(state(layout(backlog, right, under), []), 1 / 60);
-    expect(Object.fromEntries(S.arms.map((a) => [a.m.id, a.tag]))).toEqual({ r: 'A · Ship', u: 'B' });
+    expect(Object.fromEntries(S.arms.map((a) => [a.m.id, a.tag]))).toEqual({ r: 'Ship', u: 'B' });
   });
   it('a ticket released by an arm picked by hand carries that arm\'s letter by its name', () => {
     const info = { id: 't', displayId: 7, title: 'T', type: 'build', priority: 'medium', status: 'todo', tags: [], boardId: 'b', complexity: null, favorite: true, blocked: false } as unknown as NonNullable<FactoryTicket['info']>;

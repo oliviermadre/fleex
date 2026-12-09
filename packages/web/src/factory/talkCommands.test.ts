@@ -11,15 +11,15 @@ const names = (t: Parameters<typeof commandsFor>[0]) => commandsFor(t).map((c) =
 beforeEach(resetCommands);
 
 describe('the commands of the talk line', () => {
-  it('out of a zone with several arms, one release per arm, by its letter', async () => {
-    const exits = [{ id: 'r', letter: 'A' }, { id: 'u', letter: 'B' }], a = acts();
+  it('out of a zone with several arms, one release per arm, by its name or its letter', async () => {
+    const exits = [{ id: 'r', letter: 'A', label: 'Go to Split' }, { id: 'u', letter: 'B', label: 'B' }], a = acts();
     const cmds = commandsFor(tk({ phase: 'zone', released: false, exits }));
-    expect(cmds.map((c) => c.name).filter((n) => n.startsWith('release'))).toEqual(['release', 'release-a', 'release-b']);
+    expect(cmds.map((c) => c.name).filter((n) => n.startsWith('release'))).toEqual(['release', 'release-go-to-split', 'release-b']);
     await cmds.find((c) => c.name === 'release-b')!.run(a);
     expect(a.release).toHaveBeenCalledWith('t1', 'u');
     expect(names(tk({ phase: 'zone', released: false, exits: exits.slice(0, 1) })).filter((n) => n.startsWith('release'))).toEqual(['release']);
     /* released by an arm picked by hand: it can be released again */
-    expect(names(tk({ phase: 'zone', released: true, releasedTo: 'u', exits })).filter((n) => n.startsWith('release'))).toEqual(['release', 'release-a', 'release-b']);
+    expect(names(tk({ phase: 'zone', released: true, releasedTo: 'u', exits })).filter((n) => n.startsWith('release'))).toEqual(['release', 'release-go-to-split', 'release-b']);
     expect(names(tk({ phase: 'zone', released: true, exits })).filter((n) => n.startsWith('release'))).toEqual([]);
   });
 

@@ -79,7 +79,7 @@ describe('reading the floor in words', () => {
     expect((bad.json() as { message: string }).message).toMatch(/No arm "Z"/);
     expect((await send('POST', '/api/factory/tickets/a/release', { arm: 'a' })).statusCode).toBe(200);
     const t = await get<FloorToken>('/api/factory/tickets/a');
-    expect(t.state).toBe('Released, waiting to be taken by arm A · Ship it');
+    expect(t.state).toBe('Released, waiting to be taken by arm Ship it');
   });
 
   it('tells where a ticket stands, what it waits for and what can be done with it', async () => {

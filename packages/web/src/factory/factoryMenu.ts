@@ -34,7 +34,7 @@ export interface MenuContext {
    * The machine selected. `waiting` is true for a zone that holds a ticket not yet released; `power` says whether a
    * station that runs something is switched on (null for what has no switch); `popup` whether it opens in a popup.
    */
-  machine: { kind: MachineSpec['kind']; waiting: boolean; power?: 'on' | 'off' | null; popup?: boolean; /** A Scheduler: why Run now cannot start a run (paused, not set up, halted), or null when it can. */ runNow?: string | null } | null;
+  machine: { kind: MachineSpec['kind']; waiting: boolean; power?: 'on' | 'off' | null; popup?: boolean; /** A zone: its arms. With two or more, Release asks which and lets out every ticket waiting there by it. */ exits?: ZoneExit[]; /** A Scheduler: why Run now cannot start a run (paused, not set up, halted), or null when it can. */ runNow?: string | null } | null;
   /** In build mode, what the selection's belts and arms can be made: `up` when one of them is plain, `down` when all are fast, null with none selected. */
   speed?: 'up' | 'down' | null;
   /** How many machines are selected together (0 or 1 when it is not a group). */
@@ -76,6 +76,8 @@ export interface MenuContext {
     setAside(): void; putBack(outcome: string): void;
     /** Open the popup of the machine selected: its settings, what it holds, what it did. */
     openMachine(): void; releaseNext(): void;
+    /** Let out every ticket waiting in the zone selected; with an arm's id, by that arm only. */
+    releaseAll(armId?: string): void;
     /** Stop the station selected, or start it again. */
     power(): void;
     /** Start a run of the Scheduler selected now, beside those running. */
@@ -154,15 +156,17 @@ export function factoryMenu(c: MenuContext): Menu {
   };
 
   /* Release: at once, or, out of a zone with several arms, by the arm picked (the floor shows their letters) */
-  const release = (title: string, exits: ZoneExit[] | undefined, what = 'it'): Command => {
+  /* a named arm by its name, cut to fit its tile; the others by their letter */
+  const exitLabel = (e: ZoneExit) => (e.label === e.letter ? `Release ${e.letter}` : e.label.length <= 18 ? e.label : `${e.label.slice(0, 18).trimEnd()}…`);
+  const release = (title: string, exits: ZoneExit[] | undefined, what = 'it', go: (armId?: string) => void = (armId) => (armId ? a.release(armId) : a.release())): Command => {
     const base = { id: 'release', label: 'Release', icon: 'play', tone: 'go' } as const;
-    if (!exits || exits.length < 2) return { ...base, title, run: () => a.release() };
+    if (!exits || exits.length < 2) return { ...base, title, run: () => go() };
     return {
       ...base, title: `${title}: pick the arm that takes ${what} out`,
       menu: menu('Release', {
-        ...Object.fromEntries(exits.slice(0, SEND_SLOTS.length).map((e, i) => [SEND_SLOTS[i]!, { id: `by-${e.id}`, label: `Release ${e.letter}`, icon: 'play', tone: 'go', title: `Release ${what} by arm ${e.label}, to ${e.to}: that arm takes ${what}, whatever its conditions`, run: () => a.release(e.id) } satisfies Command])),
+        ...Object.fromEntries(exits.slice(0, SEND_SLOTS.length).map((e, i) => [SEND_SLOTS[i]!, { id: `by-${e.id}`, label: exitLabel(e), icon: 'play', tone: 'go', title: `Release ${what} by arm ${e.label}, to ${e.to}: that arm takes ${what}, whatever its conditions`, run: () => go(e.id) } satisfies Command])),
         /* as Release did before arms could be picked: the arms' conditions decide */
-        8: { id: 'by-any', label: 'Any arm', icon: 'play', tone: 'plain', title: `Release ${what}: the first arm whose conditions hold takes ${what}`, run: () => a.release() },
+        8: { id: 'by-any', label: 'Any arm', icon: 'play', tone: 'plain', title: `Release ${what}: the first arm whose conditions hold takes ${what}`, run: () => go() },
         [BACK_SLOT]: back('Previous', 'Back', a.back),
       }),
     };
@@ -242,6 +246,7 @@ export function factoryMenu(c: MenuContext): Menu {
       return menu('Machine', {
         0: c.machine.kind === 'intake' ? { id: 'new-item', label: 'New item', icon: 'newticket', tone: 'go', title: 'Make an item of this source by hand, as its connector would send it', run: a.newItem }
           : c.machine.kind === 'desk' ? { id: 'new-ticket', label: 'New ticket', icon: 'newticket', tone: 'go', title: 'Create a ticket at this desk: it is born here, with the desk\'s board, type and priority', run: a.newTicket }
+          : c.machine.kind === 'zone' && (c.machine.exits?.length ?? 0) >= 2 ? { ...release('Let out every ticket waiting here', c.machine.exits, 'them', (armId) => (armId ? a.releaseAll(armId) : a.releaseAll())), disabled: !c.machine.waiting }
           : c.machine.kind === 'zone' ? { id: 'release-next', label: 'Release 1', icon: 'play', tone: 'go', disabled: !c.machine.waiting, title: 'Release the ticket that has waited longest', run: a.releaseNext }
           : c.machine.kind === 'scheduler' ? { id: 'run-now', label: 'Run now', icon: 'play', tone: 'go', disabled: !!c.machine.runNow, title: c.machine.runNow ? `Run now: ${c.machine.runNow}` : 'Start a run now, beside those running: its agent proposes one ticket, born on this dock', run: a.runNow }
           : c.machine.kind === 'exit' ? { id: 'view-exit', label: 'View', icon: 'list', tone: 'ticket', title: 'What left by this exit over the period: the tickets it shipped, the items archived there, the throughput (also Enter, or a double-click)', run: a.viewExit }
