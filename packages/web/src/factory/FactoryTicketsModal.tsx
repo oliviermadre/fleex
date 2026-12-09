@@ -37,17 +37,20 @@ const whereOf = (m: MachineSpec | null): string => (!m ? 'On the floor' : m.kind
  * and centres the floor on the ticket; "Detail" opens its popup. Tab opens the
  * list and Tab closes it.
  *
- * The filters are the page's: what is set here fades the same tickets on the
- * floor, and the other way round.
+ * The filters are the list's own, not the floor's: they only sort out what
+ * the list shows, start empty each time it opens and are gone once it closes.
+ * The floor is faded by the Filters tab of the HUD alone.
  *
  * In a factory of several floors the list reads the floor shown when it opens,
  * and can be set to read another floor or all of them (each ticket then says
  * its floor). The choice is the list's own and lasts while it is open: Tab
  * opens it on the floor shown again.
  */
-export function FactoryTicketsModal({ finder, onFinder, onGoTo, onDetail, onClose }: {
-  finder: Finder; onFinder: (f: Finder) => void; onGoTo: (ticketId: string) => void; onDetail: (ticketId: string) => void; onClose: () => void;
+export function FactoryTicketsModal({ onGoTo, onDetail, onClose }: {
+  onGoTo: (ticketId: string) => void; onDetail: (ticketId: string) => void; onClose: () => void;
 }) {
+  /* the list's own filters, for as long as it is open: the floor never sees them */
+  const [finder, setFinder] = useState<Finder>(NO_FINDER);
   const snapshot = useFactoryStore((s) => s.snapshot), layout = useFactoryStore((s) => s.layout), shownId = useFactoryStore((s) => s.floorId);
   const { floors, several } = useFloors();
   const boards = useTicketStore((s) => s.boards);
@@ -75,7 +78,7 @@ export function FactoryTicketsModal({ finder, onFinder, onGoTo, onDetail, onClos
   const tickets = useMemo(() => everything.filter((t) => showsKind(kinds, !!t.item)), [everything, kinds]);
   const itemCount = everything.filter((t) => t.item).length;
   const machines = useMemo(() => new Map((scope ? read.flatMap((f) => (f.shown ? layout?.machines ?? [] : f.state?.floor.layout.machines ?? [])) : layout?.machines ?? []).map((m) => [m.id, m])), [scope, read, layout]);
-  const set = (patch: Partial<Finder>) => onFinder({ ...finder, ...patch });
+  const set = (patch: Partial<Finder>) => setFinder({ ...finder, ...patch });
   const waits = (t: FactoryTicket) => humanCall(t) !== null;
 
   const rows = useMemo(() => {
@@ -125,7 +128,6 @@ export function FactoryTicketsModal({ finder, onFinder, onGoTo, onDetail, onClos
   const title = all ? 'Tickets in the factory' : floorName ? `Tickets on ${floorName}` : 'Tickets on the floor';
   const there = all ? 'in the factory' : floorName ? `on ${floorName}` : 'on the floor';
   /* the filters fade tickets only on the floor drawn */
-  const faded = all ? ' Those on this floor are faded there too.' : floorName ? '' : ' The others are faded on the floor too.';
 
   return (
     <Modal open onClose={onClose} maxWidth="max-w-[1400px]" variant="glass">
@@ -133,7 +135,7 @@ export function FactoryTicketsModal({ finder, onFinder, onGoTo, onDetail, onClos
         <div className="flex flex-none items-start gap-3">
           <div className="min-w-0 flex-1">
             <div className="text-base font-semibold text-[var(--theme-text-primary)]">{title}</div>
-            <p className="text-xs text-[var(--theme-text-muted)]">{finderActive(finder) ? `${rows.length} of ${tickets.length} shown.${faded}` : `${tickets.length} ticket${tickets.length === 1 ? '' : 's'}.`} Tab closes this list.</p>
+            <p className="text-xs text-[var(--theme-text-muted)]">{finderActive(finder) ? `${rows.length} of ${tickets.length} shown.` : `${tickets.length} ticket${tickets.length === 1 ? '' : 's'}.`} Tab closes this list.</p>
           </div>
           {several && <div className="w-44">{guard(<FloorScopeSelect id="factory-tickets-floor" value={scope} onChange={setChosen} />)}</div>}
           <div className="w-52"><Select id="factory-tickets-sort" aria-label="Order" value={sort} onChange={(e) => setSort(e.target.value as Sort)} options={SORTS} /></div>
@@ -160,7 +162,7 @@ export function FactoryTicketsModal({ finder, onFinder, onGoTo, onDetail, onClos
           <Toggle value={finder.waiting} flip={() => set({ waiting: !finder.waiting })} title="Only tickets that wait for you">Waiting for me</Toggle>
           <Toggle value={finder.blocked} flip={() => set({ blocked: !finder.blocked })} title="Only tickets marked as blocked">Blocked</Toggle>
           <span className="ml-auto"><KindChoice value={kinds} onChange={setKinds} tickets={everything.length - itemCount} items={itemCount} /></span>
-          {finderActive(finder) && <Button size="sm" variant="ghost" onClick={() => onFinder(NO_FINDER)} title="Show every ticket again">Clear</Button>}
+          {finderActive(finder) && <Button size="sm" variant="ghost" onClick={() => setFinder(NO_FINDER)} title="Show every ticket again">Clear</Button>}
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-[var(--theme-border)]">

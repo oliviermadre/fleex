@@ -3,7 +3,6 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { FactoryTicketsModal } from './FactoryTicketsModal';
 import { showsKind } from './KindChoice';
 import { useFactoryStore } from './factoryStore';
-import { NO_FINDER } from './finder';
 import type { FactoryTicket } from './types';
 
 const t = (id: string, title: string, item = false): FactoryTicket => ({
@@ -22,7 +21,7 @@ describe('tickets, items or both', () => {
 
   it('the ticket list (Tab) opens on the tickets, switches to the items or both, and keeps the choice', () => {
     useFactoryStore.setState({ snapshot: { tickets: [t('a', 'Fix the cart'), t('i', 'Re: invoice', true)], serverTime: '2026-11-15T10:00:00.000Z' }, layout: { version: 2, w: 0, h: 0, machines: [] } } as never);
-    const props = { finder: NO_FINDER, onFinder: vi.fn(), onGoTo: vi.fn(), onDetail: vi.fn(), onClose: vi.fn() };
+    const props = { onGoTo: vi.fn(), onDetail: vi.fn(), onClose: vi.fn() };
     render(<FactoryTicketsModal {...props} />);
     expect(screen.getByText('Fix the cart')).toBeTruthy();
     expect(screen.queryByText('Re: invoice')).toBeNull();
@@ -42,7 +41,7 @@ describe('tickets, items or both', () => {
 describe('the ticket list (Tab) and the floors', () => {
   const floor = (id: string, name: string, n: number) => ({ id, name, color: '#fff', position: n, home: n === 1, machines: 0, tickets: 0, items: 0, running: 0, needs: 0 });
   const snap = (id: string, name: string, tickets: FactoryTicket[]) => ({ floor: { id, name, color: '#fff', position: 1, home: false, layout: { version: 2, w: 0, h: 0, machines: [] } }, tickets, serverTime: '2026-11-15T10:00:00.000Z' });
-  const props = () => ({ finder: NO_FINDER, onFinder: vi.fn(), onGoTo: vi.fn(), onDetail: vi.fn(), onClose: vi.fn() });
+  const props = () => ({ onGoTo: vi.fn(), onDetail: vi.fn(), onClose: vi.fn() });
 
   it('opens on the floor shown, reads another floor or all of them, and opens on the floor shown again', () => {
     useFactoryStore.setState({
@@ -75,5 +74,23 @@ describe('the ticket list (Tab) and the floors', () => {
     render(<FactoryTicketsModal {...props()} />);
     expect(screen.queryByRole('combobox', { name: 'Floor' })).toBeNull();
     expect(screen.getByText('Fix the cart')).toBeTruthy();
+  });
+});
+
+describe('the ticket list (Tab) filters', () => {
+  it('filters the list alone, for as long as it is open', () => {
+    useFactoryStore.setState({ snapshot: { tickets: [t('a', 'Fix the cart'), t('b', 'Ship the menu')], serverTime: '2026-11-15T10:00:00.000Z' }, layout: { version: 2, w: 0, h: 0, machines: [] } } as never);
+    const props = { onGoTo: vi.fn(), onDetail: vi.fn(), onClose: vi.fn() };
+    const find = () => document.getElementById('factory-tickets-find') as HTMLInputElement;
+    render(<FactoryTicketsModal {...props} />);
+    fireEvent.change(find(), { target: { value: 'cart' } });
+    expect(screen.getByText('Fix the cart')).toBeTruthy();
+    expect(screen.queryByText('Ship the menu')).toBeNull();
+    expect(screen.queryByText(/faded/)).toBeNull();
+    cleanup();
+    render(<FactoryTicketsModal {...props} />);
+    expect(find().value).toBe('');
+    expect(screen.getByText('Fix the cart')).toBeTruthy();
+    expect(screen.getByText('Ship the menu')).toBeTruthy();
   });
 });

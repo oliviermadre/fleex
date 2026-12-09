@@ -1480,7 +1480,7 @@ function Floor() {
       {importing && <FloorImportChoice name={importing.name} incoming={importing.read.machines.length} here={layout?.machines.length ?? 0}
         onReplace={() => importReplace(importing.read)} onHand={() => importInHand(importing.read)} onClose={() => setImporting(null)} />}
       {importReport && <FloorImportReport {...importReport} onGo={(id) => { setImportReport(null); showMachine(id); }} onClose={() => setImportReport(null)} />}
-      {listOpen && !openTicket && <FactoryTicketsModal finder={finder} onFinder={setFinder} onClose={() => setListOpen(false)}
+      {listOpen && !openTicket && <FactoryTicketsModal onClose={() => setListOpen(false)}
         onGoTo={(id) => {
           setListOpen(false); setBuilding(false);
           /* a ticket of another floor (the list read it or All floors): the voyage there, and down onto it */
