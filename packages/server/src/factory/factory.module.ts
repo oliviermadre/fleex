@@ -283,6 +283,11 @@ export class FactoryFloor {
     this.engine = new FactoryEngine({
       store: deps.store, runner, logger: deps.logger,
       floorId: seat.floorId, ...(seat.fresh ? { fresh: seat.fresh } : {}), factory: seat.peers, agentRuns: seat.agentRuns,
+      runCost: async (executionId) => {
+        if (!deps.agentEventStore.getExecutionsByIds) return null;
+        const [e] = await deps.agentEventStore.getExecutionsByIds([executionId]);
+        return e?.costUsd ?? null;
+      },
       loadTicket: async (ticketId): Promise<FactoryTicketInfo | null> => {
         const entity = await deps.ticketStore.getTicketById(ticketId);
         if (!entity) return null;

@@ -63,6 +63,8 @@ export class NeonSkin extends FleexSkin {
   override readonly id: string = 'neon';
   /** Its stations glow their own way: no run sweep nor run clock (`FleexSkin.runMarks`). */
   protected override runMarks = false;
+  /** Nor the end of a run over them (`FleexSkin.finishMarks`). */
+  protected override finishMarks = false;
   private bloom: HTMLCanvasElement | null = null;
   constructor(private readonly opts: NeonOptions = {}) { super(); }
   /** Its decor: the plan in lit tubes. */

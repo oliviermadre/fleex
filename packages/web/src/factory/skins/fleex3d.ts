@@ -145,6 +145,8 @@ export class Fleex3DSkin extends FleexSkin {
   override readonly id: string = 'fleex-3d';
   /** Its stations are crates: no run sweep nor run clock (`FleexSkin.runMarks`). */
   protected override runMarks = false;
+  /** Nor the end of a run over them (`FleexSkin.finishMarks`). */
+  protected override finishMarks = false;
   private world: World | null = null;
   /** three.js is loaded, the world built (or the skin stays flat for good: no WebGL). */
   readonly ready: Promise<void>;

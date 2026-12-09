@@ -293,6 +293,12 @@ export interface FactoryTicket {
    * meanwhile, wherever it stands. Mirrors `FactoryAgentRun` in the server's `factory/engine.ts`.
    */
   agentRun?: { executionId: string; startedAt: string };
+  /**
+   * How its last run in this station ended, from the snapshot or the patch where it ended and while it stays there:
+   * how long it took, and what it cost (null when not known: a script, a read that failed). Absent from a server older
+   * than it. Mirrors `FactoryLastRun` in the server's `factory/engine.ts`.
+   */
+  lastRun?: { ok: boolean; ms: number; costUsd: number | null };
 }
 export interface FactoryItemInfo { source: ItemSource; author: string; excerpt: string; url: string | null; messages: number; lastActivityAt: string; /** What its source says of it beyond that. Absent on a server older than this field. */ fields?: ItemFields }
 /** The paces the engine moves by (mirrors `FloorPace` in the server's `factory/engine.ts`): read them through `pace.ts`. */

@@ -22,8 +22,8 @@ import { GITHUB_COLOR, githubDock } from '../githubIntake';
 import { modelTag, modelTagLook } from '../stationModel';
 import { span } from '../format';
 import { tokenSprite, type TokenLook } from '../ticketToken';
-import { WEBHOOK_HELD_UP } from '../scene';
-import type { ArmView, ArmWay, BeltView, BridgeView, DockView, ExitView, LabelView, PortView, Placed, Quay, Scene, StationView, StatusView, ZoneView } from '../scene';
+import { GAIN_S, WEBHOOK_HELD_UP } from '../scene';
+import type { ArmView, ArmWay, BeltView, BridgeView, DockView, ExitView, FinishView, LabelView, PortView, Placed, Quay, Scene, StationView, StatusView, ZoneView } from '../scene';
 import { DX, DY, exitStatus, humanCall, type AreaLabel, type AreaSpec, type FactoryLayout, type FactoryTicket, type MachineSpec, type SchedulerSpec, type StationSpec, type GithubIntakeSpec, type GithubIntakeView } from '../types';
 import type { ViewState } from '../renderer';
 import type { MiniFrame, Piece, SceneLookup, Skin, Surface } from './skin';
@@ -64,6 +64,13 @@ export interface Palette { bg: string; floor: string; grid: string; belt: string
 
 /** An exit's hue, for its frame and for what leaves by it: one that cancels is neutral, one that ships glows as a success. */
 /** Whoever looks asked for less motion: what would move stands, and only fades. */
+/** Seconds the sparks of a run that succeeded live: out before its words are. */
+const SPARK_S = 0.8;
+/** Numbers from 0 to 1 drawn from a seed: the same sparks at every frame of one end of a run. */
+function seeded(seed: number): () => number {
+  let a = Math.floor(seed * 0x7fffffff) | 0;
+  return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
 const stillMotion = (): boolean => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Seconds the light round a station at work takes to sweep once round its edge. */
@@ -1751,6 +1758,7 @@ export class FleexSkin implements Skin {
       ctx.globalAlpha = 1; ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
     }
     this.gains(S, pal);
+    if (this.finishMarks) this.finishes(S, pal);
   }
   /**
    * What has just left by an exit: a « +N » rising over it as it fades, in its hue with a halo, or grey and smaller for
@@ -1768,6 +1776,47 @@ export class FleexSkin implements Skin {
         this.label(`+${g.n}`, x + w / 2, y + h / 2 - 0.3 - rise, 0.3, g.neutral ? pal.text3 : ok, { align: 'center', mono: true, weight: 700, min: 9, max: 14, alpha, ...(g.neutral ? { scale: 0.8 } : { glow: ok }) });
       }
     }
+  }
+
+  /** The end of a run over its station (sparks and its toll, or smoke and « failed »): this skin's alone, a skin that paints stations its own way says no. */
+  protected finishMarks = true;
+  /**
+   * A run that has just ended, over its station: its words rise and fade as a « +N » does, in green with sparks that
+   * leap up and fall for a success, in red with a puff of grey smoke for a failure. Not from so far that a « +N » is
+   * no longer written; for who asked for less motion, the words alone, in place.
+   */
+  protected finishes(S: Scene, pal: Palette): void {
+    if (!S.finishes.length || 0.24 * this.cam.z < 3.6) return;
+    const still = stillMotion();
+    for (const f of S.finishes) {
+      const b = this.seen(f.m), cx = b.x + b.w / 2, top = b.y, k = Math.min(1, f.k), color = f.ok ? pal.ok : pal.danger;
+      if (!still) { if (f.ok) this.sparks(f, cx, top, pal); else this.smoke(f, cx, top, pal); }
+      const rise = still ? 0 : 0.8 * (1 - (1 - k) * (1 - k)), alpha = k < 0.4 ? 1 : 1 - (k - 0.4) / 0.6;
+      this.label(f.text, cx, top - 0.3 - rise, 0.3, color, { align: 'center', mono: true, weight: 700, min: 9, max: 14, alpha, glow: color });
+    }
+  }
+  /** Six to eight sparks fanned upwards from the top of the station, falling back, gone by `SPARK_S`. */
+  protected sparks(f: FinishView, cx: number, top: number, pal: Palette): void {
+    const ctx = this.ctx, t = Math.min(1, f.k) * GAIN_S;
+    if (t >= SPARK_S) return;
+    const r = seeded(f.seed), n = 6 + Math.floor(r() * 3);
+    ctx.fillStyle = pal.ok; ctx.globalAlpha = 1 - t / SPARK_S;
+    for (let i = 0; i < n; i++) {
+      const a = -Math.PI / 2 + (r() * 2 - 1) * (Math.PI / 3), v = 2.2 + r() * 1.2;
+      ctx.beginPath(); ctx.arc(cx + Math.cos(a) * v * t, top + Math.sin(a) * v * t + 3 * t * t, 0.05, 0, 6.3); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+  /** Four or five grey puffs that rise slowly from the top of the station, swell and fade. */
+  protected smoke(f: FinishView, cx: number, top: number, pal: Palette): void {
+    const ctx = this.ctx, k = Math.min(1, f.k), r = seeded(f.seed), n = 4 + Math.floor(r() * 2), up = 1 - (1 - k) * (1 - k);
+    ctx.fillStyle = pal.text3;
+    for (let i = 0; i < n; i++) {
+      const dx = (r() * 2 - 1) * 0.35, lift = (0.3 + r() * 0.3) * up, size = 0.12 + r() * 0.06;
+      ctx.globalAlpha = 0.45 * (1 - k);
+      ctx.beginPath(); ctx.arc(cx + dx * (0.6 + 0.4 * up), top - 0.1 - lift, size * (1 + 1.5 * up), 0, 6.3); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
 
   /** An area: a tinted slab bordered in its colour, its name on the floor. */

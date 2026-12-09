@@ -24,6 +24,7 @@ import { opText, plateLines } from './setOps';
 import { scriptPlate, scriptSummary } from './script';
 import { PULLED_SOURCES } from './itemSources';
 import { isLocalOrigin } from './webhook';
+import { money, span } from './format';
 import { DX, DY, exitStatus, humanCall, type AreaSpec, type ArmSpec, type BeltSpec, type DeskSpec, type FactoryLayout, type IntakeSpec, type SchedulerSpec, type SchedulerState, type WebhookSpec, type GithubIntakeSpec, type GithubIntakeView, type FactoryTicket, type HumanCall, type MachineSpec, type StationSpec, type TeleporterSpec, type ZoneSpec } from './types';
 import type { DragState, ViewState } from './renderer';
 
@@ -41,6 +42,15 @@ const HANDED_MS = 15_000;
 export const JUMP_S = 0.6;
 /** Seconds a « +N » stands over an exit that a ticket left by; exits closer together than `GROUP_S` add to the same one. */
 export const GAIN_S = 1.2, GROUP_S = 0.4;
+/**
+ * What a run that has just ended says over its station: « ✓ 4m · $0.42 » (how long it took, what it cost, the cost
+ * left out when it is not known), « ✖ failed » for one that failed.
+ */
+export function finishText(ok: boolean, ms: number | null, costUsd: number | null | undefined): string {
+  if (!ok) return '✖ failed';
+  return `✓ ${span(ms)}${costUsd == null || !Number.isFinite(costUsd) ? '' : ` · ${money(costUsd)}`}`;
+}
+
 /** Seconds an exit's count swells for when it grows. */
 export const PULSE_S = 0.3;
 /** Seconds a zone's count takes to run from what it showed to its new stock. It swells for `PULSE_S` meanwhile. */
@@ -161,6 +171,11 @@ export interface DockView { kind: 'dock'; m: DeskSpec | IntakeSpec | SchedulerSp
   /** A GitHub Intake: where it stands, as the server says (null before it does). Its words are chosen at each frame (`githubDock`): "Last pull" ages. */
   gh?: { view: GithubIntakeView | null };
 }
+/**
+ * A run that has just ended in a station, seen live: its words (`finishText`), `k` of its life gone (0 to 1, `GAIN_S`),
+ * and a seed the painter draws its sparks or its smoke from, the same at every frame.
+ */
+export interface FinishView { m: StationSpec; ok: boolean; text: string; k: number; seed: number }
 export type BoxView = LabelView | ZoneView | StationView | StatusView | ExitView | PortView | DockView;
 
 export interface ArmView {
@@ -200,6 +215,8 @@ export interface Scene {
   loose: Placed[];
   arms: ArmView[];
   leaving: LeavingView[];
+  /** The runs that have just ended, one a station at most: a skin may paint them over the station (`FleexSkin.finishes`). */
+  finishes: FinishView[];
   links: LinkView[];
   noEntry: { x: number; y: number }[];
   /** Tickets on the floor being worked on or reviewed: what a zone's limit is about. */
@@ -220,6 +237,10 @@ interface Jump { id: string; type: string; from: TeleporterSpec; to: TeleporterS
 interface Leaving { type: string; from: { x: number; y: number }; edge: EdgePoint; exit: MachineSpec; age: number; travel: number }
 /** A « +N » over an exit: how many left by it in a burst, since when (`age`), and how long ago the last of them (`since`). */
 interface Gain { exit: string; n: number; neutral: boolean; age: number; since: number }
+/** A run that has just ended in a station, and since when (`age`). */
+interface Finish { station: string; ok: boolean; text: string; age: number; seed: number }
+/** A ticket as last seen: where, in which phase, in which run, and since when that run went (ms since the epoch). */
+interface Seen { m: string | null; phase: FactoryTicket['phase']; runId: string | null; from: number | null }
 
 /** How long the floor still counts as moving after the last thing that moved: belts do not stop and start between two reports. */
 export const LINGER_S = 1.5;
@@ -244,6 +265,9 @@ export class FloorScene {
   private handAt = new Map<string, { x: number; y: number }>();
   private leavingList: Leaving[] = [];
   private gainList: Gain[] = [];
+  /** The runs that have just ended, one a station; and each ticket as seen at the frame before, to see one end. */
+  private finishList: Finish[] = [];
+  private seenAs = new Map<string, Seen>();
   /** Seconds since each exit's count last grew, while it swells. */
   private pulses = new Map<string, number>();
   /** Each zone's stock as last seen, and the run of its count from what it showed: seen first, a zone's count does not run. */
@@ -378,6 +402,7 @@ export class FloorScene {
       if (!Number.isNaN(until)) this.passed = this.passed.filter((p) => p.at + (this.byId.has(p.exit) ? COUNTED_MS : ELSEWHERE_MS) >= until);
     }
     this.gains(dt);
+    this.finishes(st.tickets, live, dt);
     for (const id of this.shown.keys()) if (!live.has(id)) { this.left(id, st); this.shown.delete(id); }
     for (const id of this.lastOn.keys()) if (!live.has(id)) { this.lastOn.delete(id); this.quayFor.delete(id); }
     let wip = 0;
@@ -437,7 +462,7 @@ export class FloorScene {
     for (const b of belts) if (b.m.toll) b.toll = this.tollArm(b.m, tollCarry.get(b.m.id) ?? null);
     const leaving = this.departures(dt);
     const links = this.links(st);
-    if (leaving.length || this.jumps.length || this.gainList.length || this.pulses.size || [...this.tallies.values()].some((t) => t.age < TALLY_S)) this.stirred = true;
+    if (leaving.length || this.jumps.length || this.gainList.length || this.finishList.length || this.pulses.size || [...this.tallies.values()].some((t) => t.age < TALLY_S)) this.stirred = true;
     /* what moved keeps the floor moving a moment: a ticket between two reports, an arm about to come back */
     this.linger = this.stirred ? LINGER_S : Math.max(0, this.linger - dt);
     const busy = this.linger > 0;
@@ -459,7 +484,8 @@ export class FloorScene {
     if (g && !g.erase) for (const c of g.cells) if (c.arm && c.dir != null) ways.push(this.armWay(c.x, c.y, c.dir, g.cells.length === 1));
 
     return this.last = {
-      layout: L, areas: L.machines.filter((m): m is AreaSpec => m.kind === 'area'), clock: this.clock, moving: busy, turn: this.turn, lit, belts, bridges, boxes, loose, arms, leaving, links, noEntry, wip,
+      layout: L, areas: L.machines.filter((m): m is AreaSpec => m.kind === 'area'), clock: this.clock, moving: busy, turn: this.turn, lit, belts, bridges, boxes, loose, arms, leaving, links,
+      finishes: this.finishList.flatMap((f) => { const m = this.byId.get(f.station); return m?.kind === 'station' ? [{ m, ok: f.ok, text: f.text, k: f.age / GAIN_S, seed: f.seed }] : []; }), noEntry, wip,
       feeders, emptiers, ways, dropBox: this.dropBox(st.drag), named: this.named(st),
     };
   }
@@ -765,6 +791,28 @@ export class FloorScene {
     this.pulses.set(to.id, 0);
   }
   /** The « +N » and the swells age, and go when their time is up or their exit is no longer there. */
+  /**
+   * A run seen ending: a ticket that ran in a station at the frame before is now done (`out`) or failed there, in the
+   * same run. Not one already done when first seen (the floor opened, another floor shown), not one that asks a
+   * question or left the floor. How long it took is the server's (`lastRun`), else from when it was seen starting.
+   * A station holds one at a time: the last replaces the one before. One whose station is gone is let go.
+   */
+  private finishes(tickets: readonly FactoryTicket[], live: ReadonlySet<string>, dt: number): void {
+    this.finishList = this.finishList.filter((f) => { f.age += dt; return f.age < GAIN_S && this.byId.get(f.station)?.kind === 'station'; });
+    for (const t of tickets) {
+      const was = this.seenAs.get(t.ticketId);
+      const at = t.phase === 'running' ? Date.parse(t.runStartedAt ?? t.since) : NaN;
+      this.seenAs.set(t.ticketId, { m: t.machineId, phase: t.phase, runId: t.runId, from: Number.isNaN(at) ? null : at });
+      if (!was || was.phase !== 'running' || (t.phase !== 'out' && t.phase !== 'failed') || !t.machineId || was.m !== t.machineId) continue;
+      if (was.runId && t.runId && was.runId !== t.runId) continue;
+      if (this.byId.get(t.machineId)?.kind !== 'station') continue;
+      const ok = t.phase === 'out', ms = t.lastRun?.ms ?? (was.from === null ? null : Date.now() - was.from);
+      const f: Finish = { station: t.machineId, ok, text: finishText(ok, ms, ok ? t.lastRun?.costUsd : null), age: 0, seed: Math.random() };
+      const i = this.finishList.findIndex((q) => q.station === f.station);
+      if (i >= 0) this.finishList[i] = f; else this.finishList.push(f);
+    }
+    for (const id of this.seenAs.keys()) if (!live.has(id)) this.seenAs.delete(id);
+  }
   private gains(dt: number): void {
     this.gainList = this.gainList.filter((g) => { g.age += dt; g.since += dt; return g.age < GAIN_S && this.byId.has(g.exit); });
     for (const [id, age] of this.pulses) if (age + dt >= PULSE_S || !this.byId.has(id)) this.pulses.delete(id); else this.pulses.set(id, age + dt);
