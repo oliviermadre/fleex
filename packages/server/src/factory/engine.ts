@@ -138,9 +138,12 @@ function cleanFields(input: unknown): ItemFields {
   return out;
 }
 
+/** An agent execution running on a ticket that no station of the floor started: someone launched it by hand. */
+export interface FactoryAgentRun { executionId: string; startedAt: string }
+
 export interface FactorySnapshot {
   floor: { id: string; name: string; layout: FactoryLayout; settings: FactorySettings };
-  tickets: (FactoryTicketState & { ticketId: string; machineId: string | null; info: FactoryTicketInfo | null; /** When it was handed over to the Factory (ISO). */ handedAt: string; /** Set on an item, which is not a ticket. */ item?: FactoryItemInfo; /** While it runs: when its run started (ISO). `since` is when it came into the station, a wait for a free place included. */ runStartedAt?: string })[];
+  tickets: (FactoryTicketState & { ticketId: string; machineId: string | null; info: FactoryTicketInfo | null; /** When it was handed over to the Factory (ISO). */ handedAt: string; /** Set on an item, which is not a ticket. */ item?: FactoryItemInfo; /** While it runs: when its run started (ISO). `since` is when it came into the station, a wait for a free place included. */ runStartedAt?: string; /** An agent launched by hand runs on it: it waits for no one meanwhile. Not counted in the floor's limits. */ agentRun?: FactoryAgentRun })[];
   /** What each intake dropped over the last 24 hours, by its id. */
   /** Each webhook, by its id: whether it has a key, and the calls it received and refused over the last 24 hours. */
   webhooks?: Record<string, WebhookState>;
@@ -231,6 +234,11 @@ export interface FactoryEngineDeps {
   adopted?(machineIds: string[]): void;
   /** The floor this engine runs: the home floor (`default`) when it is not said. */
   floorId?: string;
+  /**
+   * The agent executions running on a ticket, whoever launched them: an @mention, a skill, a panel, a workflow, a
+   * station (`FactoryModule`, from the execution cache). Without it the floor only knows the runs of its stations.
+   */
+  agentRuns?(ticketId: string): FactoryAgentRun[];
   /** What a floor that does not exist yet is created with: its name, and the settings it starts from. */
   fresh?: { name: string; settings?: Partial<FactorySettings> };
   /** The other floors of the factory, when it has several (`FactoryModule`). Without it the floor is alone. */
@@ -1284,6 +1292,7 @@ export class FactoryEngine {
       if (hour < 0) { hour = this.allRunsLastHour(); all = this.allRunning(); }
       const gap = setupGap(spec);
       const note = gap ? `${spec.name || 'The station'} is not set up (${gap}): it starts nothing until it is`
+        : this.agentRunOf(t) ? 'An agent launched by hand works on it: the station waits for it to finish'
         : spec.exec === 'jev' && this.deps.jevReady && !this.deps.jevReady() ? NO_JEV_KEY
         : spec.off ? `${spec.name || 'The station'} is switched off`
         : running >= spec.cap ? `${spec.name || 'The station'} works on ${spec.cap} at once`
@@ -1292,6 +1301,18 @@ export class FactoryEngine {
       if (note) { if (t.s.note !== note) { t.s.note = note; this.dirty.add(t.ticketId); } continue; }
       this.startRun(m, t); running++; hour++; all++;
     }
+  }
+
+  /**
+   * The agent run launched by hand on a ticket, if one runs: an execution on it that is not its station's own run.
+   * Two can run at once (a mention, then a panel): the oldest stands for them.
+   */
+  private agentRunOf(t: Ticket): FactoryAgentRun | null {
+    const runs = this.deps.agentRuns?.(t.ticketId);
+    if (!runs?.length) return null;
+    const own = new Set<string>();
+    for (const r of this.openRuns.values()) if (r.ticketId === t.ticketId && r.executionId) own.add(r.executionId);
+    return runs.filter((r) => !own.has(r.executionId)).sort((a, b) => a.startedAt.localeCompare(b.startedAt))[0] ?? null;
   }
 
   private startRun(m: Machine, t: Ticket): void {
@@ -2197,12 +2218,14 @@ export class FactoryEngine {
     return { beltSpeed: BELT_SPEED, fastBelt: FAST_BELT, armSwing: this.armSwing, fastArm: FAST_ARM, tollSwing: TOLL_SWING, stationRestMs: this.restMs, teleportRestMs: this.portMs };
   }
 
+  private agentRunField(t: Ticket): { agentRun?: FactoryAgentRun } { const r = this.agentRunOf(t); return r ? { agentRun: r } : {}; }
+
   snapshot(): FactorySnapshot {
     return {
       notice: this.notice,
       github: this.ghError,
       floor: { id: this.floor.id, name: this.floor.name, layout: this.floor.layout, settings: this.floor.settings },
-      tickets: [...this.tickets.values()].map((t) => ({ ticketId: t.ticketId, machineId: t.machineId, info: this.shown(t), handedAt: t.createdAt, ...t.s, ...(t.item ? { item: itemOf(t.item) } : {}), ...(t.s.phase === 'running' && t.runStartedAt ? { runStartedAt: t.runStartedAt } : {}) })),
+      tickets: [...this.tickets.values()].map((t) => ({ ticketId: t.ticketId, machineId: t.machineId, info: this.shown(t), handedAt: t.createdAt, ...t.s, ...(t.item ? { item: itemOf(t.item) } : {}), ...(t.s.phase === 'running' && t.runStartedAt ? { runStartedAt: t.runStartedAt } : {}), ...this.agentRunField(t) })),
       intakes: Object.fromEntries(this.machines.filter((m) => m.spec.kind === 'intake').map((m) => {
         const pull = PULLED_SOURCES[(m.spec as IntakeSpec).source] ? this.pulls.get(m.spec.id) : undefined;
         return [m.spec.id, { dropped: this.dropped.get(m.spec.id) ?? 0, ...(PULLED_SOURCES[(m.spec as IntakeSpec).source] ? { pulledAt: pull?.lastPulledAt ?? null, pullError: pull?.error ?? null } : {}) }];

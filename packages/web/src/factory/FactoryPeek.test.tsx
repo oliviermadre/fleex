@@ -133,6 +133,15 @@ const streamShows = async (id: string) => waitFor(() => expect(screen.getByTestI
 const tab = (name: RegExp) => { const t = screen.getAllByRole('tab', { hidden: true }).find((b) => name.test(b.textContent ?? '')); if (!t) throw new Error(`no tab ${name}`); return t; };
 
 describe('<FactoryPeek/> Thread · Run', () => {
+  it('opens on the live log of an agent launched by hand, though no station runs the ticket (#955)', async () => {
+    // WHY: the card offered no Run tab for a ticket an @mention worked on: it looked like it was waiting for you.
+    seed({ ...ticket('qa', 'zone'), agentRun: { executionId: 'm1', startedAt: '2026-11-15T09:59:00.000Z' } });
+    open();
+    await streamShows('m1');
+    expect(tab(/Run/).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText(/Launched by hand/)).toBeTruthy();
+  });
+
   it('opens a ticket a station is running straight on its live log: that is what one clicks a running ticket for', async () => {
     runsAre([runRow('r1', 'e1', 'running')]);
     seed(running('r1'));

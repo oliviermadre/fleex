@@ -29,7 +29,7 @@ import { AgentStepExecutor } from '../application/services/step-executors/agent-
 import { SkillStepExecutor } from '../application/services/step-executors/skill-step-executor.js';
 import { PanelStepExecutor } from '../application/services/step-executors/panel-step-executor.js';
 import type { FactoryStorePort } from './factory-store.port.js';
-import { FactoryEngine, FactoryError, type FactoryPeers, type FactorySnapshot, type OtherFloors } from './engine.js';
+import { FactoryEngine, FactoryError, type FactoryAgentRun, type FactoryPeers, type FactorySnapshot, type OtherFloors } from './engine.js';
 import { needs } from './operate.js';
 import { FactoryFeed, type FactoryPatch } from './factory-feed.js';
 import { StationRunner } from './station-runner.js';
@@ -153,6 +153,8 @@ interface FloorSeat {
   ready(): Promise<void>;
   /** Runs changed floor: what each floor counted of them is counted again, on the floor they left as on this one. */
   historyMoved(): void;
+  /** The agent executions running on a ticket, whoever launched them (`FactoryModule.executionChanged`). */
+  agentRuns(ticketId: string): FactoryAgentRun[];
 }
 
 /** How many floors a factory may have: a rail, a stack and a list of them stay readable. */
@@ -280,7 +282,7 @@ export class FactoryFloor {
     this.store = deps.store;
     this.engine = new FactoryEngine({
       store: deps.store, runner, logger: deps.logger,
-      floorId: seat.floorId, ...(seat.fresh ? { fresh: seat.fresh } : {}), factory: seat.peers,
+      floorId: seat.floorId, ...(seat.fresh ? { fresh: seat.fresh } : {}), factory: seat.peers, agentRuns: seat.agentRuns,
       loadTicket: async (ticketId): Promise<FactoryTicketInfo | null> => {
         const entity = await deps.ticketStore.getTicketById(ticketId);
         if (!entity) return null;
@@ -682,6 +684,8 @@ export class FactoryModule {
   private started = false;
   private interruptedRuns: Promise<ReadonlySet<string>> | null = null;
   private readonly peers: FactoryPeers;
+  /** The agent executions running on a ticket, by ticket then execution: what the floors show as a run launched by hand. */
+  private readonly agentRuns = new Map<string, Map<string, FactoryAgentRun>>();
 
   constructor(private readonly deps: FactoryModuleDeps & { store: FactoryStorePort }) {
     this.store = deps.store;
@@ -699,7 +703,7 @@ export class FactoryModule {
   }
 
   private open(floorId: string, fresh?: FloorSeat['fresh']): FactoryFloor {
-    const floor = new FactoryFloor(this.deps, { floorId, ...(fresh ? { fresh } : {}), peers: this.peers, enabled: () => this.enabled(), ready: () => this.ensureReady(), historyMoved: () => { for (const f of this.floors.values()) f.forgetStats(); } });
+    const floor = new FactoryFloor(this.deps, { floorId, ...(fresh ? { fresh } : {}), peers: this.peers, enabled: () => this.enabled(), ready: () => this.ensureReady(), historyMoved: () => { for (const f of this.floors.values()) f.forgetStats(); }, agentRuns: (ticketId) => [...(this.agentRuns.get(ticketId)?.values() ?? [])] });
     this.floors.set(floorId, floor);
     return floor;
   }
@@ -911,6 +915,20 @@ export class FactoryModule {
         if (ticketId && this.managedTicketIds()?.has(ticketId)) await (this.holderOf(ticketId)?.engine ?? this.home.engine).ticketChanged(ticketId);
       });
     }
+  }
+
+  /**
+   * An agent execution started or ended, whatever launched it (`CachedAgentEventStore`): a ticket an agent works on
+   * waits for no one, wherever it stands on the floor. Kept for every ticket, on a floor or not yet: one handed over
+   * mid-run shows it too. Nothing is saved: a restart interrupts every execution.
+   */
+  executionChanged(e: { executionId: string; ticketId: string | null; status: string }): void {
+    if (!e.ticketId) return;
+    const runs = this.agentRuns.get(e.ticketId);
+    if (e.status === 'running') {
+      if (runs) runs.set(e.executionId, { executionId: e.executionId, startedAt: new Date().toISOString() });
+      else this.agentRuns.set(e.ticketId, new Map([[e.executionId, { executionId: e.executionId, startedAt: new Date().toISOString() }]]));
+    } else if (runs?.delete(e.executionId) && !runs.size) this.agentRuns.delete(e.ticketId);
   }
 
   /** A skill or a panel was launched on a ticket without a comment (its own button): same as launching it from the thread. */

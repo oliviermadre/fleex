@@ -529,6 +529,8 @@ export async function createContainer() {
       workspaceRepoPath: (id, name) => resolver.workspaceRepoPath(id, name),
     },
   });
+  // A run launched by hand on a ticket of the floor (@mention, skill, panel, workflow) is activity the floor shows.
+  if (factory) agentEventStore_.addExecutionLifecycleListener((e) => factory.executionChanged(e));
 
   // Unique per-process server identifier — used to filter our own events on the hub fan-out.
   const serverId = process.env['FLEEX_INSTANCE_ID'] ?? randomUUID();

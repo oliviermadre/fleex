@@ -33,6 +33,16 @@ describe('the tickets that wait for someone', () => {
     expect(list[0]!.waitMs).toBe(40 * 60_000);
   });
 
+  it('leaves out a ticket an agent launched by hand works on, whatever it waited for, until it ends (#955)', () => {
+    // WHY: an @mention running on a ticket left it "waiting for you" at the top of Needs you, though it was being worked on.
+    const zones: MachineSpec[] = [...machines, { id: 'z', kind: 'zone', x: 0, y: 6, w: 2, h: 2, name: 'By hand', needsYou: true } as MachineSpec];
+    const agentRun = { executionId: 'm1', startedAt: now };
+    const kept = [t('z1', 'zone', 30, { machineId: 'z' }), t('q', 'question', 20), t('g', 'review', 10, { machineId: 'gate' })];
+    expect(needsOf(kept, zones, now).map((n) => n.ticket.ticketId)).toEqual(['z1', 'q', 'g']);
+    expect(needsOf(kept.map((k) => ({ ...k, agentRun })), zones, now)).toEqual([]);
+    expect(standing({ ...kept[0]!, agentRun }, zones[3]).state).toMatch(/launched by hand is running/);
+  });
+
   it('walks them round and round, starting at an end when the current ticket is not one of them', () => {
     const list = needsOf([t('a', 'review', 3), t('b', 'failed', 2), t('c', 'aside', 1)], machines, now);
     expect(stepNeed(list, 'a', 1)).toBe('b');
