@@ -50,11 +50,14 @@ const PLACE_FRAMES = 30;
 
 export class Voyager {
   private trip = 0;
+  /** On its way from one floor to another: the floor shown is about to change (the arrows at the edge wait for it). */
+  between = false;
   constructor(private readonly host: VoyageHost) {}
 
   /** Go there. Says whether the camera got there (false: ended by another voyage or by a hand on the camera). */
   async go(dest: Destination): Promise<boolean> {
     const trip = ++this.trip, h = this.host, alive = () => trip === this.trip;
+    this.between = false;
     const cam = h.camera();
     if (!cam) return false;
     const here = h.shownFloor(), there = dest.floorId ?? here;
@@ -65,6 +68,14 @@ export class Voyager {
     }
     const floors = h.floors(), from = floors.findIndex((f) => f.id === here), to = floors.findIndex((f) => f.id === there);
     if (to < 0) return false;
+    this.between = true;
+    try { return await this.across(dest, there, from, to, floors, alive); } finally { if (alive()) this.between = false; }
+  }
+
+  /** The part of a voyage that goes from one floor to another. */
+  private async across(dest: Destination, there: string, from: number, to: number, floors: readonly VoyageFloor[], alive: () => boolean): Promise<boolean> {
+    const h = this.host, cam = h.camera();
+    if (!cam) return false;
     /* back away from where it is, to see the floor whole */
     const over = h.overview();
     if (over) { h.wake(); if (!(await cam.flyTo(() => over, { arc: false })) || !alive()) return false; }
@@ -78,6 +89,8 @@ export class Voyager {
       await h.ride(before, after, passed, dir);
       if (!alive()) return false;
     }
+    /* on the floor gone to: what follows is a flight over it like any other */
+    this.between = false;
     dest.onFloor?.();
     /* down onto it, once its place is known */
     for (let i = 0; i < PLACE_FRAMES && !dest.at(); i++) { await h.frame(); if (!alive()) return false; }

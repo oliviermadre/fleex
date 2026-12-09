@@ -738,3 +738,10 @@ html, body {
 .factory-bar-rise { transform-box: fill-box; transform-origin: bottom; animation: factory-bar-rise 160ms ease-out both; }
 .factory-bar-live { animation: factory-bar-pulse 2s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .factory-bar-rise, .factory-bar-live { animation: none; } }
+
+/* The arrows at the edge of the floor's view (FactoryEdgeArrows): they fade in and out; at once for whoever asked for less motion. */
+@keyframes fx-edge-arrow-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fx-edge-arrow-out { from { opacity: 1; } to { opacity: 0; } }
+.fx-edge-arrow { animation: fx-edge-arrow-in 120ms ease-out both; }
+.fx-edge-arrow[data-leaving] { animation: fx-edge-arrow-out 120ms ease-in both; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .fx-edge-arrow, .fx-edge-arrow[data-leaving] { animation: none; } }

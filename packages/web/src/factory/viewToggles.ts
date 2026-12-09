@@ -13,8 +13,10 @@ export interface Show {
   numbers: boolean;
   /** The lines of the grid. */
   grid: boolean;
+  /** An arrow at the edge of the view for each thing selected out of it (`edgeArrows.ts`). */
+  arrows: boolean;
 }
-export const DEFAULT_SHOW: Show = { names: false, arms: true, numbers: false, grid: true };
+export const DEFAULT_SHOW: Show = { names: false, arms: true, numbers: false, grid: true, arrows: true };
 
 /** The toggles, in the order of the row: what each one switches, its icon and what to say of it. */
 export const TOGGLES: { key: keyof Show; icon: string; label: string; title: string }[] = [
@@ -22,6 +24,7 @@ export const TOGGLES: { key: keyof Show; icon: string; label: string; title: str
   { key: 'arms', icon: 'rules', label: 'Arm rules', title: 'What each arm takes, written next to it' },
   { key: 'numbers', icon: 'numbers', label: 'Ticket numbers', title: 'The number of every ticket, under it' },
   { key: 'grid', icon: 'grid', label: 'Grid', title: 'The lines of the floor' },
+  { key: 'arrows', icon: 'arrows', label: 'Off-screen arrows', title: 'Arrows at the edge pointing to what is selected off screen' },
 ];
 
 const KEY = 'fleex.factory.show';

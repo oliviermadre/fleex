@@ -39,6 +39,25 @@ describe('a voyage of the camera', () => {
     expect(seen).toEqual(['f4']);
   });
 
+  it('says it is between two floors from the moment it backs away until it is on the floor gone to: the arrows at the edge wait', async () => {
+    const h = host('f1'), v = new Voyager(h), seen: string[] = [];
+    const showFloor = h.showFloor, ride = h.ride;
+    h.showFloor = async (id) => { seen.push(`show ${v.between}`); return showFloor(id); };
+    h.ride = async (...a) => { seen.push(`ride ${v.between}`); return ride(...a); };
+    await v.go({ floorId: 'f3', at: () => ({ x: 1, y: 1, z: 56 }), onFloor: () => seen.push(`there ${v.between}`) });
+    expect(seen).toEqual(['show true', 'ride true', 'there false']);
+    expect(v.between).toBe(false);
+    /* and a flight on the floor shown never is */
+    await v.go({ at: () => ({ x: 1, y: 1, z: 56 }), onFloor: () => seen.push(`here ${v.between}`) });
+    expect(seen.at(-1)).toBe('here false');
+  });
+
+  it('is no longer between two floors once a voyage ends on the way', async () => {
+    const h = host('f1', { land: false }), v = new Voyager(h);
+    await v.go({ floorId: 'f3', at: () => ({ x: 1, y: 1, z: 56 }) });
+    expect(v.between).toBe(false);
+  });
+
   it('to a floor below: rides down, the floors passed from the top', async () => {
     const h = host('f4');
     await new Voyager(h).go({ floorId: 'f1', at: () => ({ x: 1, y: 1, z: 56 }) });

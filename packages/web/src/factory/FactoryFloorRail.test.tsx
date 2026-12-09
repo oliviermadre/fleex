@@ -54,6 +54,29 @@ describe('the rail of the floors, beside the minimap', () => {
     expect(onEdit).toHaveBeenCalledWith('default');
   });
 
+  it('points out the floor a ticket selected elsewhere is on, which way it is, and flies to the ticket when it is clicked', () => {
+    const go = vi.fn(), onGo = vi.fn();
+    render(<FactoryFloorRail floors={floors} away={{ floorId: 'f-3', ticket: '#123', onGo: go }} onGo={onGo} onEdit={vi.fn()} onMove={vi.fn()} onStack={vi.fn()} onNew={vi.fn()} />);
+    const qa = screen.getByRole('radio', { name: 'Floor 3, QA, selected #123 is here' });
+    expect(qa.className).toContain('border-dashed');
+    expect(qa.getAttribute('data-away')).toBe('↑');                           // QA is above Product, the floor shown
+    expect(qa.textContent).toContain('↑');
+    fireEvent.click(qa);
+    expect(go).toHaveBeenCalledOnce();
+    expect(onGo).not.toHaveBeenCalled();                                     // the voyage goes there, not a plain change of floor
+    /* the other floors are as they were */
+    const dev = screen.getByRole('radio', { name: 'Floor 2, Dev' });
+    expect(dev.className).not.toContain('border-dashed');
+    fireEvent.click(dev);
+    expect(onGo).toHaveBeenCalledWith('f-2');
+  });
+
+  it('says ↓ for a ticket selected on a floor under the one shown', () => {
+    const pile = [floor(1, 'Product'), floor(2, 'Dev', { shown: true })];
+    render(<FactoryFloorRail floors={pile} away={{ floorId: 'default', ticket: '#7', onGo: vi.fn() }} onGo={vi.fn()} onEdit={vi.fn()} onMove={vi.fn()} onStack={vi.fn()} onNew={vi.fn()} />);
+    expect(screen.getByRole('radio', { name: 'Floor 1, Product, selected #7 is here' }).getAttribute('data-away')).toBe('↓');
+  });
+
   it('points out the floor a teleporter leads to', () => {
     const { rows } = mount('f-3');
     expect(rows[1]!.className).toContain('border-dashed');
