@@ -70,6 +70,18 @@ beforeEach(async () => {
 afterEach(async () => { await app.close(); });
 
 describe('reading the floor in words', () => {
+  it('releases by an arm picked by its letter, says which, and refuses an arm that does not take out of the zone', async () => {
+    const layout = factory.engine.snapshot().floor.layout;
+    await factory.engine.setLayout({ ...layout, machines: [...layout.machines, { id: 'ship', kind: 'arm', x: 2, y: 4, w: 1, h: 1, dir: 0, name: 'Ship it' } as MachineSpec] });
+    await factory.engine.transfer('a', { machineId: 'Doing' });
+    const bad = await send('POST', '/api/factory/tickets/a/release', { arm: 'Z' });
+    expect(bad.statusCode).toBe(400);
+    expect((bad.json() as { message: string }).message).toMatch(/No arm "Z"/);
+    expect((await send('POST', '/api/factory/tickets/a/release', { arm: 'a' })).statusCode).toBe(200);
+    const t = await get<FloorToken>('/api/factory/tickets/a');
+    expect(t.state).toBe('Released, waiting to be taken by arm A · Ship it');
+  });
+
   it('tells where a ticket stands, what it waits for and what can be done with it', async () => {
     await factory.engine.transfer('a');
     const inbound = await get<FloorToken>('/api/factory/tickets/a');

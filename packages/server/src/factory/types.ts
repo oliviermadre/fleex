@@ -353,6 +353,8 @@ export interface FactoryTicketState {
   outcome: string;
   /** Zones: allowed to leave. */
   released: boolean;
+  /** Zones: released by this arm (its id), picked by hand: it alone takes the ticket out. */
+  releasedTo?: string;
   /** When it entered its current machine (ISO). */
   since: string;
   runId: string | null;

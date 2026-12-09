@@ -580,6 +580,68 @@ describe('FactoryEngine', () => {
     expect(where('a')).toBe('next:zone');
   });
 
+  describe('released by an arm picked by hand', () => {
+    /* backlog's arms: a1 on its right (letter A) to east, a2 under it (letter B) to south */
+    const floor = (a2: MachineSpec = arm('a2', 1, 3, 1), south: MachineSpec = zone('south', 1, 4)) =>
+      boot([zone('backlog', 1, 1), arm('a1', 3, 1, 0), zone('east', 4, 1), a2, south]);
+    const state = (id: string) => engine.snapshot().tickets.find((t) => t.ticketId === id)!;
+
+    it('only the arm picked takes it, named by its id or its letter', async () => {
+      await floor();
+      await engine.transfer('a', { machineId: 'backlog' });
+      await engine.transfer('b', { machineId: 'backlog' });
+      await engine.release('a', 'a2');
+      await engine.release('b', 'b');
+      await run(4);
+      expect(where('a')).toBe('south:zone');
+      expect(where('b')).toBe('south:zone');
+    });
+
+    it('the arm picked takes it even when its conditions would not', async () => {
+      await floor(arm('a2', 1, 3, 1, 'type', ['nothing-like-it']));
+      await engine.transfer('a', { machineId: 'backlog' });
+      await engine.release('a', 'B');
+      await run(2);
+      expect(where('a')).toBe('south:zone');
+    });
+
+    it('an arm that does not take out of its zone is refused, and nothing changes', async () => {
+      await floor();
+      await engine.transfer('a', { machineId: 'backlog' });
+      await expect(engine.release('a', 'nope')).rejects.toBeInstanceOf(FactoryError);
+      await expect(engine.release('a', 'Z')).rejects.toBeInstanceOf(FactoryError);
+      expect(state('a').released).toBe(false);
+    });
+
+    it('with the arm picked gone from the floor, any arm that wants it takes it', async () => {
+      await floor(arm('a2', 1, 3, 1), { ...zone('south', 1, 4), id: 'south', x: 20 } as MachineSpec);
+      await engine.transfer('a', { machineId: 'backlog' });
+      await engine.release('a', 'a2');
+      const layout = engine.snapshot().floor.layout;
+      await engine.setLayout({ ...layout, machines: layout.machines.filter((m) => m.id !== 'a2') });
+      await run(2);
+      expect(where('a')).toBe('east:zone');
+    });
+
+    it('moved to another machine, it forgets the arm and waits to be released again', async () => {
+      await floor();
+      await engine.transfer('a', { machineId: 'backlog' });
+      await engine.release('a', 'a2');
+      await engine.move('a', { machineId: 'east' });
+      expect(state('a').released).toBe(false);
+      expect(state('a').releasedTo).toBeUndefined();
+    });
+
+    it('when the arm picked cannot drop it, it waits for that arm: no other takes it', async () => {
+      await floor(arm('a2', 1, 3, 1), { id: 'desk', kind: 'desk', x: 1, y: 4, w: 3, h: 3, name: 'desk' } as MachineSpec);
+      await engine.transfer('a', { machineId: 'backlog' });
+      await engine.release('a', 'a2');
+      await run(3);
+      expect(where('a')).not.toBe('east:zone');
+      expect(state('a').releasedTo).toBe('a2');
+    });
+  });
+
   it('runs a station, then routes the ticket by the outcome of the run', async () => {
     await boot([
       station('review', 1, 3, { outcomes: ['OK', 'fix-first'] }),

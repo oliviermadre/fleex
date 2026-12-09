@@ -205,7 +205,7 @@ export function factoryRoutes(factory: FactoryModule | null) {
 
     app.post<{ Params: { ticketId: string }; Body: Target }>('/api/factory/tickets/:ticketId/transfer', (request, reply) => guard(request, reply, (f) => f.engine.transfer(request.params.ticketId, request.body ?? {})));
     app.post<{ Params: { ticketId: string }; Body: Target }>('/api/factory/tickets/:ticketId/move', (request, reply) => guard(request, reply, (f) => f.engine.move(request.params.ticketId, request.body ?? {})));
-    app.post<{ Params: { ticketId: string } }>('/api/factory/tickets/:ticketId/release', (request, reply) => guard(request, reply, (f) => f.engine.release(request.params.ticketId)));
+    app.post<{ Params: { ticketId: string }; Body: { arm?: unknown } }>('/api/factory/tickets/:ticketId/release', (request, reply) => guard(request, reply, (f) => f.engine.release(request.params.ticketId, typeof request.body?.arm === 'string' ? request.body.arm : undefined)));
     app.post<{ Params: { ticketId: string }; Body: { outcome: string; reason?: string } }>('/api/factory/tickets/:ticketId/resolve', (request, reply) => guard(request, reply, (f) => f.engine.resolveGate(request.params.ticketId, String(request.body?.outcome ?? ''), String(request.body?.reason ?? ''))));
     app.post<{ Params: { ticketId: string } }>('/api/factory/tickets/:ticketId/refresh', (request, reply) => guard(request, reply, (f) => f.engine.refreshInfo(request.params.ticketId)));
     app.post<{ Params: { ticketId: string } }>('/api/factory/tickets/:ticketId/retry', (request, reply) => guard(request, reply, (f) => f.engine.retry(request.params.ticketId)));

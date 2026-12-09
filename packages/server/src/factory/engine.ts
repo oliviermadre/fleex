@@ -1,3 +1,4 @@
+import { resolveArm } from './arm-letters.js';
 import { normaliseScript, scriptOutcomes } from './script-runner.js';
 import { describeChoice, dispatch, dispatchOutcomes, normaliseFallback, normaliseRules } from './dispatch.js';
 import { jevGap, jevName, jevOutcomes, normaliseJev } from './jev.js';
@@ -870,7 +871,7 @@ export class FactoryEngine {
   /** The only way a ticket changes place. */
   private accept(m: Machine, t: Ticket, fx?: number, fy?: number, p?: number): void {
     const spec = m.spec;
-    t.machineId = spec.id; t.s.since = new Date(this.now()).toISOString(); t.s.released = false; t.s.runId = null; t.s.note = ''; t.s.x = spec.x; t.s.y = spec.y;
+    t.machineId = spec.id; t.s.since = new Date(this.now()).toISOString(); t.s.released = false; delete t.s.releasedTo; t.s.runId = null; t.s.note = ''; t.s.x = spec.x; t.s.y = spec.y;
     this.dirty.add(t.ticketId);
     if (spec.kind === 'belt') { m.item = t; t.s.phase = 'belt'; t.s.p = p ?? 0.5; t.s.fx = fx ?? DX[spec.dir]; t.s.fy = fy ?? DY[spec.dir]; }
     else if (spec.kind === 'bridge') { t.s.phase = 'belt'; t.s.p = p ?? 0; t.s.fx = fx ?? 1; t.s.fy = fy ?? 0; if (t.s.fx !== 0) m.item = t; else m.item2 = t; }
@@ -1083,7 +1084,11 @@ export class FactoryEngine {
     }
     if (s.spec.kind === 'belt') return s.item && this.wants(arm, s.item) ? s.item : null;
     if (s.spec.kind === 'station') return this.inside(s).find((t) => ((t.s.phase === 'out' && this.rested(t)) || (t.s.phase === 'question' && takesQuestions(spec))) && this.wants(arm, t)) ?? null;
-    if (s.spec.kind === 'zone' || s.spec.kind === 'desk' || s.spec.kind === 'intake' || s.spec.kind === 'scheduler' || s.spec.kind === 'webhook' || s.spec.kind === 'github') return this.inside(s).find((t) => t.s.released && this.wants(arm, t)) ?? null;
+    if (s.spec.kind === 'zone' || s.spec.kind === 'desk' || s.spec.kind === 'intake' || s.spec.kind === 'scheduler' || s.spec.kind === 'webhook' || s.spec.kind === 'github') {
+      /* released by an arm picked by hand: that arm takes it, whatever its conditions, and no other; gone from the floor, the pick is forgotten */
+      const picked = (t: Ticket) => (t.s.releasedTo && s.takers.some((a) => a.spec.id === t.s.releasedTo) ? t.s.releasedTo : null);
+      return this.inside(s).find((t) => t.s.released && (picked(t) ? picked(t) === spec.id : this.wants(arm, t))) ?? null;
+    }
     /* out of an arrival only: what is in a departure is on its way somewhere else */
     if (s.spec.kind === 'teleporter') return s.spec.role === 'arrival' && s.item && this.ported(s.item) && this.wants(arm, s.item) ? s.item : null;
     return null;
@@ -1670,7 +1675,7 @@ export class FactoryEngine {
     const m = machineId ? this.byId.get(machineId) ?? null : null;
     if (m && ((m.spec.kind === 'teleporter' && !m.item) || m.spec.kind === 'zone')) { this.accept(m, t); if (m.spec.kind === 'zone') t.s.outcome = ''; return; }
     t.machineId = null; t.s.phase = 'loose'; t.s.x = m ? m.spec.x : 0; t.s.y = m ? m.spec.y + m.spec.h : 0;
-    t.s.since = new Date(this.now()).toISOString(); t.s.runId = null; t.s.note = ''; t.s.released = false;
+    t.s.since = new Date(this.now()).toISOString(); t.s.runId = null; t.s.note = ''; t.s.released = false; delete t.s.releasedTo;
     this.dirty.add(t.ticketId);
   }
 
@@ -1839,7 +1844,7 @@ export class FactoryEngine {
     this.detach(t);
     if (m) { this.accept(m, t); return; }
     t.s.phase = 'loose'; t.s.x = Math.floor(target.x ?? 0); t.s.y = Math.floor(target.y ?? 0);
-    t.s.since = new Date(this.now()).toISOString(); t.s.runId = null; t.s.note = ''; t.s.released = false;
+    t.s.since = new Date(this.now()).toISOString(); t.s.runId = null; t.s.note = ''; t.s.released = false; delete t.s.releasedTo;
     this.dirty.add(t.ticketId);
   }
 
@@ -2076,9 +2081,16 @@ export class FactoryEngine {
     await this.deps.store.saveIntakePull(row);
   }
 
-  async release(ticketId: string): Promise<void> {
+  /** Let a ticket out of its zone; with `arm` (an arm's id, or its letter as the floor shows it), by that arm only. */
+  async release(ticketId: string, arm?: string): Promise<void> {
     const t = this.get(ticketId);
     if (t.s.phase !== 'zone') throw new FactoryError('Only a ticket waiting in a zone can be released');
+    if (arm) {
+      const z = t.machineId ? this.byId.get(t.machineId) : null;
+      const id = z ? resolveArm(z.spec, z.takers.map((a) => a.spec as ArmSpec), arm) : null;
+      if (!id) throw new FactoryError(`No arm "${arm}" takes out of this zone`);
+      t.s.releasedTo = id;
+    } else delete t.s.releasedTo;
     t.s.released = true; this.dirty.add(ticketId);
     await this.flush();
   }

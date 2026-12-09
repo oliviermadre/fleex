@@ -12,7 +12,8 @@
 import { randomUUID } from 'node:crypto';
 import { FactoryError, setupGap, type FactorySnapshot } from './engine.js';
 import { QUESTION_OUTCOME } from './conditions.js';
-import { RUNS, SET_ASIDE, type FactoryLayout, type ItemSource, type MachineSpec, type TicketPhase } from './types.js';
+import { RUNS, SET_ASIDE, type FactoryLayout, type ArmSpec, type ItemSource, type MachineSpec, type TicketPhase } from './types.js';
+import { armLabel, zoneArmLetters } from './arm-letters.js';
 
 export type NeedKind = 'decision' | 'question' | 'failed' | 'aside' | 'floor' | 'zone';
 export const NEED_LABEL: Record<NeedKind, string> = { decision: 'decision', question: 'question', failed: 'run failed', aside: 'set aside', floor: 'on the floor', zone: 'waiting for you' };
@@ -81,7 +82,7 @@ function placeOf(m: MachineSpec | undefined): string {
   return nameOf(m);
 }
 
-function stateOf(t: SnapshotTicket): string {
+function stateOf(t: SnapshotTicket, by = ''): string {
   const as = t.outcome && t.outcome !== QUESTION_OUTCOME ? ` as ${t.outcome}` : '';
   switch (t.phase) {
     case 'review': return 'Waiting for a decision';
@@ -94,7 +95,7 @@ function stateOf(t: SnapshotTicket): string {
     case 'out': return `Done${as}, waiting to be taken`;
     case 'loose': return 'Lying there until it is put on a machine';
     case 'port': return 'In a teleporter';
-    case 'zone': return t.outcome === QUESTION_OUTCOME ? 'Carries a question' : t.released ? 'Released, waiting to be taken' : 'Kept there';
+    case 'zone': return t.outcome === QUESTION_OUTCOME ? 'Carries a question' : t.released ? `Released, waiting to be taken${by ? ` by arm ${by}` : ''}` : 'Kept there';
     default: return t.outcome === QUESTION_OUTCOME ? 'Carries a question' : 'On its way';
   }
 }
@@ -125,7 +126,14 @@ function actionsOf(t: SnapshotTicket, m: MachineSpec | undefined): string[] {
   return out;
 }
 
-function tokenOf(t: SnapshotTicket, m: MachineSpec | undefined): FloorToken {
+/** The arm a ticket was released by, by hand, as the floor shows it: "B · name". Empty when none was picked. */
+function pickedArm(t: SnapshotTicket, m: MachineSpec | undefined, machines: MachineSpec[]): string {
+  if (!t.releasedTo || m?.kind !== 'zone') return '';
+  const arms = machines.filter((x): x is ArmSpec => x.kind === 'arm'), arm = arms.find((a) => a.id === t.releasedTo);
+  return arm ? armLabel(arm, zoneArmLetters(m, arms).get(arm.id)) : '';
+}
+
+function tokenOf(t: SnapshotTicket, m: MachineSpec | undefined, machines: MachineSpec[] = []): FloorToken {
   const station = m?.kind === 'station' ? m : null;
   return {
     id: t.ticketId, kind: t.item ? 'item' : 'ticket',
@@ -133,7 +141,7 @@ function tokenOf(t: SnapshotTicket, m: MachineSpec | undefined): FloorToken {
     title: t.info?.title ?? '(gone)',
     type: t.info?.type ?? '', priority: t.info?.priority ?? '', status: t.item ? null : t.info?.status ?? null, tags: t.info?.tags ?? [],
     ...(t.item ? { source: t.item.source, author: t.item.author, url: t.item.url } : {}),
-    machineId: t.machineId, where: placeOf(m), phase: t.phase, state: stateOf(t),
+    machineId: t.machineId, where: placeOf(m), phase: t.phase, state: stateOf(t, pickedArm(t, m, machines)),
     outcome: t.outcome, released: t.released, note: t.note, since: t.since, handedAt: t.handedAt,
     need: needOf(t, m), actions: actionsOf(t, m),
     outcomes: station && (t.phase === 'review' || SET_ASIDE.includes(t.phase)) ? station.outcomes : [],
@@ -145,12 +153,12 @@ const machinesById = (s: FactorySnapshot): Map<string, MachineSpec> => new Map(s
 /** Every ticket and item on the floor, the one that has stood longest where it is first. */
 export function tokens(s: FactorySnapshot): FloorToken[] {
   const byId = machinesById(s);
-  return s.tickets.map((t) => tokenOf(t, t.machineId ? byId.get(t.machineId) : undefined)).sort((a, b) => a.since.localeCompare(b.since) || a.id.localeCompare(b.id));
+  return s.tickets.map((t) => tokenOf(t, t.machineId ? byId.get(t.machineId) : undefined, s.floor.layout.machines)).sort((a, b) => a.since.localeCompare(b.since) || a.id.localeCompare(b.id));
 }
 
 export function token(s: FactorySnapshot, id: string): FloorToken | null {
   const t = s.tickets.find((x) => x.ticketId === id);
-  return t ? tokenOf(t, t.machineId ? machinesById(s).get(t.machineId) : undefined) : null;
+  return t ? tokenOf(t, t.machineId ? machinesById(s).get(t.machineId) : undefined, s.floor.layout.machines) : null;
 }
 
 /** What waits for someone, and for what; the longest wait first. */
