@@ -765,3 +765,21 @@ html, body {
 .fx-edge-arrow { animation: fx-edge-arrow-in 120ms ease-out both; }
 .fx-edge-arrow[data-leaving] { animation: fx-edge-arrow-out 120ms ease-in both; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .fx-edge-arrow, .fx-edge-arrow[data-leaving] { animation: none; } }
+
+/* A command of the card sinks when it runs, from its key or a click (`factory/cardPress.ts`): pressed at once, back at
+   rest in 120ms. The accent halo outside the border keeps the flash seen on a tile already filled with the accent. */
+@keyframes fx-card-press {
+  from {
+    transform: scale(0.94);
+    border-color: var(--theme-accent);
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35), 0 0 0 3px color-mix(in srgb, var(--theme-accent) 45%, transparent);
+  }
+}
+@keyframes fx-card-flash {
+  from {
+    border-color: var(--theme-accent);
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35), 0 0 0 3px color-mix(in srgb, var(--theme-accent) 45%, transparent);
+  }
+}
+.fx-card-press { animation: fx-card-press 120ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .fx-card-press { animation-name: fx-card-flash; } }
