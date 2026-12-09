@@ -143,7 +143,7 @@ export function floorRect(layout: FactoryLayout, aspect = 0): { x: number; y: nu
   return around(layout, FLOOR_MIN_W, FLOOR_MIN_H, aspect);
 }
 /** What is built plus the margin, grown evenly to at least `minW` by `minH`, then to the shape `aspect`. */
-function around(layout: FactoryLayout, minW: number, minH: number, aspect = 0): { x: number; y: number; w: number; h: number } {
+export function around(layout: FactoryLayout, minW: number, minH: number, aspect = 0): { x: number; y: number; w: number; h: number } {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const m of layout.machines) { x0 = Math.min(x0, m.x); y0 = Math.min(y0, m.y); x1 = Math.max(x1, m.x + m.w); y1 = Math.max(y1, m.y + m.h); }
   if (!layout.machines.length) { x0 = 0; y0 = 0; x1 = 0; y1 = 0; }

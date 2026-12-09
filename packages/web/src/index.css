@@ -752,6 +752,12 @@ html, body {
   .fx-floor-run-bar { display: none; }
 }
 
+/* The card a floor of the rail opens when the pointer rests on it (FactoryFloorPeek): it fades in, coming 4px from the
+   rail. On an inner box: the outer one is placed by floating-ui with a transform of its own. */
+@keyframes fx-floor-peek-in { from { opacity: 0; transform: translateX(-4px); } to { opacity: 1; transform: none; } }
+.fx-floor-peek { animation: fx-floor-peek-in 120ms ease-out both; }
+@media (prefers-reduced-motion: reduce) { .fx-floor-peek { animation: none; } }
+
 /* The floor's production graph: bars rise from the baseline in a cascade (each bar's delay set inline); the bucket in progress pulses. */
 @keyframes factory-bar-rise { from { transform: scaleY(0); } to { transform: scaleY(1); } }
 @keyframes factory-bar-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
