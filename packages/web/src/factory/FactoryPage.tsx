@@ -1416,7 +1416,8 @@ function Floor() {
           {/* the floor framed in its colour, a window up to the console; the tape takes its place in build mode */}
           {several && floorHere && !building && !halted && <FactoryFloorFrame color={floorHere.color} hud={hudHidden ? null : HUD} />}
           {(building || halted) && <FactoryBuildFrame halted={halted} building={building} hud={hudHidden ? null : HUD} />}
-          {snapshot && <FactoryCounters c={{
+          {/* keyed by the snapshot's floor: another floor's figures are no gain, so no delta, and they count up as on first show */}
+          {snapshot && <FactoryCounters key={snapshot.floor.id} c={{
             tickets: snapshot.tickets.filter((t) => !t.item).length, items: snapshot.tickets.filter((t) => t.item).length,
             running: snapshot.running, maxRunning: snapshot.floor.settings.maxConcurrentRuns, runsHour: snapshot.runsLastHour, maxRunsHour: snapshot.floor.settings.maxRunsPerHour,
             waiting: needs.length + unset.length,

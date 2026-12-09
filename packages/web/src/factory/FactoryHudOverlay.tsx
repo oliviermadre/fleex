@@ -5,6 +5,7 @@ import { HAZARD, HAZARD_INK } from './FactoryBuildFrame';
 import { HUD_EDGE, SHEEN } from './FactoryConsole';
 import { FRAME } from './FactoryFloorFrame';
 import { useLightTheme } from './FactoryHudShadow';
+import { reduced, useCountUp } from './useCountUp';
 
 /**
  * What the Factory's top bar held, as overlays on the floor (picked on `docs/factory/hud-overlay.html`): the counters
@@ -29,12 +30,46 @@ const ICON = {
 const INK: Record<keyof typeof ICON, string> = { ticket: 'var(--tint-purple-text)', item: 'var(--tint-blue-text)', running: 'var(--tint-green-text)', runs: 'var(--tint-orange-text)', waiting: 'var(--theme-warning)' };
 const HALO = 'drop-shadow(0 0 2px var(--theme-bg-base)) drop-shadow(0 0 1px var(--theme-bg-base))';
 
-function Counter({ icon, label, value, of, hot }: { icon: keyof typeof ICON; label: string; value: number; of?: number; hot?: boolean }) {
+/**
+ * What a counter's change shows, as a resource gained in a game: the real gap ("+3" when three tickets come at once),
+ * up or down. Nothing when the figure first shows (no previous value) or did not move. The minus is a true minus (U+2212).
+ */
+export function counterDelta(prev: number | undefined, next: number): { text: string; tone: 'up' | 'down' } | null {
+  if (prev === undefined || prev === next) return null;
+  return next > prev ? { text: `+${next - prev}`, tone: 'up' } : { text: `\u2212${prev - next}`, tone: 'down' };
+}
+
+const DELTA_INK = { up: 'var(--theme-success)', down: 'var(--theme-text-muted)' } as const;
+
+/**
+ * The delta a counter shows on its last change, until its rise ends: a new change replaces it (a fresh key restarts the
+ * animation) rather than piling up. None for who asked for less motion.
+ */
+function useCounterDelta(value: number) {
+  const prev = useRef<number | undefined>(undefined), seq = useRef(0);
+  const [delta, setDelta] = useState<{ text: string; tone: 'up' | 'down'; key: number } | null>(null);
+  useEffect(() => {
+    const d = counterDelta(prev.current, value);
+    prev.current = value;
+    if (d && !reduced()) setDelta({ ...d, key: ++seq.current });
+  }, [value]);
+  return [delta, () => setDelta(null)] as const;
+}
+
+function Counter({ icon, name, label, value, of, hot }: { icon: keyof typeof ICON; name: string; label: string; value: number; of?: number; hot?: boolean }) {
+  const shown = useCountUp(value) ?? value, [delta, clear] = useCounterDelta(value);
   return (
-    <Tooltip label={label} placement="bottom">
+    <Tooltip placement="bottom" label={<span className="flex flex-col gap-1"><span className="font-bold text-[var(--theme-text-primary)]">{name}</span><span className="text-[var(--theme-text-secondary)]">{label}</span></span>}>
       <span tabIndex={0} aria-label={label} style={{ filter: HALO }} className={cn('flex items-center gap-1.5 font-mono text-sm font-bold tabular-nums', hot ? 'text-[var(--theme-warning)]' : 'text-[var(--theme-text-primary)]')}>
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={INK[icon]} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: INK[icon] }} aria-hidden="true">{ICON[icon]}</svg>
-        {value}{of !== undefined && <small className="text-[11px] font-medium text-[var(--theme-text-secondary)]">/{of}</small>}
+        <span className="relative">
+          {Math.round(shown)}
+          {delta && (
+            <span key={delta.key} aria-hidden="true" data-counter-delta={delta.tone} onAnimationEnd={clear} style={{ color: DELTA_INK[delta.tone] }}
+              className="counter-delta pointer-events-none absolute left-full top-[-4px] ml-px whitespace-nowrap font-mono text-[10px] font-bold leading-none">{delta.text}</span>
+          )}
+        </span>
+        {of !== undefined && <small className="text-[11px] font-medium text-[var(--theme-text-secondary)]">/{of}</small>}
       </span>
     </Tooltip>
   );
@@ -68,11 +103,11 @@ export function FactoryCounters({ c, edge }: { c: Counts; edge?: string | null }
       <div className="relative h-full" data-edge={edge ?? 'none'} style={{ clipPath: clip, background: edge ?? HUD_EDGE }}>
         <div className="h-full bg-[var(--theme-bg-surface)]" style={{ margin: `0 0 ${FRAME}px ${FRAME}px`, height: `calc(100% - ${FRAME}px)`, clipPath: countersNotchShape(N.height - FRAME, N.column - FRAME, N.cut - 1), backgroundImage: SHEEN }}>
           <div className="flex items-center gap-4" style={{ height: N.height - FRAME, paddingLeft: N.cut + 14, paddingRight: 16 }} aria-label="Floor counters">
-            <Counter icon="ticket" value={c.tickets} label={`${c.tickets} ticket${c.tickets === 1 ? '' : 's'} on the floor`} />
-            <Counter icon="item" value={c.items} label={`${c.items} item${c.items === 1 ? '' : 's'} on the floor (mail, messages, notifications)`} />
-            <Counter icon="running" value={c.running} of={c.maxRunning} label={`${c.running} run${c.running === 1 ? '' : 's'} in progress, ${c.maxRunning} at most at once`} />
-            <Counter icon="runs" value={c.runsHour} of={c.maxRunsHour} label={`${c.runsHour} run${c.runsHour === 1 ? '' : 's'} started this hour, ${c.maxRunsHour} at most per hour`} />
-            <Counter icon="waiting" value={c.waiting} hot={c.waiting > 0} label={c.waiting ? `${c.waiting} wait${c.waiting === 1 ? 's' : ''} for you: the list top left, N goes through them` : 'Nothing waits for you'} />
+            <Counter icon="ticket" name="Tickets on the floor" value={c.tickets} label={`${c.tickets} ticket${c.tickets === 1 ? '' : 's'} on the floor`} />
+            <Counter icon="item" name="Items" value={c.items} label={`${c.items} item${c.items === 1 ? '' : 's'} on the floor (mail, messages, notifications)`} />
+            <Counter icon="running" name="Runs in progress / max" value={c.running} of={c.maxRunning} label={`${c.running} run${c.running === 1 ? '' : 's'} in progress, ${c.maxRunning} at most at once`} />
+            <Counter icon="runs" name="Runs this hour / max" value={c.runsHour} of={c.maxRunsHour} label={`${c.runsHour} run${c.runsHour === 1 ? '' : 's'} started this hour, ${c.maxRunsHour} at most per hour`} />
+            <Counter icon="waiting" name="Waiting for you" value={c.waiting} hot={c.waiting > 0} label={c.waiting ? `${c.waiting} wait${c.waiting === 1 ? 's' : ''} for you: the list top left, N goes through them` : 'Nothing waits for you'} />
           </div>
         </div>
       </div>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
-const reduced = (): boolean =>
+/** Whether the reader asked for less motion (or there is no way to animate): figures and deltas then change at once. */
+export const reduced = (): boolean =>
   typeof window === 'undefined' || typeof window.matchMedia !== 'function' || typeof requestAnimationFrame !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /**

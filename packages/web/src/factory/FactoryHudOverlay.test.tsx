@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
-import { ConsoleStrip, COUNTERS_NOTCH, countersNotchShape, FactoryCounters, HOLD_MS, StopChip } from './FactoryHudOverlay';
+import { ConsoleStrip, COUNTERS_NOTCH, counterDelta, countersNotchShape, FactoryCounters, HOLD_MS, StopChip } from './FactoryHudOverlay';
 import { FactoryFinder, FiltersTab } from './FactoryFinder';
 import { NO_FINDER } from './finder';
 
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('the overlays over the floor', () => {
   it('counts tickets, items, runs and what waits for you, each told on hover', () => {
@@ -96,5 +96,103 @@ describe('the overlays over the floor', () => {
     rerender(<FactoryFinder finder={NO_FINDER} onChange={onChange} tickets={tickets} found={null} onJump={onJump} inputRef={{ current: null }} onClose={onClose} />);
     fireEvent.keyDown(screen.getByLabelText('Find a ticket by title, number or tag'), { key: 'Escape' });
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+/*
+ * The counters say what they measure and show each change as a game shows a resource gained: the figure counts to its
+ * new value and a "+1" rises over it. A delta that lied (on first show, on another floor, on a max) would read as work
+ * that came or went when none did, so those show nothing.
+ */
+describe('the floor counters, named and moving', () => {
+  const base = { tickets: 7, items: 0, running: 1, maxRunning: 10, runsHour: 4, maxRunsHour: 500, waiting: 0 };
+  /* motion allowed, frames driven by hand: the count-up then runs only when the test says so */
+  let frames: FrameRequestCallback[] = [], clock = 0;
+  const motion = (reduce: boolean) => {
+    frames = []; clock = 0;
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: reduce && q.includes('reduce') }));
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { frames.push(cb); return frames.length; });
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    vi.spyOn(performance, 'now').mockImplementation(() => clock);
+  };
+  const tick = (ms: number) => act(() => { clock += ms; const run = frames; frames = []; for (const f of run) f(clock); });
+  const deltas = (c: HTMLElement) => [...c.querySelectorAll('[data-counter-delta]')] as HTMLElement[];
+  const tickets = () => screen.getByLabelText(/tickets? on the floor/);
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('tells the gap of a change, up or down, and nothing when there is no previous value or no change', () => {
+    expect(counterDelta(undefined, 7)).toBeNull();
+    expect(counterDelta(7, 7)).toBeNull();
+    expect(counterDelta(7, 8)).toEqual({ text: '+1', tone: 'up' });
+    expect(counterDelta(8, 7)).toEqual({ text: '\u22121', tone: 'down' });
+    expect(counterDelta(2, 5)).toEqual({ text: '+3', tone: 'up' });
+    expect(counterDelta(5, 0)).toEqual({ text: '\u22125', tone: 'down' });
+  });
+
+  it('names each counter on the first line of its bubble, its detail below', () => {
+    render(<FactoryCounters c={base} />);
+    const names: [RegExp, string][] = [[/7 tickets on the floor/, 'Tickets on the floor'], [/0 items on the floor/, 'Items'], [/1 run in progress/, 'Runs in progress / max'], [/4 runs started this hour/, 'Runs this hour / max'], [/Nothing waits for you/, 'Waiting for you']];
+    for (const [counter, name] of names) {
+      fireEvent.focus(screen.getByLabelText(counter));
+      const bubble = screen.getByText(name).parentElement!;
+      expect(bubble.firstElementChild!.textContent).toBe(name);
+      expect(bubble.lastElementChild!.textContent).toBe(screen.getByLabelText(counter).getAttribute('aria-label'));
+      fireEvent.blur(screen.getByLabelText(counter));
+    }
+  });
+
+  it('counts to the new value in whole figures, and a delta rises over it, replaced by the next one, gone when it ends', () => {
+    motion(false);
+    const { container, rerender } = render(<FactoryCounters c={base} />);
+    tick(400);
+    expect(tickets().textContent).toBe('7');
+    expect(deltas(container)).toHaveLength(0);
+
+    rerender(<FactoryCounters c={{ ...base, tickets: 8 }} />);
+    const up = deltas(container)[0]!;
+    expect(up.textContent).toBe('+1');
+    expect(up.dataset.counterDelta).toBe('up');
+    expect(up.style.color).toBe('var(--theme-success)');
+    expect(up.getAttribute('aria-hidden')).toBe('true');
+    tick(0); tick(200);
+    expect(tickets().textContent).toMatch(/^[78]\+1$/);
+
+    rerender(<FactoryCounters c={{ ...base, tickets: 10 }} />);
+    expect(deltas(container).map((d) => d.textContent)).toEqual(['+2']);
+    expect(deltas(container)[0]!).not.toBe(up);
+    tick(0); tick(400);
+    expect(tickets().textContent).toBe('10+2');
+    fireEvent.animationEnd(deltas(container)[0]!);
+    expect(deltas(container)).toHaveLength(0);
+    expect(tickets().textContent).toBe('10');
+
+    rerender(<FactoryCounters c={{ ...base, tickets: 9 }} />);
+    expect(deltas(container)[0]!.textContent).toBe('\u22121');
+    expect(deltas(container)[0]!.style.color).toBe('var(--theme-text-muted)');
+  });
+
+  it('shows no delta when only a max changes; the max shows at once', () => {
+    motion(false);
+    const { container, rerender } = render(<FactoryCounters c={base} />);
+    tick(400);
+    rerender(<FactoryCounters c={{ ...base, maxRunsHour: 600 }} />);
+    expect(deltas(container)).toHaveLength(0);
+    expect(screen.getByLabelText(/4 runs started this hour/).textContent).toBe('4/600');
+  });
+
+  it('shows no delta on another floor: remounted by its key, it starts as on first show', () => {
+    motion(false);
+    const { container, rerender } = render(<FactoryCounters key="atelier" c={base} />);
+    tick(400);
+    rerender(<FactoryCounters key="delivery" c={{ ...base, tickets: 3 }} />);
+    expect(deltas(container)).toHaveLength(0);
+  });
+
+  it('for who asked for less motion, the figure changes at once and no delta shows', () => {
+    motion(true);
+    const { container, rerender } = render(<FactoryCounters c={base} />);
+    rerender(<FactoryCounters c={{ ...base, tickets: 8 }} />);
+    expect(tickets().textContent).toBe('8');
+    expect(deltas(container)).toHaveLength(0);
   });
 });
