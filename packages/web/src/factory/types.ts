@@ -280,6 +280,8 @@ export interface FactoryTicket {
   ticketId: string; machineId: string | null; info: FactoryTicketInfo | null;
   x: number; y: number; phase: TicketPhase; p: number; fx: number; fy: number;
   outcome: string; released: boolean; since: string; runId: string | null; note: string;
+  /** Zones: released by this arm (its id), picked by hand: it alone takes the ticket out. */
+  releasedTo?: string;
   /** When it was handed over to the Factory (ISO). */
   handedAt: string;
   /** While it runs: when its run started (ISO); `since` counts a wait for a free place too. Absent from a server older than it. */

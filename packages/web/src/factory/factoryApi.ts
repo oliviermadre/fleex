@@ -58,7 +58,8 @@ export const factoryApi = {
   /** Hand a ticket over: to the floor shown, or to `floor` (its Inbound, or the machine `target` names there). */
   transfer: (ticketId: string, target: Target, floor?: string | null) => post<FactorySnapshot>(`/tickets/${ticketId}/transfer${floor ? `?floor=${encodeURIComponent(floor)}` : ''}`, target),
   move: (ticketId: string, target: Target) => post<FactorySnapshot>(`/tickets/${ticketId}/move`, target),
-  release: (ticketId: string) => post<FactorySnapshot>(`/tickets/${ticketId}/release`),
+  /** With `arm` (an arm's id): only that arm takes it out, whatever its conditions. */
+  release: (ticketId: string, arm?: string) => post<FactorySnapshot>(`/tickets/${ticketId}/release`, arm ? { arm } : {}),
   /** A batch zone's lot: form one now of what waits, run again the action of one that failed, let one out as it is. */
   lot: (machineId: string, what: 'form' | 'retry' | 'release') => post<FactorySnapshot>(`/zones/${encodeURIComponent(machineId)}/lot/${what}`),
   resolve: (ticketId: string, outcome: string, reason = '') => post<FactorySnapshot>(`/tickets/${ticketId}/resolve`, { outcome, reason }),

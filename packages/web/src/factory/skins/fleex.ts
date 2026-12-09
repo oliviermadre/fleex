@@ -560,12 +560,12 @@ export class FleexSkin implements Skin {
   protected names(st: ViewState, S: Scene, pal: Palette): void {
     const all = st.allNames === true, z = this.cam.z;
     const items: NamedTicket[] = [], byId = new Map<string, FactoryTicket>();
-    for (const { t, x, y, box: m } of S.named) {
+    for (const { t, x, y, box: m, via } of S.named) {
       byId.set(t.ticketId, t);
       /* where they are seen: as high as what carries them (on a skin seen from three quarters) */
       const b = m ? this.seen(m) : null, carrier = this.machine(t.machineId), lift = carrier ? this.seen(carrier).h - carrier.h : 0;
       items.push({
-        id: t.ticketId, text: `${refOf(t.info)} ${t.info!.title}`, ...this.nameAt(t.ticketId, x, y, lift),
+        id: t.ticketId, text: `${refOf(t.info)}${via ? ` → ${via}` : ''} ${t.info!.title}`, ...this.nameAt(t.ticketId, x, y, lift),
         box: m && b ? { id: m.id, rect: this.rectOnScreen(b, m) } : undefined,
       });
     }

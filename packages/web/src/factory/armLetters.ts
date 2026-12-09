@@ -1,5 +1,5 @@
 /** Mirrors `packages/server/src/factory/arm-letters.ts` (the Factory's web types mirror the server's, see `types.ts`). */
-import { DX, DY, type ArmSpec } from './types';
+import { DX, DY, type ArmSpec, type MachineSpec } from './types';
 
 type Rect = { x: number; y: number; w: number; h: number };
 
@@ -36,4 +36,20 @@ export function resolveArm(zone: Rect, arms: ArmSpec[], ref: string): string | n
   const want = ref.trim().toUpperCase();
   for (const [id, l] of letters) if (l === want) return id;
   return null;
+}
+
+/**
+ * The page only: the arms out of zone `zoneId`, in letter order, as Release offers them: how each is called and the
+ * name of the machine it drops on.
+ */
+export function zoneExits(machines: MachineSpec[], zoneId: string): { id: string; letter: string; label: string; to: string }[] {
+  const zone = machines.find((m) => m.id === zoneId);
+  if (zone?.kind !== 'zone') return [];
+  const arms = machines.filter((m): m is ArmSpec => m.kind === 'arm'), letters = zoneArmLetters(zone, arms);
+  const at = (x: number, y: number) => machines.find((m) => m.kind !== 'area' && m.kind !== 'label' && x >= m.x && x < m.x + m.w && y >= m.y && y < m.y + m.h);
+  /* the letters come in their order: A to Z, then 27, 28… */
+  return [...letters.keys()].map((id) => arms.find((a) => a.id === id)!).map((a) => {
+      const dst = at(a.x + DX[a.dir], a.y + DY[a.dir]);
+      return { id: a.id, letter: letters.get(a.id)!, label: armLabel(a, letters.get(a.id)), to: (dst && 'name' in dst && dst.name) || (dst ? dst.kind : 'the next tile') };
+    });
 }

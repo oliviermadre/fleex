@@ -59,6 +59,7 @@ import { FloatingExecutionPanel } from '../components/tickets/ExecutionModal';
 import { needsOf, stepNeed } from './needs';
 import { edgeCursorCss, useEdgeScroll } from './edgeScroll';
 import { addTo, areaGrip, groupOf, machineIds, machinesSel, openOf, outOfBuild, sameSelection, ticketIds, ticketsIn, ticketsSel } from './pick';
+import { zoneExits } from './armLetters';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { FactoryWorkbench } from './FactoryWorkbench';
 import { FactoryDeskForm } from './FactoryDeskForm';
@@ -833,7 +834,13 @@ function Floor() {
     const ids = new Set(selection.tickets);
     return snapshot.tickets.filter((t) => ids.has(t.ticketId));
   }, [selection, snapshot]);
-  const group = useMemo(() => (selTickets.length > 0 && layout ? groupOf(selTickets, layout.machines) : null), [selTickets, layout]);
+  const group = useMemo(() => {
+    if (!(selTickets.length > 0 && layout)) return null;
+    /* all those to release in one same zone: Release asks by which of its arms */
+    const zones = new Set(selTickets.filter((t) => t.phase === 'zone' && !t.released).map((t) => t.machineId));
+    const [zone] = zones;
+    return { ...groupOf(selTickets, layout.machines), ...(zones.size === 1 && zone ? { exits: zoneExits(layout.machines, zone) } : {}) };
+  }, [selTickets, layout]);
   const [confirmGive, setConfirmGive] = useState(false);
   /* messages over the floor while one looks at the floor; a window opened over it (a ticket, a machine, a list) gets
      Fleex's usual cards, which sit over it, and the lines come back once it is closed */
@@ -1022,7 +1029,8 @@ function Floor() {
     const m = t.machineId ? s.layout?.machines.find((q) => q.id === t.machineId) : null;
     const title = t.info?.title ?? '';
     return { ticketId, label: `#${t.info?.displayId ?? '?'}${title ? ` ${title.length > 28 ? `${title.slice(0, 27)}…` : title}` : ''}`, phase: t.phase, note: t.note, station: m && 'name' in m ? m.name || undefined : undefined,
-      released: t.released, favorite: t.info ? t.info.favorite : null, canAside: canSetAside(t, m ?? undefined) };
+      released: t.released, favorite: t.info ? t.info.favorite : null, canAside: canSetAside(t, m ?? undefined),
+      ...(m?.kind === 'zone' && s.layout ? { exits: zoneExits(s.layout.machines, m.id) } : {}) };
   }, []);
   /* who the line talks to besides the assistant: the ticket selected, else the last one that wrote to you, else the first that needs you */
   const talkTicket = useMemo((): TalkTicket | null => {
@@ -1187,7 +1195,7 @@ function Floor() {
     : schedState?.gap ? `set it up first (${schedState.gap})` : null;
   const root = useMemo(() => factoryMenu({
     building, tool, dir, mod: MOD, many: selMany.length, undoable: store.undoable > 0, redoable: store.redoable > 0, hasClip,
-    ticket: selTicket ? { phase: selTicket.phase, released: selTicket.released, favorite: selTicket.info ? selTicket.info.favorite : null, outcomes: gate?.kind === 'station' ? gate.outcomes : [], canAside: canSetAside(selTicket, gate), ...(selTicket.item ? { item: { url: selTicket.item.url } } : {}) } : null,
+    ticket: selTicket ? { phase: selTicket.phase, released: selTicket.released, favorite: selTicket.info ? selTicket.info.favorite : null, outcomes: gate?.kind === 'station' ? gate.outcomes : [], canAside: canSetAside(selTicket, gate), ...(selTicket.item ? { item: { url: selTicket.item.url } } : {}), ...(gate?.kind === 'zone' && !selAway && layout ? { exits: zoneExits(layout.machines, gate.id) } : {}) } : null,
     waiting: needs.length, speed: beltSpeed, group,
     floors: { count: Math.max(1, floorsNow.length), up: !!stepFloor(floorsNow, 1), down: !!stepFloor(floorsNow, -1), others: floorsNow.filter((f) => !f.shown).map((f) => ({ id: f.id, label: f.name.length <= 18 ? f.name : `${f.name.slice(0, 17).trimEnd()}…`, name: f.name })) },
     machine: selMachine ? { kind: selMachine.kind, waiting: !!zoneNext, popup: hasPopup(selMachine), power: selMachine.kind === 'station' && RUNS.includes(selMachine.exec) ? (selMachine.off ? 'off' : 'on') : null, ...(selMachine.kind === 'scheduler' ? { runNow: schedRefusal } : {}) } : null,
@@ -1232,7 +1240,7 @@ function Floor() {
         void deleteFromFloor(chosen);
       },
       resolve: (o) => { if (selTicket) void store.resolve(selTicket.ticketId, o); },
-      release: () => { if (group) { for (const t of selTickets) if (t.phase === 'zone' && !t.released) void store.release(t.ticketId); } else if (selTicket) void store.release(selTicket.ticketId); },
+      release: (arm) => { if (group) { for (const t of selTickets) if (t.phase === 'zone' && !t.released) void store.release(t.ticketId, arm); } else if (selTicket) void store.release(selTicket.ticketId, arm); },
       retry: () => { if (group) { for (const t of selTickets) if (t.phase === 'failed' || t.phase === 'aside') void store.putBack(t.ticketId); } else if (selTicket) void store.putBack(selTicket.ticketId); },
       setAside: () => {
         if (group) { const byId = new Map((layout?.machines ?? []).map((m) => [m.id, m])); for (const t of selTickets) if (canSetAside(t, t.machineId ? byId.get(t.machineId) : null)) void store.setAside(t.ticketId); }

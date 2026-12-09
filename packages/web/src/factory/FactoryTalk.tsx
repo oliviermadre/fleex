@@ -21,7 +21,7 @@ import { useAssistantStore } from '../stores/assistantStore';
  */
 
 /** A ticket the line can talk to: what it is called, and where it stands (a question, a failed run, a gate's decision). */
-export interface TalkTicket { ticketId: string; label: string; phase?: TicketPhase; station?: string; note?: string; released?: boolean; favorite?: boolean | null; canAside?: boolean }
+export interface TalkTicket { ticketId: string; label: string; phase?: TicketPhase; station?: string; note?: string; released?: boolean; favorite?: boolean | null; canAside?: boolean; /** The arms out of its zone: with two or more, one release per arm. */ exits?: { id: string; letter: string }[] }
 export type TalkTarget = { kind: 'assistant' } | ({ kind: 'ticket' } & TalkTicket);
 /** What was said from the line, kept in the log with the toasts. */
 interface Said { at: number; to: string; text: string }
@@ -156,7 +156,7 @@ export function FactoryTalk({ ticket, others = [], onClose, onOpenTicket, style 
   useEffect(() => setPick(0), [typed]);
   const acts: CommandActs = {
     retry: (id) => useFactoryStore.getState().retry(id), setAside: (id) => useFactoryStore.getState().setAside(id),
-    release: (id) => useFactoryStore.getState().release(id), star: (id, on) => useFactoryStore.getState().star(id, on),
+    release: (id, arm) => useFactoryStore.getState().release(id, arm), star: (id, on) => useFactoryStore.getState().star(id, on),
     giveBack: (id) => useFactoryStore.getState().giveBack(id), open: (id) => onOpenTicket(id),
     newConversation: () => { try { localStorage.removeItem(SESSION_KEY); } catch { /* none */ } },
   };

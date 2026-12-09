@@ -387,3 +387,35 @@ describe('the floors of the factory', () => {
     expect(send.slots[BACK_SLOT]!.title).toBe('Back to the tickets');
   });
 });
+
+describe('release by an arm picked by hand', () => {
+  const exits = [{ id: 'arm-r', letter: 'A', label: 'A · Ship', to: 'Splitter' }, { id: 'arm-u', letter: 'B', label: 'B', to: 'Stock' }];
+  const zoneTicket = (over: Partial<NonNullable<MenuContext['ticket']>> = {}) => ({ phase: 'zone' as const, released: false, favorite: false, outcomes: [], ...over });
+
+  it('a zone with several arms: Release opens a menu of one Release per arm, which releases by that arm', () => {
+    const c = ctx({ ticket: zoneTicket({ exits }) }), m = factoryMenu(c);
+    expect(m.slots[0]).toMatchObject({ label: 'Release' });
+    const sub = menuAt(m, ['release']).menu;
+    expect(at(sub, 0)).toBe('Release A');
+    expect(at(sub, 1)).toBe('Release B');
+    expect(sub.slots[0]!.title).toBe('Release it by arm A · Ship, to Splitter: that arm takes it, whatever its conditions');
+    expect(sub.slots[BACK_SLOT]).toBeTruthy();
+    sub.slots[1]!.run!();
+    expect(c.act.release).toHaveBeenCalledWith('arm-u');
+  });
+
+  it('a zone with one arm or none: Release releases at once', () => {
+    for (const e of [[], exits.slice(0, 1)]) {
+      const c = ctx({ ticket: zoneTicket({ exits: e }) }), m = factoryMenu(c);
+      expect(m.slots[0]!.menu).toBeUndefined();
+      m.slots[0]!.run!();
+      expect(c.act.release).toHaveBeenCalledWith();
+    }
+  });
+
+  it('several tickets of one zone get the menu; of several zones, Release alone', () => {
+    const group = { count: 2, release: 2, retry: 0, aside: 0, starred: false } as NonNullable<MenuContext['group']>;
+    expect(factoryMenu(ctx({ group: { ...group, exits } })).slots[0]!.menu).toBeTruthy();
+    expect(factoryMenu(ctx({ group })).slots[0]!.menu).toBeUndefined();
+  });
+});

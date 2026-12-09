@@ -1,7 +1,7 @@
 /** Mirrors `packages/server/tests/unit/factory-arm-letters.test.ts`: the page letters the arms as the server does. */
 import { describe, it, expect } from 'vitest';
-import { armLabel, resolveArm, zoneArmLetters } from './armLetters';
-import type { ArmSpec, Dir } from './types';
+import { armLabel, resolveArm, zoneArmLetters, zoneExits } from './armLetters';
+import type { ArmSpec, Dir, MachineSpec } from './types';
 
 const arm = (id: string, x: number, y: number, dir: Dir, name?: string): ArmSpec => ({ id, kind: 'arm', x, y, w: 1, h: 1, dir, ...(name !== undefined ? { name } : {}) });
 const zone = { x: 1, y: 1, w: 3, h: 2 };
@@ -46,5 +46,17 @@ describe('resolve arm', () => {
     expect(resolveArm(zone, arms, 'right')).toBe('right');
     expect(resolveArm(zone, arms, 'stray')).toBeNull();
     expect(resolveArm(zone, arms, 'Z')).toBeNull();
+  });
+});
+
+describe('zone exits (the page only)', () => {
+  it('the arms out of a zone in letter order, each with how it is called and the machine it drops on', () => {
+    const machines = [
+      { id: 'z', kind: 'zone', x: 1, y: 1, w: 3, h: 2, name: 'Stock', release: 'manual' },
+      arm('u', 1, 3, 1), arm('r', 4, 1, 0, 'Ship'),
+      { id: 's', kind: 'station', x: 5, y: 0, w: 5, h: 4, name: 'Splitter', exec: 'split', outcomes: ['ok'], cap: 2 },
+    ] as MachineSpec[];
+    expect(zoneExits(machines, 'z')).toEqual([{ id: 'r', letter: 'A', label: 'A · Ship', to: 'Splitter' }, { id: 'u', letter: 'B', label: 'B', to: 'the next tile' }]);
+    expect(zoneExits(machines, 's')).toEqual([]);
   });
 });

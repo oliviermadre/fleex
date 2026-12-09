@@ -16,6 +16,9 @@
  */
 import type { Tool } from './layoutOps';
 import type { TicketGroup } from './pick';
+
+/** An arm out of a zone, as Release offers it: its id, its letter, how it is called ("A · Ship") and where it drops. */
+export interface ZoneExit { id: string; letter: string; label: string; to: string }
 import { BACK_SLOT, menu, type Command, type Menu } from './menu';
 import { SET_ASIDE, type Dir, type MachineSpec, type TicketPhase } from './types';
 
@@ -26,7 +29,7 @@ export interface MenuContext {
   tool: Tool;
   dir: Dir;
   /** The ticket selected, with the outcomes of the station it is in (empty elsewhere), and whether it can be set aside there. */
-  ticket: { phase: TicketPhase; released: boolean; favorite: boolean | null; outcomes: string[]; canAside?: boolean; /** An item, not a ticket: it has a source to open and is archived, not given back. */ item?: { url: string | null } } | null;
+  ticket: { phase: TicketPhase; released: boolean; favorite: boolean | null; outcomes: string[]; canAside?: boolean; /** The arms out of its zone, when it waits in one: with two or more, Release asks which. */ exits?: ZoneExit[]; /** An item, not a ticket: it has a source to open and is archived, not given back. */ item?: { url: string | null } } | null;
   /**
    * The machine selected. `waiting` is true for a zone that holds a ticket not yet released; `power` says whether a
    * station that runs something is switched on (null for what has no switch); `popup` whether it opens in a popup.
@@ -39,7 +42,7 @@ export interface MenuContext {
   /** How many tickets wait for someone on the floor. */
   waiting?: number;
   /** Several tickets selected together (a frame dragged out of build mode): how many each command would act on. */
-  group?: TicketGroup | null;
+  group?: (TicketGroup & { /** Set only when all those to release wait in one same zone: its arms. */ exits?: ZoneExit[] }) | null;
   undoable: boolean; redoable: boolean; hasClip: boolean;
   /**
    * The floors of the factory: how many, whether there is one above the one shown and one under it, and the others,
@@ -68,7 +71,7 @@ export interface MenuContext {
     /** An item: open its conversation where it lives, and archive it. */
     openSource(): void; archive(): void;
     /** Make an item by hand at the intake selected. */
-    newItem(): void; resolve(outcome: string): void; release(): void; retry(): void;
+    newItem(): void; resolve(outcome: string): void; /** With an arm's id: by that arm only, whatever its conditions. */ release(armId?: string): void; retry(): void;
     /** Take the ticket off its station's hands; and put it back as one of the station's outcomes (`retry` puts it back for another run). */
     setAside(): void; putBack(outcome: string): void;
     /** Open the popup of the machine selected: its settings, what it holds, what it did. */
@@ -150,6 +153,19 @@ export function factoryMenu(c: MenuContext): Menu {
     };
   };
 
+  /* Release: at once, or, out of a zone with several arms, by the arm picked (the floor shows their letters) */
+  const release = (title: string, exits: ZoneExit[] | undefined, what = 'it'): Command => {
+    const base = { id: 'release', label: 'Release', icon: 'play', tone: 'go' } as const;
+    if (!exits || exits.length < 2) return { ...base, title, run: () => a.release() };
+    return {
+      ...base, title: `${title}: pick the arm that takes ${what} out`,
+      menu: menu('Release', {
+        ...Object.fromEntries(exits.slice(0, SEND_SLOTS.length).map((e, i) => [SEND_SLOTS[i]!, { id: `by-${e.id}`, label: `Release ${e.letter}`, icon: 'play', tone: 'go', title: `Release ${what} by arm ${e.label}, to ${e.to}: that arm takes ${what}, whatever its conditions`, run: () => a.release(e.id) } satisfies Command])),
+        [BACK_SLOT]: back('Previous', 'Back', a.back),
+      }),
+    };
+  };
+
   /* out of build mode, always at the same place: the next ticket that waits for someone */
   const next: Command = { id: 'next', also: 'N', label: 'Next', icon: 'person', tone: 'plan', disabled: !c.waiting, title: c.waiting ? 'Go to the next ticket that waits for you (Shift+N: the one before)' : 'No ticket waits for you', run: a.next };
 
@@ -158,7 +174,7 @@ export function factoryMenu(c: MenuContext): Menu {
     /* each command where a single ticket has it; it acts on those of the group it applies to */
     const g = c.group, of = (n: number) => (n === g.count ? `the ${n} tickets` : `${n} of the ${g.count} tickets`);
     return menu('Tickets', {
-      0: g.release > 0 && { id: 'release', label: 'Release', icon: 'play', tone: 'go', title: `Let an arm take ${of(g.release)} out of their zone`, run: a.release },
+      0: g.release > 0 && release(`Let an arm take ${of(g.release)} out of their zone`, g.exits, 'them'),
       1: g.retry > 0 && { id: 'retry', label: 'Run again', icon: 'loop', tone: 'ticket', title: `Put back ${of(g.retry)}: their station runs on them again`, run: a.retry },
       6: { id: 'star', label: g.starred ? 'Unstar' : 'Star', icon: 'star', tone: 'plan', active: g.starred, title: g.starred ? 'Remove them from your favourites' : 'Make them favourites: they then carry their name on the floor', run: a.star },
       7: g.aside > 0 && { id: 'aside', label: 'Set aside', icon: 'person', tone: 'plan', title: `Keep ${of(g.aside)} in their station until you put them back; a run in progress is stopped`, run: a.setAside },
@@ -174,7 +190,7 @@ export function factoryMenu(c: MenuContext): Menu {
   if (c.ticket?.item && !c.building) {
     const t = c.ticket, url = c.ticket.item.url, first: Record<number, Command> = {};
     if (t.phase === 'review') t.outcomes.slice(0, 4).forEach((o, i) => { first[i] = { id: `decide-${i}`, label: o, icon: i ? 'loop' : 'check', tone: i ? 'ticket' : 'go', title: `Decide: ${o}`, run: () => a.resolve(o) }; });
-    else if (t.phase === 'zone' && !t.released) first[0] = { id: 'release', label: 'Release', icon: 'play', tone: 'go', title: 'Let an arm take this item out now, without waiting for its conversation to be quiet', run: a.release };
+    else if (t.phase === 'zone' && !t.released) first[0] = release('Let an arm take this item out now, without waiting for its conversation to be quiet', t.exits);
     else if (SET_ASIDE.includes(t.phase)) {
       /* as a ticket: the station runs again (with what it said before), or the item leaves by an outcome */
       first[0] = { id: 'retry', label: 'Run again', icon: 'loop', tone: 'go', title: 'The station runs on it again, told what it said before', run: a.retry };
@@ -193,7 +209,7 @@ export function factoryMenu(c: MenuContext): Menu {
   if (c.ticket && !c.building) {
     const t = c.ticket, first: Record<number, Command> = {};
     if (t.phase === 'review') t.outcomes.slice(0, 4).forEach((o, i) => { first[i] = { id: `decide-${i}`, label: o, icon: i ? 'loop' : 'check', tone: i ? 'ticket' : 'go', title: `Decide: ${o}`, run: () => a.resolve(o) }; });
-    else if (t.phase === 'zone' && !t.released) first[0] = { id: 'release', label: 'Release', icon: 'play', tone: 'go', title: 'Let an arm take this ticket out of its zone', run: a.release };
+    else if (t.phase === 'zone' && !t.released) first[0] = release('Let an arm take this ticket out of its zone', t.exits);
     else if (SET_ASIDE.includes(t.phase)) {
       /* set aside in its station: back for another run, or out by the arm of an outcome, as done by hand */
       first[0] = { id: 'retry', label: 'Run again', icon: 'loop', tone: 'go', title: 'Put it back: the station runs on it again', run: a.retry };

@@ -348,6 +348,11 @@ describe('arms out of a zone', () => {
     const S = new FloorScene().build(state(layout(backlog, right, under), []), 1 / 60);
     expect(Object.fromEntries(S.arms.map((a) => [a.m.id, a.tag]))).toEqual({ r: 'A · Ship', u: 'B' });
   });
+  it('a ticket released by an arm picked by hand carries that arm\'s letter by its name', () => {
+    const info = { id: 't', displayId: 7, title: 'T', type: 'build', priority: 'medium', status: 'todo', tags: [], boardId: 'b', complexity: null, favorite: true, blocked: false } as unknown as NonNullable<FactoryTicket['info']>;
+    const S = new FloorScene().build(state(layout(backlog, right, under), [ticket('t', 'z', 'zone', { info, released: true, releasedTo: 'u' }), ticket('k', 'z', 'zone', { info, released: false })]), 1 / 60);
+    expect(Object.fromEntries(S.named.map((n) => [n.t.ticketId, n.via]))).toEqual({ t: 'B', k: undefined });
+  });
   it('an arm out of anything else shows its name only', () => {
     const S = new FloorScene().build(state(layout(agent, { id: 'n', kind: 'arm', x: 7, y: 1, w: 1, h: 1, dir: 0, name: 'Out' }), []), 1 / 60);
     expect(S.arms[0]!.tag).toBe('Out');

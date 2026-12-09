@@ -210,7 +210,8 @@ export interface Scene {
   /** Where a dragged ticket would land. */
   dropBox: { x: number; y: number; w: number; h: number } | null;
   /** The tickets that carry their name, and the box they stand in. */
-  named: { t: FactoryTicket; x: number; y: number; box: MachineSpec | null }[];
+  /** `via`: the letter of the arm it was released by, picked by hand, written by its name. */
+  named: { t: FactoryTicket; x: number; y: number; box: MachineSpec | null; via?: string }[];
 }
 
 /** A ticket drawn on a belt or a bridge, and where on it. */
@@ -832,7 +833,8 @@ export class FloorScene {
       if (!info || st.drag?.ticketId === t.ticketId || st.dim?.has(t.ticketId)) continue;
       if (!all && !info.favorite && st.selTicket !== t.ticketId && !st.named?.has(t.ticketId)) continue;
       const m = this.machine(t.machineId), p = this.shown.get(t.ticketId) ?? { x: t.x + 0.5, y: t.y + 0.5 };
-      out.push({ t, x: p.x, y: p.y, box: m && (m.kind === 'station' || m.kind === 'zone' || m.kind === 'desk' || m.kind === 'intake' || m.kind === 'scheduler' || m.kind === 'webhook' || m.kind === 'github') ? m : null });
+      const via = t.released && t.releasedTo && m?.kind === 'zone' ? zoneArmLetters(m, this.takersOf(m)).get(t.releasedTo) : undefined;
+      out.push({ t, x: p.x, y: p.y, box: m && (m.kind === 'station' || m.kind === 'zone' || m.kind === 'desk' || m.kind === 'intake' || m.kind === 'scheduler' || m.kind === 'webhook' || m.kind === 'github') ? m : null, ...(via ? { via } : {}) });
     }
     return out;
   }

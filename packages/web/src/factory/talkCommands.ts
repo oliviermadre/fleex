@@ -8,9 +8,11 @@ import type { TicketPhase } from './types';
 /** What a command needs to know of a ticket, and what it can do to it. */
 export interface CommandTicket {
   ticketId: string; label: string; phase?: TicketPhase; released?: boolean; favorite?: boolean | null; canAside?: boolean;
+  /** The arms out of its zone, with the letter the floor shows: with two or more, one release per arm. */
+  exits?: { id: string; letter: string }[];
 }
 export interface CommandActs {
-  retry(id: string): Promise<void>; setAside(id: string): Promise<void>; release(id: string): Promise<void>;
+  retry(id: string): Promise<void>; setAside(id: string): Promise<void>; release(id: string, armId?: string): Promise<void>;
   star(id: string, on: boolean): Promise<void>; giveBack(id: string): Promise<void>; open(id: string): void;
   newConversation(): void;
 }
@@ -27,7 +29,10 @@ export function commandsFor(target: { kind: 'assistant' } | ({ kind: 'ticket' } 
   const t = target, out: TalkCommand[] = [];
   if (t.phase && AGAIN.includes(t.phase)) out.push({ name: 'run', help: 'Run its station again', run: async (a) => { await a.retry(t.ticketId); return `${t.label}: its station runs again`; } });
   if (t.canAside) out.push({ name: 'stop', help: 'Stop the run and keep it in its station until you put it back', run: async (a) => { await a.setAside(t.ticketId); return `${t.label}: stopped, kept in its station`; } });
-  if (t.phase === 'zone' && !t.released) out.push({ name: 'release', help: 'Let an arm take it out of its zone', run: async (a) => { await a.release(t.ticketId); return `${t.label}: released`; } });
+  if (t.phase === 'zone' && !t.released) {
+    if ((t.exits?.length ?? 0) < 2) out.push({ name: 'release', help: 'Let an arm take it out of its zone', run: async (a) => { await a.release(t.ticketId); return `${t.label}: released`; } });
+    else for (const e of t.exits!) out.push({ name: `release-${e.letter.toLowerCase()}`, help: `Let arm ${e.letter} take it out of its zone, whatever its conditions`, run: async (a) => { await a.release(t.ticketId, e.id); return `${t.label}: released by arm ${e.letter}`; } });
+  }
   out.push({ name: 'open', help: 'Open the ticket: its thread and its actions', run: (a) => { a.open(t.ticketId); return ''; } });
   if (t.favorite !== null && t.favorite !== undefined) {
     out.push({ name: t.favorite ? 'unstar' : 'star', help: t.favorite ? 'Remove it from your favourites' : 'Make it a favourite: it carries its name on the floor', run: async (a) => { await a.star(t.ticketId, !t.favorite); return `${t.label}: ${t.favorite ? 'no longer a favourite' : 'a favourite'}`; } });

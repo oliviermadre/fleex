@@ -86,7 +86,7 @@ interface FactoryState {
   /** Hand a ticket over (onto a machine, or into Inbound): false when the server refused it (the API call already raised a toast). */
   transfer: (ticketId: string, target: Target, floor?: string | null) => Promise<boolean>;
   move: (ticketId: string, target: Target) => Promise<void>;
-  release: (ticketId: string) => Promise<void>;
+  release: (ticketId: string, arm?: string) => Promise<void>;
   /** A batch zone's lot: form one now, run its action again, or let it out as it is. */
   lot: (machineId: string, what: 'form' | 'retry' | 'release') => Promise<void>;
   resolve: (ticketId: string, outcome: string, reason?: string) => Promise<void>;
@@ -354,7 +354,7 @@ export const useFactoryStore = create<FactoryState>((set, get) => {
     setSettings: (patch) => act(() => factoryApi.setSettings(patch)),
     transfer: async (ticketId, target, floor) => { try { apply(await factoryApi.transfer(ticketId, target, floor)); return true; } catch { return false; } },
     move: (ticketId, target) => act(() => factoryApi.move(ticketId, target)),
-    release: (ticketId) => act(() => factoryApi.release(ticketId)),
+    release: (ticketId, arm) => act(() => factoryApi.release(ticketId, arm)),
     lot: (machineId, what) => act(() => factoryApi.lot(machineId, what)),
     resolve: (ticketId, outcome, reason) => act(() => factoryApi.resolve(ticketId, outcome, reason)),
     setAside: (ticketId) => act(() => factoryApi.setAside(ticketId)),

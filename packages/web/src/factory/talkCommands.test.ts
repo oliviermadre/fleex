@@ -11,6 +11,15 @@ const names = (t: Parameters<typeof commandsFor>[0]) => commandsFor(t).map((c) =
 beforeEach(resetCommands);
 
 describe('the commands of the talk line', () => {
+  it('out of a zone with several arms, one release per arm, by its letter', async () => {
+    const exits = [{ id: 'r', letter: 'A' }, { id: 'u', letter: 'B' }], a = acts();
+    const cmds = commandsFor(tk({ phase: 'zone', released: false, exits }));
+    expect(cmds.map((c) => c.name).filter((n) => n.startsWith('release'))).toEqual(['release-a', 'release-b']);
+    await cmds.find((c) => c.name === 'release-b')!.run(a);
+    expect(a.release).toHaveBeenCalledWith('t1', 'u');
+    expect(names(tk({ phase: 'zone', released: false, exits: exits.slice(0, 1) })).filter((n) => n.startsWith('release'))).toEqual(['release']);
+  });
+
   it('offers what makes sense where the ticket stands', () => {
     expect(names(tk({ phase: 'question' }))).toEqual(['run', 'open', 'star', 'giveback']);
     expect(names(tk({ phase: 'running', canAside: true }))).toEqual(['stop', 'open', 'star', 'giveback']);
