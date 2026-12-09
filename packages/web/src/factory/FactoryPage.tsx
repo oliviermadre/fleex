@@ -1481,7 +1481,11 @@ function Floor() {
         onReplace={() => importReplace(importing.read)} onHand={() => importInHand(importing.read)} onClose={() => setImporting(null)} />}
       {importReport && <FloorImportReport {...importReport} onGo={(id) => { setImportReport(null); showMachine(id); }} onClose={() => setImportReport(null)} />}
       {listOpen && !openTicket && <FactoryTicketsModal finder={finder} onFinder={setFinder} onClose={() => setListOpen(false)}
-        onGoTo={(id) => { setListOpen(false); setBuilding(false); goTo(id); }} onDetail={(id) => { setListOpen(false); setOpenTicket(id); }} />}
+        onGoTo={(id) => {
+          setListOpen(false); setBuilding(false);
+          /* a ticket of another floor (the list read it or All floors): the voyage there, and down onto it */
+          if (useFactoryStore.getState().snapshot?.tickets.some((t) => t.ticketId === id)) goTo(id); else focusNeed(id);
+        }} onDetail={(id) => { setListOpen(false); setOpenTicket(id); }} />}
       <ConfirmModal open={confirmGive} title={`Give ${selTickets.length} tickets back?`} confirmLabel="Give back" danger={false}
         message="They leave the Factory and keep their status. Their place on the floor is lost: handed over again, they land in Inbound."
         onCancel={() => setConfirmGive(false)}

@@ -13,7 +13,7 @@ const t = (id: string, title: string, item = false): FactoryTicket => ({
 } as FactoryTicket);
 
 beforeEach(() => { try { localStorage.clear(); } catch { /* none */ } });
-afterEach(() => { cleanup(); });
+afterEach(() => { cleanup(); useFactoryStore.setState({ floors: [], floorStates: {}, floorId: null } as never); });
 
 describe('tickets, items or both', () => {
   it('lets a line through as asked', () => {
@@ -36,5 +36,44 @@ describe('tickets, items or both', () => {
     fireEvent.click(screen.getByRole('radio', { name: /Both/ }));
     expect(screen.getByText('Fix the cart')).toBeTruthy();
     expect(screen.getByText('Re: invoice')).toBeTruthy();
+  });
+});
+
+describe('the ticket list (Tab) and the floors', () => {
+  const floor = (id: string, name: string, n: number) => ({ id, name, color: '#fff', position: n, home: n === 1, machines: 0, tickets: 0, items: 0, running: 0, needs: 0 });
+  const snap = (id: string, name: string, tickets: FactoryTicket[]) => ({ floor: { id, name, color: '#fff', position: 1, home: false, layout: { version: 2, w: 0, h: 0, machines: [] } }, tickets, serverTime: '2026-11-15T10:00:00.000Z' });
+  const props = () => ({ finder: NO_FINDER, onFinder: vi.fn(), onGoTo: vi.fn(), onDetail: vi.fn(), onClose: vi.fn() });
+
+  it('opens on the floor shown, reads another floor or all of them, and opens on the floor shown again', () => {
+    useFactoryStore.setState({
+      floorId: 'f', floors: [floor('f', 'Ground', 1), floor('up', 'Upstairs', 2)],
+      snapshot: snap('f', 'Ground', [t('a', 'Fix the cart')]), layout: { version: 2, w: 0, h: 0, machines: [] },
+      floorStates: { up: snap('up', 'Upstairs', [t('b', 'Ship the menu')]) },
+    } as never);
+    render(<FactoryTicketsModal {...props()} />);
+    const pick = () => screen.getByRole('combobox', { name: 'Floor' }) as HTMLSelectElement;
+    expect(pick().value).toBe('f');
+    expect(screen.getByText('Fix the cart')).toBeTruthy();
+    expect(screen.queryByText('Ship the menu')).toBeNull();
+    fireEvent.change(pick(), { target: { value: 'up' } });
+    expect(screen.getByText('Tickets on Upstairs')).toBeTruthy();
+    expect(screen.queryByText('Fix the cart')).toBeNull();
+    expect(screen.getByText('Ship the menu')).toBeTruthy();
+    fireEvent.change(pick(), { target: { value: 'all' } });
+    expect(screen.getByText('Tickets in the factory')).toBeTruthy();
+    expect(screen.getByText('Fix the cart')).toBeTruthy();
+    expect(screen.getByText('Ship the menu')).toBeTruthy();
+    expect(screen.getByRole('table').textContent).toContain('Upstairs');
+    cleanup();
+    render(<FactoryTicketsModal {...props()} />);
+    expect(pick().value).toBe('f');
+    expect(screen.queryByText('Ship the menu')).toBeNull();
+  });
+
+  it('has no floor to choose in a factory of one floor', () => {
+    useFactoryStore.setState({ floorId: 'f', floors: [floor('f', 'Ground', 1)], snapshot: snap('f', 'Ground', [t('a', 'Fix the cart')]), layout: { version: 2, w: 0, h: 0, machines: [] }, floorStates: {} } as never);
+    render(<FactoryTicketsModal {...props()} />);
+    expect(screen.queryByRole('combobox', { name: 'Floor' })).toBeNull();
+    expect(screen.getByText('Fix the cart')).toBeTruthy();
   });
 });

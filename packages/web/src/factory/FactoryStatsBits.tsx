@@ -28,9 +28,14 @@ export function useStatsScope(): { scope: string | null; all: boolean; shown: bo
   return { scope, all: scope === 'all', shown: scope === shownId, several, floorName };
 }
 
-/** Which floor the Stats, Exits and Archived views read: All floors, or one. Shown only in a factory of several floors. */
-export function FloorScopeSelect({ id }: { id: string }) {
-  const shownId = useFactoryStore((s) => s.floorId), setScope = useFactoryStore((s) => s.setStatsScope), { floors, several } = useFloors(), { scope } = useStatsScope();
+/**
+ * Which floor a view reads: All floors, or one. Shown only in a factory of several floors. By default the choice of the
+ * Stats, Exits and Archived views (kept for the page); `value` and `onChange` give a view a choice of its own, `null`
+ * standing for the floor shown.
+ */
+export function FloorScopeSelect({ id, value, onChange }: { id: string; value?: string | null; onChange?: (scope: string | null) => void }) {
+  const shownId = useFactoryStore((s) => s.floorId), setStatsScope = useFactoryStore((s) => s.setStatsScope), { floors, several } = useFloors(), stats = useStatsScope();
+  const scope = value === undefined ? stats.scope : value ?? shownId, setScope = onChange ?? setStatsScope;
   if (!several) return null;
   const options = [{ value: 'all', label: 'All floors' }, ...floors.map((f) => ({ value: f.id, label: f.id === shownId ? `${f.name} (this floor)` : f.name }))];
   /* the floor shown is chosen as "the floor shown": it follows the page to another floor */
