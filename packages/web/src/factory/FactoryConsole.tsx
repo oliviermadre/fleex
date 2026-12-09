@@ -196,6 +196,19 @@ function Tile({ c, slotKey, onRun }: { c: Command; slotKey: string; onRun: (c: C
   );
 }
 
+/** A slot with no command: bare metal pressed in, four rivets, no border; its key shows faintly under the pointer and nothing else happens. */
+export function EmptySlot({ slotKey }: { slotKey: string }) {
+  return (
+    <span data-key={slotKey} aria-hidden="true"
+      className={cn('relative flex h-[64px] w-[68px] cursor-default items-center justify-center rounded-lg border-0 opacity-55',
+        'bg-[color-mix(in_srgb,var(--theme-text-primary)_4%,transparent)]',
+        // four rivets, one per corner, 6px in (written out whole: Tailwind only builds the classes it reads)
+        'bg-[image:radial-gradient(circle_at_6px_6px,color-mix(in_srgb,var(--theme-text-primary)_18%,transparent)_1px,transparent_1.5px),radial-gradient(circle_at_calc(100%-6px)_6px,color-mix(in_srgb,var(--theme-text-primary)_18%,transparent)_1px,transparent_1.5px),radial-gradient(circle_at_6px_calc(100%-6px),color-mix(in_srgb,var(--theme-text-primary)_18%,transparent)_1px,transparent_1.5px),radial-gradient(circle_at_calc(100%-6px)_calc(100%-6px),color-mix(in_srgb,var(--theme-text-primary)_18%,transparent)_1px,transparent_1.5px)]',
+        'shadow-[inset_0_2px_4px_rgb(0_0_0/0.35),inset_0_-1px_0_color-mix(in_srgb,var(--theme-text-primary)_8%,transparent)]',
+        'after:font-mono after:text-[20px] after:font-bold after:text-[color-mix(in_srgb,var(--theme-text-primary)_15%,transparent)] after:opacity-0 after:transition-opacity after:duration-150 after:content-[attr(data-key)] hover:after:opacity-100')} />
+  );
+}
+
 export function FactoryConsole({ view, snapshot, layout, selection, onSelect, menu, trail, onRun, title, hint, groups, onGroup, miniRef, lens, onLens, onFit, show, onShow, hidden = false, tab, strip, rail, floor, far, building = false, onFocus, away = null }: {
   view: FactoryView | null; snapshot: FactorySnapshot | null; layout: FactoryLayout | null; selection: Selection; onSelect: (s: Selection) => void;
   /** The menu shown in the command card, the menus that lead to it, and what running one of its commands does. */
@@ -442,7 +455,7 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
           <div className="grid grid-cols-5 gap-1.5" role="toolbar" aria-label="Factory commands">
             {Array.from({ length: SLOTS }, (_, i) => {
               const c = menu.slots[i];
-              return c ? <Tile key={`${i}-${c.id}`} c={c} slotKey={keys.labels[i] ?? ''} onRun={onRun} /> : <span key={i} className="h-[64px] w-[68px] rounded-lg border border-dashed border-[var(--theme-border)] opacity-40" />;
+              return c ? <Tile key={`${i}-${c.id}`} c={c} slotKey={keys.labels[i] ?? ''} onRun={onRun} /> : <EmptySlot key={i} slotKey={keys.labels[i] ?? ''} />;
             })}
           </div>
         </div>
