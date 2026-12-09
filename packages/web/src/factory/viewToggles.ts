@@ -48,3 +48,12 @@ export function saveConsoleHidden(hidden: boolean): void {
 export function saveShow(show: Show): void {
   try { window.localStorage.setItem(KEY, JSON.stringify(show)); } catch { /* nothing is kept: the choice lasts the visit */ }
 }
+
+/** Whether Needs you is put down to a column of chips, to see the machines it covers: kept like the rest, for every floor. */
+const NEEDS_KEY = 'fleex.factory.needs-minimized';
+export function loadNeedsMinimized(): boolean {
+  try { return window.localStorage.getItem(NEEDS_KEY) === '1'; } catch { return false; }
+}
+export function saveNeedsMinimized(minimized: boolean): void {
+  try { window.localStorage.setItem(NEEDS_KEY, minimized ? '1' : '0'); } catch { /* nothing is kept: the choice lasts the visit */ }
+}
