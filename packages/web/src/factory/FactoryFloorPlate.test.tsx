@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
 import { FactoryFloorPlate, FLOOR_NOTCH, floorNotchShape } from './FactoryFloorPlate';
 import type { FloorView } from './floors';
 
@@ -10,16 +10,29 @@ const floor = (over: Partial<FloorView> = {}): FloorView => ({
   machines: 3, tickets: 3, items: 1, running: 2, needs: 1, n: 5, shown: true, bad: false, state: null, ...over,
 } as FloorView);
 
-const mount = (f: FloorView = floor(), onOpen = vi.fn()) => {
-  render(<FactoryFloorPlate floor={f} count={6} onOpen={onOpen} />);
-  return { tab: screen.getByRole('button', { name: /open the Floor menu/ }), onOpen };
+const mount = (f: FloorView = floor()) => {
+  render(<FactoryFloorPlate floor={f} count={6} />);
+  return { tab: screen.getByRole('group', { name: /^Floor \d+ of 6/ }) };
 };
 
 describe('the floor\'s tab, hung from the top edge of the view', () => {
   it('names the floor and nothing else: what it carries is told by the counters, the needs and the rail', () => {
     const { tab } = mount();
+    expect(screen.getByText('Routines').tagName).toBe('B');
     expect(tab.textContent).toBe('5Routines');
     expect(tab.textContent).not.toMatch(/ticket|item|running|need/i);
+  });
+
+  it('stamps the floor\'s place behind its name, large, in its colour, out of the way of screen readers', () => {
+    const { tab } = mount(floor({ color: '#3b82f6' }));
+    const stamp = tab.querySelector('[data-floor-stamp]') as HTMLElement;
+    expect(stamp.textContent).toBe('5');
+    expect(stamp.getAttribute('aria-hidden')).toBe('true');
+    expect(stamp.className).toContain('absolute');
+    expect(stamp.style.color).toBe('rgb(59, 130, 246)');
+    /* the name lies over it, centred */
+    expect(screen.getByText('Routines').className).toContain('relative');
+    expect((tab.firstElementChild as HTMLElement).className).toContain('justify-center');
   });
 
   it('is part of the frame: flush with the top of the view, no rounded corner, its lower corners cut like the console\'s blocks', () => {
@@ -47,35 +60,22 @@ describe('the floor\'s tab, hung from the top edge of the view', () => {
     expect(other.getAttribute('data-edge')).toBe('#f59e0b');
   });
 
-  it('keeps the place of the floor whole, and lets only a long name run out', () => {
+  it('lets a long name run out under the width of the tab', () => {
     const { tab } = mount(floor({ name: 'Atelier de recette des intégrations partenaires internationales' }));
-    expect(screen.getByText('5').className).toContain('flex-none');
     expect(screen.getByText(/Atelier de recette/).className).toContain('truncate');
     expect(tab.closest('[data-floor-notch]')!.className).toContain('max-w-[min(440px,calc(100%-620px))]');
+    /* a floor's tab keeps one width from a short name to a longer one: it does not jump from floor to floor */
+    expect(tab.closest('[data-floor-notch]')!.className).toContain('min-w-[min(260px,calc(100%-620px))]');
+    expect(tab.className).toContain('flex-1');
   });
 
-  it('opens the Floor menu on a click, and still tells how to move between floors', () => {
-    const { tab, onOpen } = mount();
-    expect(tab.getAttribute('aria-label')).toBe('Floor 5, Routines: open the Floor menu');
-    expect(tab.getAttribute('title')).toBe('Floor 5 of 6: PgUp and PgDn go up and down, O shows them all. Click for the Floor menu · 0 runs in the last hour');
-    fireEvent.click(tab);
-    expect(onOpen).toHaveBeenCalledTimes(1);
-  });
-
-  it('beats under the name with the floor\'s runs of the last hour, in its colour, and says how many in its title', () => {
-    const pulse = [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0];
-    render(<FactoryFloorPlate floor={floor({ color: '#3b82f6' })} count={6} onOpen={vi.fn()} pulse={pulse} />);
-    const line = screen.getByRole('img', { name: '2 runs in the last hour' });
-    expect(line.getAttribute('data-flat')).toBeNull();
-    expect(line.querySelector('path')!.getAttribute('stroke')).toBe('#3b82f6');
-    expect(screen.getByRole('button', { name: /open the Floor menu/ }).getAttribute('title')).toMatch(/· 2 runs in the last hour$/);
-  });
-
-  it('lies flat and faint when nothing ran over the hour, or when the server does not say', () => {
-    render(<FactoryFloorPlate floor={floor()} count={6} onOpen={vi.fn()} pulse={new Array(12).fill(0)} />);
-    expect(screen.getByRole('img', { name: '0 runs in the last hour' }).getAttribute('data-flat')).toBe('true');
-    cleanup();
-    mount();
-    expect(screen.getByRole('img', { name: '0 runs in the last hour' }).getAttribute('data-flat')).toBe('true');
+  it('does nothing on a click, and still tells how to move between floors', () => {
+    const { tab } = mount();
+    expect(tab.tagName).toBe('DIV');
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(tab.getAttribute('aria-label')).toBe('Floor 5 of 6, Routines');
+    expect(tab.getAttribute('title')).toBe('Floor 5 of 6: PgUp and PgDn go up and down, O shows them all');
+    /* nothing lights up under the pointer: it is part of the frame */
+    expect(tab.innerHTML).not.toMatch(/hover:/);
   });
 });

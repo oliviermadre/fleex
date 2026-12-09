@@ -787,6 +787,8 @@ export class FactoryModule {
       const snap = f.engine.snapshot();
       let items = 0, running = 0;
       for (const t of snap.tickets) { if (t.item) items++; if (t.phase === 'running') running++; }
+      /* a Scheduler's runs have no ticket, and are at work on the floor all the same */
+      running += f.engine.outsideRunning();
       return { ...this.infoOf(f, i), machines: snap.floor.layout.machines.length, tickets: snap.tickets.length - items, items, running, needs: needs(snap).length };
     });
   }

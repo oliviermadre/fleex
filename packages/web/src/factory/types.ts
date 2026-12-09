@@ -321,8 +321,6 @@ export interface FactorySnapshot {
   /** Every pace of the floor. Absent from a server older than it: `paceOf` fills it in. */
   pace?: FloorPace;
   runsLastHour: number;
-  /** This floor's runs started over the last hour, by slices of 5 minutes, the oldest first. Absent from a server older than it. */
-  runPulse?: number[];
   running: number;
   serverTime: string;
   /** Something to tell once (the floor was started over for a new layout version). */
@@ -362,7 +360,6 @@ export interface FactoryPatch {
   fastBelt?: number;
   pace?: FloorPace;
   runsLastHour: number;
-  runPulse?: number[];
   running: number;
   notice?: string | null;
   github?: { error: string; at: string } | null;

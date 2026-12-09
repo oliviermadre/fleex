@@ -43,14 +43,6 @@ describe('factory live patches', () => {
     expect(store().snapshot!.intakes).toEqual({ in: { dropped: 2 } });
   });
 
-  it('takes the floor\'s run pulse a patch carries, and keeps it when it carries none', () => {
-    const pulse = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2];
-    store().applyPatch(patch(4, { runPulse: pulse }));
-    expect(store().snapshot!.runPulse).toEqual(pulse);
-    store().applyPatch(patch(5));
-    expect(store().snapshot!.runPulse).toEqual(pulse);
-  });
-
   it('keeps the tickets a patch did not touch as they were, for the views that compare them', () => {
     const b = store().snapshot!.tickets[1];
     store().applyPatch(patch(4, { tickets: [ticket('a', { x: 3 })] }));

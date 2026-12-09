@@ -21,6 +21,14 @@ const list = [summary('f-qa', 'QA', 3), summary('default', 'Product', 1), summar
 const views = () => floorViews(list, { 'f-dev': dev, 'f-qa': qa }, product, product.floor.layout);
 
 describe('the floors as the page lists them', () => {
+  it('counts a Scheduler\'s runs in flight among the floor\'s runs: they have no ticket, and light the rail all the same', () => {
+    const sched = { nextRunAt: null, gap: null, paused: null, failures: 0, last: null, today: 0 };
+    const routines = { ...snap('f-r', 'Routines', []), schedulers: { s1: { ...sched, running: [{ runId: 'r1', trigger: 'slot', startedAt: '2026-11-15T09:59:00.000Z' }] }, s2: { ...sched, running: [] } } } as unknown as FactorySnapshot;
+    const [f] = floorViews([summary('f-r', 'Routines', 1)], {}, routines);
+    expect(f!.running).toBe(1);
+    expect(floorLine(f!)).toBe('0 tickets · 1 running');
+  });
+
   it('from the ground up, numbered from 1, counted from what the page holds', () => {
     const v = views();
     expect(v.map((f) => [f.n, f.name, f.shown])).toEqual([[1, 'Product', true], [2, 'Dev', false], [3, 'QA', false]]);

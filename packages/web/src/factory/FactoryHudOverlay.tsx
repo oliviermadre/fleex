@@ -2,10 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { Tooltip } from '../components/ui/Tooltip';
 import { cn } from '../lib/cn';
 import { HAZARD, HAZARD_INK } from './FactoryBuildFrame';
+import { HUD_EDGE, SHEEN } from './FactoryConsole';
+import { FRAME } from './FactoryFloorFrame';
+import { useLightTheme } from './FactoryHudShadow';
 
 /**
  * What the Factory's top bar held, as overlays on the floor (picked on `docs/factory/hud-overlay.html`): the counters
- * top right, with no plate behind them, and the strip over the command card that holds the emergency stop and the
+ * top right, on a tab hung in the corner, and the strip over the command card that holds the emergency stop and the
  * switch that puts the console away.
  */
 
@@ -37,15 +40,42 @@ function Counter({ icon, label, value, of, hot }: { icon: keyof typeof ICON; lab
   );
 }
 
-/** The floor's counters, top right over the floor, the way a game shows its resources. */
-export function FactoryCounters({ c }: { c: Counts }) {
+/** The counters' tab: as tall as the floor's, and a narrow column down the right edge of the view, deeper by `drop`. */
+export const COUNTERS_NOTCH = { height: 38, cut: 14, column: 28, drop: 18 } as const;
+
+/**
+ * The counters' tab as a shape: flush with the top and the right of the view, its lower left corner cut; along the
+ * right edge a column hangs lower, its own lower left corner cut, as the console's side blocks stand over its middle.
+ */
+export function countersNotchShape(height: number = COUNTERS_NOTCH.height, column: number = COUNTERS_NOTCH.column, cut: number = COUNTERS_NOTCH.cut): string {
+  const R = (n: number) => `calc(100% - ${n}px)`;
+  return `polygon(0 0, 100% 0, 100% 100%, ${R(column - cut)} 100%, ${R(column)} ${R(cut)}, ${R(column)} ${height}px, ${cut}px ${height}px, 0 ${height - cut}px)`;
+}
+
+/**
+ * The floor's counters, the way a game shows its resources, on a tab hung in the top right corner of the view: its
+ * line, in the floor's colour (`edge`), runs along its left side and its foot and meets the floor's frame at the
+ * view's edges. Without a floor colour (a factory of one floor), the console's own edge colour.
+ */
+export function FactoryCounters({ c, edge }: { c: Counts; edge?: string | null }) {
+  const light = useLightTheme(), N = COUNTERS_NOTCH, clip = countersNotchShape();
   return (
-    <div className="pointer-events-auto absolute right-4 top-2.5 z-[5] flex items-center gap-4" aria-label="Floor counters">
-      <Counter icon="ticket" value={c.tickets} label={`${c.tickets} ticket${c.tickets === 1 ? '' : 's'} on the floor`} />
-      <Counter icon="item" value={c.items} label={`${c.items} item${c.items === 1 ? '' : 's'} on the floor (mail, messages, notifications)`} />
-      <Counter icon="running" value={c.running} of={c.maxRunning} label={`${c.running} run${c.running === 1 ? '' : 's'} in progress, ${c.maxRunning} at most at once`} />
-      <Counter icon="runs" value={c.runsHour} of={c.maxRunsHour} label={`${c.runsHour} run${c.runsHour === 1 ? '' : 's'} started this hour, ${c.maxRunsHour} at most per hour`} />
-      <Counter icon="waiting" value={c.waiting} hot={c.waiting > 0} label={c.waiting ? `${c.waiting} wait${c.waiting === 1 ? 's' : ''} for you: the list top left, N goes through them` : 'Nothing waits for you'} />
+    <div className="pointer-events-auto absolute right-0 top-0 z-[5]" style={{ height: N.height + N.drop }} data-counters-notch="">
+      {/* its shadow on the floor, as the floor's tab casts one */}
+      <div className="pointer-events-none absolute inset-0" aria-hidden="true" style={{ filter: `blur(${light ? 8 : 10}px)`, opacity: light ? 0.32 : 0.9, transform: 'translateY(5px)' }}>
+        <div className="absolute inset-0 bg-black" style={{ clipPath: clip }} />
+      </div>
+      <div className="relative h-full" data-edge={edge ?? 'none'} style={{ clipPath: clip, background: edge ?? HUD_EDGE }}>
+        <div className="h-full bg-[var(--theme-bg-surface)]" style={{ margin: `0 0 ${FRAME}px ${FRAME}px`, height: `calc(100% - ${FRAME}px)`, clipPath: countersNotchShape(N.height - FRAME, N.column - FRAME, N.cut - 1), backgroundImage: SHEEN }}>
+          <div className="flex items-center gap-4" style={{ height: N.height - FRAME, paddingLeft: N.cut + 14, paddingRight: 16 }} aria-label="Floor counters">
+            <Counter icon="ticket" value={c.tickets} label={`${c.tickets} ticket${c.tickets === 1 ? '' : 's'} on the floor`} />
+            <Counter icon="item" value={c.items} label={`${c.items} item${c.items === 1 ? '' : 's'} on the floor (mail, messages, notifications)`} />
+            <Counter icon="running" value={c.running} of={c.maxRunning} label={`${c.running} run${c.running === 1 ? '' : 's'} in progress, ${c.maxRunning} at most at once`} />
+            <Counter icon="runs" value={c.runsHour} of={c.maxRunsHour} label={`${c.runsHour} run${c.runsHour === 1 ? '' : 's'} started this hour, ${c.maxRunsHour} at most per hour`} />
+            <Counter icon="waiting" value={c.waiting} hot={c.waiting > 0} label={c.waiting ? `${c.waiting} wait${c.waiting === 1 ? 's' : ''} for you: the list top left, N goes through them` : 'Nothing waits for you'} />
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -102,14 +132,19 @@ export function StopChip({ halted, onHalt }: { halted: boolean; onHalt: (on: boo
   );
 }
 
-/** The strip over the command card: the stop, and the switch that puts the console away (U). */
-export function ConsoleStrip({ halted, onHalt, hidden, onHide, className }: { halted: boolean; onHalt: (on: boolean) => void; hidden: boolean; onHide: () => void; className?: string }) {
+/** The strip over the command card: the stop, the switch that puts the console away (U), and the main menu (Esc), last. */
+export function ConsoleStrip({ halted, onHalt, hidden, onHide, onMenu, className }: { halted: boolean; onHalt: (on: boolean) => void; hidden: boolean; onHide: () => void; onMenu: () => void; className?: string }) {
   return (
-    <div className={cn('flex items-center gap-1.5 rounded-tl-lg border border-b-0 border-r-0 border-[var(--theme-border)] bg-[var(--theme-bg-surface)] px-2 py-1.5', className)} role="toolbar" aria-label="Floor controls">
+    <div className={cn('flex items-center gap-1.5 rounded-t-lg border border-b-0 border-[var(--theme-border)] bg-[var(--theme-bg-surface)] px-2 py-1.5', className)} role="toolbar" aria-label="Floor controls">
       <StopChip halted={halted} onHalt={onHalt} />
       <button type="button" onClick={onHide} aria-expanded={!hidden} aria-label={hidden ? 'Show the console' : 'Hide the console'} className={cn(chip, plainChip)}
         title={hidden ? 'Bring the console back (U)' : 'Hide the console and give the floor the whole page (U). The keys of the command card still work.'}>
         <kbd className="font-mono">U</kbd>{hidden ? 'show' : 'hide'}
+      </button>
+      <button type="button" onClick={onMenu} aria-haspopup="dialog" className={cn(chip, plainChip)}
+        title="Main menu: every other place of Fleex (Esc, when nothing on the floor is selected)">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+        Menu
       </button>
     </div>
   );

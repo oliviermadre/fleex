@@ -18,4 +18,11 @@ describe('<NavSidebar/>', () => {
     expect(text.indexOf('Agenda')).toBeGreaterThanOrEqual(0);
     expect(text.indexOf('Agenda')).toBeLessThan(text.indexOf('Assistant'));
   });
+
+  it('draws every destination of the shared list (collapsed: the short labels), the meta ones at its foot', () => {
+    const { container } = render(<MemoryRouter><NavSidebar /></MemoryRouter>);
+    const text = container.textContent ?? '';
+    for (const label of ['Focus', 'Tasks', 'Kanban', 'Logs', 'Routines', 'Notes', 'Docs', 'Agentic', 'Stats', 'Repos', 'Config']) expect(text).toContain(label);
+    expect(text.indexOf('Docs')).toBeLessThan(text.indexOf('Agentic'));
+  });
 });

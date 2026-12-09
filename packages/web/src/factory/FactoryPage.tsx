@@ -20,6 +20,7 @@ import { stationModel } from './stationModel';
 import { FactoryMachinePopup } from './FactoryMachinePopup';
 import { FactorySkinContext } from './FactoryConsolePopup';
 import { FactoryBuildFrame } from './FactoryBuildFrame';
+import { FactoryFloorFrame } from './FactoryFloorFrame';
 import { HUD } from './hudShape';
 import { FactoryHudShadow } from './FactoryHudShadow';
 import { useFactorySkin } from './useFactorySkin';
@@ -43,6 +44,7 @@ import { areasOf, fits, handleAt, handleOfAny, laidArea, moved as movedArea, nam
 import { find, NO_FINDER, type Finder } from './finder';
 import { FactoryFinder, FiltersTab } from './FactoryFinder';
 import { ConsoleStrip, FactoryCounters } from './FactoryHudOverlay';
+import { FactoryMainMenu } from './FactoryMainMenu';
 import { FactoryTalk, talkLog, useTalkReplies, useTicketVoices, type TalkTicket } from './FactoryTalk';
 import { FloatingPortal, usePopover } from '../hooks/usePopover';
 import { FactoryTicketTip, type TicketTipHandle } from './FactoryTicketTip';
@@ -317,6 +319,8 @@ function Floor() {
   /* the filters, in a popup out of the Filters tab on the minimap; the floor stays live behind it */
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filters = usePopover({ placement: 'top-start', gap: 6, role: 'dialog', open: filtersOpen, onOpenChange: setFiltersOpen, enableClick: false });
+  /* the main menu: the way to the rest of Fleex, the nav bar being hidden on the Factory */
+  const [menuOpen, setMenuOpen] = useState(false);
   const flipHud = useCallback(() => setHudHidden((h) => { saveConsoleHidden(!h); return !h; }), []);
   const [planOpen, setPlanOpen] = useState(false);
   /* a floor read from a file, while it is asked where it goes; then what was taken off its machines */
@@ -1378,6 +1382,8 @@ function Floor() {
       const cmd = (slot >= 0 ? card.menu.slots[slot] : null) ?? byKey(card.menu, key);
       if (cmd) { e.preventDefault(); if (!cmd.disabled) runCommand(cmd); }
       else if (key === 'Escape' && selection) setSelection(null);
+      /* Escape that nothing on the floor takes opens the main menu, as in a strategy game */
+      else if (key === 'Escape') { e.preventDefault(); setMenuOpen(true); }
     };
     const onKeyUp = (e: KeyboardEvent) => { if (e.code === 'Space') { live.current.space = false; if (canvasRef.current && !press.current) canvasRef.current.style.cursor = ''; } };
     /* a key released while the window is elsewhere never says so: let go of it */
@@ -1407,15 +1413,17 @@ function Floor() {
           {/* the console casts a shadow on the floor along its contour; the build tape lies over it */}
           {!hudHidden && <FactoryHudShadow hud={HUD} light={chrome ? chrome.light : undefined} />}
           {/* build mode says so all round the view: tape, and a plate in its corner */}
+          {/* the floor framed in its colour, a window up to the console; the tape takes its place in build mode */}
+          {several && floorHere && !building && !halted && <FactoryFloorFrame color={floorHere.color} hud={hudHidden ? null : HUD} />}
           {(building || halted) && <FactoryBuildFrame halted={halted} building={building} hud={hudHidden ? null : HUD} />}
           {snapshot && <FactoryCounters c={{
             tickets: snapshot.tickets.filter((t) => !t.item).length, items: snapshot.tickets.filter((t) => t.item).length,
             running: snapshot.running, maxRunning: snapshot.floor.settings.maxConcurrentRuns, runsHour: snapshot.runsLastHour, maxRunsHour: snapshot.floor.settings.maxRunsPerHour,
             waiting: needs.length + unset.length,
-          }} />}
+          }} edge={several && floorHere ? floorHere.color : null} />}
           <FactoryTicketTip ref={tipRef} />
           <FactoryLampTip ref={lampTipRef} />
-          {several && floorHere && !stackOpen && <FactoryFloorPlate floor={floorHere} count={floorsNow.length} pulse={snapshot?.runPulse} onOpen={() => { if (live.current.selection) { keepPath.current = true; setSelection(null); } setTool('select'); setPath(['floors']); }} />}
+          {several && floorHere && !stackOpen && <FactoryFloorPlate floor={floorHere} count={floorsNow.length} />}
           {!building && needs.length + unset.length > 0 && <FactoryNeeds needs={needs} unset={unset} shownFloor={floorId} selected={selTicket?.ticketId ?? selMachine?.id ?? null} onPick={selectNeed} onFocus={focusNeed} onPickMachine={pickUnset} below={hudHidden ? 40 : HUD.step + NEEDS_ROOM} />}
           {peekFor.current && selTicket?.item && <FactoryItemPeek key={peekFor.current} hudHidden={hudHidden} itemId={peekFor.current} onOpen={() => setOpenItem(peekFor.current)} onClose={() => setPeekOpen(false)} />}
           {peekFor.current && !selTicket?.item && <FactoryPeek key={peekFor.current} hudHidden={hudHidden} ticketId={peekFor.current} onOpen={() => setOpenTicket(peekFor.current)} onClose={() => setPeekOpen(false)} onPopOut={(executionId, title) => setRunLog({ executionId, title })} />}
@@ -1457,11 +1465,12 @@ function Floor() {
       </div>
       <FactoryConsole view={view} snapshot={snapshot} layout={layout} selection={selection} onSelect={setSelection} menu={card.menu} trail={trail} onRun={runCommand} groups={groups} onGroup={onGroup} miniRef={miniRef} lens={lens} onLens={setLens} onFit={fit} show={show} onShow={flipShow} hidden={hudHidden} building={building}
         tab={snapshot && <FiltersTab finder={finder} found={found} total={snapshot.tickets.length} open={filtersOpen} onToggle={() => setFiltersOpen((o) => !o)} tabRef={filters.refs.setReference} tabProps={filters.getReferenceProps()} />}
-        strip={<ConsoleStrip halted={halted} onHalt={(on) => void store.halt(on)} hidden={hudHidden} onHide={flipHud} />}
+        strip={<ConsoleStrip halted={halted} onHalt={(on) => void store.halt(on)} hidden={hudHidden} onHide={flipHud} onMenu={() => setMenuOpen(true)} />}
         far={far} floor={several && floorHere ? floorHere : null} onFocus={focusSelection} away={selAway}
         rail={several ? <FactoryFloorRail floors={floorsNow} lit={leadsAway(selMachine) ? selMachine.toFloor : null} onGo={goToFloor} onEdit={setFloorEdit} onMove={(id, position) => void useFactoryStore.getState().updateFloor(id, { position }).then((ok) => { if (!ok) toast.error('That floor could not be moved'); })} onStack={() => setStackOpen((o) => !o)} onNew={() => void newFloor()} /> : null}
         title={building ? 'Build' : 'Factory floor'}
         hint={toolHint ?? (building ? 'Pick a machine to place, or double-click one to set it up. Drag on empty floor to select several, Shift adds to the selection; then drag one of them to move them all. Space+drag, the arrow keys or the edges of the page move the view.' : 'Click to select, drag a ticket to move it, double-click a ticket or a machine to open it, drag on the floor to select several tickets, Shift adds to the selection. Space+drag, the arrow keys or the edges of the page move the view. Tab lists the tickets, hovering one shows what it is, / finds one.')} />
+      <FactoryMainMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
       {/* a ticket opened from a machine's window covers it: closing the ticket brings the window back */}
       {openMachine && !openTicket && view && <FactoryMachinePopup machineId={openMachine} view={view} onClose={closeMachine} onPatch={patchMachine} onRemove={removeMachine} onOpenTicket={setOpenTicket} onOpenMachine={openMachineOn} onNewItem={setNewItemAt} />}
       {exitLog && !openTicket && <FactoryExitLog machineId={exitLog.machineId} onClose={() => setExitLog(null)} onOpenTicket={setOpenTicket}

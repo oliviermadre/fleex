@@ -33,7 +33,8 @@ export function floorViews(floors: readonly FactoryFloorSummary[], states: Reado
     return {
       ...f, n: i + 1, shown: here, state, name: state.floor.name || f.name, machines: machines.length,
       tickets: state.tickets.filter((t) => !t.item).length, items: state.tickets.filter((t) => t.item).length,
-      running: state.tickets.filter((t) => t.phase === 'running').length,
+      /* a Scheduler's runs have no ticket: counted beside the tickets at work, as the engine counts them in its limits */
+      running: state.tickets.filter((t) => t.phase === 'running').length + Object.values(state.schedulers ?? {}).reduce((n, s) => n + (s.running?.length ?? 0), 0),
       needs: needs.length, bad: needs.some((n) => n.kind === 'failed'),
     };
   });

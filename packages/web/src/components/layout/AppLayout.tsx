@@ -94,7 +94,8 @@ export function AppLayout() {
 
   const selectedWorkflowId = useWorkflowTemplateStore((s) => s.selectedWorkflowId);
 
-  const navWidth = navCollapsed ? NAV_COLLAPSED_WIDTH : NAV_EXPANDED_WIDTH;
+  /* the Factory takes the whole window, as a game does: its main menu (Menu, or Escape) leads everywhere else */
+  const navWidth = activePanel === 'factory' ? 0 : navCollapsed ? NAV_COLLAPSED_WIDTH : NAV_EXPANDED_WIDTH;
   // Hide the content panel when editing a workflow so the editor takes the full viewport width
   const editingWorkflow = activePanel === 'agents' && !!selectedWorkflowId;
   const hideContentPanel = activePanel === 'factory' || activePanel === 'cluster' || activePanel === 'tickets' || activePanel === 'focus' || activePanel === 'execution-log' || activePanel === 'documents' || activePanel === 'work' || editingWorkflow;

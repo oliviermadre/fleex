@@ -40,8 +40,6 @@ const REFRESH_INFO_EVERY_MS = 30_000;
 /* how many tickets are re-read at once: on a remote database each read is a round trip */
 const REFRESH_CONCURRENCY = 8;
 const HOUR_MS = 3_600_000;
-/** The slice the run pulse of a floor counts its runs by (`runPulse`): twelve to the hour. */
-const PULSE_MS = 300_000;
 /** What an intake's DROPPED counter covers. */
 const DROPPED_WINDOW_MS = 24 * HOUR_MS;
 /** How long an intake keeps a conversation that moves, unless it says otherwise. */
@@ -161,8 +159,6 @@ export interface FactorySnapshot {
   /** Every pace of the floor, the ones above included: what a page needs to carry a motion on between two snapshots, whatever it draws with, and holds no copy of. */
   pace: FloorPace;
   runsLastHour: number;
-  /** This floor's runs started over the last hour (stations and Schedulers, as `runsLastHour` counts them), by slices of 5 minutes, the oldest first: the last ends at `serverTime`. */
-  runPulse?: number[];
   running: number;
   /** Where each Scheduler stands (next slot, runs in flight, last outcome, pause), by its id (`scheduler.ts`). */
   schedulers?: Record<string, unknown>;
@@ -1256,6 +1252,8 @@ export class FactoryEngine {
   /** A run that is no station's (a Scheduler's) starts, or ends: it counts in the floor's limits while it runs. */
   outsideRunStarted(): void { this.outsideRuns++; this.runStarts.push(this.now()); }
   outsideRunEnded(): void { this.outsideRuns = Math.max(0, this.outsideRuns - 1); }
+  /** The runs in flight here with no ticket (a Scheduler's): what a floor's count adds to its tickets at work. */
+  outsideRunning(): number { return this.outsideRuns; }
   /** The floor's id, read without building a snapshot (the snapshot asks the Scheduler for its views, which need this id). */
   floorId(): string { return this.floor.id; }
   /** The Schedulers of the floor, as the layout has them. */
@@ -1271,13 +1269,6 @@ export class FactoryEngine {
     const cutoff = this.now() - HOUR_MS;
     while (this.runStarts.length && this.runStarts[0]! < cutoff) this.runStarts.shift();
     return this.runStarts.length;
-  }
-  /** This floor's runs started over the last hour, by slices of `PULSE_MS`, the oldest first (see `FactorySnapshot.runPulse`). */
-  private runPulse(): number[] {
-    this.runsLastHour();
-    const now = this.now(), out = new Array<number>(HOUR_MS / PULSE_MS).fill(0);
-    for (const at of this.runStarts) { const i = out.length - 1 - Math.floor((now - at) / PULSE_MS); if (i >= 0 && i < out.length) out[i]!++; }
-    return out;
   }
   /** This floor's own runs in flight and started this last hour: what the factory adds up over its floors. */
   ownRunning(): number { return this.ready ? this.runningCount() : 0; }
@@ -2256,7 +2247,7 @@ export class FactoryEngine {
       armSwing: this.armSwing, beltSpeed: BELT_SPEED, fastBelt: FAST_BELT, pace: this.pace(),
       ...(this.schedulerViews ? { schedulers: this.schedulerViews() } : {}),
       lots: this.lotViews(),
-      runsLastHour: this.allRunsLastHour(), runPulse: this.ready ? this.runPulse() : new Array<number>(HOUR_MS / PULSE_MS).fill(0), running: this.allRunning(), serverTime: new Date(this.now()).toISOString(),
+      runsLastHour: this.allRunsLastHour(), running: this.allRunning(), serverTime: new Date(this.now()).toISOString(),
     };
   }
 }

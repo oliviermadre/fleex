@@ -182,6 +182,16 @@ describe('FactoryModule: the floors of a factory', () => {
     expect(factory.listFloors()).toMatchObject([{ id: 'default', name: 'Factory', position: 1, home: true, tickets: 0 }]);
   });
 
+  it('counts a Scheduler\'s run in flight among the runs of its floor, though it has no ticket', async () => {
+    const lab = await factory.createFloor({ name: 'Lab' }), runningOf = (id: string) => factory.listFloors().find((f) => f.id === id)!.running;
+    expect(runningOf(lab.id)).toBe(0);
+    factory.floor(lab.id).engine.outsideRunStarted();
+    expect(runningOf(lab.id)).toBe(1);
+    expect(runningOf('default')).toBe(0);
+    factory.floor(lab.id).engine.outsideRunEnded();
+    expect(runningOf(lab.id)).toBe(0);
+  });
+
   it('adds floors on top, each with a name, a colour of its own and the factory\'s limits', async () => {
     await factory.setSettings(null, { maxConcurrentRuns: 7 });
     const lab = await factory.createFloor({ name: 'Lab' }), qa = await factory.createFloor({});

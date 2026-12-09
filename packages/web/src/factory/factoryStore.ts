@@ -164,7 +164,7 @@ export function patched(s: FactorySnapshot, p: FactoryPatch): FactorySnapshot {
   tickets.push(...changed.values());
   return {
     ...s, tickets, arms: p.arms, armSwing: p.armSwing, beltSpeed: p.beltSpeed, fastBelt: p.fastBelt, ...(p.pace ? { pace: p.pace } : {}),
-    runsLastHour: p.runsLastHour, ...(p.runPulse ? { runPulse: p.runPulse } : {}), running: p.running, serverTime: p.serverTime, epoch: p.epoch, seq: p.seq,
+    runsLastHour: p.runsLastHour, running: p.running, serverTime: p.serverTime, epoch: p.epoch, seq: p.seq,
     ...(p.floor ? { floor: p.floor } : {}), ...(p.notice !== undefined ? { notice: p.notice } : {}), ...(p.github !== undefined ? { github: p.github } : {}), ...(p.intakes ? { intakes: p.intakes } : {}), ...(p.schedulers ? { schedulers: p.schedulers } : {}), ...(p.webhooks ? { webhooks: p.webhooks } : {}), ...(p.githubIntakes ? { githubIntakes: p.githubIntakes } : {}), ...(p.lots ? { lots: p.lots } : {}),
   };
 }

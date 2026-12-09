@@ -2071,21 +2071,4 @@ describe('FactoryEngine: what the page is told of runs (run clock, floor pulse)'
     expect(ticketOf('b').phase).toBe('running');
     expect(Date.parse(ticketOf('b').runStartedAt!) - bCameIn).toBeGreaterThanOrEqual(60_000);
   });
-
-  it('counts the floor\'s runs of the last hour by slices of 5 minutes, the latest last, and forgets what is older', async () => {
-    await boot([station('s', 0, 0)]);
-    expect(engine.snapshot().runPulse).toEqual(new Array(12).fill(0));
-    engine.outsideRunStarted();                   // 50 minutes ago, once the clock has gone on
-    clock += 45 * 60_000;
-    engine.outsideRunStarted(); engine.outsideRunStarted(); // 5 minutes ago
-    clock += 5 * 60_000 + 1000;
-    const pulse = engine.snapshot().runPulse!;
-    expect(pulse).toHaveLength(12);
-    expect(pulse.reduce((a, b) => a + b, 0)).toBe(3);
-    expect(pulse[11]).toBe(0);
-    expect(pulse[10]).toBe(2);
-    expect(pulse[1]).toBe(1);
-    clock += 15 * 60_000;
-    expect(engine.snapshot().runPulse!.reduce((a, b) => a + b, 0)).toBe(2);
-  });
 });
