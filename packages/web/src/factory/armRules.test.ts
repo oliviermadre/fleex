@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { acceptsOutcome, arity, armColor, armTag, blank, conditionsOf, incomplete, isConditional, longCondition, optionsFor, OPS_BY_FIELD, shortCondition, takesQuestions, wants, withOp } from './armRules';
+import { acceptsOutcome, arity, armCaption, armColor, armTag, blank, conditionsOf, incomplete, isConditional, longCondition, optionsFor, OPS_BY_FIELD, shortCondition, takesQuestions, wants, withOp } from './armRules';
 import { PALETTE, type ArmCondition, type ArmSpec, type FactoryLayout, type MachineSpec } from './types';
 
 const arm = (when?: ArmCondition[], filter?: ArmSpec['filter'], id = 'a'): ArmSpec => ({ id, kind: 'arm', x: 0, y: 0, w: 1, h: 1, dir: 0, when, filter });
@@ -118,5 +118,16 @@ describe('the colour of an arm', () => {
     expect(new Set(PALETTE.map((p) => p.hex)).size).toBe(16);
     expect(new Set(PALETTE.map((p) => p.name)).size).toBe(16);
     for (const p of PALETTE) expect(p.hex).toMatch(/^#[0-9a-f]{6}$/);
+  });
+});
+
+describe('armCaption', () => {
+  const a = (over: Partial<ArmSpec> = {}): ArmSpec => ({ id: 'a', kind: 'arm', x: 0, y: 0, w: 1, h: 1, dir: 0, ...over });
+  it('letter, name and conditions, each when there is one', () => {
+    const bug = a({ name: 'Splitter', when: [{ field: 'type', op: 'is', values: ['fix'] }] });
+    expect(armCaption(bug, [bug], 'A')).toBe(`A · Splitter · ${armTag(bug, [bug])}`);
+    expect(armCaption(a(), [a()], 'B')).toBe('B');
+    expect(armCaption(a({ name: 'Ship' }), [])).toBe('Ship');
+    expect(armCaption(a(), [])).toBe('');
   });
 });

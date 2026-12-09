@@ -4,6 +4,7 @@
  * decides what a ticket does (`conditions.ts` on the server); this only reads
  * and describes.
  */
+import { armLabel } from './armLetters';
 import { TICKET_COMPLEXITIES, TICKET_PRIORITIES, TICKET_TYPE_LABELS, TICKET_TYPES } from '@fleex/shared';
 import { compareTag, type TagCompare } from './tags';
 import { ANY_REPO, evaluateLink, isLinkField, linkSentence, linkShort, type Verdict } from './linkRules';
@@ -176,6 +177,11 @@ export function armTag(arm: ArmSpec, siblings: ArmSpec[], boardName?: (id: strin
   const mine = conditionsOf(arm);
   if (mine.length) return mine.map((c) => shortCondition(c, boardName)).join(' + ');
   return siblings.some((s) => s.id !== arm.id && isConditional(s)) ? 'else' : '';
+}
+
+/** How an arm reads wherever it is listed: its letter out of a zone, its name, then what it takes ("A · Splitter · type is Fix"). */
+export function armCaption(arm: ArmSpec, siblings: ArmSpec[], letter?: string, boardName?: (id: string) => string): string {
+  return [armLabel(arm, letter), armTag(arm, siblings, boardName)].filter(Boolean).join(' · ');
 }
 
 /** A condition as a sentence fragment, for the console: "priority is at least High". */

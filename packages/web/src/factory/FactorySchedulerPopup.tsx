@@ -23,7 +23,7 @@ import { TicketToken } from './FactoryTicketMeta';
 import { refOf } from './items';
 import { FactoryPromptEditor } from './FactoryPromptEditor';
 import { FIcon } from './icons';
-import { armTag } from './armRules';
+import { armCaption } from './armRules';
 import { CommitInput } from './FactoryMachinePopup';
 import { hhmm, outcomeWord, schedulerDock, slotLabel, TRIGGER_LABEL } from './schedulerDock';
 import { money, span } from './format';
@@ -381,7 +381,7 @@ function TicketTab({ m, takers, onPatch, onOpenMachine, onOpenTicket }: { m: Sch
           {takers.map((a) => (
             <button key={a.id} type="button" title="Open this arm" onClick={() => onOpenMachine(a.id)}
               className="flex items-center gap-1 rounded-full border border-[var(--theme-border)] px-2 py-0.5 text-xs text-[var(--theme-text-secondary)] hover:border-[var(--mc)] hover:text-[var(--theme-text-primary)]">
-              <FIcon name="arm" size={12} />arm · {armTag(a, takers) || 'anything'}
+              <FIcon name="arm" size={12} />arm · {armCaption(a, takers) || 'anything'}
             </button>
           ))}
         </div>

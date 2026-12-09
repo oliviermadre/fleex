@@ -339,3 +339,17 @@ describe('a station at work', () => {
     expect(runFrom([ticket('a', 's', 'out')])).toBeNull();
   });
 });
+
+describe('arms out of a zone', () => {
+  const backlog: MachineSpec = { id: 'z', kind: 'zone', x: 1, y: 1, w: 2, h: 2, name: 'Backlog', release: 'manual' };
+  const right: MachineSpec = { id: 'r', kind: 'arm', x: 3, y: 1, w: 1, h: 1, dir: 0, name: 'Ship' };
+  const under: MachineSpec = { id: 'u', kind: 'arm', x: 1, y: 3, w: 1, h: 1, dir: 1 };
+  it('are tagged with their letter, then their name', () => {
+    const S = new FloorScene().build(state(layout(backlog, right, under), []), 1 / 60);
+    expect(Object.fromEntries(S.arms.map((a) => [a.m.id, a.tag]))).toEqual({ r: 'A · Ship', u: 'B' });
+  });
+  it('an arm out of anything else shows its name only', () => {
+    const S = new FloorScene().build(state(layout(agent, { id: 'n', kind: 'arm', x: 7, y: 1, w: 1, h: 1, dir: 0, name: 'Out' }), []), 1 / 60);
+    expect(S.arms[0]!.tag).toBe('Out');
+  });
+});

@@ -9,7 +9,8 @@
  * What it does not decide: sizes in pixels, colours, fonts, and what is left out because the view is too far. Those
  * are the painter's (see `renderer.ts`), since they change with the camera and the skin and not with the floor.
  */
-import { armTag, isConditional, shortCondition } from './armRules';
+import { armCaption, isConditional, shortCondition } from './armRules';
+import { zoneArmLetters } from './armLetters';
 import { armDue, armShown, easeSwing } from './armMotion';
 import { armSwingOf, beltSpeedOf, LEGACY_PACE, tollSwingOf } from './pace';
 import { bridgeFlow } from './bridges';
@@ -558,7 +559,7 @@ export class FloorScene {
     const solid = (m: MachineSpec | null) => isBox(m) || isPort(m);
     return {
       m: a, bx, by, dx, dy, hx, hy, filtered: isConditional(a), carried: this.hold(a.id, hx, hy, carried, 0.42),
-      tag: armTag(a, src ? this.takersOf(src) : [], st.boardName), asked: st.selMachine === a.id || st.hoverMachine === a.id,
+      tag: armCaption(a, src ? this.takersOf(src) : [], src?.kind === 'zone' ? zoneArmLetters(src, this.takersOf(src)).get(a.id) : undefined, st.boardName), asked: st.selMachine === a.id || st.hoverMachine === a.id,
       solidSrc: solid(src), solidDst: solid(dst),
     };
   }

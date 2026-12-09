@@ -13,7 +13,7 @@ import { toast } from '../lib/toast';
 import { factoryApi } from './factoryApi';
 import { useFactoryStore } from './factoryStore';
 import type { FactoryView } from './renderer';
-import { armTag, takesQuestions } from './armRules';
+import { armCaption, takesQuestions } from './armRules';
 import { CloseButton, ConsoleTabs, EmptyState, FactoryConsolePopup, legible, Plate, SectionHead, Skeleton, type Counter, type TabSpec } from './FactoryConsolePopup';
 import { CommitInput, DX, DY, machineIcon, machineKind, PHASE, ScriptSettings, sizesOf, STATUS_OPTIONS, when } from './FactoryMachinePopup';
 import { FactoryPromptEditor } from './FactoryPromptEditor';
@@ -368,7 +368,7 @@ function Takers({ m, takers, onOpenMachine }: { m: Box; takers: ArmSpec[]; onOpe
         {takers.map((a) => (
           <button key={a.id} type="button" title="Open this arm" onClick={() => onOpenMachine(a.id)}
             className="flex items-center gap-1 rounded-full border border-[var(--theme-border)] px-2 py-0.5 text-xs text-[var(--theme-text-secondary)] hover:border-[var(--mc)] hover:text-[var(--theme-text-primary)]">
-            <FIcon name="arm" size={12} />arm · {armTag(a, takers) || 'anything'}
+            <FIcon name="arm" size={12} />arm · {armCaption(a, takers) || 'anything'}
           </button>
         ))}
       </div>
@@ -490,7 +490,7 @@ function Doors({ m, takers, view, onPatch, onOpenMachine }: { m: StationSpec; ta
               <button key={`${o}-wire`} type="button" title="Open this arm" onClick={() => onOpenMachine(arm.id)}
                 className="flex min-w-0 items-center gap-1.5 text-[11px] text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]">
                 <span aria-hidden className="h-0.5 min-w-3 flex-1 bg-[var(--theme-text-muted)]" /><FIcon name="arm" size={13} />
-                <span className="truncate @max-[700px]:hidden" title={`arm · ${armTag(arm, takers) || 'anything'}`}>arm · {armTag(arm, takers) || 'anything'}</span>
+                <span className="truncate @max-[700px]:hidden" title={`arm · ${armCaption(arm, takers) || 'anything'}`}>arm · {armCaption(arm, takers) || 'anything'}</span>
                 <span aria-hidden className="h-0.5 min-w-3 flex-1 bg-[var(--theme-text-muted)]" />
               </button>
             ) : (

@@ -7,7 +7,8 @@ import { useTicketStore } from '../stores/ticketStore';
 import { cn } from '../lib/cn';
 import { useFactoryStore } from './factoryStore';
 import type { FactoryView } from './renderer';
-import { acceptsOutcome, armTag, isConditional } from './armRules';
+import { acceptsOutcome, armCaption, isConditional } from './armRules';
+import { zoneArmLetters } from './armLetters';
 import { bridgeFlow, flowLabel } from './bridges';
 import { FactoryArmForm } from './FactoryArmForm';
 import type { SetOp } from './setOps';
@@ -360,7 +361,7 @@ function IntakeSettings({ m, onPatch, takers, onSelect, onNewItem }: { m: Intake
             </>}
       <Head>Leaves through {takers.length} arm{takers.length === 1 ? '' : 's'}</Head>
       {takers.length === 0 && <div className="text-xs text-[var(--theme-danger)]">No arm takes from here: items will pile up. Put an arm against one of its sides.</div>}
-      {takers.map((a) => <button key={a.id} type="button" className="text-left text-xs text-[var(--theme-text-secondary)] hover:underline" title="Open this arm" onClick={() => onSelect(a.id)}>arm · {armTag(a, takers) || 'anything'}</button>)}
+      {takers.map((a) => <button key={a.id} type="button" className="text-left text-xs text-[var(--theme-text-secondary)] hover:underline" title="Open this arm" onClick={() => onSelect(a.id)}>arm · {armCaption(a, takers) || 'anything'}</button>)}
       {onNewItem && <div className="border-t border-[var(--theme-border)] pt-3"><Button size="sm" onClick={() => onNewItem(m.id)} title="Make an item of this source by hand, as its connector would send it">New item…</Button></div>}
     </>
   );
@@ -394,7 +395,7 @@ function DeskSettings({ m, onPatch, takers, onSelect }: { m: DeskSpec; onPatch: 
       </div>
       <Head>Leaves through {takers.length} arm{takers.length === 1 ? '' : 's'}</Head>
       {takers.length === 0 && <div className="text-xs text-[var(--theme-danger)]">No arm takes from here: what is created stays in the desk. Put an arm against one of its sides.</div>}
-      {takers.map((a) => <button key={a.id} type="button" className="text-left text-xs text-[var(--theme-text-secondary)] hover:underline" title="Open this arm" onClick={() => onSelect(a.id)}>arm · {armTag(a, takers) || 'anything'}</button>)}
+      {takers.map((a) => <button key={a.id} type="button" className="text-left text-xs text-[var(--theme-text-secondary)] hover:underline" title="Open this arm" onClick={() => onSelect(a.id)}>arm · {armCaption(a, takers) || 'anything'}</button>)}
     </>
   );
 }
@@ -491,6 +492,7 @@ function Settings({ m, view, onPatch, onSelect, onNewItem }: { m: MachineSpec; v
       {m.kind === 'arm' && (
         <>
           <Hint>Takes a ticket from the tile behind it and drops it on the tile in front, if that one is free. Leads to: {beyond(m)?.name ?? 'the next tile'}.</Hint>
+          <CommitInput id="f-name" label="Name" value={m.name ?? ''} onCommit={(v) => onPatch({ name: v })} />
           <FactoryArmForm key={m.id} arm={m} view={view} layout={layout} onChange={(cond) => onPatch({ when: cond, filter: null })} />
           <ArmColour arm={m} onChange={(color) => onPatch({ color })} />
         </>
@@ -543,7 +545,7 @@ function Settings({ m, view, onPatch, onSelect, onNewItem }: { m: MachineSpec; v
           {takers.length === 0 && (m.kind === 'zone' && m.inbound
             ? <Hint>No arm here, and none is needed: drag tickets out by hand. Put an arm against a side to let released tickets leave on their own.</Hint>
             : <div className="text-xs text-[var(--theme-danger)]">No arm takes from here: tickets will pile up. Put an arm against one of its sides.</div>)}
-          {takers.map((a) => <button key={a.id} type="button" className="text-left text-xs text-[var(--theme-text-secondary)] hover:underline" title="Open this arm" onClick={() => onSelect(a.id)}>arm · {armTag(a, takers) || 'anything'}</button>)}
+          {takers.map((a) => <button key={a.id} type="button" className="text-left text-xs text-[var(--theme-text-secondary)] hover:underline" title="Open this arm" onClick={() => onSelect(a.id)}>arm · {armCaption(a, takers, m.kind === 'zone' ? zoneArmLetters(m, takers).get(a.id) : undefined) || 'anything'}</button>)}
         </>
       )}
     </>

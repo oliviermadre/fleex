@@ -60,6 +60,15 @@ describe('which machines open in a popup', () => {
 });
 
 describe('<FactoryMachinePopup/>', () => {
+  it('an arm can be named: the name is saved when the field is left', () => {
+    seed([]);
+    const on = open('a1');
+    const name = screen.getByLabelText('Name') as HTMLInputElement;
+    fireEvent.change(name, { target: { value: 'Splitter' } });
+    fireEvent.blur(name);
+    expect(on.onPatch).toHaveBeenCalledWith('a1', { name: 'Splitter' });
+  });
+
   it('an exit says what it sets its tickets to, done unless set to cancel them, and the hint follows', () => {
     const out: MachineSpec = { id: 'out', kind: 'exit', x: 20, y: 1, w: 3, h: 3, name: 'Rejected' };
     seed([], [...machines, out]);

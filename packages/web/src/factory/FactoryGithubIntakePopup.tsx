@@ -8,7 +8,7 @@ import { Spinner } from '../components/ui/Spinner';
 import { useTicketStore } from '../stores/ticketStore';
 import { toast } from '../lib/toast';
 import { cn } from '../lib/cn';
-import { armTag } from './armRules';
+import { armCaption } from './armRules';
 import { factoryApi, FactoryApiError, type GithubCheck, type GithubPreview } from './factoryApi';
 import { useFactoryStore } from './factoryStore';
 import { CloseButton, ConsoleTabs, EmptyState, FactoryConsolePopup, legible, Plate, SectionHead, Skeleton, type TabSpec } from './FactoryConsolePopup';
@@ -313,7 +313,7 @@ export function FactoryGithubIntakePopup({ m, view, onClose, onPatch, onRemove, 
           {takers.map((a) => (
             <button key={a.id} type="button" title="Open this arm" onClick={() => onOpenMachine(a.id)}
               className="flex items-center gap-1 rounded-full border border-[var(--theme-border)] px-2 py-0.5 text-xs text-[var(--theme-text-secondary)] hover:border-[var(--mc)] hover:text-[var(--theme-text-primary)]">
-              <FIcon name="arm" size={12} />arm · {armTag(a, takers) || 'anything'}
+              <FIcon name="arm" size={12} />arm · {armCaption(a, takers) || 'anything'}
             </button>
           ))}
         </div>
