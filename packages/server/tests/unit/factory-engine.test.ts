@@ -52,6 +52,8 @@ class MemoryStore implements FactoryStorePort {
   }
 }
 
+/** The agent executions running on each ticket, as the module hears of them from the execution cache. */
+let liveRuns: Map<string, { executionId: string; startedAt: string }[]> = new Map();
 const belt = (id: string, x: number, y: number, dir: 0 | 1 | 2 | 3 = 0): MachineSpec => ({ id, kind: 'belt', x, y, w: 1, h: 1, dir });
 const arm = (id: string, x: number, y: number, dir: 0 | 1 | 2 | 3, field?: 'type' | 'priority' | 'outcome' | 'tag', values?: string[]): MachineSpec =>
   ({ id, kind: 'arm', x, y, w: 1, h: 1, dir, filter: field ? { field, values: values ?? [] } : null });
@@ -104,6 +106,7 @@ async function boot(machines: MachineSpec[], w = 30, h = 12, timing: { armSwing?
     recordDecision: async (ticketId, gate, outcome, reason) => { decisions.push([ticketId, gate, outcome, reason]); },
     recordDispatch: async (ticketId, st, lane, why) => { dispatched.push([ticketId, st, lane, why]); },
     jevReady: () => jevKey,
+    agentRuns: (id) => liveRuns.get(id) ?? [],
     ...(github ? { readPrs: async (refs: string[], detail: string[]) => {
       const gh = github!; gh.calls.push([refs, detail]);
       if (gh.hold) await new Promise<void>((resolve) => { gh.release.push(resolve); });
@@ -116,7 +119,7 @@ async function boot(machines: MachineSpec[], w = 30, h = 12, timing: { armSwing?
 }
 
 beforeEach(() => {
-  github = null; jevKey = true;
+  github = null; jevKey = true; liveRuns = new Map();
   store = new MemoryStore(); infos = new Map(); statuses = []; pending = []; cancelled = []; decisions = []; dispatched = []; changes = []; writes = { hold: false, fail: false, release: [] }; clock = Date.parse('2026-11-15T10:00:00.000Z');
   for (const id of ['a', 'b', 'c']) infos.set(id, info(id));
 });
@@ -1224,6 +1227,58 @@ describe('setting a ticket aside, and putting it back', () => {
     await expect(engine.setAside('a')).rejects.toThrow(FactoryError);   // a gate only waits for a human: nothing to set aside
     await expect(engine.setAside('b')).rejects.toThrow(FactoryError);
     await expect(engine.putBack('c', 'again')).rejects.toThrow(/not set aside/);
+  });
+});
+
+describe('an agent run launched by hand (#955)', () => {
+  // WHY: the floor read "a run is going on" from its stations alone. A ticket an @mention, a skill, a panel or a
+  // workflow was working on stayed "waiting for you", and a station could start a second agent on it.
+  const agentRun = (id: string) => engine.snapshot().tickets.find((t) => t.ticketId === id)?.agentRun;
+
+  it('is told on a ticket waiting in a zone, for as long as it runs', async () => {
+    await boot([zone('z', 1, 1, { needsYou: true } as Partial<MachineSpec>)]);
+    await engine.transfer('a', { machineId: 'z' });
+    expect(agentRun('a')).toBeUndefined();
+    liveRuns.set('a', [{ executionId: 'm-1', startedAt: '2026-11-15T10:00:00.000Z' }]);
+    expect(agentRun('a')).toEqual({ executionId: 'm-1', startedAt: '2026-11-15T10:00:00.000Z' });
+    expect(where('a')).toBe('z:zone');                             // it stays where it is: only its activity shows
+    liveRuns.delete('a');
+    expect(agentRun('a')).toBeUndefined();
+  });
+
+  it("is not told for the execution of the ticket's own station run", async () => {
+    await boot([station('s', 1, 1)]);
+    await engine.transfer('a', { machineId: 's' });
+    await run(0.3);
+    pending[0]!.started('exec-1');
+    liveRuns.set('a', [{ executionId: 'exec-1', startedAt: '2026-11-15T10:00:00.000Z' }]);
+    expect(where('a')).toBe('s:running');
+    expect(agentRun('a')).toBeUndefined();
+  });
+
+  it('is not told while its station runs, even when the station never says its execution (a skill, a panel)', async () => {
+    // WHY: a skill or a panel station says its execution only at the end, if ever: the station's own run then read
+    // as "launched by hand", and the peek opened a false run instead of the station's.
+    await boot([station('s', 1, 1)]);
+    await engine.transfer('a', { machineId: 's' });
+    await run(0.3);
+    liveRuns.set('a', [{ executionId: 'skill-1', startedAt: '2026-11-15T10:00:00.000Z' }, { executionId: 'panel-member-2', startedAt: '2026-11-15T10:00:01.000Z' }]);
+    expect(where('a')).toBe('s:running');
+    expect(agentRun('a')).toBeUndefined();
+  });
+
+  it('keeps a station from starting a second agent on the ticket until it ends', async () => {
+    await boot([station('s', 1, 1)]);
+    liveRuns.set('a', [{ executionId: 'm-1', startedAt: '2026-11-15T10:00:00.000Z' }]);
+    await engine.transfer('a', { machineId: 's' });
+    await run(0.5);
+    expect(where('a')).toBe('s:wait');
+    expect(pending).toHaveLength(0);
+    expect(engine.snapshot().tickets.find((t) => t.ticketId === 'a')?.note).toMatch(/launched by hand/);
+    liveRuns.delete('a');
+    await run(0.3);
+    expect(where('a')).toBe('s:running');
+    expect(pending).toHaveLength(1);
   });
 });
 

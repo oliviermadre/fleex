@@ -10,6 +10,9 @@ describe('lightOf', () => {
     for (const p of ['question', 'review', 'aside', 'loose']) expect(lightOf(T(p))).toBe('you');
   });
   it('running', () => { expect(lightOf(T('running'))).toBe('running'); });
+  it('running while an agent launched by hand works on it, whatever it waited for (#955)', () => {
+    for (const p of ['zone', 'question', 'aside', 'failed']) expect(lightOf({ ...T(p), agentRun: { executionId: 'm1', startedAt: '' } })).toBe('running');
+  });
   it('otherwise idle', () => {
     for (const p of ['wait', 'belt', 'zone']) expect(lightOf(T(p))).toBe('idle');
   });

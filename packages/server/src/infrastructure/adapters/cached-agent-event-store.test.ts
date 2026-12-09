@@ -29,7 +29,7 @@ describe('CachedAgentEventStore lifecycle hook', () => {
     store = new CachedAgentEventStore(makeInner());
     await store.warmUp();
     seen = [];
-    store.onExecutionLifecycle = (e) => seen.push(e);
+    store.addExecutionLifecycleListener((e) => seen.push(e));
   });
 
   it('fires on start and on completion, with the ticket anchor', async () => {
@@ -48,13 +48,28 @@ describe('CachedAgentEventStore lifecycle hook', () => {
     // bug of emitting `execution_end` on the stream ahead of completeExecution.
     await store.startExecution({ executionId: 'e1', personaId: 'p', ticketId: 't1', mentionId: 'skill:s1' });
     const statusesAtNotify: (string | undefined)[] = [];
-    store.onExecutionLifecycle = () => {
+    store.addExecutionLifecycleListener(() => {
       statusesAtNotify.push(store['executions'].get('e1')?.status);
-    };
+    });
 
     await store.completeExecution('e1', 'failed');
 
     expect(statusesAtNotify).toEqual(['failed']);
+  });
+
+  it('tells every listener, and one that throws does not silence the others', async () => {
+    // WHY: the cockpit (WS `tickets`) and the Factory both listen. With a single slot, wiring
+    // the Factory would have unplugged the cockpit — or the reverse — without any error.
+    const factory: string[] = [];
+    store.addExecutionLifecycleListener(() => { throw new Error('boom'); });
+    const stop = store.addExecutionLifecycleListener((e) => factory.push(`${e.executionId}:${e.status}`));
+
+    await store.startExecution({ executionId: 'e1', personaId: 'p', ticketId: 't1', mentionId: 'm' });
+    stop();
+    await store.completeExecution('e1', 'completed');
+
+    expect(seen.map((e) => e.status)).toEqual(['running', 'completed']);
+    expect(factory).toEqual(['e1:running']);
   });
 
   it('fires for every run orphaned by a restart', async () => {

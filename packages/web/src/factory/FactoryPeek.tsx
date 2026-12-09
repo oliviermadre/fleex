@@ -20,10 +20,10 @@ import { parseGithubPrRef, type LinkedPr } from '../lib/prRef';
 import { useFactoryStore } from './factoryStore';
 import { complexityOf, priorityOf, TicketToken } from './FactoryTicketMeta';
 import { NEED_LABEL, needKind } from './needs';
-import { useTicketRuns } from './useTicketRuns';
+import { useTicketRuns, type TicketRuns } from './useTicketRuns';
 import { FactoryPeekRun, RunDot } from './FactoryPeekRun';
 import { peekDock } from './peekDock';
-import type { StationExec } from './types';
+import type { FactoryRun, FactoryTicket, StationExec } from './types';
 
 const REFRESH_MS = 3000;
 const noop = () => {};
@@ -37,6 +37,23 @@ function Bubble({ c }: { c: TicketComment }) {
       <div className="text-[var(--theme-text-primary)]"><MarkdownRenderer content={c.body} onToggleCheckbox={noop} /></div>
     </div>
   );
+}
+
+/** The id of the Run tab's entry for an agent launched by hand: one per execution. */
+const BY_HAND = 'by-hand:';
+
+/**
+ * The station runs, plus the agent someone launched by hand on the ticket while it runs (`agentRun`): it is then the
+ * current run, so the Run tab opens on its log. No station ran it: it is not in the factory's runs.
+ */
+export function withRunByHand(runs: TicketRuns, ft: FactoryTicket | null): TicketRuns {
+  const a = ft?.agentRun;
+  if (!a) return runs;
+  const byHand: FactoryRun = {
+    id: `${BY_HAND}${a.executionId}`, ticketId: ft.ticketId, machineId: ft.machineId ?? '', machineName: 'Launched by hand', executor: 'agent',
+    status: 'running', outcome: null, executionId: a.executionId, error: null, startedAt: a.startedAt, finishedAt: null,
+  };
+  return { ...runs, list: [...runs.list.filter((r) => r.executionId !== a.executionId), byHand], current: byHand };
 }
 
 /**
@@ -60,8 +77,10 @@ export function FactoryPeek({ ticketId, onOpen, onClose, onPopOut, hudHidden = f
   const machines = found?.here ? store.layout?.machines : found?.state.floor.layout.machines;
   const machine = ft && machines ? machines.find((m) => m.id === ft.machineId) ?? null : null;
   const logged = machine?.kind === 'station' && !!machine.exec && LOGGED.includes(machine.exec);
-  const runs = useTicketRuns(ft, found?.state.serverTime ?? store.snapshot?.serverTime);
-  const [tab, setTab] = useState<'thread' | 'run'>(() => (ft?.phase === 'running' && logged ? 'run' : 'thread'));
+  const stationRuns = useTicketRuns(ft, found?.state.serverTime ?? store.snapshot?.serverTime);
+  /* an agent launched by hand runs on it: its log is the ticket's current run, as a station's would be */
+  const runs = useMemo(() => withRunByHand(stationRuns, ft), [stationRuns, ft]);
+  const [tab, setTab] = useState<'thread' | 'run'>(() => ((ft?.phase === 'running' && logged) || ft?.agentRun ? 'run' : 'thread'));
   /* the run on screen: set once one is shown, then changed only by a click (the picker, or following the ticket) */
   const [picked, setPicked] = useState<{ id: string; base: string | null } | null>(null);
   const pick = picked?.id ?? null;
@@ -89,7 +108,8 @@ export function FactoryPeek({ ticketId, onOpen, onClose, onPopOut, hudHidden = f
   const switchable = runs.list.length > 0 || pending;
   const view = switchable ? tab : 'thread';
   const candidates = current && !runs.list.includes(current) ? [...runs.list, current] : runs.list;
-  const shown = (pick ? candidates.find((r) => r.id === pick) : null) ?? (pick ? null : current);
+  /* a run launched by hand that ended is no longer listed: the tab falls back on the ticket's run */
+  const shown = (pick ? candidates.find((r) => r.id === pick) : null) ?? (pick && !pick.startsWith(BY_HAND) ? null : current);
   /* `base` is the ticket's run when the pick was made: the ticket moved on only if that changed since, not when an older run is picked */
   const setPick = (id: string) => setPicked({ id, base: current?.id ?? null });
   const next = pick && current && current.id !== pick && current.id !== picked?.base && current.status === 'running' ? current : null;

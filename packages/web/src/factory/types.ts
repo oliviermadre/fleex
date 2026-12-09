@@ -286,6 +286,11 @@ export interface FactoryTicket {
   runStartedAt?: string;
   /** Set on an item, which is not a ticket: where it came from. Its `info.type` is `src:<source>`. */
   item?: FactoryItemInfo;
+  /**
+   * An agent someone launched by hand (an @mention, a skill, a panel, a workflow) runs on it: it waits for no one
+   * meanwhile, wherever it stands. Mirrors `FactoryAgentRun` in the server's `factory/engine.ts`.
+   */
+  agentRun?: { executionId: string; startedAt: string };
 }
 export interface FactoryItemInfo { source: ItemSource; author: string; excerpt: string; url: string | null; messages: number; lastActivityAt: string; /** What its source says of it beyond that. Absent on a server older than this field. */ fields?: ItemFields }
 /** The paces the engine moves by (mirrors `FloorPace` in the server's `factory/engine.ts`): read them through `pace.ts`. */
@@ -422,6 +427,8 @@ export const QUESTION_OUTCOME = 'question';
 /** What a human is expected to do on a ticket: answer, decide, or look at a failure. Drives the "?" on the floor. */
 export type HumanCall = 'question' | 'decision' | 'failed';
 export function humanCall(t: FactoryTicket): HumanCall | null {
+  /* an agent launched by hand works on it: what it waited for is being dealt with */
+  if (t.agentRun) return null;
   if (t.phase === 'review') return 'decision';
   if (t.phase === 'failed') return 'failed';
   /* a question stays unanswered while the ticket travels (an arm filtered on "question"), until a station takes it again */
@@ -436,6 +443,7 @@ export function exitStatus(m: ExitSpec): 'done' | 'cancelled' {
 
 /** A ticket that waits for a human, and why. */
 export function needsHuman(t: FactoryTicket): string | null {
+  if (t.agentRun) return null;
   const call = humanCall(t);
   if (call === 'decision') return 'Waiting for your decision';
   if (call === 'question') return 'The agent asked a question';

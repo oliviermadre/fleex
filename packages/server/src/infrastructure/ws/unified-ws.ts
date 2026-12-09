@@ -219,13 +219,13 @@ export function unifiedWsPlugin(container: Container, fileWatcher: JsonlFileWatc
     // Hooked on the execution cache rather than the event stream on purpose: the
     // cache is what the agent-activity endpoint reads, so the reconcile this
     // triggers can never race ahead of the status it is meant to observe.
-    container.agentEventStore.onExecutionLifecycle = ({ executionId, ticketId, status }) => {
+    container.agentEventStore.addExecutionLifecycleListener(({ executionId, ticketId, status }) => {
       if (!ticketId) return; // routine runs have no ticket — nothing to reconcile
       ticketBroadcast(status === 'running' ? 'execution:started' : 'execution:ended', {
         executionId,
         ticketId,
       });
-    };
+    });
 
     // Wire up persona broadcast
     const personaBroadcast = (type: string, data: unknown) => channelBroadcast('personas', type, data);

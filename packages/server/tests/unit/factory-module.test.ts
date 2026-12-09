@@ -97,6 +97,34 @@ describe('FactoryModule: what it hears from the ticket thread', () => {
   });
 });
 
+describe('FactoryModule: an agent run launched by hand', () => {
+  // WHY (#955): an @mention, a skill, a panel or a workflow launched by a person on a ticket of the floor never
+  // reached the floor. The ticket stayed "waiting for you" in Needs you while an agent was working on it.
+  const agentRun = (id: string) => factory.engine.snapshot().tickets.find((t) => t.ticketId === id)?.agentRun;
+
+  it('shows on the ticket while its execution runs, and leaves once it ends, whatever way it ends', async () => {
+    expect(agentRun('a')).toBeUndefined();
+    factory.executionChanged({ executionId: 'e1', ticketId: 'a', status: 'running' });
+    expect(agentRun('a')).toMatchObject({ executionId: 'e1' });
+    factory.executionChanged({ executionId: 'e2', ticketId: 'a', status: 'running' });
+    factory.executionChanged({ executionId: 'e1', ticketId: 'a', status: 'completed' });
+    expect(agentRun('a')).toMatchObject({ executionId: 'e2' });       // another one still runs
+    factory.executionChanged({ executionId: 'e2', ticketId: 'a', status: 'interrupted' });
+    expect(agentRun('a')).toBeUndefined();
+  });
+
+  it('ignores executions with no ticket (routines) and leaves other tickets alone', () => {
+    factory.executionChanged({ executionId: 'e1', ticketId: null, status: 'running' });
+    factory.executionChanged({ executionId: 'e2', ticketId: 'elsewhere', status: 'running' });
+    expect(agentRun('a')).toBeUndefined();
+  });
+
+  it('does not count in the factory limits', () => {
+    factory.executionChanged({ executionId: 'e1', ticketId: 'a', status: 'running' });
+    expect(factory.engine.snapshot().running).toBe(0);
+  });
+});
+
 describe('FactoryModule: what it reads, and when', () => {
   it('re-reads a ticket of the floor when it is changed elsewhere in Fleex, and no other', async () => {
     const changed = vi.spyOn(factory.engine, 'ticketChanged');

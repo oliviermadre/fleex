@@ -333,7 +333,8 @@ export class FloorScene {
     this.shown.set(t.ticketId, { x: px, y: py });
     if (cur && Math.abs(px - cur.x) + Math.abs(py - cur.y) > STIR) this.stirred = true;
     const dragging = st.drag?.ticketId === t.ticketId, picked = !!st.pickTickets?.has(t.ticketId), selected = st.selTicket === t.ticketId || !!st.selTickets?.has(t.ticketId);
-    return { t, x: px, y: py, s, mark, dragging, picked, selected, found: !!st.found?.has(t.ticketId), dim: !!st.dim?.has(t.ticketId) && !selected && !picked && !dragging, call: dragging ? null : humanCall(t) };
+    /* an agent launched by hand runs on it: it turns as a station's run does, wherever it is */
+    return { t, x: px, y: py, s, mark: t.agentRun ? 'run' : mark, dragging, picked, selected, found: !!st.found?.has(t.ticketId), dim: !!st.dim?.has(t.ticketId) && !selected && !picked && !dragging, call: dragging ? null : humanCall(t) };
   }
   /** Which arm takes each ticket that is ready to leave a box; a ticket keeps the quay it was sent to. */
   private leavers(m: MachineSpec, takers: ArmSpec[], tickets: FactoryTicket[]): Dispatch {

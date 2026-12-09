@@ -11,6 +11,8 @@ export interface Need { ticket: FactoryTicket; kind: NeedKind; where: string; wa
 export const NEED_LABEL: Record<NeedKind, string> = { decision: 'decision', question: 'question', failed: 'run failed', aside: 'set aside by you', floor: 'on the floor', zone: 'waiting for you' };
 
 export function needKind(t: FactoryTicket): NeedKind | null {
+  /* an agent launched by hand works on it: it leaves the list while it runs, and comes back if it still waits after */
+  if (t.agentRun) return null;
   if (t.phase === 'review') return 'decision';
   if (t.phase === 'failed') return 'failed';
   if (t.phase === 'aside') return 'aside';
@@ -26,7 +28,8 @@ const placeOf = (m: MachineSpec | undefined): string => !m ? 'Floor' : m.kind ==
 /** Where a ticket is and what happens to it there, in words: the two lines of the Factory group in a ticket's context. */
 export function standing(t: FactoryTicket, m: MachineSpec | null | undefined): { where: string; state: string } {
   const out = t.outcome && t.outcome !== QUESTION_OUTCOME ? ` as ${t.outcome}` : '';
-  const state = t.phase === 'review' ? 'Waiting for your decision'
+  const state = t.agentRun ? 'An agent launched by hand is running on it'
+    : t.phase === 'review' ? 'Waiting for your decision'
     : t.phase === 'failed' ? 'The run failed'
     : t.phase === 'aside' ? 'Set aside by you'
     : t.phase === 'question' ? 'Asked you a question'
@@ -45,7 +48,7 @@ export function needsOf(tickets: readonly FactoryTicket[], machines: readonly Ma
   for (const t of tickets) {
     const m = t.machineId ? byId.get(t.machineId) : undefined;
     /* a ticket in a zone whose tickets wait for someone (work done by hand), released or not, for as long as it is in it */
-    const kind = needKind(t) ?? (t.phase === 'zone' && m?.kind === 'zone' && m.needsYou ? 'zone' : null);
+    const kind = needKind(t) ?? (!t.agentRun && t.phase === 'zone' && m?.kind === 'zone' && m.needsYou ? 'zone' : null);
     if (!kind) continue;
     const since = Date.parse(t.since);
     out.push({ ticket: t, kind, where: placeOf(m), waitMs: at && since ? Math.max(0, at - since) : 0 });

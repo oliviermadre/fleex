@@ -3,6 +3,13 @@ import type { AgentEventEntity } from '../../domain/entities/agent-event.entity.
 import type { AgentEventStorePort, CliExecutionUpsert } from '../../application/ports/agent-event-store.port.js';
 import type { CostBasis, SdkSessionBaseline, SdkUsageTotals } from '../../application/utils/sdk-run-usage.js';
 
+export interface ExecutionLifecycleEvent {
+  executionId: string;
+  ticketId: string | null;
+  status: AgentExecution['status'];
+}
+export type ExecutionLifecycleListener = (e: ExecutionLifecycleEvent) => void;
+
 /**
  * Write-through in-memory cache over any AgentEventStorePort.
  * Hot path (getAllExecutions, getExecutionsByTicket, getExecutionsByPersona)
@@ -27,11 +34,23 @@ export class CachedAgentEventStore implements AgentEventStorePort {
    * before minutes of post-processing (comments, deliverables). That gap is what
    * left the cockpit badge stuck on "Running for 11m" after a finished skill run.
    */
-  onExecutionLifecycle?: (e: {
-    executionId: string;
-    ticketId: string | null;
-    status: AgentExecution['status'];
-  }) => void;
+  private readonly lifecycleListeners: ExecutionLifecycleListener[] = [];
+
+  /**
+   * Listen to that lifecycle; returns what stops listening. Several listen: the `tickets` WS channel (cockpit,
+   * Kanban) and the Factory, whose floors show a ticket an agent works on as running whoever launched it.
+   */
+  addExecutionLifecycleListener(fn: ExecutionLifecycleListener): () => void {
+    this.lifecycleListeners.push(fn);
+    return () => { const i = this.lifecycleListeners.indexOf(fn); if (i >= 0) this.lifecycleListeners.splice(i, 1); };
+  }
+
+  /** One listener that throws does not keep the others from hearing it, nor fail the write it follows. */
+  private lifecycle(e: ExecutionLifecycleEvent): void {
+    for (const fn of [...this.lifecycleListeners]) {
+      try { fn(e); } catch { /* a listener's own failure */ }
+    }
+  }
 
   constructor(private readonly inner: AgentEventStorePort) {}
 
@@ -131,7 +150,7 @@ export class CachedAgentEventStore implements AgentEventStorePort {
       cacheReadTokens: null,
       cacheCreationTokens: null,
     });
-    this.onExecutionLifecycle?.({
+    this.lifecycle({
       executionId: params.executionId,
       ticketId: params.ticketId,
       status: 'running',
@@ -164,7 +183,7 @@ export class CachedAgentEventStore implements AgentEventStorePort {
         ...(metrics?.deliverableId != null && { deliverableId: metrics.deliverableId }),
       });
     }
-    this.onExecutionLifecycle?.({
+    this.lifecycle({
       executionId,
       ticketId: cached?.ticketId ?? null,
       status,
@@ -238,7 +257,7 @@ export class CachedAgentEventStore implements AgentEventStorePort {
         this.put(id, { ...exec, status: 'interrupted', completedAt: now });
         // A restart orphans in-flight runs. Without this the cockpit keeps a
         // "Running for …" badge alive for an execution nothing will ever finish.
-        this.onExecutionLifecycle?.({ executionId: id, ticketId: exec.ticketId, status: 'interrupted' });
+        this.lifecycle({ executionId: id, ticketId: exec.ticketId, status: 'interrupted' });
       }
     }
     return mentionIds;

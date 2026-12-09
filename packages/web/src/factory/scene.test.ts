@@ -35,6 +35,13 @@ describe('the scene', () => {
     expect(v.lamp).toBe('on');
   });
 
+  it('turns the ring of a ticket an agent launched by hand works on, though its station is not running it (#955)', () => {
+    const agentRun = { executionId: 'm1', startedAt: '' };
+    const sc = new FloorScene(), S = sc.build(state(layout(agent), [ticket('a', 's', 'wait', { agentRun }), ticket('b', 's', 'wait')]), 1 / 60);
+    const v = S.boxes.find((b): b is StationView => b.kind === 'station')!;
+    expect(v.places.map((p) => p.t?.mark)).toEqual(['run', 'wait']);
+  });
+
   it('sees a ticket that was on its way into an exit leave by it, and counts it', () => {
     const sc = new FloorScene(), L = layout(belt('b', 3, 1), exitBox), exits = { x: 4 };
     sc.build(state(L, [ticket('t', 'b', 'belt', { p: 0.9 })], { exits }), 1 / 60);
