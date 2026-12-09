@@ -1082,6 +1082,14 @@ describe('teleporters', () => {
 });
 
 describe('normaliseLayout', () => {
+  it('an arm keeps a name trimmed to 40 characters, and loses an empty one', () => {
+    const named = (id: string, x: number, name: string) => ({ ...arm(id, x, 1, 0), name }) as MachineSpec;
+    const out = normaliseLayout({ w: 30, h: 30, machines: [named('a', 1, '  Splitter  '), named('b', 3, '   '), named('c', 5, 'x'.repeat(50))] });
+    expect(out.machines[0]!.name).toBe('Splitter');
+    expect('name' in out.machines[1]!).toBe(false);
+    expect(out.machines[2]!.name).toHaveLength(40);
+  });
+
   it('keeps areas as decor: they take no tile, nest or keep apart, never cross, and the engine runs past them', async () => {
     const area = (id: string, x: number, y: number, w: number, h: number, over: Record<string, unknown> = {}) => ({ id, kind: 'area', x, y, w, h, name: id, color: '#F472B6', ...over }) as unknown as MachineSpec;
     const out = normaliseLayout({ w: 30, h: 30, machines: [area('line', 0, 0, 10, 4, { name: '  Build line  ', label: 'tr' }), area('inner', 1, 1, 3, 2, { color: 'pink', label: 'middle', name: '' }), belt('b', 2, 1), area('far', 20, 20, 0, 999)] });

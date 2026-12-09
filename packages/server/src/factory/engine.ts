@@ -440,6 +440,9 @@ export function normaliseLayout(input: FactoryLayout, among?: { floorId: string;
         /* a colour is paint, nothing more: kept when it is one, dropped otherwise */
         if (typeof m.color === 'string' && /^#[0-9a-f]{6}$/i.test(m.color)) m.color = m.color.toLowerCase(); else delete m.color;
         if (m.fast === true) m.fast = true; else delete m.fast;
+        /* a name is how a human calls it: kept when it says something */
+        const name = typeof m.name === 'string' ? m.name.trim().slice(0, 40) : '';
+        if (name) m.name = name; else delete m.name;
       }
       if (m.kind === 'belt') {
         if (m.fast === true) m.fast = true; else delete m.fast;
