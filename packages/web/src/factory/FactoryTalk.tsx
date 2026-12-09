@@ -21,7 +21,7 @@ import { useAssistantStore } from '../stores/assistantStore';
  */
 
 /** A ticket the line can talk to: what it is called, and where it stands (a question, a failed run, a gate's decision). */
-export interface TalkTicket { ticketId: string; label: string; phase?: TicketPhase; station?: string; note?: string; released?: boolean; favorite?: boolean | null; canAside?: boolean; /** The arms out of its zone: with two or more, one release per arm. */ exits?: { id: string; letter: string }[] }
+export interface TalkTicket { ticketId: string; label: string; phase?: TicketPhase; station?: string; note?: string; released?: boolean; favorite?: boolean | null; canAside?: boolean; /** The arms out of its zone: with two or more, one release per arm. */ exits?: { id: string; letter: string }[]; releasedTo?: string }
 export type TalkTarget = { kind: 'assistant' } | ({ kind: 'ticket' } & TalkTicket);
 /** What was said from the line, kept in the log with the toasts. */
 interface Said { at: number; to: string; text: string }

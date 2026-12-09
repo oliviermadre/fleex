@@ -413,6 +413,20 @@ describe('release by an arm picked by hand', () => {
     }
   });
 
+  it('the menu also lets the conditions decide, as Release did before', () => {
+    const c = ctx({ ticket: zoneTicket({ exits }) }), sub = menuAt(factoryMenu(c), ['release']).menu;
+    expect(at(sub, 8)).toBe('Any arm');
+    sub.slots[8]!.run!();
+    expect(c.act.release).toHaveBeenCalledWith();
+  });
+
+  it('a ticket already released by an arm picked by hand can be released again, by another arm or by the conditions', () => {
+    const m = factoryMenu(ctx({ ticket: zoneTicket({ released: true, picked: 'B', exits }) }));
+    expect(m.slots[0]).toMatchObject({ label: 'Release' });
+    expect(at(menuAt(m, ['release']).menu, 0)).toBe('Release A');
+    expect(factoryMenu(ctx({ ticket: zoneTicket({ released: true, exits }) })).slots[0]).toBeNull();
+  });
+
   it('several tickets of one zone get the menu; of several zones, Release alone', () => {
     const group = { count: 2, release: 2, retry: 0, aside: 0, starred: false } as NonNullable<MenuContext['group']>;
     expect(factoryMenu(ctx({ group: { ...group, exits } })).slots[0]!.menu).toBeTruthy();

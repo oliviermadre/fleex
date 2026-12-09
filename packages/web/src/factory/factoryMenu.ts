@@ -29,7 +29,7 @@ export interface MenuContext {
   tool: Tool;
   dir: Dir;
   /** The ticket selected, with the outcomes of the station it is in (empty elsewhere), and whether it can be set aside there. */
-  ticket: { phase: TicketPhase; released: boolean; favorite: boolean | null; outcomes: string[]; canAside?: boolean; /** The arms out of its zone, when it waits in one: with two or more, Release asks which. */ exits?: ZoneExit[]; /** An item, not a ticket: it has a source to open and is archived, not given back. */ item?: { url: string | null } } | null;
+  ticket: { phase: TicketPhase; released: boolean; favorite: boolean | null; outcomes: string[]; canAside?: boolean; /** The arms out of its zone, when it waits in one: with two or more, Release asks which. */ exits?: ZoneExit[]; /** Released by an arm picked by hand: its letter. It can then be released again. */ picked?: string; /** An item, not a ticket: it has a source to open and is archived, not given back. */ item?: { url: string | null } } | null;
   /**
    * The machine selected. `waiting` is true for a zone that holds a ticket not yet released; `power` says whether a
    * station that runs something is switched on (null for what has no switch); `popup` whether it opens in a popup.
@@ -161,6 +161,8 @@ export function factoryMenu(c: MenuContext): Menu {
       ...base, title: `${title}: pick the arm that takes ${what} out`,
       menu: menu('Release', {
         ...Object.fromEntries(exits.slice(0, SEND_SLOTS.length).map((e, i) => [SEND_SLOTS[i]!, { id: `by-${e.id}`, label: `Release ${e.letter}`, icon: 'play', tone: 'go', title: `Release ${what} by arm ${e.label}, to ${e.to}: that arm takes ${what}, whatever its conditions`, run: () => a.release(e.id) } satisfies Command])),
+        /* as Release did before arms could be picked: the arms' conditions decide */
+        8: { id: 'by-any', label: 'Any arm', icon: 'play', tone: 'plain', title: `Release ${what}: the first arm whose conditions hold takes ${what}`, run: () => a.release() },
         [BACK_SLOT]: back('Previous', 'Back', a.back),
       }),
     };
@@ -209,7 +211,7 @@ export function factoryMenu(c: MenuContext): Menu {
   if (c.ticket && !c.building) {
     const t = c.ticket, first: Record<number, Command> = {};
     if (t.phase === 'review') t.outcomes.slice(0, 4).forEach((o, i) => { first[i] = { id: `decide-${i}`, label: o, icon: i ? 'loop' : 'check', tone: i ? 'ticket' : 'go', title: `Decide: ${o}`, run: () => a.resolve(o) }; });
-    else if (t.phase === 'zone' && !t.released) first[0] = release('Let an arm take this ticket out of its zone', t.exits);
+    else if (t.phase === 'zone' && (!t.released || t.picked)) first[0] = release(t.picked ? `Released by arm ${t.picked}: pick another arm, or let the conditions decide` : 'Let an arm take this ticket out of its zone', t.exits);
     else if (SET_ASIDE.includes(t.phase)) {
       /* set aside in its station: back for another run, or out by the arm of an outcome, as done by hand */
       first[0] = { id: 'retry', label: 'Run again', icon: 'loop', tone: 'go', title: 'Put it back: the station runs on it again', run: a.retry };

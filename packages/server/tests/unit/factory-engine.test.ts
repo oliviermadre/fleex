@@ -613,6 +613,13 @@ describe('FactoryEngine', () => {
       expect(state('a').released).toBe(false);
     });
 
+    it('an arm can be picked only out of a zone: elsewhere (a desk, an intake…) it is refused', async () => {
+      await boot([{ id: 'desk', kind: 'desk', x: 1, y: 1, w: 3, h: 3, name: 'desk' } as MachineSpec, arm('d1', 4, 1, 0), zone('east', 5, 1)]);
+      await engine.transfer('a', { machineId: 'desk' });
+      await expect(engine.release('a', 'A')).rejects.toBeInstanceOf(FactoryError);
+      expect(state('a').releasedTo).toBeUndefined();
+    });
+
     it('with the arm picked gone from the floor, any arm that wants it takes it', async () => {
       await floor(arm('a2', 1, 3, 1), { ...zone('south', 1, 4), id: 'south', x: 20 } as MachineSpec);
       await engine.transfer('a', { machineId: 'backlog' });

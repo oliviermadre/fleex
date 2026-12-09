@@ -2087,7 +2087,8 @@ export class FactoryEngine {
     if (t.s.phase !== 'zone') throw new FactoryError('Only a ticket waiting in a zone can be released');
     if (arm) {
       const z = t.machineId ? this.byId.get(t.machineId) : null;
-      const id = z ? resolveArm(z.spec, z.takers.map((a) => a.spec as ArmSpec), arm) : null;
+      /* only a zone has lettered arms: what a desk, an intake… holds leaves by whichever arm wants it */
+      const id = z?.spec.kind === 'zone' ? resolveArm(z.spec, z.takers.map((a) => a.spec as ArmSpec), arm) : null;
       if (!id) throw new FactoryError(`No arm "${arm}" takes out of this zone`);
       t.s.releasedTo = id;
     } else delete t.s.releasedTo;
