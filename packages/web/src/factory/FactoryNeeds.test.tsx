@@ -76,7 +76,7 @@ describe('Needs you', () => {
       expect(screen.queryByText(/question/)).toBeNull();
       expect(all[3]!.className).toContain('border-dashed');
       /* all the same width, one column */
-      for (const c of all) expect(c.className).toContain('w-16');
+      for (const c of all) expect(c.className).toContain('w-[72px]');
     });
 
     it('the title keeps its button and its count alone, and the button says it expands', () => {

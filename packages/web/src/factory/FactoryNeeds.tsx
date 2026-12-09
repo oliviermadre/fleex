@@ -44,7 +44,8 @@ function needTitle(n: Need): string {
 }
 const unsetTitle = (u: Unset) => `${u.name} — not set up · ${u.gap}${u.floor ? ` · floor ${u.floor.n} ${u.floor.name}` : ''}`;
 
-const CHIP = 'flex h-[30px] w-16 flex-none items-center gap-1.5 rounded-lg border px-1.5 text-left bg-[color-mix(in_srgb,var(--theme-bg-base)_94%,transparent)]';
+/* 72 px: border 2 + padding 8 + token 20 + gap 4 leave ~38 px, so `#9999` (~32 px in 10.5 px mono) is never cut. */
+const CHIP = 'flex h-[30px] w-[72px] flex-none items-center gap-1 rounded-lg border px-1 text-left bg-[color-mix(in_srgb,var(--theme-bg-base)_94%,transparent)]';
 
 /*
  * The cards are nearly opaque, and blur nothing of what is behind them. They lie over the floor, which is painted
