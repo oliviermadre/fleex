@@ -11,6 +11,7 @@ import { setJsonMode } from '../../src/core/colors.ts';
 import { onFloor, pickFloor, spansFloors, tokenHeaders, tokenRows, type FactoryFloor, type FloorMachine, type FloorToken } from '../../src/commands/factory/_shared.ts';
 import { mergeStats } from '../../src/commands/factory/stats/index.ts';
 import moveDef from '../../src/commands/factory/ticket/move/index.ts';
+import releaseDef from '../../src/commands/factory/ticket/release/index.ts';
 import listDef from '../../src/commands/factory/ticket/list/index.ts';
 import addDef from '../../src/commands/factory/machine/add/index.ts';
 import editDef from '../../src/commands/factory/floor/edit/index.ts';
@@ -116,6 +117,17 @@ describe('a ticket from one floor to another', () => {
     expect(apiPost.mock.calls.map((c) => c[0].slice(API.length))).toEqual(['/tickets/aaaaaaaa-0000-0000-0000-000000000001/send', '/tickets/aaaaaaaa-0000-0000-0000-000000000001/move']);
     expect(apiPost.mock.calls[0]![1]).toEqual({ floorId: 'f-11111111' });
     expect(apiPost.mock.calls[1]![1]).toMatchObject({ machineId: far.id });
+  });
+
+  it('release says by which arm with --arm, and nothing without it', async () => {
+    serve({ '/tickets': [token({})] });
+    apiCall.mockResolvedValue(token({}));
+    await captureStdout(() => run(releaseDef, '42', { arm: 'B' }));
+    await captureStdout(() => run(releaseDef, '42', {}));
+    expect(apiPost.mock.calls).toEqual([
+      [`${API}/tickets/aaaaaaaa-0000-0000-0000-000000000001/release`, { arm: 'B' }],
+      [`${API}/tickets/aaaaaaaa-0000-0000-0000-000000000001/release`, {}],
+    ]);
   });
 
   it('does not send it anywhere for a machine of its own floor', async () => {
