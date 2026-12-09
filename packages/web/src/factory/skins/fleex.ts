@@ -23,6 +23,7 @@ import { GITHUB_COLOR, githubDock } from '../githubIntake';
 import { modelTag, modelTagLook } from '../stationModel';
 import { span } from '../format';
 import { tokenSprite, type TokenLook } from '../ticketToken';
+import { greyOf, shelfGrid, slotAt, type ShelfGrid, type ShelfView } from '../exitShelf';
 import { GAIN_S, WEBHOOK_HELD_UP } from '../scene';
 import type { ArmView, ArmWay, BeltView, BridgeView, DockView, ExitView, FinishView, LabelView, PortView, Placed, Quay, Scene, StationView, StatusView, ZoneView } from '../scene';
 import { DX, DY, exitStatus, humanCall, type AreaLabel, type AreaSpec, type FactoryLayout, type FactoryTicket, type MachineSpec, type SchedulerSpec, type StationSpec, type GithubIntakeSpec, type GithubIntakeView } from '../types';
@@ -76,6 +77,10 @@ const stillMotion = (): boolean => typeof matchMedia !== 'undefined' && matchMed
 
 /** Seconds the light round a station at work takes to sweep once round its edge. */
 export const SWEEP_S = 2;
+/** The height of an exit's count, in tiles: under a zone's stock (0.9), above its plates. */
+export const EXIT_COUNT = 0.5;
+/** The width of a character of a monospace face, as a share of its size. */
+const MONO_EM = 0.62;
 /** How opaque a zone's count is written: a ghost at zero, plain (a little under opaque, tickets stand on it) once something is in the zone. */
 export const zoneCountAlpha = (n: number, light: boolean): number => (n > 0 ? 0.85 : light ? 0.22 : 0.14);
 
@@ -1625,21 +1630,47 @@ export class FleexSkin implements Skin {
     rr(ctx, x + 0.06, y + 0.06, w - 0.12, h - 0.12, 0.2); ctx.fillStyle = mix(pal.floor, '#000000', pal.light ? 0.06 : 0.3); ctx.fill(); ctx.lineWidth = 0.055; ctx.stroke();
     const R = Math.min(w, h) * 0.46;
     ctx.globalAlpha = 0.24; ctx.drawImage(this.glowSprite(ok), x + w / 2 - R, y + h / 2 - R, R * 2, R * 2); ctx.globalAlpha = 1;
+    /* what it does, always: its mark; over it, small and grey, what left by it */
     this.exitMark({ x: x + 0.06, y: y + 0.06, w: w - 0.12, h: h - 0.12 }, cancels, ok, pal);
-    const plate = { mono: true, weight: 700, min: 9, max: 12 } as const;
-    /* how many left by it: on the top line too when there is room beside the name, under the frame otherwise */
-    const count = v.count == null ? null : `${v.count} · ${v.days} d`, beside = count !== null && w * z >= 125;
-    /* the name stops short of the count beside it (a monospace plate: about 0.62 of its size a character, and its padding) */
-    const px = Math.min(12, Math.max(9, 0.24 * z)), countW = beside ? (count!.length * 0.62 * px + 10) / z + 0.15 : 0;
-    this.label((m.name || 'Exit').toUpperCase(), x + 0.3, y + 0.06, 0.24, ink, { ...plate, plate: ok, fit: Math.max(1.2, w - 0.6 - countW), name: { m, edge: ink } });
-    if (w >= 3 && h >= 2) this.label('handed back to Fleex', x + w / 2, y + h - 0.3, 0.17, pal.text3, { mono: true, align: 'center', fit: w - 0.3 });
-    if (count === null) return;
-    /* it swells as it grows, and its plate lights up in the exit's hue: no swell for who asked for less motion */
-    const swell = v.pulse === null ? 0 : Math.sin(Math.PI * v.pulse);
-    const o = { ...plate, plate: 'rgba(9,9,11,0.92)', ...(swell > 0 ? { scale: stillMotion() ? 1 : 1 + 0.25 * swell, flash: { color: ok, k: 0.35 * swell } } : {}) };
-    if (beside) this.label(count, x + w - 0.3, y + 0.06, 0.24, ok, { ...o, align: 'right' });
-    else this.label(count, x + w / 2, y + h - 0.04, 0.24, ok, { ...o, align: 'center' });
+    const grid = v.shelf.tokens.length || v.shelf.more ? shelfGrid(m) : null;
+    if (grid) this.exitShelf(v.shelf, grid, pal);
+    this.label((m.name || 'Exit').toUpperCase(), x + 0.3, y + 0.06, 0.24, ink, { mono: true, weight: 700, min: 9, max: 12, plate: ok, fit: Math.max(1.2, w - 0.6), name: { m, edge: ink } });
+    /* how many left by it, painted large in its bottom left corner as a zone's stock is, readable from afar; the period small beside it */
+    let used = 0;
+    if (v.count !== null) {
+      const n = String(v.count), nt = Math.max(EXIT_COUNT, 9 / z), cy = y + h - 0.1 - nt / 2, a = zoneCountAlpha(v.count, pal.light);
+      /* it swells as it grows, with a halo in its hue: none of it for who asked for less motion */
+      const swell = v.pulse === null || stillMotion() ? 0 : Math.sin(Math.PI * v.pulse);
+      this.stencil(n, x + 0.24, cy, EXIT_COUNT, ok, a, { mono: true, weight: 700, min: 9, ...(swell > 0 ? { scale: 1 + 0.2 * swell, glow: ok } : {}) });
+      const days = `· ${v.days} d`, dx = x + 0.24 + n.length * MONO_EM * nt + 0.1, st = Math.max(0.2, 8 / z);
+      used = dx - x;
+      /* a narrow exit: the figure alone */
+      if (used + days.length * MONO_EM * st <= w - 0.15) { this.stencil(days, dx, cy + (nt - st) * 0.3, 0.2, ok, a, { mono: true, weight: 700, min: 8 }); used += days.length * MONO_EM * st; }
+    }
+    /* where it hands tickets back, when the corner leaves room for it */
+    const hint = 'handed back to Fleex';
+    if (w >= 3 && h >= 2 && used + 0.3 + hint.length * MONO_EM * 0.17 <= w - 0.24) this.label(hint, x + w - 0.24, y + h - 0.3, 0.17, pal.text3, { mono: true, align: 'right' });
   }
+
+  /**
+   * An exit's shelf: what left by it, filling its frame from the top left corner (the latest out) row by row, whole but
+   * small and grey, each in the shape of its type; the last place says « +N » when more left than it has room for.
+   */
+  protected exitShelf(v: ShelfView, g: ShelfGrid, pal: Palette): void {
+    const ctx = this.ctx, shaped = g.T * this.cam.z >= 10;
+    for (const t of v.tokens) {
+      const at = slotAt(g, t.slot), T = g.T * t.grow, grey = greyOf(TYPE_COLORS[t.e.type] ?? NO_TYPE);
+      if (T <= 0 || (shaped && this.token('solid', t.e.type, grey, at.x, at.y, T, 1))) continue;
+      /* too small to be told apart: the plain square, as on a belt */
+      const q = T * 0.86;
+      rr(ctx, at.x - q / 2, at.y - q / 2, q, q, q * 0.22); ctx.fillStyle = grey; ctx.fill();
+    }
+    if (v.more > 0) {
+      const at = slotAt(g, g.cols * g.rows - 1);
+      this.stencil(`+${v.more}`, at.x, at.y, g.T * 0.55, pal.text2, 1, { mono: true, weight: 700, align: 'center' });
+    }
+  }
+
 
   /**
    * An exit's mark, faint behind its name, as a gate bears its stamp: what it does to what leaves by it, told at a

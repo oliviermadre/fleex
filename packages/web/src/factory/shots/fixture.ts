@@ -111,12 +111,19 @@ export const later: FactoryTicket[] = tickets
   .filter((t) => t.machineId !== 'a9')
   .map((t) => (t.machineId === 'p_dep' ? { ...t, machineId: 'p_arr' } : t));
 
+/** What left by the exit over the period, of every type: enough to fill two rows of its shelf, the latest first. */
+export const shelves: ViewState['shelves'] = {
+  ex1: ['build', 'fix', 'think', 'review', 'build', 'ops', 'lead', 'src:gmail'].map((type, i) => ({
+    id: `s${i}`, type, ref: type.startsWith('src:') ? 'Gmail' : `#${90 - i}`, title: `Shipped ${i}`, shippedAt: `2026-12-02T1${9 - i}:00:00Z`,
+  })),
+};
+
 /** The made-up floor as the page would hand it to the view: a ticket selected, a teleporter pointed at, filters on. */
 export const floorState = (over: Partial<ViewState> = {}): ViewState => ({
   layout, tickets, arms, armAge: 0.2, pace: LEGACY_PACE,
   boardName: () => 'Main', modelOf: (m) => m.model ?? (m.exec === 'skill' || m.exec === 'panel' ? 'claude-opus-4-1' : null),
   selMachine: null, selMany: [], marquee: null, selTicket: 't9', selTickets: null, pickTickets: null, hoverMachine: 'p_dep',
   edit: false, ghost: null, drag: null, lens: null, dim: new Set(['t3']), found: new Set(['t16']), named: new Set(['t21']),
-  exits: { ex1: 12 }, exitDays: 7,
+  exits: { ex1: 12 }, exitDays: 7, shelves,
   ...over,
 });
