@@ -851,6 +851,36 @@ describe('FactoryEngine', () => {
     expect(arm1()).toMatchObject({ p: 0, state: 'rest' });
   });
 
+  describe('a zone that lets out one at a time, with opening hours', () => {
+    /** Monday to Thursday, 09:00 to 19:00 (hours 9 to 18 open); no Friday. */
+    const office = Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (_, h) => (d < 4 && h >= 9 && h < 19 ? '1' : '0')).join(''));
+
+    it('keeps its tickets while closed, and lets the first out when it opens', async () => {
+      clock = Date.parse('2026-12-10T23:00:00.000Z');                   // Thursday 23:00: closed
+      await boot([zone('in', 1, 1, { release: 'auto', hours: office, timezone: 'UTC' } as Partial<MachineSpec>), arm('a1', 3, 1, 0), zone('out', 4, 1)]);
+      await engine.transfer('a', { machineId: 'in' }); await engine.transfer('b', { machineId: 'in' });
+      await run(5);
+      expect([where('a'), where('b')]).toEqual(['in:zone', 'in:zone']);
+      clock = Date.parse('2026-12-12T12:00:00.000Z');                   // Saturday: still closed
+      await run(5);
+      expect([where('a'), where('b')]).toEqual(['in:zone', 'in:zone']);
+      clock = Date.parse('2026-12-14T09:00:00.000Z');                   // Monday 09:00: it opens
+      await run(5);
+      expect(where('a')).toBe('out:zone');
+    });
+
+    it('lets a human release a ticket of a manual zone while closed', async () => {
+      clock = Date.parse('2026-12-10T23:00:00.000Z');
+      await boot([zone('in', 1, 1, { release: 'manual', hours: office, timezone: 'UTC' } as Partial<MachineSpec>), arm('a1', 3, 1, 0), zone('out', 4, 1)]);
+      await engine.transfer('a', { machineId: 'in' });
+      await run(2);
+      expect(where('a')).toBe('in:zone');
+      await engine.release('a');
+      await run(5);
+      expect(where('a')).toBe('out:zone');
+    });
+  });
+
   it('routes on any condition of an arm, and all of them together', async () => {
     const when = (id: string, x: number, conditions: ArmCondition[]): MachineSpec => ({ id, kind: 'arm', x, y: 2, w: 1, h: 1, dir: 1, when: conditions });
     await boot([

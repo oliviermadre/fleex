@@ -1473,6 +1473,7 @@ export class FactoryEngine {
     const spec = m.spec as ZoneSpec;
     if (spec.release === 'batch' || this.lots.has(spec.id)) { this.updateBatch(m); return; }
     if (spec.release !== 'auto') return;
+    if (spec.hours && !isOpen(spec.hours, spec.timezone || 'UTC', this.now())) return;   // closed: its tickets stay (a human's release() is not held by the grid)
     const inside = this.inside(m);
     /* what an arm of this zone would take: a ticket none of them wants is not let out, and holds no one back */
     const taken = (t: Ticket) => !m.takers.length || m.takers.some((a) => this.wants(a, t));
