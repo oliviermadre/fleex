@@ -217,6 +217,9 @@ export function factoryRoutes(factory: FactoryModule | null) {
     app.post<{ Params: { machineId: string }; Body: { on?: boolean } }>('/api/factory/machines/:machineId/power', (request, reply) => guard(request, reply, (f) => f.engine.setPower(request.params.machineId, request.body?.on !== false)));
     app.delete<{ Params: { ticketId: string } }>('/api/factory/tickets/:ticketId', (request, reply) => guard(request, reply, (f) => f.engine.giveBack(request.params.ticketId)));
     /** A batch zone's lot: form one now of what waits, run again the action of one that failed, or let one out as it is. */
+    /** A ticket whose zone runs its agent as it lets it out: run that again from its first try, or let it out without it. */
+    app.post<{ Params: { ticketId: string } }>('/api/factory/tickets/:ticketId/release-run/retry', (request, reply) => guard(request, reply, (f) => f.engine.retryReleaseRun(request.params.ticketId)));
+    app.post<{ Params: { ticketId: string } }>('/api/factory/tickets/:ticketId/release-run/skip', (request, reply) => guard(request, reply, (f) => f.engine.skipReleaseRun(request.params.ticketId)));
     app.post<{ Params: { machineId: string } }>('/api/factory/zones/:machineId/lot/form', (request, reply) => guard(request, reply, (f) => f.engine.formLot(request.params.machineId)));
     app.post<{ Params: { machineId: string } }>('/api/factory/zones/:machineId/lot/retry', (request, reply) => guard(request, reply, (f) => f.engine.retryLot(request.params.machineId)));
     app.post<{ Params: { machineId: string } }>('/api/factory/zones/:machineId/lot/release', (request, reply) => guard(request, reply, (f) => f.engine.releaseLot(request.params.machineId)));

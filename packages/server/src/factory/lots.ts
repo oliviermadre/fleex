@@ -14,6 +14,9 @@ import { slotError } from './zoneHours.js';
  * in the thread of each ticket of the lot, then those tickets, and only those, are let out. A run that fails keeps
  * the lot shut: it is tried again (3 times in all), then waits for a human, who runs it again or lets the lot out as
  * it is. A server that restarts takes the lot up again with the same tickets.
+ *
+ * A zone that lets out one ticket at a time (any other release) runs its action on each ticket instead, as it lets it
+ * out (`releaseBrief`): a row of trigger `release`, with that ticket alone, under the same tries. Several may be open.
  */
 
 export const LOT_MAX_ATTEMPTS = 3;
@@ -132,5 +135,26 @@ export function lotBrief(zone: Pick<ZoneSpec, 'name'>, lot: Pick<FactoryLotRow, 
       clip(m.description.trim()) || '(no description)',
       '',
     ]),
+  ].join('\n');
+}
+
+/**
+ * The brief of the run a zone makes on one ticket as it lets it out (any release but `batch`): this ticket in full,
+ * and nothing else. What it answers is written in the ticket's thread, then the ticket may leave.
+ */
+export function releaseBrief(zone: Pick<ZoneSpec, 'name'>, member: LotMember, timezone = 'UTC', at: string | number = Date.now()): string {
+  const name = zone.name || 'Zone';
+  const when = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(at));
+  const description = member.description.trim();
+  return [
+    `You are the agent of the Factory zone "${name}". This ticket is being let out of the zone: it was let out on ${when} (${timezone}), and it leaves once you are done.`,
+    '',
+    '- Work on this ticket only. Do not list the zone, the floor or the board to find others: each ticket the zone lets out has a run of its own.',
+    '- What you answer is written in its thread, then it leaves the zone.',
+    '',
+    `## Ticket #${member.displayId} — ${member.title}`,
+    [member.type && `type: ${member.type}`, member.priority && `priority: ${member.priority}`, `status: ${member.status}`, member.tags.length && `tags: ${member.tags.join(', ')}`, member.repos.length && `repositories: ${member.repos.join(', ')}`].filter(Boolean).join(' · '),
+    '',
+    (description.length > 6000 ? `${description.slice(0, 6000)}\n[…cut]` : description) || '(no description)',
   ].join('\n');
 }

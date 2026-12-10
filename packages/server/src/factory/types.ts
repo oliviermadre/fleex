@@ -441,7 +441,8 @@ export type LotTrigger = 'size' | 'schedule' | 'manual' | 'release';
 export type LotStatus = 'open' | 'running' | 'failed' | 'done';
 /**
  * A lot: the tickets a zone froze together at one instant (`lots.ts`). Its members never change once it is written:
- * what arrives in the zone afterwards belongs to the next lot. One lot at most is open per zone.
+ * what arrives in the zone afterwards belongs to the next lot. One lot at most is open per zone, the runs of
+ * single tickets (trigger `release`, one row per ticket let out) aside: a zone may hold many of those.
  */
 export interface FactoryLotRow {
   id: string; floorId: string; machineId: string; machineName: string;

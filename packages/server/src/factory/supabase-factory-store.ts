@@ -292,7 +292,7 @@ export class SupabaseFactoryStore implements FactoryStorePort, LotStorePort, Sch
 
   async saveLot(r: FactoryLotRow): Promise<void> {
     const row = lotToRow(r);
-    /* created once, with its members; afterwards only its run moves on. The unique index refuses a second open lot for the zone */
+    /* created once, with its members; afterwards only its run moves on. The unique index refuses a second open lot for the zone; a ticket's run (trigger `release`) is outside it, a zone may hold many */
     const { data, error: readError } = await this.conn.client.from('factory_lots').select('id').eq('id', r.id).limit(1);
     if (readError) this.fail('saveLot', readError.message);
     if ((data as unknown[] | null)?.length) {
