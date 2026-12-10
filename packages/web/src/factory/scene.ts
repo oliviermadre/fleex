@@ -176,6 +176,8 @@ export interface DockView { kind: 'dock'; m: DeskSpec | IntakeSpec | SchedulerSp
   hook?: { received: number; refused: number; noKey: boolean; paused: boolean; local: boolean };
   /** A GitHub Intake: where it stands, as the server says (null before it does). Its words are chosen at each frame (`githubDock`): "Last pull" ages. */
   gh?: { view: GithubIntakeView | null };
+  /** A desk: every ticket on it, the one at its arm's quay included, to see one being born (`deskDock.ts`). */
+  tickets?: FactoryTicket[];
 }
 /**
  * A run that has just ended in a station, seen live: its words (`finishText`), `k` of its life gone (0 to 1, `GAIN_S`),
@@ -731,8 +733,10 @@ export class FloorScene {
     /* a webhook's two counters have the bottom of its dock to themselves: what it holds stands on a row above them */
     const row = y + h - (hook ? WEBHOOK_HELD_UP : 0.52);
     /* not faded while it waits: what stands in the dock waits by definition (what is let out goes to a quay), HELD says so, and a faded icon loses its outline */
-    const held = inDock.slice(0, 2).map((t, i) => this.place(t, x0 + i * 0.72, row, intake || hook ? 0.3 : 0.34, ''));
-    for (const t of inDock.slice(2)) this.shown.set(t.ticketId, { x: x0 + 0.72, y: row });
+    /* a desk piles what waits on the desk drawn in it (`deskDock.ts`): the pile is where its tickets are, under the pointer */
+    const desk = m.kind === 'desk', k = Math.min(m.w, h) / 3 / 64, pile = { x: x + 147.5 * k, y: y + 107 * k };
+    const held = inDock.slice(0, 2).map((t, i) => (desk ? this.place(t, pile.x, pile.y, 0.3, '') : this.place(t, x0 + i * 0.72, row, intake || hook ? 0.3 : 0.34, '')));
+    for (const t of inDock.slice(2)) this.shown.set(t.ticketId, desk ? pile : { x: x0 + 0.72, y: row });
     return {
       kind: 'dock', m, held, more: Math.max(0, inDock.length - 2), quays: this.quays(takers, D), noArm: !takers.length,
       waiting: tickets.filter((t) => !t.released).length, dropped: intake ? this.st.intakes?.[m.id]?.dropped ?? 0 : 0,
@@ -740,6 +744,7 @@ export class FloorScene {
       sched: m.kind === 'scheduler' ? this.st.schedulers?.[m.id] ?? null : null,
       ...(m.kind === 'webhook' ? { hook: this.hook(m) } : {}),
       ...(m.kind === 'github' ? { gh: { view: this.st.githubIntakes?.[m.id] ?? null } } : {}),
+      ...(m.kind === 'desk' ? { tickets } : {}),
     };
   }
 

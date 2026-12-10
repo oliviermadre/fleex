@@ -16,6 +16,7 @@ import { MAP_Z } from '../zoomLevel';
 import { refOf, SOURCE_COLORS, SOURCE_LABEL, SOURCE_TYPE_COLORS, sourceType } from '../items';
 import { schedulerDial } from '../schedulerDock';
 import { dispatchDrum, type Drum, type DrumMemo } from '../dispatchDrum';
+import { BORN_MS, deskBirth, deskForm, type DeskMemo } from '../deskDock';
 import { BAR, bodyOf, CUT, DESK_COLOR, DISPATCH_COLOR, SCHEDULER_COLOR, KIND_LOOK, kindOf, MACHINE_ICONS, ROUND, SHOULDER, STACK, type Lamp, type Rect, type RunKind } from '../machineArt';
 import { portColor } from '../teleport';
 import { LOCK_K, lockAnchor } from '../zoneLock';
@@ -27,7 +28,7 @@ import { tokenSprite, type TokenLook } from '../ticketToken';
 import { greyOf, shelfGrid, slotAt, type ShelfGrid, type ShelfView } from '../exitShelf';
 import { GAIN_S, WEBHOOK_HELD_UP, runFrom } from '../scene';
 import type { ArmView, ArmWay, BeltView, BridgeView, DockView, ExitView, FinishView, LabelView, PortView, Placed, Quay, Scene, StationView, StatusView, ZoneView } from '../scene';
-import { DX, DY, exitStatus, humanCall, type AreaLabel, type AreaSpec, type FactoryLayout, type FactoryTicket, type MachineSpec, type SchedulerSpec, type StationSpec, type GithubIntakeSpec, type GithubIntakeView } from '../types';
+import { DX, DY, exitStatus, humanCall, type AreaLabel, type AreaSpec, type DeskSpec, type FactoryLayout, type FactoryTicket, type MachineSpec, type SchedulerSpec, type StationSpec, type GithubIntakeSpec, type GithubIntakeView } from '../types';
 import type { ViewState } from '../renderer';
 import type { MiniFrame, Piece, SceneLookup, Skin, Surface } from './skin';
 import { builtBox, hallOf, propsIn, wallThings, type DecorOptions } from '../decor';
@@ -1526,6 +1527,7 @@ export class FleexSkin implements Skin {
     if (v.hook) { this.webhookDock(v, v.hook, st, pal); return; }
     if (v.gh) { this.githubDock(v, v.gh.view, st, pal); return; }
     if (v.m.kind === 'scheduler') { this.schedulerDock(v, st, pal); return; }
+    if (v.m.kind === 'desk') { this.deskDock(v, st, pal); return; }
     const ctx = this.ctx, { m } = v, { x, y, w, h } = m, z = this.cam.z, intake = m.kind === 'intake';
     const col = m.kind === 'intake' ? SOURCE_COLORS[m.source] : m.kind === 'webhook' ? WEBHOOK_COLOR : DESK_COLOR;
     rr(ctx, x + 0.06, y + 0.06, w - 0.12, h - 0.12, 0.22); ctx.fillStyle = pal.body; ctx.fill();
@@ -1555,6 +1557,88 @@ export class FleexSkin implements Skin {
     }
     for (const p of v.held) this.ticket(p, st);
     if (v.more > 0) this.label(`+${v.more}`, x + w - 0.16, y + h - 0.6, 0.2, pal.text2, { align: 'right', mono: true, plate: 'rgba(9,9,11,0.84)' });
+    this.quays(v.quays, st, pal, false);
+  }
+
+  /** What each desk held at the last frame, and the last ticket born on it (see `deskDock.ts`). */
+  private desks = new Map<string, DeskMemo>();
+  /**
+   * A desk, drawn as one (the canvas "Desk — propositions visuelles par état", piste C, a box of 3 by 3 drawn at
+   * 64 px a tile; the coordinates below are its pixels). A body tinted green, a badge with a laptop, the word DESK
+   * over its name. In it a small flat office: a green chair from behind, a desk with its drawers, a mug, a plant, and
+   * a laptop whose screen shows the desk's form (its board, type and priority, a dash where it sets none). What
+   * waits for the arm is piled on the desk, counted; a ticket born here is checked on the screen and flies out of it
+   * towards the arm. Under it, one line: what to do, what it holds, or that no arm takes from it.
+   */
+  private deskDock(v: DockView, st: ViewState, pal: Palette): void {
+    const ctx = this.ctx, m = v.m as DeskSpec, { x, y, w, h } = m, lit = pal.light, now = Date.now();
+    const C = lit
+      ? { g: '#16a34a', ink: '#15803d', soft: 'rgba(34,197,94,0.12)', body: mix(pal.floor, '#22c55e', 0.05), edge: '#a7e3bb', deskTop: '#a8a29e', deskLeg: '#78716c', bezel: '#27272a', screen: '#ffffff', mug: '#c96442', chair: '#52525b', chairLine: 'rgba(0,0,0,0.15)', pot: '#78716c', floor: 'rgba(0,0,0,0.08)', paper: '#ffffff', paperLine: '#d4d4d8', label: '#6b6b70', paperInk: '#18181b' }
+      : { g: DESK_COLOR, ink: '#86efac', soft: 'rgba(74,222,128,0.16)', body: mix(pal.body, DESK_COLOR, 0.06), edge: veil(DESK_COLOR, 0.5), deskTop: '#78716c', deskLeg: '#57534e', bezel: '#0b0b0d', screen: '#f4f4f0', mug: '#e8a083', chair: '#52525b', chairLine: 'rgba(0,0,0,0.18)', pot: '#a1a1aa', floor: 'rgba(255,255,255,0.08)', paper: '#f4f4f0', paperLine: '#c9c9c2', label: '#6b6b70', paperInk: '#18181b' };
+    const all = v.tickets ?? [], memo = deskBirth(this.desks.get(m.id), all.map((t) => t.ticketId), now);
+    this.desks.set(m.id, memo);
+    const age = memo.born ? now - memo.born.at : Infinity, born = age < BORN_MS, still = stillMotion();
+    if (born) void this.clock;
+    const bornT = born ? all.find((t) => t.ticketId === memo.born!.id) : undefined;
+    const waiting = v.held.length + v.more, noArm = v.noArm, red = pal.danger;
+    /* the mock-up's pixels, in tiles: its box of 192 is the desk's 3 tiles */
+    const k = Math.min(w, h) / 3 / 64, X = (px: number) => x + px * k, Y = (py: number) => y + py * k;
+    /* the body and its head */
+    rr(ctx, x + 0.02, y + 0.02, w - 0.04, h - 0.04, 16 * k); ctx.fillStyle = C.body; ctx.fill();
+    ctx.strokeStyle = noArm ? red : born ? C.g : C.edge; ctx.lineWidth = 2 * k; ctx.stroke();
+    rr(ctx, X(12), Y(12), 36 * k, 36 * k, 9 * k); ctx.fillStyle = C.soft; ctx.fill(); ctx.strokeStyle = noArm ? red : born ? C.g : C.edge; ctx.lineWidth = 1.5 * k; ctx.stroke();
+    ctx.save(); ctx.translate(X(19), Y(19)); ctx.scale((22 * k) / 24, (22 * k) / 24);
+    ctx.strokeStyle = C.ink; ctx.lineWidth = 1.8; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.stroke(new Path2D('M5 6h14v10H5z M2.5 19h19')); ctx.restore();
+    this.label('DESK', X(58), Y(17), 9 * k, C.ink, { mono: true, weight: 700, spacing: 0.04, min: 7, max: 10 });
+    this.label(m.name || 'Desk', X(58), Y(33), 14 * k, pal.text, { weight: 650, min: 9, max: 15, fit: 120 * k, name: { m, edge: C.g } });
+    /* the office, in the mock-up's units (a scene of 170 by 108 at 10, 54) */
+    const S = (u: number) => X(10 + u), T = (u: number) => Y(54 + u);
+    ctx.save(); ctx.translate(S(0), T(0)); ctx.scale(k, k);
+    const box = (bx: number, by: number, bw: number, bh: number, r: number, fill: string) => { rr(ctx, bx, by, bw, bh, r); ctx.fillStyle = fill; ctx.fill(); };
+    box(0, 103, 170, 2, 1, C.floor);
+    box(20, 62, 148, 6, 2, C.deskTop); ctx.fillStyle = C.deskLeg; ctx.fillRect(27, 68, 5, 35); box(128, 68, 34, 24, 2, C.deskLeg); box(140, 78, 10, 2, 1, C.deskTop); ctx.fillStyle = C.deskLeg; ctx.fillRect(157, 92, 5, 11);
+    box(151, 51, 11, 11, 2, C.pot); ctx.fillStyle = C.g; ctx.fill(new Path2D('M156 51 C153 43 147 41 145 36 C151 37 155 42 156 47 C157 40 161 35 166 34 C164 40 160 44 157 51 Z'));
+    box(54, 18, 66, 42, 3, C.bezel); box(57, 21, 60, 35, 1.5, C.screen); ctx.fillStyle = C.g; ctx.fillRect(57, 21, 60, 5);
+    const form = deskForm(m.defaults, st.boardName);
+    if (born) {
+      ctx.beginPath(); ctx.arc(87, 37, 6, 0, Math.PI * 2); ctx.fillStyle = C.g; ctx.fill();
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.beginPath(); ctx.moveTo(84, 37); ctx.lineTo(86, 39); ctx.lineTo(90, 35); ctx.stroke();
+    } else {
+      ctx.strokeStyle = C.paperLine; ctx.lineWidth = 0.6;
+      form.forEach((l, i) => { ctx.setLineDash(l.set ? [] : [1.5, 1.5]); ctx.beginPath(); ctx.moveTo(61, 36 + i * 8.5); ctx.lineTo(113, 36 + i * 8.5); ctx.stroke(); });
+      ctx.setLineDash([]);
+    }
+    ctx.fillStyle = C.bezel; ctx.fill(new Path2D('M47 62 H127 L123 59 H51 Z'));
+    box(38, 52, 8, 10, 1.5, C.mug); ctx.strokeStyle = C.mug; ctx.lineWidth = 1.4; ctx.stroke(new Path2D('M46 55 h1.5 a2 2 0 0 1 0 4 h-1.5'));
+    /* what waits, piled on the desk, and how many */
+    const pile = Math.min(3, waiting), pileCol = noArm ? red : pal.text3;
+    for (let i = 0; i < pile; i++) { rr(ctx, 129, 57.5 - i * 4, 17, 4, 1); ctx.fillStyle = C.paper; ctx.fill(); ctx.strokeStyle = pileCol; ctx.lineWidth = 1; ctx.stroke(); }
+    if (waiting > 0) { ctx.beginPath(); ctx.arc(146, 46, 5.5, 0, Math.PI * 2); ctx.fillStyle = pileCol; ctx.fill(); }
+    /* the chair, from behind */
+    box(4, 42, 26, 31, 6, C.g); box(9, 47, 16, 3, 1.5, C.chairLine); box(1, 73, 32, 6, 3, C.chair); ctx.fillStyle = C.chair; ctx.fillRect(15, 79, 4, 15);
+    ctx.strokeStyle = C.chair; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(5, 96); ctx.lineTo(29, 96); ctx.stroke(); ctx.lineCap = 'butt';
+    for (const cx of [6, 28]) { ctx.beginPath(); ctx.arc(cx, 100.5, 2.2, 0, Math.PI * 2); ctx.fillStyle = C.chair; ctx.fill(); }
+    ctx.restore();
+    /* the screen's words, and the pile's count */
+    if (born) this.label(`#${bornT?.info?.displayId ?? ''} CREATED`.replace('# ', ''), S(87), T(51), 5 * k, lit ? '#15803d' : '#15803d', { mono: true, weight: 700, align: 'center', dark: true });
+    else form.forEach((l, i) => {
+      this.label(l.k, S(61), T(34 + i * 8.5 - 1.5), 4.2 * k, C.label, { mono: true, weight: 700, dark: true });
+      this.label(l.v, S(80), T(34 + i * 8.5 - 2), 6 * k, l.set ? C.paperInk : C.label, { weight: 600, dark: true, fit: 33 * k });
+    });
+    if (waiting > 0) this.label(String(waiting), S(146), T(46), 6 * k, '#ffffff', { mono: true, weight: 700, align: 'center', dark: true });
+    /* the ticket just born, flying out of the screen towards the arm */
+    if (born && !still) {
+      const p = clamp((age - 300) / 1300, 0, 1), e = 1 - (1 - p) ** 3;
+      if (p > 0 && p < 1) {
+        const fx = X(99 + 94 * e), fy = Y(93.5 - 12 * Math.min(1, p * 4)), s = 1 - 0.25 * e, fw = 20 * k * s, fh = 15 * k * s;
+        ctx.globalAlpha = p > 0.85 ? (1 - p) / 0.15 : 1;
+        rr(ctx, fx - fw / 2, fy - fh / 2, fw, fh, 3 * k); ctx.fillStyle = C.paper; ctx.fill(); ctx.strokeStyle = C.g; ctx.lineWidth = 2 * k; ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+    }
+    /* one line under it */
+    const foot = noArm ? ['NO ARM TAKES FROM IT', red] : born && bornT?.info ? [`#${bornT.info.displayId} · JUST WRITTEN`, C.ink] : waiting > 0 ? ['WAITING FOR THE ARM', pal.text2] : [st.edit ? 'double-click: settings' : 'double-click: write a ticket', pal.text3];
+    this.label(foot[0]!, X(14), Y(174), 9.5 * k, foot[1]!, { mono: true, weight: 700, min: 7, max: 11, fit: 166 * k });
     this.quays(v.quays, st, pal, false);
   }
 
