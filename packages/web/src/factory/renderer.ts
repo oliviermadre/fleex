@@ -211,7 +211,7 @@ export class FactoryView {
     return { x: (sx - this.w / 2) / this.cam.z + this.cam.x, y: (sy - this.h / 2) / this.cam.z + this.cam.y };
   }
   /** The pixel of the view a point of the floor falls on, as high over it as `h` (seen through a camera: a flat skin has no height). */
-  toScreen(x: number, y: number, h = 0): { x: number; y: number } {
+  toScreen(x: number, y: number, h = 0): { x: number; y: number; /** Seen through a camera: how far ahead of it (≤ 0: behind it). */ d?: number } {
     if (this.skin.eye) return project(this.basis(), x, y, h);
     return { x: (x - this.cam.x) * this.cam.z + this.w / 2, y: (y - this.cam.y) * this.cam.z + this.h / 2 };
   }

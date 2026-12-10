@@ -21,18 +21,23 @@ const SCROLL_EDGE = 14, SCROLL_BY = 8;
  * its colour pulses, a striped belt runs along its foot and `▸N` says how many (`fx-floor-run…` in index.css). Under the pile, a new floor and every floor at
  * once. The rows get thinner before the rail scrolls; when it scrolls, the floor shown is kept in view.
  *
+ * A ticket selected on another floor (from Needs you) has that floor pointed out the same way, with ↑ or ↓ for where
+ * it is from the floor shown; a click on it then flies to the ticket instead of only showing the floor.
+ *
  * Shown only for a factory that has several floors: with one, there is nothing to tell apart.
  */
-export function FactoryFloorRail({ floors, lit, onGo, onEdit, onMove, onStack, onNew }: {
+export function FactoryFloorRail({ floors, lit, away, onGo, onEdit, onMove, onStack, onNew }: {
   floors: readonly FloorView[];
   /** A floor to point out: the one the teleporter selected leads to. */
   lit?: string | null;
+  /** The ticket selected on another floor: that floor, what to call the ticket (`#123`), and the way to it. */
+  away?: { floorId: string; ticket: string; onGo: () => void } | null;
   onGo: (id: string) => void; onEdit: (id: string) => void;
   /** A floor was dropped at another place of the pile: `position` counts from the ground, 1 first. */
   onMove: (id: string, position: number) => void;
   onStack: () => void; onNew: () => void;
 }) {
-  const rows = [...floors].reverse(), shownId = floors.find((f) => f.shown)?.id ?? null;
+  const rows = [...floors].reverse(), shown = floors.find((f) => f.shown) ?? null, shownId = shown?.id ?? null;
   const list = useRef<HTMLDivElement>(null);
   /* the floor under the pointer since it was pressed, and whether that press became a move (its click then does nothing) */
   const press = useRef<{ id: string; y: number } | null>(null), moved = useRef(false);
@@ -80,11 +85,12 @@ export function FactoryFloorRail({ floors, lit, onGo, onEdit, onMove, onStack, o
     <div className="flex h-full flex-none flex-col gap-1" style={{ width: RAIL_W }} aria-label="Floors">
       <div ref={list} className={cn('relative flex min-h-0 flex-1 flex-col gap-[3px] overflow-y-auto overflow-x-hidden [scrollbar-width:thin]', drag && 'cursor-grabbing')} role="radiogroup" aria-label="Floor shown">
         {rows.map((f) => {
-          const held = drag?.id === f.id, hint = lit === f.id && !f.shown, on = f.tickets + f.items, run = f.running > 0;
+          const held = drag?.id === f.id, there = away?.floorId === f.id && !f.shown, hint = (lit === f.id || there) && !f.shown, on = f.tickets + f.items, run = f.running > 0;
+          const way = there && shown ? (f.n > shown.n ? '↑' : '↓') : null;
           return (
-            <Tooltip key={f.id} placement="right" label={`${f.n} · ${f.name} — ${floorLine(f)}${f.shown ? ' (shown)' : ''}. Double-click: its settings; drag: move it among the floors`}>
-              <button type="button" role="radio" aria-checked={f.shown} aria-label={`Floor ${f.n}, ${f.name}`} data-floor={f.id} data-running={run ? f.running : undefined}
-                onClick={() => { if (moved.current) { moved.current = false; return; } if (!f.shown) onGo(f.id); }} onDoubleClick={() => onEdit(f.id)}
+            <Tooltip key={f.id} placement="right" label={`${f.n} · ${f.name} — ${floorLine(f)}${f.shown ? ' (shown)' : ''}${there ? ` — selected ${away!.ticket} is here, click to go to it` : ''}. Double-click: its settings; drag: move it among the floors`}>
+              <button type="button" role="radio" aria-checked={f.shown} aria-label={`Floor ${f.n}, ${f.name}${there ? `, selected ${away!.ticket} is here` : ''}`} data-floor={f.id} data-away={there ? way : undefined} data-running={run ? f.running : undefined}
+                onClick={() => { if (moved.current) { moved.current = false; return; } if (there) away!.onGo(); else if (!f.shown) onGo(f.id); }} onDoubleClick={() => onEdit(f.id)}
                 onPointerDown={(e) => { if (e.button !== 0) return; press.current = { id: f.id, y: e.clientY }; moved.current = false; e.currentTarget.setPointerCapture(e.pointerId); }}
                 onPointerMove={onMovePointer} onPointerUp={drop} onPointerCancel={() => { press.current = null; setDrag(null); }}
                 className={cn('relative flex h-[22px] overflow-hidden min-h-[17px] w-full flex-shrink touch-none select-none items-center gap-[5px] rounded-[5px] border px-[5px] text-left text-[11px] first:mt-auto',
@@ -94,6 +100,7 @@ export function FactoryFloorRail({ floors, lit, onGo, onEdit, onMove, onStack, o
                 <span aria-hidden className="fx-floor-run-halo h-[7px] w-[7px] flex-none rounded-[2px]" style={{ background: f.color }} />
                 <span aria-hidden className="flex-none font-mono text-[9.5px] font-normal tabular-nums text-[var(--theme-text-muted)]">{f.n}</span>
                 <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                {way && <span aria-hidden className="flex-none font-mono text-[10px] font-bold leading-none" style={{ color: f.color }}>{way}</span>}
                 {run && <span className="flex-none font-mono text-[9.5px] font-normal tabular-nums" style={{ color: f.color }} aria-label={`${f.running} running`}>▸{f.running}</span>}
                 {f.needs > 0
                   ? <span className={cn('min-w-[14px] flex-none rounded-full px-[4px] tabular-nums text-center font-mono text-[9.5px] font-bold leading-[13px] text-[var(--theme-bg-base)]', f.bad ? 'bg-[var(--theme-danger)]' : 'bg-[var(--theme-warning)]')} aria-label={f.needs >= on ? `${f.needs} need you` : `${f.needs} need you, of ${on} on it`}>{f.needs >= on ? f.needs : `${f.needs}/${on}`}</span>

@@ -54,6 +54,8 @@ const PATHS: Record<string, ReactNode> = {
   rules: <><circle cx="6" cy="17" r="2.6" /><path d="M8 15l4-4" /><path d="M12.5 4.5h7v6l-2 2h-5z" /><path d="M15.5 8h1.5" /></>,
   numbers: <path d="M9.5 4l-2 16M16.5 4l-2 16M4.5 9h15M3.5 15h15" />,
   grid: <path d="M4 4h16v16H4zM4 9.3h16M4 14.7h16M9.3 4v16M14.7 4v16" />,
+  /* the off-screen arrows: a frame, and a chevron pushing out of its right edge */
+  arrows: <><path d="M14 5H5v14h9" strokeDasharray="2.5 2.5" /><path d="M15 8l4 4-4 4M9 12h10" /></>,
   list: <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />,
   select: <path d="M5 4l5.2 14 2.3-5.5L18 10.2z" />,
   plan: <><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M4 9.5h16M9.5 9.5V20M13 13.5h4M13 16.5h3" /></>,

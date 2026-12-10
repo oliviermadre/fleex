@@ -5,13 +5,13 @@ beforeEach(() => window.localStorage.clear());
 
 describe('what the floor shows', () => {
   it('starts with the arm rules and the grid, without every name and number', () => {
-    expect(loadShow()).toEqual({ names: false, arms: true, numbers: false, grid: true });
-    expect(TOGGLES.map((t) => t.key)).toEqual(['names', 'arms', 'numbers', 'grid']);
+    expect(loadShow()).toEqual({ names: false, arms: true, numbers: false, grid: true, arrows: true });
+    expect(TOGGLES.map((t) => t.key)).toEqual(['names', 'arms', 'numbers', 'grid', 'arrows']);
   });
 
   it('remembers what was chosen', () => {
     saveShow({ ...DEFAULT_SHOW, names: true, grid: false });
-    expect(loadShow()).toEqual({ names: true, arms: true, numbers: false, grid: false });
+    expect(loadShow()).toEqual({ names: true, arms: true, numbers: false, grid: false, arrows: true });
   });
 
   it('falls back to the defaults for whatever it cannot read', () => {
@@ -30,6 +30,13 @@ describe('what the floor shows', () => {
     saveConsoleHidden(false);
     expect(loadConsoleHidden()).toBe(false);
     expect(loadShow()).toEqual(DEFAULT_SHOW);                                       // one does not touch the other
+  });
+
+  it('shows the off-screen arrows to whoever kept their choices before the arrows existed, and remembers them off', () => {
+    window.localStorage.setItem('fleex.factory.show', JSON.stringify({ names: true }));
+    expect(loadShow().arrows).toBe(true);
+    saveShow({ ...DEFAULT_SHOW, arrows: false });
+    expect(loadShow().arrows).toBe(false);
   });
 
   it('gives a fresh copy each time', () => {
