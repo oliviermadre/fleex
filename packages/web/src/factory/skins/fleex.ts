@@ -81,12 +81,12 @@ const stillMotion = (): boolean => typeof matchMedia !== 'undefined' && matchMed
 /**
  * The Inbound's parachute (the canvas "Inbound — parachute"): its middle, and the size of one of the canvas's pixels in
  * tiles (its zone of 4 tiles is 160 of them; the parachute grows with the zone up to 6 tiles, and shrinks down to 2).
- * Its canopy's top sits a third of a tile under the zone's top.
+ * It stands in the middle of the zone, however tall or wide.
  */
 interface Chute { cx: number; cy: number; q: number }
 function parachuteAt(m: ZoneSpec): Chute {
   const q = clamp(Math.min(m.w, m.h), 2, 6) / 160;
-  return { cx: m.x + m.w / 2, cy: m.y + 0.35 + 40.5 * q, q };
+  return { cx: m.x + m.w / 2, cy: m.y + m.h / 2, q };
 }
 /** Its shapes, in the canvas's pixels about the parachute's middle (made once, on first use: no Path2D off a page). */
 const lazyPath = (d: string): (() => Path2D) => { let p: Path2D | null = null; return () => (p ??= new Path2D(d)); };
