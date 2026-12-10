@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { FactoryEngine, normaliseLayout } from '../../src/factory/engine.js';
 import type { FactoryStorePort, SchedulerStorePort } from '../../src/factory/factory-store.port.js';
-import { SchedulerService, previewRuns, readAnswer, schedulerBrief, schedulerGap, CATCH_UP_MS, type SchedulerView } from '../../src/factory/scheduler.js';
+import { SchedulerService, previewRuns, upcomingRuns, readAnswer, schedulerBrief, schedulerGap, CATCH_UP_MS, type SchedulerView } from '../../src/factory/scheduler.js';
 import type { AgentRunResult, StationRunResult } from '../../src/factory/station-runner.js';
 import type { FactoryFloorRow, FactoryRunRow, FactoryTicketInfo, FactoryTicketRow, MachineSpec, SchedulerRunRow, SchedulerSpec, SchedulerStateRow } from '../../src/factory/types.js';
 
@@ -150,6 +150,16 @@ describe('Scheduler layout', () => {
     expect(previewRuns({ mode: 'cron', cron: '30 4 * * 1-5' }, 'America/New_York', from)[0]).toBe('2026-11-30T09:30:00.000Z');
     expect(previewRuns({ mode: 'cron', cron: '0 25 * * *' }, 'Europe/Paris', from)).toEqual([]);
   });
+
+  it('gives the slots of the next 24 hours from the next one, for the dock to lay them on its day', () => {
+    const now = Date.parse('2026-11-29T21:14:00Z'), cron = { schedule: { mode: 'cron' as const, cron: '0 9,13,17 * * *' }, timezone: 'Europe/Paris' };
+    expect(upcomingRuns(cron, '2026-11-30T08:00:00.000Z', now)).toEqual(['2026-11-30T08:00:00.000Z', '2026-11-30T12:00:00.000Z', '2026-11-30T16:00:00.000Z']);
+    expect(upcomingRuns({ schedule: { mode: 'daily', time: '04:00' }, timezone: 'Europe/Paris' }, '2026-11-30T03:00:00.000Z', now)).toEqual(['2026-11-30T03:00:00.000Z']);
+    expect(upcomingRuns({ schedule: { mode: 'cron', cron: '* * * * *' }, timezone: 'UTC' }, '2026-11-29T21:15:00.000Z', now)).toHaveLength(48);
+    /* a slot overdue (the server was off) stays first: the catch-up runs it */
+    expect(upcomingRuns(cron, '2026-11-29T16:00:00.000Z', now)[0]).toBe('2026-11-29T16:00:00.000Z');
+    expect(upcomingRuns(cron, '2026-12-05T08:00:00.000Z', now)).toEqual([]);
+  });
 });
 
 describe('the agent answer', () => {
@@ -173,6 +183,7 @@ describe('Scheduler runs', () => {
     await boot();
     await svc.tick();
     expect(view().nextRunAt).toBe('2026-11-30T03:00:00.000Z');
+    expect(view().upcoming).toEqual(['2026-11-30T03:00:00.000Z']);
     clock = Date.parse('2026-11-30T03:00:05Z');
     await svc.tick();
     expect(agents).toHaveLength(1);

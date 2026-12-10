@@ -14,7 +14,7 @@ import type { LaneFlow } from '../bridges';
 import { fadeIn, floorLook, isLight, legible, luminance, MAJOR, mix, SLAB, slabInk, slabSide, tintedFloor, veil } from '../floorLook';
 import { MAP_Z } from '../zoomLevel';
 import { refOf, SOURCE_COLORS, SOURCE_LABEL, SOURCE_TYPE_COLORS, sourceType } from '../items';
-import { schedulerDock } from '../schedulerDock';
+import { schedulerDial } from '../schedulerDock';
 import { BAR, bodyOf, CUT, DESK_COLOR, SCHEDULER_COLOR, KIND_LOOK, kindOf, MACHINE_ICONS, ROUND, SHOULDER, STACK, type Lamp, type Rect, type RunKind } from '../machineArt';
 import { portColor } from '../teleport';
 import { LOCK_K, lockAnchor } from '../zoneLock';
@@ -1567,37 +1567,90 @@ export class FleexSkin implements Skin {
   }
 
   /**
-   * A Scheduler: a dock of 3 by 3 in violet, a clock on its badge, "SCHEDULER" over its name, its lamp, and two lines
-   * that say where it stands (`schedulerDock`): the next slot and how the last run ended, the runs in flight, a pause.
-   * Off or not set up, it is drawn faded with a dashed edge. What it holds waits as at a desk, for the first arm.
+   * A Scheduler (piste B, "dial and day"): a dock of 3 by 3 tinted violet, a ring round a round clock badge, a switch,
+   * the time left to its next slot in big, and at its foot its day with its slots, or the tray where its run prints
+   * the ticket. Off or not set up it is grey and flat, its ring dotted, and it sleeps. At work its ring turns, waves
+   * leave the badge and a ticket comes out of the tray. What it holds waits in the tray, for the first arm.
    */
   private schedulerDock(v: DockView, st: ViewState, pal: Palette): void {
-    const ctx = this.ctx, m = v.m as SchedulerSpec, { x, y, w, h } = m, z = this.cam.z, col = SCHEDULER_COLOR;
-    const d = schedulerDock(m, v.sched, Date.now());
-    if (d.dim) ctx.globalAlpha = 0.6;
-    rr(ctx, x + 0.06, y + 0.06, w - 0.12, h - 0.12, 0.22); ctx.fillStyle = pal.body; ctx.fill();
-    ctx.strokeStyle = col; ctx.lineWidth = 0.05; if (d.dim) ctx.setLineDash([0.18, 0.12]); ctx.stroke(); ctx.setLineDash([]);
-    const b = 0.6, bx = x + 0.24, by = y + 0.24, cx = bx + b / 2, cy = by + b / 2;
-    rr(ctx, bx, by, b, b, 0.14); ctx.fillStyle = col; ctx.fill();
-    /* a clock: a dial and two hands at four o'clock */
-    ctx.strokeStyle = 'rgba(9,9,11,0.9)'; ctx.lineWidth = 0.05; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.arc(cx, cy, b * 0.32, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx, cy - b * 0.22); ctx.moveTo(cx, cy); ctx.lineTo(cx + b * 0.16, cy + b * 0.09); ctx.stroke(); ctx.lineCap = 'butt';
-    if (z >= 7) this.label('SCHEDULER', bx + b + 0.16, by + 0.12, 0.17, col, { mono: true, weight: 700, min: 7, max: 10, fit: w - b - 0.6 });
-    this.label(m.name || 'Scheduler', bx + b + 0.16, by + 0.42, 0.28, pal.text, { weight: 650, min: 9, max: 15, fit: w - b - 0.6, name: { m, edge: col } });
-    const lamp = d.lamp === 'ok' ? pal.ok : d.lamp === 'run' ? pal.accent : d.lamp === 'warn' ? pal.warn : d.lamp === 'bad' ? pal.danger : null;
-    if (lamp) {
-      const pulse = d.lamp === 'run' ? 0.6 + 0.4 * Math.sin(Date.now() / 250) : 1;
-      ctx.globalAlpha = (d.dim ? 0.6 : 1) * pulse; ctx.beginPath(); ctx.arc(x + w - 0.3, y + 0.3, 0.09, 0, Math.PI * 2); ctx.fillStyle = lamp; ctx.fill(); ctx.globalAlpha = d.dim ? 0.6 : 1;
+    const ctx = this.ctx, m = v.m as SchedulerSpec, { x, y, w, h } = m, z = this.cam.z, col = SCHEDULER_COLOR, lit = pal.light;
+    const d = schedulerDial(m, v.sched, Date.now()), face = d.face, asleep = face === 'off' || face === 'gap', run = face === 'run';
+    /* the countdown and the run's clock move every second, what turns at every frame: the piece is painted again (`clock`) */
+    const still = stillMotion(), moves = run || face === 'wait' || (asleep && !still && z >= 10), t = moves ? this.clock : 0;
+    const ink = lit ? '#6d28d9' : '#c4b5fd', track = veil(pal.text3, 0.35), grey = pal.text3;
+    const ringCol = face === 'paused' ? pal.amber : col;
+    /* the body: violet-tinted, flat grey when it sleeps, a soft violet halo round it at work */
+    rr(ctx, x + 0.06, y + 0.06, w - 0.12, h - 0.12, 0.3);
+    ctx.fillStyle = asleep ? mix(pal.floor, pal.body, 0.5) : lit ? mix(pal.floor, col, 0.08) : mix(pal.body, col, 0.08); ctx.fill();
+    if (run) { ctx.strokeStyle = veil(col, 0.22); ctx.lineWidth = 0.14; ctx.stroke(); }
+    ctx.strokeStyle = asleep ? grey : run ? col : face === 'paused' ? pal.amber : lit ? '#c4b5fd' : veil(col, 0.55); ctx.lineWidth = 0.035;
+    if (asleep) ctx.setLineDash([0.12, 0.1]); ctx.stroke(); ctx.setLineDash([]);
+    /* the dial: a ring and a round badge with a clock */
+    const cx = x + 0.66, cy = y + 0.66, R = 0.4, b = 0.26;
+    if (run && !still) for (const k of [0, 0.5]) {
+      const p = (t / 2.2 + k) % 1;
+      ctx.globalAlpha = 0.55 * (1 - p); ctx.beginPath(); ctx.arc(cx, cy, b * (1 + 0.9 * p), 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
     }
-    if (z >= 10) {
-      this.label(d.line1, x + 0.26, y + 1.06, 0.18, d.line1.startsWith('RAN LATE') ? pal.warn : pal.text2, { mono: true, weight: 700, min: 7, max: 11, fit: w - 0.4 });
-      if (d.line2) this.label(d.line2, x + 0.26, y + 1.32, 0.15, d.tone2 === 'bad' ? pal.danger : d.tone2 === 'warn' ? pal.warn : pal.text3, { mono: true, weight: 700, min: 7, max: 10, fit: w - 0.4 });
-      if (m.timezone && (m.on || v.sched?.paused) && z >= 14) this.label(m.timezone, x + 0.26, y + 1.56, 0.13, pal.text3, { mono: true, fit: w - 0.4 });
-      if (v.noArm && (v.held.length || v.more)) this.label(`${v.held.length + v.more} WAITING · NO ARM TAKES FROM HERE`, x + w / 2, y + h - 0.12, 0.13, pal.danger, { mono: true, align: 'center', fit: w - 0.2 });
-      else if (v.noArm && z >= 14) this.label('no arm takes from it', x + w / 2, y + h - 0.16, 0.14, pal.danger, { mono: true, align: 'center', fit: w - 0.3 });
-    }
+    ctx.globalAlpha = 1; ctx.lineWidth = 0.06; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.strokeStyle = track; if (asleep) ctx.setLineDash([0.05, 0.08]); ctx.stroke(); ctx.setLineDash([]);
+    if (run) { const a = still ? 0 : (t / 2.2) * Math.PI * 2; ctx.beginPath(); ctx.arc(cx, cy, R, a - Math.PI / 2, a - Math.PI / 2 + Math.PI * 0.56); ctx.strokeStyle = col; ctx.stroke(); }
+    else if (!asleep && d.ring > 0) { ctx.beginPath(); ctx.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * d.ring); ctx.strokeStyle = ringCol; ctx.stroke(); }
+    ctx.beginPath(); ctx.arc(cx, cy, b, 0, Math.PI * 2);
+    if (asleep) { ctx.strokeStyle = grey; ctx.lineWidth = 0.025; ctx.stroke(); } else { ctx.fillStyle = ringCol; ctx.fill(); }
+    /* its hands: the time of day in its zone while it waits, racing at work, stopped at ten past ten asleep */
+    const dayNow = d.day?.now ?? 0, hand = (turns: number, len: number, width: number) => { const a = turns * Math.PI * 2; ctx.lineWidth = width; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.sin(a) * len, cy - Math.cos(a) * len); ctx.stroke(); };
+    ctx.strokeStyle = asleep ? grey : 'rgba(9,9,11,0.9)';
+    if (asleep) { hand(-2 / 12, b * 0.5, 0.045); hand(2 / 12, b * 0.72, 0.035); }
+    else if (run) { hand(still ? 0.35 : t / 19.2, b * 0.5, 0.045); hand(still ? 0.1 : t / 1.6, b * 0.72, 0.035); }
+    else { hand((dayNow * 2) % 1, b * 0.5, 0.045); hand((dayNow * 24) % 1, b * 0.72, 0.035); }
+    ctx.lineCap = 'butt';
+    if (asleep && !still && z >= 10) for (const { k, size } of zees(t)) this.label('z', cx + 0.3 + k * 0.2, cy - 0.32 - k * 0.4, size * 0.6, veil(grey, 1 - k), { weight: 800, mono: true, min: 7, max: 11 });
+    /* its switch, where a lamp would be: on in violet (its knob breathing at work), off in grey */
+    const sw = 0.42, sh = 0.24, sx = x + w - 0.24 - sw, sy = y + 0.22, on = !asleep;
+    rr(ctx, sx, sy, sw, sh, sh / 2); ctx.fillStyle = on ? ringCol : track; ctx.fill();
+    ctx.globalAlpha = run && !still ? 0.55 + 0.45 * Math.cos(t * Math.PI * 1.25) : 1;
+    ctx.beginPath(); ctx.arc(on ? sx + sw - sh / 2 : sx + sh / 2, sy + sh / 2, sh / 2 - 0.035, 0, Math.PI * 2); ctx.fillStyle = on ? '#ffffff' : lit ? '#ffffff' : grey; ctx.fill();
     ctx.globalAlpha = 1;
+    const nx = x + 1.18, fitName = w - 1.18 - sw - 0.34;
+    if (z >= 7) this.label('SCHEDULER', nx, y + 0.44, 0.15, asleep ? grey : ink, { mono: true, weight: 700, min: 7, max: 10, fit: fitName });
+    this.label(m.name || 'Scheduler', nx, y + 0.72, 0.26, asleep ? pal.text2 : pal.text, { weight: 650, min: 9, max: 15, fit: w - 1.3, name: { m, edge: col } });
+    if (z >= 10) {
+      const bigCol = asleep ? grey : run ? ink : face === 'paused' ? pal.amber : pal.text;
+      this.label(d.big, x + 0.26, y + 1.42, 0.3, bigCol, { mono: true, weight: 700, min: 9, max: 20, fit: w - 0.5 });
+      if (d.small) this.label(d.small, x + 0.26, y + 1.72, 0.14, d.tone === 'bad' ? pal.danger : d.tone === 'warn' ? pal.warn : asleep ? grey : pal.text2, { mono: true, weight: 700, min: 7, max: 10, fit: w - 0.5 });
+    }
+    /* its foot: the tray where a run prints and where what it holds waits; else its day */
+    const holds = v.held.length > 0 || v.more > 0, fx = x + 0.26, fw = w - 0.52;
+    if (run || holds) {
+      const ty = y + h - 0.84, th = 0.6;
+      rr(ctx, fx, ty, fw, th, 0.14); ctx.fillStyle = lit ? 'rgba(24,24,27,0.05)' : 'rgba(0,0,0,0.32)'; ctx.fill();
+      if (run && !holds) {
+        const px = fx + fw - 0.95, pw = 0.68;
+        ctx.save(); rr(ctx, fx, ty, fw, th, 0.14); ctx.clip();
+        const p = still ? 0.6 : (t / 2.8) % 1, drop = p < 0.45 ? p / 0.45 : 1, fade = p > 0.8 ? 1 - (p - 0.8) / 0.2 : 1;
+        ctx.globalAlpha = fade; rr(ctx, px, ty - 0.4 + drop * 0.47, pw, 0.38, 0.06); ctx.fillStyle = lit ? '#ffffff' : '#fafafa'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 0.02; ctx.stroke();
+        ctx.fillStyle = col; ctx.fillRect(px + 0.1, ty - 0.4 + drop * 0.47 + 0.1, 0.36, 0.035); ctx.fillStyle = grey; ctx.fillRect(px + 0.1, ty - 0.4 + drop * 0.47 + 0.18, 0.26, 0.035);
+        ctx.restore(); ctx.globalAlpha = 1;
+        ctx.fillStyle = grey; rr(ctx, px - 0.07, ty, pw + 0.14, 0.05, 0.02); ctx.fill();
+        if (z >= 14) this.label('WRITING', fx + 0.14, ty + th / 2, 0.12, ink, { mono: true, weight: 700, min: 7, max: 9 });
+      }
+    } else if (d.day && z >= 14) {
+      const ty = y + h - 0.5, tw = fw;
+      rr(ctx, fx, ty - 0.035, tw, 0.07, 0.035); ctx.fillStyle = track; ctx.fill();
+      if (!asleep) { rr(ctx, fx, ty - 0.035, tw * d.day.now, 0.07, 0.035); ctx.fillStyle = veil(col, lit ? 0.18 : 0.22); ctx.fill(); }
+      d.day.slots.forEach((at, i) => {
+        const sx2 = fx + tw * at;
+        if (i === 0 && !asleep) {
+          if (!still) { const p = (t / 2) % 1; ctx.globalAlpha = 0.6 * (1 - p); ctx.beginPath(); ctx.arc(sx2, ty, 0.09 + 0.12 * p, 0, Math.PI * 2); ctx.fillStyle = ringCol; ctx.fill(); ctx.globalAlpha = 1; }
+          ctx.beginPath(); ctx.arc(sx2, ty, 0.09, 0, Math.PI * 2); ctx.fillStyle = ringCol; ctx.fill();
+        } else { ctx.beginPath(); ctx.arc(sx2, ty, 0.065, 0, Math.PI * 2); ctx.fillStyle = asleep ? mix(pal.floor, pal.body, 0.5) : lit ? mix(pal.floor, col, 0.08) : mix(pal.body, col, 0.08); ctx.fill(); ctx.strokeStyle = asleep ? grey : ringCol; ctx.lineWidth = 0.025; ctx.stroke(); }
+      });
+      if (!asleep) { ctx.fillStyle = pal.text; rr(ctx, fx + tw * d.day.now - 0.02, ty - 0.13, 0.04, 0.26, 0.02); ctx.fill(); }
+      this.label('00', fx, ty + 0.22, 0.11, grey, { mono: true, min: 7, max: 9 });
+      this.label('24', fx + tw, ty + 0.22, 0.11, grey, { mono: true, align: 'right', min: 7, max: 9 });
+    }
+    if (z >= 10 && v.noArm && holds) this.label(`${v.held.length + v.more} WAITING · NO ARM TAKES FROM HERE`, x + w / 2, y + h - 0.12, 0.13, pal.danger, { mono: true, align: 'center', fit: w - 0.2 });
+    else if (z >= 14 && v.noArm && !run) this.label('no arm takes from it', x + w / 2, y + h - 0.12, 0.13, pal.danger, { mono: true, align: 'center', fit: w - 0.3 });
     for (const p of v.held) this.ticket(p, st);
     if (v.more > 0) this.label(`+${v.more}`, x + w - 0.16, y + h - 0.6, 0.2, pal.text2, { align: 'right', mono: true, plate: 'rgba(9,9,11,0.84)' });
     this.quays(v.quays, st, pal, false);

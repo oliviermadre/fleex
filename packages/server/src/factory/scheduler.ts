@@ -83,6 +83,14 @@ export function previewRuns(schedule: SchedulerSchedule | undefined, timezone: s
   return nextRunTimes(trigger, from, count).map((d) => d.toISOString());
 }
 
+/** The slots from `nextRunAt` to a day after `now` (48 at most): the next slot first, those after it by the schedule. */
+export function upcomingRuns(spec: Pick<SchedulerSpec, 'schedule' | 'timezone'>, nextRunAt: string, now: number): string[] {
+  const end = now + 86_400_000, first = Date.parse(nextRunAt);
+  if (!(first <= end)) return [];
+  const after = previewRuns(spec.schedule, spec.timezone, new Date(first), 47).filter((iso) => Date.parse(iso) <= end);
+  return [new Date(first).toISOString(), ...after];
+}
+
 /** The latest slot at or before `at`, or null. */
 export function lastSlotAtOrBefore(trigger: RoutineTrigger, at: Date): Date | null {
   if (trigger.kind !== 'cron') return null;
@@ -133,6 +141,8 @@ export type SchedulerHistoryRow = SchedulerRunRow & { costUsd: number | null };
 export interface SchedulerView {
   /** Next slot, null when off, paused or not set up. */
   nextRunAt: string | null;
+  /** Its slots in the next 24 hours (48 at most), the first being `nextRunAt`: the dock lays them on its day. Empty with no next slot. */
+  upcoming: string[];
   gap: string | null;
   paused: { at: string; reason: string | null } | null;
   failures: number;
@@ -508,9 +518,10 @@ export class SchedulerService {
       const st = this.state(spec.id), recent = this.recent.get(spec.id) ?? [];
       const done = recent.find((x) => x.outcome !== 'running') ?? null;
       const day = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: spec.timezone || 'UTC' }).format(new Date(iso));
-      const today = day(this.iso());
+      const today = day(this.iso()), nextRunAt = this.armedFor(spec) && !st.pausedAt ? st.nextRunAt : null;
       out[spec.id] = {
-        nextRunAt: this.armedFor(spec) && !st.pausedAt ? st.nextRunAt : null,
+        nextRunAt,
+        upcoming: nextRunAt ? upcomingRuns(spec, nextRunAt, this.now()) : [],
         gap: schedulerGap(spec),
         paused: st.pausedAt ? { at: st.pausedAt, reason: st.pausedReason } : null,
         failures: st.consecutiveFailures,
