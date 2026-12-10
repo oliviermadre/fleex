@@ -88,7 +88,7 @@ export function countersNotchShape(height: number = COUNTERS_NOTCH.height, colum
 }
 
 /**
- * The floor's counters, the way a game shows its resources, on a tab hung in the top right corner of the view: its
+ * The factory's counters (every floor's), the way a game shows its resources, on a tab hung in the top right corner of the view: its
  * line, in the floor's colour (`edge`), runs along its left side and its foot and meets the floor's frame at the
  * view's edges. Without a floor colour (a factory of one floor), the console's own edge colour.
  */
@@ -102,9 +102,9 @@ export function FactoryCounters({ c, edge }: { c: Counts; edge?: string | null }
       </div>
       <div className="relative h-full" data-edge={edge ?? 'none'} style={{ clipPath: clip, background: edge ?? HUD_EDGE }}>
         <div className="h-full bg-[var(--theme-bg-surface)]" style={{ margin: `0 0 ${FRAME}px ${FRAME}px`, height: `calc(100% - ${FRAME}px)`, clipPath: countersNotchShape(N.height - FRAME, N.column - FRAME, N.cut - 1), backgroundImage: SHEEN }}>
-          <div className="flex items-center gap-4" style={{ height: N.height - FRAME, paddingLeft: N.cut + 14, paddingRight: 16 }} aria-label="Floor counters">
-            <Counter icon="ticket" name="Tickets on the floor" value={c.tickets} label={`${c.tickets} ticket${c.tickets === 1 ? '' : 's'} on the floor`} />
-            <Counter icon="item" name="Items" value={c.items} label={`${c.items} item${c.items === 1 ? '' : 's'} on the floor (mail, messages, notifications)`} />
+          <div className="flex items-center gap-4" style={{ height: N.height - FRAME, paddingLeft: N.cut + 14, paddingRight: 16 }} aria-label="Factory counters">
+            <Counter icon="ticket" name="Tickets in the factory" value={c.tickets} label={`${c.tickets} ticket${c.tickets === 1 ? '' : 's'} in the factory`} />
+            <Counter icon="item" name="Items" value={c.items} label={`${c.items} item${c.items === 1 ? '' : 's'} in the factory (mail, messages, notifications)`} />
             <Counter icon="running" name="Runs in progress / max" value={c.running} of={c.maxRunning} label={`${c.running} run${c.running === 1 ? '' : 's'} in progress, ${c.maxRunning} at most at once`} />
             <Counter icon="runs" name="Runs this hour / max" value={c.runsHour} of={c.maxRunsHour} label={`${c.runsHour} run${c.runsHour === 1 ? '' : 's'} started this hour, ${c.maxRunsHour} at most per hour`} />
             <Counter icon="waiting" name="Waiting for you" value={c.waiting} hot={c.waiting > 0} label={c.waiting ? `${c.waiting} wait${c.waiting === 1 ? 's' : ''} for you: the list top left, N goes through them` : 'Nothing waits for you'} />

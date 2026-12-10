@@ -9,8 +9,8 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe('the overlays over the floor', () => {
   it('counts tickets, items, runs and what waits for you, each told on hover', () => {
     render(<FactoryCounters c={{ tickets: 60, items: 14, running: 1, maxRunning: 10, runsHour: 23, maxRunsHour: 100, waiting: 3 }} />);
-    expect(screen.getByLabelText('60 tickets on the floor').textContent).toBe('60');
-    expect(screen.getByLabelText(/14 items on the floor/)).toBeTruthy();
+    expect(screen.getByLabelText('60 tickets in the factory').textContent).toBe('60');
+    expect(screen.getByLabelText(/14 items in the factory/)).toBeTruthy();
     expect(screen.getByLabelText('1 run in progress, 10 at most at once').textContent).toBe('1/10');
     expect(screen.getByLabelText('23 runs started this hour, 100 at most per hour').textContent).toBe('23/100');
     expect(screen.getByLabelText(/3 wait for you/)).toBeTruthy();
@@ -117,7 +117,7 @@ describe('the floor counters, named and moving', () => {
   };
   const tick = (ms: number) => act(() => { clock += ms; const run = frames; frames = []; for (const f of run) f(clock); });
   const deltas = (c: HTMLElement) => [...c.querySelectorAll('[data-counter-delta]')] as HTMLElement[];
-  const tickets = () => screen.getByLabelText(/tickets? on the floor/);
+  const tickets = () => screen.getByLabelText(/tickets? in the factory/);
   afterEach(() => { vi.restoreAllMocks(); });
 
   it('tells the gap of a change, up or down, and nothing when there is no previous value or no change', () => {
@@ -131,7 +131,7 @@ describe('the floor counters, named and moving', () => {
 
   it('names each counter on the first line of its bubble, its detail below', () => {
     render(<FactoryCounters c={base} />);
-    const names: [RegExp, string][] = [[/7 tickets on the floor/, 'Tickets on the floor'], [/0 items on the floor/, 'Items'], [/1 run in progress/, 'Runs in progress / max'], [/4 runs started this hour/, 'Runs this hour / max'], [/Nothing waits for you/, 'Waiting for you']];
+    const names: [RegExp, string][] = [[/7 tickets in the factory/, 'Tickets in the factory'], [/0 items in the factory/, 'Items'], [/1 run in progress/, 'Runs in progress / max'], [/4 runs started this hour/, 'Runs this hour / max'], [/Nothing waits for you/, 'Waiting for you']];
     for (const [counter, name] of names) {
       fireEvent.focus(screen.getByLabelText(counter));
       const bubble = screen.getByText(name).parentElement!;

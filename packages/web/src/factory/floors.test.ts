@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dropPlace, farPorts, floorHolding, floorLine, floorViews, needsEverywhere, newFloorName, sameFar, stepFloor, ticketAnywhere } from './floors';
+import { dropPlace, factoryCounts, farPorts, floorHolding, floorLine, floorViews, needsEverywhere, newFloorName, sameFar, stepFloor, ticketAnywhere } from './floors';
 import { arrivalOf, destinationName, leadsAway, portColor, portDrop, portLine, portState, relink } from './teleport';
 import type { FactoryFloorSummary, FactoryLayout, FactorySnapshot, FactoryTicket, MachineSpec, TeleporterSpec } from './types';
 
@@ -44,6 +44,20 @@ describe('the floors as the page lists them', () => {
   it('keeps the server\'s counts for a floor it has not read yet', () => {
     const v = floorViews(list, {}, product, null);
     expect([v[1]!.state, v[1]!.tickets, v[0]!.tickets]).toEqual([null, 9, 2]);
+  });
+
+  it('the HUD counts the tickets and items of every floor, not the floor shown', () => {
+    /* Product 2 tickets, Dev 1 ticket + 1 item, QA 1 ticket */
+    expect(factoryCounts(views(), product)).toEqual({ tickets: 4, items: 1 });
+    /* the same wherever the page stands */
+    expect(factoryCounts(floorViews(list, { default: product, 'f-dev': dev }, qa, null), qa)).toEqual({ tickets: 4, items: 1 });
+    /* a floor not read yet counts with the server's figures (Dev: 9) */
+    expect(factoryCounts(floorViews(list, {}, product, null), product)).toEqual({ tickets: 11, items: 0 });
+    /* a ticket born on another floor moves the total, so its +1 shows */
+    const more = { ...dev, tickets: [...dev.tickets, ticket('t5', 'dev-in')] };
+    expect(factoryCounts(floorViews(list, { 'f-dev': more, 'f-qa': qa }, product, null), product).tickets).toBe(5);
+    /* no list of floors yet: the floor shown */
+    expect(factoryCounts([], dev)).toEqual({ tickets: 1, items: 1 });
   });
 
   it('counts the floor shown on the layout the page holds, ahead of the server while it is edited', () => {

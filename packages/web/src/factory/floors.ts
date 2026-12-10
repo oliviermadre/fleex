@@ -42,6 +42,16 @@ export function floorViews(floors: readonly FactoryFloorSummary[], states: Reado
 export const tagOf = (f: FloorView): FloorTag => ({ id: f.id, name: f.name, color: f.color, n: f.n });
 
 /**
+ * The tickets and the items of the whole factory, as the HUD's counters show them: every floor's, each counted as
+ * `floorViews` counts it (live for a floor read or patched, the server's count otherwise). Without a list of floors
+ * (not read yet), the floor shown.
+ */
+export function factoryCounts(views: readonly FloorView[], shown: FactorySnapshot | null): { tickets: number; items: number } {
+  if (!views.length) return { tickets: shown?.tickets.filter((t) => !t.item).length ?? 0, items: shown?.tickets.filter((t) => t.item).length ?? 0 };
+  return views.reduce((c, f) => ({ tickets: c.tickets + f.tickets, items: c.items + f.items }), { tickets: 0, items: 0 });
+}
+
+/**
  * What waits for someone over the whole factory, longest wait first: one list, each need with the floor it is on.
  * `machines` is the layout of the floor shown as the page holds it (ahead of the server while it is edited).
  */
