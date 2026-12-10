@@ -1477,6 +1477,8 @@ export class FactoryEngine {
     const spec = m.spec as ZoneSpec;
     if (spec.release === 'batch' || this.lots.has(spec.id)) { this.updateBatch(m); return; }
     if (spec.release !== 'auto') return;
+    /* an agent half written would fail every ticket in turn: nothing is let out until it is set up (a human's Release still fails at once, saying why) */
+    if (spec.onRelease && zoneGap(spec)) return;
     if (spec.hours && !isOpen(spec.hours, spec.timezone || 'UTC', this.now())) return;   // closed: its tickets stay (a human's release() is not held by the grid)
     const inside = this.inside(m);
     /* what an arm of this zone would take: a ticket none of them wants is not let out, and holds no one back */
@@ -1496,7 +1498,10 @@ export class FactoryEngine {
   private letOut(m: Machine, t: Ticket): void {
     const spec = m.spec as ZoneSpec;
     if (spec.kind !== 'zone' || spec.release === 'batch' || !spec.onRelease) { t.s.released = true; this.dirty.add(t.ticketId); return; }
-    if (this.releaseRuns.has(t.ticketId)) return;
+    const kept = this.releaseRuns.get(t.ticketId);
+    /* a run asked for in the zone it was moved from is over; one failed here is run again from its first try (a human's Release is a Retry) */
+    if (kept && kept.machineId !== spec.id) this.dropLot(kept);
+    else if (kept) { if (kept.status === 'failed') this.reopenRun(kept); return; }
     const row = this.newLotRow(spec, 'release', [t.ticketId], null);
     this.releaseRuns.set(t.ticketId, row);
     this.writeNewLot(row, () => { if (this.releaseRuns.get(t.ticketId) === row) this.releaseRuns.delete(t.ticketId); });
@@ -1652,7 +1657,7 @@ export class FactoryEngine {
       if (this.now() < (this.lotRetryAt.get(row.id) ?? 0)) continue;
       const gap = zoneGap(spec);
       if (gap || !this.deps.runLot) { row.status = 'failed'; row.error = gap ? `The zone is not set up: ${gap}` : 'Lots cannot run here'; this.saveLot(row); continue; }
-      if (this.roomForRun()) return;
+      if (this.roomForRun()) continue;                              // no room: the rows behind are still looked at, to drop the stale ones
       this.startLot(spec, row, [ticketId]);
     }
   }
@@ -1667,10 +1672,12 @@ export class FactoryEngine {
   async retryReleaseRun(ticketId: string): Promise<void> {
     const row = this.releaseRunOf(ticketId);
     if (row.status !== 'failed') throw new FactoryError('This ticket\'s run is not waiting for you');
-    row.status = 'open'; row.attempts = 0; row.error = null; this.lotRetryAt.delete(row.id); this.saveLot(row);
+    this.reopenRun(row);
   }
 
-  /** A human lets a ticket out as it is, without its run (it failed, or is not wanted this time). */
+  private reopenRun(row: FactoryLotRow): void { row.status = 'open'; row.attempts = 0; row.error = null; this.lotRetryAt.delete(row.id); this.saveLot(row); }
+
+  /** A human lets a ticket out as it is, without its run, whatever that run's state: it failed, or is not wanted this time (one in flight is stopped). */
   async skipReleaseRun(ticketId: string): Promise<void> {
     const row = this.releaseRunOf(ticketId);
     if (row.status === 'running' && row.executionId && this.deps.cancelExecution) void this.deps.cancelExecution(row.executionId).catch(() => undefined);

@@ -662,6 +662,61 @@ describe('a zone that runs its agent on each ticket it lets out', () => {
     expect(snap('t')!.released).toBe(true);
   });
 
+  it('a ticket moved to another zone with an agent and released there gets a new run, for that zone', async () => {
+    await boot([zone('m', 1, 1, { release: 'manual', onRelease: agent }), zone('n', 6, 1, { release: 'manual', onRelease: agent })]);
+    await put('t', 'm');
+    await engine.release('t');
+    await engine.move('t', { machineId: 'n' });
+    await engine.release('t');
+    expect(rows().map((r) => [r.machineId, r.status])).toEqual([['m', 'done'], ['n', 'open']]);
+    await run(1);
+    expect(lotRuns).toHaveLength(1);
+    expect(lotRuns[0]!.lot.machineId).toBe('n');
+  });
+
+  it('while the floor is full, a stale row is still closed', async () => {
+    await boot([zone('m', 1, 1, { release: 'manual', onRelease: agent, w: 3, h: 3 } as Partial<ZoneSpec>), zone('other', 8, 1)]);
+    await engine.setSettings({ maxConcurrentRuns: 1, maxRunsPerHour: 100 });
+    for (const id of ['a', 'b', 'c']) { await put(id, 'm'); await engine.release(id); }
+    await run(1);
+    expect(['a', 'b', 'c'].map((id) => snap(id)!.releaseRun!.status)).toEqual(['running', 'open', 'open']);
+    await engine.move('c', { machineId: 'other' });
+    await run(1);
+    expect(rows().find((r) => r.ticketIds[0] === 'c')!.status).toBe('done');
+    expect(snap('b')!.releaseRun!.status).toBe('open');
+  });
+
+  it('a human release on a ticket whose run failed runs it again from its first try, by the arm now picked', async () => {
+    await boot([zone('m', 1, 1, { release: 'manual', onRelease: agent }), arm('a', 3, 1), zone('next', 4, 1), { ...arm('b', 1, 3), dir: 1 } as MachineSpec, zone('down', 1, 4)]);
+    await put('t', 'm');
+    await engine.release('t', 'b');
+    expect(snap('t')!.releasedTo).toBe('b');
+    await run(1);
+    lotRuns[0]!.resolve(boom); await settle(); clock += 31_000; await run(1);
+    lotRuns[1]!.resolve(boom); await settle(); clock += 121_000; await run(1);
+    lotRuns[2]!.resolve(boom); await settle(); await run(1);
+    expect(snap('t')!.releaseRun!.status).toBe('failed');
+    await engine.release('t', 'a');
+    expect(snap('t')!.releaseRun).toEqual({ status: 'open', attempts: 0, error: null });
+    expect(snap('t')!.releasedTo).toBe('a');
+    await run(1);
+    lotRuns[3]!.resolve(ok);
+    await run(3);
+    expect(where('t')).toBe('next:zone');
+  });
+
+  it('an auto zone with an agent half written lets nothing out; a human release fails at once, saying why', async () => {
+    await boot([zone('in', 1, 1, { release: 'auto', onRelease: { persona: '', prompt: 'p' } }), arm('a', 3, 1), zone('next', 4, 1)]);
+    for (const id of ['t1', 't2', 't3']) await put(id, 'in');
+    await run(3);
+    expect(rows()).toHaveLength(0);
+    expect(['t1', 't2', 't3'].map((id) => [snap(id)!.released, snap(id)!.releaseRun])).toEqual([[false, undefined], [false, undefined], [false, undefined]]);
+    await engine.release('t1');
+    await run(1);
+    expect(snap('t1')!.releaseRun).toMatchObject({ status: 'failed', error: 'The zone is not set up: no persona for its action' });
+    expect(rows()).toHaveLength(1);
+  });
+
   it('a zone with an agent half written fails the row at once, saying what it lacks', async () => {
     await boot([zone('m', 1, 1, { release: 'manual', onRelease: { persona: '', prompt: 'p' } })]);
     await put('t', 'm');
