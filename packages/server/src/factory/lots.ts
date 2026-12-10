@@ -1,9 +1,9 @@
 import type { JsonSchema } from '@fleex/shared';
 import type { FactoryLotRow, LotTrigger, Weekday, ZoneBatch, ZoneSlot, ZoneSpec } from './types.js';
-import { slotCron } from './zoneHours.js';
+import { slotCron, slotError } from './zoneHours.js';
 import { CronExpressionParser } from 'cron-parser';
 import type { RoutineTrigger } from '@fleex/shared';
-import { assertTriggerValid, nextRunTimes } from '../domain/services/routine-schedule.js';
+import { nextRunTimes } from '../domain/services/routine-schedule.js';
 
 /**
  * A zone that lets its tickets out together (`release: 'batch'`): a lot.
@@ -93,13 +93,6 @@ export function zoneGap(spec: Pick<ZoneSpec, 'release' | 'batch' | 'timezone' | 
 function triggerOf(slot: ZoneSlot, timezone: string | undefined): RoutineTrigger | null {
   return timezone ? { kind: 'cron', cron: slotCron(slot), timezone } : null;
 }
-/** Why a slot cannot be used, in words; null when it can. */
-function slotError(slot: ZoneSlot, timezone: string | undefined): string | null {
-  const trigger = triggerOf(slot, timezone);
-  if (!trigger) return 'no time zone';
-  try { assertTriggerValid(trigger); return null; } catch (err) { return err instanceof Error ? err.message : String(err); }
-}
-
 /** The latest slot of a zone at or before `now` (ms), and the next one after it; nulls with no usable slot. */
 export function batchSlots(slots: readonly ZoneSlot[] | undefined, timezone: string | undefined, now: number): { last: number | null; next: number | null } {
   let last: number | null = null, next: number | null = null;

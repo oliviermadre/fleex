@@ -127,7 +127,6 @@ export interface ZoneSpec extends MachineBase {
   /** Its tickets wait for someone (a zone of work done by hand): the page lists them under Needs you while they are in it. */
   needsYou?: boolean;
 }
-/** Sets the ticket to its `status` (done by default) and hands it back to plain Fleex. Items are archived either way. */
 export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
 /** A moment of the zone's day: at a time (on some weekdays, every day unless said), every N hours, or a cron. */
 export type ZoneSlot = { kind: 'at'; time: string; days?: Weekday[] } | { kind: 'every'; hours: number } | { kind: 'cron'; cron: string };
@@ -141,6 +140,7 @@ export interface ZoneBatch {
   size?: number;
   slots?: ZoneSlot[];
 }
+/** Sets the ticket to its `status` (done by default) and hands it back to plain Fleex. Items are archived either way. */
 export interface ExitSpec extends MachineBase { kind: 'exit'; status?: 'done' | 'cancelled' }
 export interface LabelSpec extends MachineBase { kind: 'label'; text: string; color?: string }
 /**
