@@ -667,7 +667,6 @@ function SetupZone({ m, takers, onPatch, onOpenMachine }: { m: ZoneSpec; takers:
         <Select id="f-release" label="Tickets leave" value={m.release} onChange={(e) => { const release = e.target.value as ZoneSpec['release']; onPatch({ release, ...(release === 'batch' && !m.batch ? { batch: { size: 5 } } : {}) } as Partial<ZoneSpec>); }}
           options={[{ value: 'manual', label: 'when you release them' }, { value: 'auto', label: 'automatically, one at a time' }, { value: 'batch', label: 'together, as a lot' }]} />
         {m.release === 'batch' && <Hint>A lot is a closed list of tickets: it forms at a threshold or on a schedule, and its tickets leave together.</Hint>}
-        {m.release === 'auto' && m.status === 'todo' && <CommitInput id="f-limit" label="Stop releasing above this many tickets in doing or reviewing" value={String(m.limit ?? 12)} onCommit={(v) => onPatch({ limit: Math.max(1, Number(v) || 12) })} />}
         <div className="grid grid-cols-2 gap-2">
           <CommitInput id="f-w" label="Width" value={String(m.w)} onCommit={(v) => onPatch({ w: Math.max(1, Math.min(30, Number(v) || m.w)) })} />
           <CommitInput id="f-h" label="Height" value={String(m.h)} onCommit={(v) => onPatch({ h: Math.max(1, Math.min(30, Number(v) || m.h)) })} />

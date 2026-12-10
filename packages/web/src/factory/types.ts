@@ -86,7 +86,7 @@ export interface ZoneLotView {
   gap: string | null;
 }
 export interface ZoneSpec extends MachineBase {
-  kind: 'zone'; status?: TicketStatus | ''; release: 'manual' | 'auto' | 'batch'; limit?: number; inbound?: boolean;
+  kind: 'zone'; status?: TicketStatus | ''; release: 'manual' | 'auto' | 'batch'; inbound?: boolean;
   /** What forms its lots, and what is done on one before it leaves (`release: 'batch'`). */
   batch?: ZoneBatch;
   /** Its tickets wait for someone: they are listed under Needs you while they are in it. */

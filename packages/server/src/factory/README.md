@@ -543,9 +543,7 @@ Nothing of it is in the engine or in the layout: it is the web renderer reading 
 - **A zone** is paint on the floor, in the colour of the status it sets (the accent for the intake): a faint fill, a
   dashed line, three corners. What it says is stencilled: its name, a padlock (shut and red: nothing leaves without you; open
   and green, with chevrons: it lets tickets out by itself), and how many tickets it holds as a large figure on the ground, under
-  them. A zone that releases by itself and sets "todo" stops while too many tickets are in work on the floor: that
-  limit is the line along its bottom, which fills with the tickets in doing or reviewing (not with what the zone
-  holds), amber from four fifths, and says "IN WORK 4/5".
+  them.
 - **An exit** is a frame of light that holds nothing: a ticket that reaches it is handed back to Fleex. So it is seen
   leaving: when a ticket that was on a belt or in an arm leading into an exit is gone from the snapshot, it is drawn
   a moment longer, up to the frame as it was, then as an outline with a tick that fades towards the middle while the

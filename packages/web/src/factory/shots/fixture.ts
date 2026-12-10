@@ -51,7 +51,7 @@ const M: MachineSpec[] = [
   { id: 'p_arr', kind: 'teleporter', x: 22, y: 9, w: 1, h: 1, role: 'arrival', name: 'rework' },
   { id: 'a11', kind: 'arm', x: 22, y: 10, w: 1, h: 1, dir: 1 },
   { id: 'a12', kind: 'arm', x: 23, y: 9, w: 1, h: 1, dir: 2 },
-  { id: 'z_auto', kind: 'zone', x: 21, y: 11, w: 5, h: 3, name: 'Ready', release: 'auto', status: 'todo', limit: 5 },
+  { id: 'z_auto', kind: 'zone', x: 21, y: 11, w: 5, h: 3, name: 'Ready', release: 'auto', status: 'todo' },
   { id: 'lb', kind: 'label', x: 0, y: 5, w: 1, h: 1, text: 'MAIN LINE' },
 ];
 

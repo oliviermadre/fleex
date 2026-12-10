@@ -117,6 +117,8 @@ export interface BridgeView { m: MachineSpec; flow: ReturnType<typeof bridgeFlow
 export interface LabelView { kind: 'label'; m: Extract<MachineSpec, { kind: 'label' }> }
 export interface ZoneView {
   kind: 'zone'; m: ZoneSpec; held: Placed[]; more: number; stock: number; quays: Quay[];
+  /** The Inbound: every ticket in it, shown or not, to see one land there. */
+  ids?: string[];
   /** Its stock changed between two snapshots: the count runs from `from` to `stock`, `k` of the way (0 to 1, `TALLY_S`), and swells while `pulse` (0 to 1, `PULSE_S`) is not null. Absent once settled. */
   tally?: { from: number; k: number; pulse: number | null };
   /** A zone that lets out by lots: what its gauge says (how full the next lot is, or where its open lot stands). */
@@ -227,8 +229,6 @@ export interface Scene {
   finishes: FinishView[];
   links: LinkView[];
   noEntry: { x: number; y: number }[];
-  /** Tickets on the floor being worked on or reviewed: what a zone's limit is about. */
-  wip: number;
   /** What the selection is fed by and emptied by. */
   feeders: MachineSpec[]; emptiers: ArmSpec[];
   ways: ArmWay[];
@@ -429,13 +429,11 @@ export class FloorScene {
     this.finishes(st.tickets, live, dt);
     for (const id of this.shown.keys()) if (!live.has(id)) { this.left(id, st); this.shown.delete(id); }
     for (const id of this.lastOn.keys()) if (!live.has(id)) { this.lastOn.delete(id); this.quayFor.delete(id); }
-    let wip = 0;
     this.jumps = this.jumps.filter((j) => { j.age += dt; return j.age < JUMP_S && live.has(j.id); });
     for (const t of st.tickets) {
       const was = this.lastOn.get(t.ticketId);
       if (was && was.m !== t.machineId) this.jumped(t, was.m);
       this.lastOn.set(t.ticketId, { m: t.machineId, fx: t.fx, fy: t.fy, type: t.info?.type ?? '', info: t.info });
-      if (t.info && (t.info.status === 'doing' || t.info.status === 'reviewing')) wip++;
     }
 
     const beltSpecs = L.machines.filter((m): m is BeltSpec => m.kind === 'belt');
@@ -509,7 +507,7 @@ export class FloorScene {
 
     return this.last = {
       layout: L, areas: L.machines.filter((m): m is AreaSpec => m.kind === 'area'), clock: this.clock, moving: busy, turn: this.turn, lit, belts, bridges, boxes, loose, arms, leaving, links,
-      finishes: this.finishList.flatMap((f) => { const m = this.byId.get(f.station); return m?.kind === 'station' ? [{ m, ok: f.ok, text: f.text, k: f.age / GAIN_S, seed: f.seed }] : []; }), noEntry, wip,
+      finishes: this.finishList.flatMap((f) => { const m = this.byId.get(f.station); return m?.kind === 'station' ? [{ m, ok: f.ok, text: f.text, k: f.age / GAIN_S, seed: f.seed }] : []; }), noEntry,
       feeders, emptiers, ways, dropBox: this.dropBox(st.drag), named: this.named(st),
     };
   }
@@ -693,14 +691,19 @@ export class FloorScene {
   private zone(m: ZoneSpec, tickets: FactoryTicket[]): ZoneView {
     const { x, y, w, h } = m;
     const takers = this.takersOf(m), D = this.leavers(m, takers, tickets), held = tickets.filter((t) => !D.quay.has(t.ticketId)), stock = tickets.filter((t) => !t.released).length;
-    const pitch = 0.5, cols = Math.max(1, Math.floor((w - 0.5) / pitch)), rows = Math.max(1, Math.floor((h - 1.05) / pitch)), n = cols * rows;
-    const ox = x + (w - cols * pitch) / 2 + pitch / 2, oy = y + 0.85 + pitch / 2, placed: Placed[] = [];
+    /*
+     * The Inbound keeps its stock from the bottom up, right of its count, under the parachute on its ground (the canvas
+     * "Inbound — parachute"); any other zone fills from the top, over its whole width.
+     */
+    const inbound = m.inbound === true, pitch = 0.5, cols = Math.max(1, Math.floor((w - (inbound ? 1.75 : 0.5)) / pitch)), rows = Math.max(1, Math.floor((h - 1.05) / pitch)), n = cols * rows;
+    const ox = inbound ? x + w - 0.25 - cols * pitch + pitch / 2 : x + (w - cols * pitch) / 2 + pitch / 2, oy = y + 0.85 + pitch / 2, by = y + h - 0.3 - pitch / 2, placed: Placed[] = [];
     held.forEach((t, i) => {
+      const r = Math.floor(i / cols);
       /* released and no arm takes it: it is marked as on its way out, and stays */
-      if (i < n) placed.push(this.place(t, ox + (i % cols) * pitch, oy + Math.floor(i / cols) * pitch, 0.38, t.released ? 'out' : ''));
+      if (i < n) placed.push(this.place(t, ox + (i % cols) * pitch, inbound ? by - r * pitch : oy + r * pitch, 0.38, t.released ? 'out' : ''));
       else this.shown.set(t.ticketId, { x: x + w - 0.5, y: y + h - 0.4 });
     });
-    return { kind: 'zone', m, held: placed, more: held.length - n, stock, quays: this.quays(takers, D), ...this.tally(m.id, stock), ...(m.release === 'batch' ? { lot: this.lotGauge(m, stock) } : {}) };
+    return { kind: 'zone', m, held: placed, more: held.length - n, stock, ...(inbound ? { ids: tickets.map((t) => t.ticketId) } : {}), quays: this.quays(takers, D), ...this.tally(m.id, stock), ...(m.release === 'batch' ? { lot: this.lotGauge(m, stock) } : {}) };
   }
 
   /** A zone's count, running from what it showed to its new stock when that changed since the last snapshot of this floor. */

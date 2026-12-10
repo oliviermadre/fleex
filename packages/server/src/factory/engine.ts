@@ -1469,11 +1469,6 @@ export class FactoryEngine {
     if (inside.some((t) => t.s.released && taken(t))) return;       // one at a time: the arm takes it, then the next one is let out
     const next = inside.find((t) => !t.s.released && taken(t));
     if (!next) return;
-    if (spec.status === 'todo') {
-      let wip = 0;
-      for (const t of this.tickets.values()) if (t.info && (t.info.status === 'doing' || t.info.status === 'reviewing')) wip++;
-      if (wip >= (spec.limit ?? 12)) return;
-    }
     next.s.released = true; this.dirty.add(next.ticketId);
   }
 

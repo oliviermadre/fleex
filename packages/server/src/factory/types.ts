@@ -113,7 +113,7 @@ export interface StationSpec extends MachineBase {
 export interface SplitSettings { max?: number; epic?: 'auto' | 'always' | 'never'; resplit?: boolean }
 /** Where tickets wait. Sets a status on entry; an arm only takes what has been released. */
 export interface ZoneSpec extends MachineBase {
-  kind: 'zone'; status?: TicketStatus | ''; release: 'manual' | 'auto' | 'batch'; limit?: number;
+  kind: 'zone'; status?: TicketStatus | ''; release: 'manual' | 'auto' | 'batch';
   /** A zone that lets its tickets out together, as a lot (`release: 'batch'`, see `lots.ts`). */
   batch?: ZoneBatch;
   /** Where a ticket lands when it is handed over without saying where. One per floor. */

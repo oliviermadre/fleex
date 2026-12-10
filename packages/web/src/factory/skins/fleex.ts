@@ -28,13 +28,14 @@ import { tokenSprite, type TokenLook } from '../ticketToken';
 import { greyOf, shelfGrid, slotAt, type ShelfGrid, type ShelfView } from '../exitShelf';
 import { GAIN_S, WEBHOOK_HELD_UP, runFrom } from '../scene';
 import type { ArmView, ArmWay, BeltView, BridgeView, DockView, ExitView, FinishView, LabelView, PortView, Placed, Quay, Scene, StationView, StatusView, ZoneView } from '../scene';
-import { DX, DY, exitStatus, humanCall, type AreaLabel, type AreaSpec, type DeskSpec, type FactoryLayout, type FactoryTicket, type MachineSpec, type SchedulerSpec, type StationSpec, type GithubIntakeSpec, type GithubIntakeView } from '../types';
+import { DX, DY, exitStatus, humanCall, type AreaLabel, type AreaSpec, type DeskSpec, type FactoryLayout, type FactoryTicket, type MachineSpec, type SchedulerSpec, type StationSpec, type GithubIntakeSpec, type GithubIntakeView, type ZoneSpec } from '../types';
 import type { ViewState } from '../renderer';
 import type { MiniFrame, Piece, SceneLookup, Skin, Surface } from './skin';
 import { builtBox, hallOf, propsIn, wallThings, type DecorOptions } from '../decor';
 import { Crowd, workerState, type PeopleOptions, type Person } from '../people';
 import { flatPerson, flatWorker, zees } from './peoplePaint';
 import { flatProps, flatWalls, flatYard, type DecorStyle, type FlatDecorPaint } from './flatDecor';
+import { dropPose, inboundDrops, type InboundMemo } from '../inboundDrop';
 import { EDGE, isTruncated, nameplateWidth, OPEN_MS, openings, openWidth, PAD, plateAbove, unfolding } from './nameplate';
 
 /** A ticket's colour on the floor: the hue Fleex gives its type everywhere else (see `TicketTypeBadge`). A colour with a meaning: another skin may soften it, not replace it. */
@@ -76,6 +77,24 @@ function seeded(seed: number): () => number {
   return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 const stillMotion = (): boolean => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/**
+ * The Inbound's parachute (the canvas "Inbound — parachute"): its middle, and the size of one of the canvas's pixels in
+ * tiles (its zone of 4 tiles is 160 of them; the parachute grows with the zone up to 6 tiles, and shrinks down to 2).
+ * Its canopy's top sits a third of a tile under the zone's top.
+ */
+interface Chute { cx: number; cy: number; q: number }
+function parachuteAt(m: ZoneSpec): Chute {
+  const q = clamp(Math.min(m.w, m.h), 2, 6) / 160;
+  return { cx: m.x + m.w / 2, cy: m.y + 0.35 + 40.5 * q, q };
+}
+/** Its shapes, in the canvas's pixels about the parachute's middle (made once, on first use: no Path2D off a page). */
+const lazyPath = (d: string): (() => Path2D) => { let p: Path2D | null = null; return () => (p ??= new Path2D(d)); };
+const canopyPath = lazyPath('M-38 -6.5A38 34 0 0 1 38 -6.5Q28.5 -13.5 19 -6.5Q9.5 -13.5 0 -6.5Q-9.5 -13.5 -19 -6.5Q-28.5 -13.5 -38 -6.5Z');
+const linesPath = lazyPath('M-38 -6.5L-6 25.5M-19 -6.5L-4 25.5M19 -6.5L4 25.5M38 -6.5L6 25.5');
+/** A landing ticket's own canopy, in the pixels of a ticket of 16 about its middle. */
+const chutePath = lazyPath('M-14 -24A14 12 0 0 1 14 -24Q7 -28 0 -24Q-7 -28 -14 -24Z');
+const chuteLinesPath = lazyPath('M-14 -24L-5 -8M14 -24L5 -8');
 
 /** Seconds the light round a station at work takes to sweep once round its edge. */
 export const SWEEP_S = 2;
@@ -1473,8 +1492,10 @@ export class FleexSkin implements Skin {
    * of tickets in work, that number as a line that fills.
    */
   protected zone(v: ZoneView, S: Scene, st: ViewState, pal: Palette): void {
-    const ctx = this.ctx, { m, stock } = v, { x, y, w, h } = m, auto = m.release === 'auto', c = m.inbound ? pal.accent : ZONE_PAINT[m.status ?? ''] ?? PAINT, wip = S.wip;
-    ctx.fillStyle = c; ctx.globalAlpha = pal.light ? 0.1 : 0.055; ctx.fillRect(x, y, w, h);
+    const ctx = this.ctx, { m, stock } = v, { x, y, w, h } = m, auto = m.release === 'auto', c = m.inbound ? pal.accent : ZONE_PAINT[m.status ?? ''] ?? PAINT;
+    ctx.fillStyle = c; ctx.globalAlpha = pal.light ? 0.1 : 0.055; ctx.fillRect(x, y, w, h); ctx.globalAlpha = 1;
+    const chute = m.inbound ? parachuteAt(m) : null;
+    if (chute) this.parachuteMark(chute, c, pal);
     ctx.strokeStyle = c; ctx.globalAlpha = pal.light ? 0.8 : 0.45; ctx.lineWidth = 0.045; ctx.setLineDash([0.2, 0.16]); ctx.strokeRect(x + 0.035, y + 0.035, w - 0.07, h - 0.07); ctx.setLineDash([]);
     /* three corners: the fourth is the padlock's */
     ctx.globalAlpha = 1; ctx.lineWidth = 0.11; ctx.lineCap = 'square'; ctx.beginPath();
@@ -1494,15 +1515,6 @@ export class FleexSkin implements Skin {
       const swell = t?.pulse != null ? Math.sin(Math.PI * t.pulse) : 0;
       this.stencil(String(n).padStart(2, '0'), x + 0.2, y + h - 0.56, 0.9, c, zoneCountAlpha(n, pal.light), { mono: true, weight: 700, ...(swell > 0 ? { scale: 1 + 0.15 * swell } : {}) });
     }
-    if (auto && m.status === 'todo') {
-      /* it stops releasing while that many tickets are in work on the floor: the line is how close that is */
-      const limit = m.limit ?? 12, k = clamp(wip / limit, 0, 1), cc = k >= 0.8 ? pal.warn : c, x0 = x + 0.24, x1 = x + w - 0.24, ly = y + h - 0.17;
-      ctx.lineCap = 'round'; ctx.lineWidth = 0.09;
-      ctx.strokeStyle = c; ctx.globalAlpha = 0.25; ctx.beginPath(); ctx.moveTo(x0, ly); ctx.lineTo(x1, ly); ctx.stroke(); ctx.globalAlpha = 1;
-      if (k > 0) { ctx.strokeStyle = cc; ctx.beginPath(); ctx.moveTo(x0, ly); ctx.lineTo(x0 + (x1 - x0) * k, ly); ctx.stroke(); }
-      ctx.lineCap = 'butt';
-      if (w >= 3) this.label(`IN WORK ${wip}/${limit}`, x1 + 0.04, y + h - 0.42, 0.19, cc, { mono: true, weight: 700, align: 'right', min: 8, max: 11 });
-    }
     if (v.lot) {
       /* a zone that lets out by lots: how full the next one is, or where the open one stands */
       const g = v.lot, cc = g.tone === 'bad' ? pal.danger : g.tone === 'run' ? pal.ok : pal.warn, x0 = x + 0.24, x1 = x + w - 0.24, ly = y + h - 0.17;
@@ -1512,9 +1524,51 @@ export class FleexSkin implements Skin {
       ctx.lineCap = 'butt';
       if (w >= 3) this.label(g.text, x1 + 0.04, y + h - 0.42, 0.19, cc, { mono: true, weight: 700, align: 'right', min: 8, max: 11, fit: w - 1.5 });
     }
-    for (const p of v.held) this.ticket(p, st);
-    if (v.more > 0) this.label(`+${v.more}`, x + w - 0.28, y + h - 0.72, 0.26, pal.text2, { align: 'right', mono: true, plate: 'rgba(9,9,11,0.84)' });
+    if (chute) this.landings(v, chute, c, st, pal);
+    else for (const p of v.held) this.ticket(p, st);
+    if (v.more > 0) this.label(`+${v.more}`, x + w - 0.28, chute ? y + 0.95 : y + h - 0.72, 0.26, pal.text2, { align: 'right', mono: true, plate: 'rgba(9,9,11,0.84)' });
     this.quays(v.quays, st, pal, true);
+  }
+
+  /**
+   * The Inbound's parachute, faint on its ground as an exit bears its mark: a scalloped canopy, its lines, and the
+   * crate under it where tickets land. Drawn in the canvas's pixels (its zone of 4 tiles is 160 of them), about the
+   * crate's middle.
+   */
+  private parachuteMark(at: Chute, c: string, pal: Palette): void {
+    const ctx = this.ctx;
+    ctx.save(); ctx.translate(at.cx, at.cy); ctx.scale(at.q, at.q);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = veil(c, pal.light ? 0.24 : 0.3); ctx.fillStyle = veil(c, pal.light ? 0.07 : 0.09);
+    ctx.lineWidth = 4; ctx.fill(canopyPath()); ctx.stroke(canopyPath());
+    ctx.lineWidth = 2.2; ctx.stroke(linesPath());
+    ctx.lineWidth = 4; rr(ctx, -9, 24.5, 18, 16, 4); ctx.stroke();
+    ctx.restore();
+  }
+
+  private inbounds = new Map<string, InboundMemo>();
+  /**
+   * What the Inbound holds; a ticket that has just landed there comes down from above it under a small canopy of its
+   * own, swaying, onto the crate; the canopy folds and the ticket goes to its place (none of it for less motion).
+   */
+  private landings(v: ZoneView, at: Chute, c: string, st: ViewState, pal: Palette): void {
+    const now = Date.now(), memo = inboundDrops(this.inbounds.get(v.m.id), v.ids ?? v.held.map((p) => p.t.ticketId), now);
+    this.inbounds.set(v.m.id, memo);
+    const still = stillMotion(), land = { x: at.cx, y: at.cy + 32.5 * at.q }, from = { x: at.cx, y: v.m.y - 0.8 };
+    for (const p of v.held) {
+      const came = memo.drops.get(p.t.ticketId), pose = came === undefined || still || p.dragging ? null : dropPose(now - came, from, land, p, 6 * at.q);
+      if (!pose) { this.ticket(p, st); continue; }
+      void this.clock;
+      if (pose.canopy > 0) {
+        /* the canopy over the ticket, in the canvas's pixels of a ticket of 16 */
+        const ctx = this.ctx, u = p.s / 16, k = pose.canopy;
+        ctx.save(); ctx.translate(pose.x, pose.y + 10 * u * (1 - k)); ctx.rotate(pose.tilt); ctx.scale(u * (0.4 + 0.6 * k), u * (0.2 + 0.8 * k));
+        ctx.globalAlpha = k; ctx.fillStyle = pal.light ? c : mix(c, '#ffffff', 0.25); ctx.strokeStyle = ctx.fillStyle;
+        ctx.fill(chutePath()); ctx.lineWidth = 1.4; ctx.stroke(chuteLinesPath());
+        ctx.restore();
+      }
+      this.ticket({ ...p, x: pose.x, y: pose.y }, st);
+    }
+    if (memo.drops.size && !still) void this.clock;
   }
 
   /**
