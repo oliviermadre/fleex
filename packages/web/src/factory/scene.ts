@@ -27,6 +27,7 @@ import { isLocalOrigin } from './webhook';
 import { money, span } from './format';
 import { DX, DY, exitStatus, humanCall, type AreaSpec, type ArmSpec, type BeltSpec, type DeskSpec, type FactoryLayout, type IntakeSpec, type SchedulerSpec, type SchedulerState, type WebhookSpec, type GithubIntakeSpec, type GithubIntakeView, type FactoryTicket, type HumanCall, type MachineSpec, type StationSpec, type TeleporterSpec, type ZoneSpec } from './types';
 import type { DragState, ViewState } from './renderer';
+import { liveEntry, mergeShelf, shelfGrid, shelfView, SHELF_S, type ShelfEntry, type ShelfView } from './exitShelf';
 
 /** What is left of a ticket's way after a second: when it is moved (it must not jump), and when it slides to its quay (it must be seen going). */
 const SNAP = 0.0005, SLIDE = 0.03;
@@ -147,9 +148,10 @@ export interface StatusView {
 /**
  * How many tickets left by it over the last `days` days (and since the page last asked); null when that is not known.
  * What has just left by it: a « +N » rising over it for each burst (`k` from 0 to 1 of its life; `neutral` for an exit
- * that cancels), and how far its count's swell has gone (0 to 1), null while it does not swell.
+ * that cancels), and how far its count's swell has gone (0 to 1), null while it does not swell. `shelf`: the tokens of
+ * what left by it, over its mark, and how many more than it has room for (`exitShelf.ts`); empty, its mark alone.
  */
-export interface ExitView { kind: 'exit'; m: MachineSpec; count: number | null; days: number; gains: { n: number; k: number; neutral: boolean }[]; pulse: number | null }
+export interface ExitView { kind: 'exit'; m: MachineSpec; count: number | null; days: number; gains: { n: number; k: number; neutral: boolean }[]; pulse: number | null; shelf: ShelfView }
 export interface PortView {
   kind: 'port'; m: TeleporterSpec; dep: boolean; state: PortState; bad: boolean; waiting: boolean; color: string;
   /** 0 to 1: the light of a ticket that leaves or arrives. */
@@ -234,6 +236,10 @@ export interface Scene {
 /** A ticket drawn on a belt or a bridge, and where on it. */
 interface Riding { t: FactoryTicket; pos: TrackPos }
 interface Jump { id: string; type: string; from: TeleporterSpec; to: TeleporterSpec; age: number }
+/** A ticket seen leaving, on its exit's shelf: shown once it has faded in the frame (`age` past `wait`), until the log read after it holds it. `still`: it takes its place at once (less motion asked). */
+interface ShelfLive { exit: string; e: ShelfEntry; at: number; age: number; wait: number; still: boolean }
+const NO_SHELF: ShelfView = { tokens: [], more: 0 };
+const stillMotion = (): boolean => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 interface Leaving { type: string; from: { x: number; y: number }; edge: EdgePoint; exit: MachineSpec; age: number; travel: number }
 /** A « +N » over an exit: how many left by it in a burst, since when (`age`), and how long ago the last of them (`since`). */
 interface Gain { exit: string; n: number; neutral: boolean; age: number; since: number }
@@ -261,7 +267,7 @@ export class FloorScene {
   private armShown = new Map<string, number>();
   private drawnOn = new Map<string, TrackPos>();
   private quayFor = new Map<string, string>();
-  private lastOn = new Map<string, { m: string | null; fx: number; fy: number; type: string }>();
+  private lastOn = new Map<string, { m: string | null; fx: number; fy: number; type: string; info: FactoryTicket['info'] }>();
   private handAt = new Map<string, { x: number; y: number }>();
   private leavingList: Leaving[] = [];
   private gainList: Gain[] = [];
@@ -281,6 +287,11 @@ export class FloorScene {
    */
   private passed: { exit: string; at: number }[] = [];
   private countsAt: string | undefined;
+  /** What was seen leaving, on the shelves; the shelves it was last matched with; each exit's tokens while nothing changes. */
+  private shelfLive: ShelfLive[] = [];
+  private shelvesSeen: ViewState['shelves'] = undefined;
+  private shelfVer = 0;
+  private shelfKept = new Map<string, { of: readonly ShelfEntry[] | undefined; ver: number; places: number; view: ShelfView }>();
   /** Tickets put down on an exit by hand, and when: they leave from where they stood, not from a belt into it. */
   private handed = new Map<string, { exit: string; t: number }>();
   /* for the frame being built */
@@ -401,6 +412,13 @@ export class FloorScene {
       /* the stats are those of the floor shown: they say nothing of what left by an exit of another floor */
       if (!Number.isNaN(until)) this.passed = this.passed.filter((p) => p.at + (this.byId.has(p.exit) ? COUNTED_MS : ELSEWHERE_MS) >= until);
     }
+    if (st.shelves !== this.shelvesSeen) {
+      /* a new read of the log: what it holds, or what it was read after, is no longer kept on top of it */
+      this.shelvesSeen = st.shelves;
+      const until = st.exitsAt ? Date.parse(st.exitsAt) : NaN;
+      this.shelfLive = this.shelfLive.filter((l) => !st.shelves?.[l.exit]?.some((e) => e.id === l.e.id) && (Number.isNaN(until) || l.at + COUNTED_MS >= until));
+      this.shelfVer++;
+    }
     this.gains(dt);
     this.finishes(st.tickets, live, dt);
     for (const id of this.shown.keys()) if (!live.has(id)) { this.left(id, st); this.shown.delete(id); }
@@ -410,7 +428,7 @@ export class FloorScene {
     for (const t of st.tickets) {
       const was = this.lastOn.get(t.ticketId);
       if (was && was.m !== t.machineId) this.jumped(t, was.m);
-      this.lastOn.set(t.ticketId, { m: t.machineId, fx: t.fx, fy: t.fy, type: t.info?.type ?? '' });
+      this.lastOn.set(t.ticketId, { m: t.machineId, fx: t.fx, fy: t.fy, type: t.info?.type ?? '', info: t.info });
       if (t.info && (t.info.status === 'doing' || t.info.status === 'reviewing')) wip++;
     }
 
@@ -449,7 +467,7 @@ export class FloorScene {
       else if (m.kind === 'station') boxes.push(m.exec === 'native' ? this.statusStation(m, inside.get(m.id) ?? []) : this.station(m, inside.get(m.id) ?? []));
       else if (m.kind === 'exit') {
         const count = st.exits ? (st.exits[m.id] ?? 0) + this.passed.filter((p) => p.exit === m.id).length : null, pulse = this.pulses.get(m.id);
-        boxes.push({ kind: 'exit', m, count, days: st.exitDays ?? 7, gains: this.gainList.filter((g) => g.exit === m.id).map((g) => ({ n: g.n, k: g.age / GAIN_S, neutral: g.neutral })), pulse: count !== null && pulse !== undefined ? pulse / PULSE_S : null });
+        boxes.push({ kind: 'exit', m, count, days: st.exitDays ?? 7, gains: this.gainList.filter((g) => g.exit === m.id).map((g) => ({ n: g.n, k: g.age / GAIN_S, neutral: g.neutral })), pulse: count !== null && pulse !== undefined ? pulse / PULSE_S : null, shelf: this.shelf(m, st) });
       }
       else if (m.kind === 'teleporter') boxes.push(this.port(m, inside.get(m.id)?.[0] ?? null, noEntry));
       else if (m.kind === 'desk' || m.kind === 'intake' || m.kind === 'scheduler' || m.kind === 'webhook' || m.kind === 'github') boxes.push(this.dock(m, inside.get(m.id) ?? []));
@@ -462,7 +480,7 @@ export class FloorScene {
     for (const b of belts) if (b.m.toll) b.toll = this.tollArm(b.m, tollCarry.get(b.m.id) ?? null);
     const leaving = this.departures(dt);
     const links = this.links(st);
-    if (leaving.length || this.jumps.length || this.gainList.length || this.finishList.length || this.pulses.size || [...this.tallies.values()].some((t) => t.age < TALLY_S)) this.stirred = true;
+    if (leaving.length || this.shelfLive.some((l) => l.age < l.wait + SHELF_S) || this.jumps.length || this.gainList.length || this.finishList.length || this.pulses.size || [...this.tallies.values()].some((t) => t.age < TALLY_S)) this.stirred = true;
     /* what moved keeps the floor moving a moment: a ticket between two reports, an arm about to come back */
     this.linger = this.stirred ? LINGER_S : Math.max(0, this.linger - dt);
     const busy = this.linger > 0;
@@ -782,13 +800,37 @@ export class FloorScene {
     const to = byHand ?? (!m ? null : m.kind === 'arm' || m.kind === 'belt' ? this.at(m.x + DX[m.dir], m.y + DY[m.dir]) : m.kind === 'bridge' ? this.at(m.x + was.fx, m.y + was.fy) : null);
     if (!to || to.kind !== 'exit') return;
     const edge = entryOf(to, from);
-    this.leavingList.push({ type: was.type, from: { ...from }, edge, exit: to, age: 0, travel: Math.min(0.5, Math.hypot(edge.x - from.x, edge.y - from.y) / beltSpeedOf(st.pace ?? LEGACY_PACE, false)) });
+    const travel = Math.min(0.5, Math.hypot(edge.x - from.x, edge.y - from.y) / beltSpeedOf(st.pace ?? LEGACY_PACE, false));
+    this.leavingList.push({ type: was.type, from: { ...from }, edge, exit: to, age: 0, travel });
     const at = st.now ? Date.parse(st.now) : NaN;
     this.passed.push({ exit: to.id, at: Number.isNaN(at) ? 0 : at });
+    /* on top of its exit's shelf once it has faded in the frame */
+    this.shelfLive = this.shelfLive.filter((l) => l.e.id !== ticketId);
+    this.shelfLive.push({ exit: to.id, e: liveEntry(ticketId, was.type, was.info, st.now ?? new Date().toISOString()), at: Number.isNaN(at) ? 0 : at, age: 0, wait: travel + FADE_S, still: stillMotion() });
+    this.shelfVer++;
     /* seen as its count grows: a « +1 » over it, or one more on the « +N » of the burst it is part of */
     const g = this.gainList.find((q) => q.exit === to.id && q.since < GROUP_S);
     if (g) { g.n++; g.since = 0; } else this.gainList.push({ exit: to.id, n: 1, neutral: exitStatus(to) === 'cancelled', age: 0, since: 0 });
     this.pulses.set(to.id, 0);
+  }
+  /**
+   * An exit's shelf: what the server last said left by it, with what was seen leaving since on top, the latest first,
+   * in as many places as the exit has room for (`shelfGrid`). While a newcomer settles, the tokens move (`shelfView`);
+   * settled, the same view is given frame after frame. Before the log is first read, none: the exit keeps its mark.
+   */
+  private shelf(m: MachineSpec, st: ViewState): ShelfView {
+    if (!st.shelves) return NO_SHELF;
+    const server = st.shelves[m.id], g = shelfGrid(m), places = g ? g.cols * g.rows : 0;
+    if (!places) return NO_SHELF;
+    let fresh: ShelfLive | null = null;
+    for (const l of this.shelfLive) if (l.exit === m.id && !l.still && l.age >= l.wait && l.age < l.wait + SHELF_S && (!fresh || l.age < fresh.age)) fresh = l;
+    const kept = this.shelfKept.get(m.id);
+    if (!fresh && kept && kept.of === server && kept.ver === this.shelfVer && kept.places === places) return kept.view;
+    const live = this.shelfLive.filter((l) => l.exit === m.id && l.age >= l.wait).map((l) => l.e), all = mergeShelf(server ?? [], live);
+    if (fresh) return shelfView(all, places, fresh.e.id, (fresh.age - fresh.wait) / SHELF_S);
+    const view = all.length ? shelfView(all, places, null, 1) : NO_SHELF;
+    this.shelfKept.set(m.id, { of: server, ver: this.shelfVer, places, view });
+    return view;
   }
   /** The « +N » and the swells age, and go when their time is up or their exit is no longer there. */
   /**
@@ -814,6 +856,8 @@ export class FloorScene {
     for (const id of this.seenAs.keys()) if (!live.has(id)) this.seenAs.delete(id);
   }
   private gains(dt: number): void {
+    /* a ticket seen leaving takes its place on its shelf once it has faded */
+    for (const l of this.shelfLive) { const was = l.age >= l.wait; l.age += dt; if (!was && l.age >= l.wait) this.shelfVer++; }
     this.gainList = this.gainList.filter((g) => { g.age += dt; g.since += dt; return g.age < GAIN_S && this.byId.has(g.exit); });
     for (const [id, age] of this.pulses) if (age + dt >= PULSE_S || !this.byId.has(id)) this.pulses.delete(id); else this.pulses.set(id, age + dt);
     /* a zone no longer on the floor shown (another floor is) is forgotten: seen again, its count does not run */

@@ -358,3 +358,76 @@ describe('arms out of a zone', () => {
     expect(S.arms[0]!.tag).toBe('Out');
   });
 });
+
+describe('the shelf of an exit', () => {
+  const shelfOf = (S: ReturnType<FloorScene['build']>, id = 'x') => S.boxes.find((b): b is ExitView => b.kind === 'exit' && b.m.id === id)!.shelf.tokens;
+  const L = layout(belt('b', 3, 1), exitBox);
+  const info = (n: number) => ({ id: `t${n}`, displayId: n, title: `Ticket ${n}`, type: 'build', priority: 'medium', status: 'doing', tags: [], boardId: 'b', complexity: null, favorite: false, blocked: false }) as FactoryTicket['info'];
+  const e = (n: number, at: string) => ({ id: `t${n}`, type: 'build', ref: `#${n}`, title: `Ticket ${n}`, shippedAt: at });
+  const server = { x: [e(1, '2026-12-02T09:03:00Z'), e(2, '2026-12-02T09:02:00Z'), e(3, '2026-12-02T09:01:00Z')] };
+  const base = { exits: { x: 3 }, exitsAt: '2026-12-02T10:00:00Z', now: '2026-12-02T10:00:05Z' };
+  const leave = (sc: FloorScene, more: Partial<ViewState> = base) => {
+    sc.build(state(L, [ticket('t4', 'b', 'belt', { p: 0.9, info: info(4) })], { ...more, shelves: server }), 1 / 60);
+    return sc.build(state(L, [], { ...more, shelves: server }), 1 / 60);
+  };
+
+  it('keeps the mark until the log is read: nothing is known yet of what left (RG6)', () => {
+    expect(shelfOf(new FloorScene().build(state(L, [], base), 1 / 60))).toEqual([]);
+    expect(shelfOf(new FloorScene().build(state(L, [], { ...base, shelves: {} }), 1 / 60))).toEqual([]);
+  });
+
+  it('shows what the server says left by the exit, the latest in the first place, all whole', () => {
+    const S = new FloorScene().build(state(L, [], { ...base, shelves: server }), 1 / 60);
+    expect(shelfOf(S).map((t) => [t.e.ref, t.slot, t.grow])).toEqual([['#1', 0, 1], ['#2', 1, 1], ['#3', 2, 1]]);
+  });
+
+  it('fills the places the exit has, and counts the rest in its last one (« +N »)', () => {
+    const many = { x: Array.from({ length: 20 }, (_, i) => e(i + 1, `2026-12-02T0${Math.floor(i / 10)}:${String(i % 10).padStart(2, '0')}:00Z`)).reverse() };
+    const v = new FloorScene().build(state(L, [], { ...base, shelves: many }), 1 / 60).boxes.find((b): b is ExitView => b.kind === 'exit')!.shelf;
+    /* a 3×3 exit has 4 × 3 places: 11 tokens, the 9 oldest counted */
+    expect(v.tokens).toHaveLength(11);
+    expect(v.tokens[0]!.e.ref).toBe('#20');
+    expect(v.more).toBe(9);
+  });
+
+  it('shows as many on an exit that cancels (the bin) as on one that ships', () => {
+    const bin = layout({ ...exitBox, status: 'cancelled' } as MachineSpec);
+    expect(shelfOf(new FloorScene().build(state(bin, [], { ...base, shelves: server }), 1 / 60)).map((t) => t.e.ref)).toEqual(['#1', '#2', '#3']);
+  });
+
+  it('puts a ticket seen leaving in the first place only once it has faded in the frame, then the others move along (CA6)', () => {
+    const sc = new FloorScene();
+    let S = leave(sc);
+    /* still crossing the frame: the shelf as it was */
+    expect(shelfOf(S).map((t) => t.e.ref)).toEqual(['#1', '#2', '#3']);
+    S = sc.build(state(L, [], { ...base, shelves: server }), 1.3);
+    expect(S.moving).toBe(true);
+    S = sc.build(state(L, [], { ...base, shelves: server }), 0.5);
+    expect(shelfOf(S).map((t) => [t.e.ref, t.slot, t.grow])).toEqual([['#4', 0, 1], ['#1', 1, 1], ['#2', 2, 1], ['#3', 3, 1]]);
+    expect(shelfOf(S)[0]!.e).toMatchObject({ title: 'Ticket 4', shippedAt: base.now });
+  });
+
+  it('shows the ticket once when the next read of the log holds it (CA7)', () => {
+    const sc = new FloorScene();
+    leave(sc); sc.build(state(L, [], { ...base, shelves: server }), 2);
+    const read = { x: [e(4, '2026-12-02T10:00:04Z'), ...server.x] };
+    const S = sc.build(state(L, [], { ...base, exitsAt: '2026-12-02T10:01:00Z', shelves: read }), 1 / 60);
+    expect(shelfOf(S).map((t) => t.e.ref)).toEqual(['#4', '#1', '#2', '#3']);
+  });
+
+  it('keeps the shelf as it was when a read fails: the same shelves are given again (RG7)', () => {
+    const sc = new FloorScene(), a = shelfOf(sc.build(state(L, [], { ...base, shelves: server }), 1 / 60));
+    expect(shelfOf(sc.build(state(L, [], { ...base, shelves: server }), 1 / 60))).toBe(a);
+  });
+
+  it('takes its place at once for who asked for less motion (CA8)', () => {
+    const was = window.matchMedia;
+    window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as unknown as typeof window.matchMedia;
+    try {
+      const sc = new FloorScene();
+      leave(sc);
+      const S = sc.build(state(L, [], { ...base, shelves: server }), 1.3);
+      expect(shelfOf(S).map((t) => [t.e.ref, t.slot, t.grow])).toEqual([['#4', 0, 1], ['#1', 1, 1], ['#2', 2, 1], ['#3', 3, 1]]);
+    } finally { window.matchMedia = was; }
+  });
+});

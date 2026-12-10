@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { useTicketStore } from '../stores/ticketStore';
 import { toast } from '../lib/toast';
 import { FactoryApiError, factoryApi, setApiFloor, type PullResult } from './factoryApi';
+import { shelvesOf, type ShelfEntry } from './exitShelf';
+import { exitRows } from './FactoryExitLog';
 import { DEFAULT_MACHINE_SORT, type MachineSort } from './machineSort';
 import type { FactoryFloorInfo, FactoryFloorSummary, FactoryLayout, FactoryPatch, FactorySettings, FactorySnapshot, FactoryStats, StatsMetric, Target } from './types';
 
@@ -49,6 +51,11 @@ interface FactoryState {
   statsDays: number;
   /** What the floor did over the last 7 days, whatever period the stats are shown for: a Jev station's lanes count over it. */
   week: FactoryStats | null;
+  /**
+   * Each exit's shelf: the last that left by it over the same period (`exitShelf.ts`), read with the stats. Null until
+   * first read; a read that fails keeps the last one.
+   */
+  exitShelves: Readonly<Record<string, readonly ShelfEntry[]>> | null;
   loadStats: (days?: number) => Promise<void>;
   /**
    * The floor the Stats, Exits and Archived views read: null for the floor shown, `all` for the whole factory, or a
@@ -205,7 +212,7 @@ export const useFactoryStore = create<FactoryState>((set, get) => {
   const save = (layout: FactoryLayout) => { const sent = send(layout); saving = Promise.all([saving, sent]).then(() => undefined); return sent; };
   const act = async (fn: () => Promise<FactorySnapshot>) => { try { apply(await fn()); } catch { /* the API call already raised a toast */ } };
   return {
-    supported: false, enabled: false, snapshot: null, receivedAt: 0, layout: null, managed: new Set<string>(), stats: null, statsDays: 7, week: null, statsScope: null, statsMetric: 'shipped', statsGrain: null,
+    supported: false, enabled: false, snapshot: null, receivedAt: 0, layout: null, managed: new Set<string>(), stats: null, statsDays: 7, week: null, exitShelves: null, statsScope: null, statsMetric: 'shipped', statsGrain: null,
     setStatsScope: (statsScope) => set({ statsScope }),
     statsSort: DEFAULT_MACHINE_SORT,
     setStatsSort: (statsSort) => set({ statsSort }),
@@ -240,7 +247,7 @@ export const useFactoryStore = create<FactoryState>((set, get) => {
       setApiFloor(id); keepFloor(id);
       feed = null; reading = null; lastPolled = ''; committed = null; past = []; future = []; pendingLayoutSaves = 0;
       set({
-        floorId: id, undoable: 0, redoable: 0, stats: null, week: null,
+        floorId: id, undoable: 0, redoable: 0, stats: null, week: null, exitShelves: null,
         floorStates: left ? { ...s.floorStates, [left.floor.id]: left } : s.floorStates,
         ...(held ? {} : { snapshot: null, layout: null }),
       });
@@ -277,12 +284,15 @@ export const useFactoryStore = create<FactoryState>((set, get) => {
     requestFocus: (ticketId) => set({ focus: ticketId }),
     loadStats: async (days) => {
       const span = days ?? get().statsDays;
-      if (span !== get().statsDays) set({ statsDays: span, stats: null });
+      if (span !== get().statsDays) set({ statsDays: span, stats: null, exitShelves: null });
       try {
         const grain = grainFor(span, get().statsGrain);
+        /* the exits' shelves over the same period, alongside: a failed read keeps the ones shown */
+        const shelving = factoryApi.exitLog(null, span).then((log) => shelvesOf(exitRows(log)), () => null);
         const stats = await (grain ? factoryApi.stats(span, undefined, grain) : factoryApi.stats(span));
+        const exitShelves = await shelving;
         if (grainFor(span, get().statsGrain) !== grain) return;   /* the cut changed meanwhile: its own load answers */
-        if (get().statsDays === span) set(span === 7 ? { stats, week: stats } : { stats });
+        if (get().statsDays === span) set({ ...(span === 7 ? { stats, week: stats } : { stats }), ...(exitShelves ? { exitShelves } : {}) });
         if (span !== 7) set({ week: await factoryApi.stats(7) });
       } catch { /* keep what we had */ }
     },

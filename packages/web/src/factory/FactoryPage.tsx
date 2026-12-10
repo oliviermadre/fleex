@@ -424,7 +424,7 @@ function Floor() {
         if (fitOn.current && fitOn.current === s.floorId) { fitOn.current = null; fitted.current = false; }
         else if (v && kept) { v.cam.x = kept.x; v.cam.y = kept.y; v.cam.z = kept.z; } else if (was.floorId) fitted.current = false;
       }
-      if (s.snapshot !== was.snapshot || s.layout !== was.layout || s.stats !== was.stats || s.floors !== was.floors || s.floorStates !== was.floorStates) { owed.current = true; hurry.current(); }
+      if (s.snapshot !== was.snapshot || s.layout !== was.layout || s.stats !== was.stats || s.exitShelves !== was.exitShelves || s.floors !== was.floors || s.floorStates !== was.floorStates) { owed.current = true; hurry.current(); }
     });
     return () => {
       for (const e of WAKE_EVENTS) window.removeEventListener(e, wake, { capture: true });
@@ -472,7 +472,7 @@ function Floor() {
       dim: l.marks.dim, found: l.marks.found, named: l.marks.named, pings: ringing.size ? ringing : null,
       allNames: l.show.names, armTags: l.show.arms, numbers: l.show.numbers, grid: l.show.grid,
       lanesOf: (id) => tally.current.counts(id, s.week),
-      exits: s.stats?.exits ?? null, exitDays: s.stats?.days, exitsAt: s.stats?.until, now: s.snapshot.serverTime,
+      exits: s.stats?.exits ?? null, exitDays: s.stats?.days, exitsAt: s.stats?.until, shelves: s.exitShelves, now: s.snapshot.serverTime,
       intakes: s.snapshot.intakes ?? null, schedulers: s.snapshot.schedulers ?? null, lots: s.snapshot.lots ?? null,
       webhooks: s.snapshot.webhooks ?? null,
       githubIntakes: s.snapshot.githubIntakes ?? null,
@@ -656,7 +656,8 @@ function Floor() {
       /* a ticket says what it is as soon as the pointer is over it, and so does a machine's light */
       /* a pin of several lists its tickets on the floor itself */
       if (hit && 'ticketId' in hit && !hit.pin) tipRef.current?.show(hit.ticketId, p.x, p.y); else tipRef.current?.hide();
-      if (hit && 'lamp' in hit) lampTipRef.current?.show(hit.lamp, p.x, p.y); else lampTipRef.current?.hide();
+      /* a token of an exit's shelf says what left by it, and when */
+      if (hit && 'lamp' in hit) lampTipRef.current?.show(hit.lamp, p.x, p.y); else if (hit && 'shelf' in hit && hit.shelf) lampTipRef.current?.showShelf(hit.shelf, p.x, p.y); else lampTipRef.current?.hide();
       const grab = live.current.building && live.current.tool === 'select' ? grabArea(v, w.x, w.y) : null;
       const lock = live.current.building && live.current.tool === 'select' && grab?.kind !== 'machine-resize' ? lockAt(st.layout.machines, w.x, w.y, Math.max(0.04, 4 / v.cam.z)) : null;
       live.current.hoverLock = lock?.id ?? null;

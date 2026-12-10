@@ -13,7 +13,8 @@ import type { LensLayer } from './lens';
 import type { ActivePing } from './minimapPing';
 import type { FloorPace } from './types';
 import { inRect, machineParts } from './machineArt';
-import { FloorScene, isBox, type Scene } from './scene';
+import { shelfHit, type ShelfEntry } from './exitShelf';
+import { FloorScene, isBox, type ExitView, type Scene } from './scene';
 import { CHEVRON_PACE, FleexSkin } from './skins/fleex';
 import type { FarPorts } from './teleport';
 import { LAYERS, order, paintPieces, type Piece, type Skin, type SkinEye, type Surface } from './skins/skin';
@@ -97,6 +98,8 @@ export interface ViewState {
   /** Each GitHub Intake, by its id: started, last pull, counters, import (the snapshot's `githubIntakes`). */
   githubIntakes?: Readonly<Record<string, GithubIntakeView>> | null;
   exitDays?: number;
+  /** Exit id → the last that left by it over the same period, the latest first (`exitShelf.ts`); null until read. */
+  shelves?: Readonly<Record<string, readonly ShelfEntry[]>> | null;
   /** When the stats that `exits` comes from were computed (their `until`), and the server's time of the snapshot shown. */
   exitsAt?: string;
   now?: string;
@@ -115,7 +118,7 @@ export interface ViewState {
 }
 /** What is under the pointer: a ticket, a machine, or the light of a machine (its switch). */
 /** A ticket; at the map, a pin of several (`group`, the tickets of one box together, `pin` its key) answers as its first. */
-export type Hit = { ticketId: string; group?: string[]; pin?: string; /** A pin spread round its box: taken alone, not with the selection it is part of. */ fanned?: boolean } | { machineId: string } | { lamp: string } | null;
+export type Hit = { ticketId: string; group?: string[]; pin?: string; /** A pin spread round its box: taken alone, not with the selection it is part of. */ fanned?: boolean } | { machineId: string; /** A token of an exit's shelf: the pointer is on what left by it, the exit is still what a click takes. */ shelf?: ShelfEntry } | { lamp: string } | null;
 
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 /** The same value, or two empty lists: a state is often given a fresh `[]` for "none". */
@@ -193,6 +196,8 @@ export class FactoryView {
   dpr = 1;
   /** What the floor shows, and what it remembers from one frame to the next. */
   private readonly scene = new FloorScene();
+  /** The scene last painted: where the tokens of the exits' shelves were. */
+  private lastScene: Scene | null = null;
   readonly ctx: CanvasRenderingContext2D;
 
   /** Each view has its own skin: a skin keeps pictures it painted once, for this canvas. */
@@ -480,7 +485,7 @@ export class FactoryView {
     /* the same state as at the last frame, on a picture still kept, nothing moving: the same scene, a moment later */
     const lasting = this.resting && !this.moving && fresh && this.sameState(st) ? this.scene.again(dtReal) : null;
     const S = lasting ?? this.scene.build(st, dtReal);
-    this.lastState = st;
+    this.lastState = st; this.lastScene = S;
     this.glide(dtReal);
     this.steer(dtReal);
     this.constrain(st.layout);
@@ -819,6 +824,12 @@ export class FactoryView {
     const m = raise ? this.seenAt(p.x, p.y, st.layout, raise) : this.at(Math.floor(p.x), Math.floor(p.y)), up = raise ? raise(m) : 0;
     /* out of build mode, the light of a machine is its own target: its switch, and what it has to say */
     if (m && withTickets && m.kind === 'station' && m.exec !== 'native' && inRect(machineParts(m).lamp, p.x, p.y + up)) return { lamp: m.id };
+    /* a token of an exit's shelf says what left */
+    if (m && withTickets && m.kind === 'exit') {
+      const v = this.lastScene?.boxes.find((b): b is ExitView => b.kind === 'exit' && b.m.id === m.id);
+      const shelf = v ? shelfHit(m, v.shelf.tokens, p.x, p.y + up) : null;
+      if (shelf) return { machineId: m.id, shelf };
+    }
     if (m) return { machineId: m.id };
     for (const l of st.layout.machines) if (l.kind === 'label' && Math.floor(p.x) === l.x && Math.floor(p.y) === l.y) return { machineId: l.id };
     return null;
