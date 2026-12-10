@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { FactoryEngine, normaliseLayout } from '../../src/factory/engine.js';
 import { evaluate, inClockWindow, normaliseList, durationMs, waitedUntil } from '../../src/factory/conditions.js';
 import { applySplit, readPlan, normaliseSplit, bornOfSplit, type SplitOrigin, type SplitWrites } from '../../src/factory/split.js';
-import { batchSlots, dueLot, lotBrief, normaliseBatch, normaliseHours, zoneGap } from '../../src/factory/lots.js';
+import { dueLot, lotBrief, normaliseBatch, normaliseHours, zoneGap } from '../../src/factory/lots.js';
 import { slotCron } from '../../src/factory/zoneHours.js';
 import { normaliseRules } from '../../src/factory/dispatch.js';
 import type { FactoryStorePort, LotStorePort } from '../../src/factory/factory-store.port.js';
@@ -304,17 +304,14 @@ describe('a zone that lets out by lots', () => {
     expect(slotCron({ kind: 'cron', cron: '0 9 * * 1' })).toBe('0 9 * * 1');
   });
 
-  it('knows the slots of its schedule', () => {
-    const s = batchSlots([{ kind: 'at', time: '09:00' }], 'Europe/Paris', at('2026-03-02T10:00:00Z'));
-    expect([new Date(s.last!).toISOString(), new Date(s.next!).toISOString()]).toEqual(['2026-03-02T08:00:00.000Z', '2026-03-03T08:00:00.000Z']);
-  });
-
-  it('forms a lot by size of the oldest, by schedule of what waited at the slot', () => {
+  it('forms a lot of every ticket waiting once the threshold is met, by schedule of what waited at the last green slot', () => {
     const w = [{ ticketId: 'a', since: '2026-03-02T07:00:00Z' }, { ticketId: 'b', since: '2026-03-02T07:30:00Z' }, { ticketId: 'c', since: '2026-03-02T09:00:00Z' }];
-    expect(dueLot({ size: 4 }, w, null)).toBeNull();
-    expect(dueLot({ size: 2 }, w, null)).toMatchObject({ trigger: 'size', ticketIds: ['a', 'b'] });
-    expect(dueLot({ slots: [{ kind: 'at', time: '08:00' }] }, w, at('2026-03-02T08:00:00Z'))).toMatchObject({ trigger: 'schedule', ticketIds: ['a', 'b'] });
-    expect(dueLot({ slots: [{ kind: 'at', time: '06:00' }] }, w, at('2026-03-02T06:00:00Z'))).toBeNull();
+    expect(dueLot({ size: 4 }, w, true, null)).toBeNull();
+    expect(dueLot({ size: 2 }, w, true, null)).toMatchObject({ trigger: 'size', ticketIds: ['a', 'b', 'c'] });
+    expect(dueLot({ size: 2 }, w, false, null)).toBeNull();
+    expect(dueLot({ slots: [{ kind: 'at', time: '08:00' }] }, w, false, at('2026-03-02T08:00:00Z'))).toBeNull();
+    expect(dueLot({ slots: [{ kind: 'at', time: '08:00' }] }, w, true, at('2026-03-02T08:00:00Z'))).toMatchObject({ trigger: 'schedule', ticketIds: ['a', 'b'] });
+    expect(dueLot({ slots: [{ kind: 'at', time: '06:00' }] }, w, true, at('2026-03-02T06:00:00Z'))).toBeNull();
   });
 
   it('tells its run which tickets, and not to look for others', () => {
@@ -329,8 +326,9 @@ describe('a zone that lets out by lots', () => {
     await put('a', 'z'); clock += 1000; await put('b', 'z');
     await run(1);
     expect([snap('a')!.released, snap('b')!.released]).toEqual([false, false]);
-    clock += 1000; await put('c', 'z'); clock += 1000; await put('d', 'z');
+    clock += 1000; await put('c', 'z');
     await run(1);
+    clock += 1000; await put('d', 'z');
     expect(['a', 'b', 'c', 'd'].map((id) => snap(id)!.released)).toEqual([true, true, true, false]);
     const [lot] = [...mem.lots.values()];
     expect(lot).toMatchObject({ status: 'done', trigger: 'size', ticketIds: ['a', 'b', 'c'] });
@@ -428,5 +426,54 @@ describe('a zone that lets out by lots', () => {
     await engine.formLot('z'); await run(1);
     expect(snap('a')!.released).toBe(true);
     expect([...mem.lots.values()][0]).toMatchObject({ trigger: 'manual', status: 'done' });
+  });
+
+  describe('with opening hours', () => {
+    /** Monday to Friday, 08:00 to 18:00 (hours 8 to 17 open). */
+    const office = Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (_, h) => (d < 5 && h >= 8 && h < 18 ? '1' : '0')).join(''));
+
+    it('forms no lot while closed, then one of every ticket waiting when it opens', async () => {
+      clock = at('2026-03-06T12:00:00Z');                                // Friday noon
+      await boot([zone('z', 1, 1, { release: 'batch', batch: { size: 2 }, hours: office, timezone: 'UTC' })]);
+      clock = at('2026-03-06T19:00:00Z');                                // Friday evening: closed
+      await put('a', 'z'); await put('b', 'z'); await put('c', 'z');
+      await run(1);
+      expect(['a', 'b', 'c'].map((id) => snap(id)!.released)).toEqual([false, false, false]);
+      expect(mem.lots.size).toBe(0);
+      clock = at('2026-03-09T09:00:00Z');                                // Monday 09:00
+      await run(1);
+      expect(['a', 'b', 'c'].map((id) => snap(id)!.released)).toEqual([true, true, true]);
+      expect([...mem.lots.values()][0]).toMatchObject({ trigger: 'size', ticketIds: ['a', 'b', 'c'] });
+    });
+
+    it('skips a slot that fell in closed hours, also after a restart, and lets the lot out at the first green slot', async () => {
+      const machines = [zone('z', 1, 1, { release: 'batch', batch: { slots: [{ kind: 'every', hours: 2 }] }, hours: office, timezone: 'UTC' })];
+      clock = at('2026-03-05T17:00:00Z');                                // Thursday 17:00
+      await boot(machines);
+      await put('a', 'z');
+      await engine.flush();
+      clock = at('2026-03-05T20:00:00Z');                                // the 18:00 slot fell in red; the server was down
+      await boot(machines);
+      await run(1);
+      expect(snap('a')!.released).toBe(false);
+      expect(mem.lots.size).toBe(0);
+      expect(engine.snapshot().lots!['z']).toMatchObject({ skippedAt: '2026-03-05T20:00:00.000Z', nextAt: '2026-03-06T08:00:00.000Z' });
+      clock = at('2026-03-09T09:00:00Z');                                // Monday 09:00: the 08:00 slot is green
+      await run(1);
+      expect(snap('a')!.released).toBe(true);
+      expect(mem.lots.size).toBe(1);
+      expect(engine.snapshot().lots!['z']).toMatchObject({ skippedAt: null, last: { tickets: 1 } });
+      clock = at('2026-03-10T09:00:00Z'); await run(1);
+      expect(mem.lots.size).toBe(1);
+    });
+
+    it('tells the page whether a zone is open and when that changes', async () => {
+      clock = at('2026-03-05T20:00:00Z');
+      await boot([zone('z', 1, 1, { release: 'batch', batch: { size: 2 }, hours: office, timezone: 'UTC' }), zone('n', 6, 1, { release: 'manual' }), zone('r', 11, 1, { release: 'manual', hours: Array(7).fill('0'.repeat(24)), timezone: 'UTC' })]);
+      const zones = engine.snapshot().zones!;
+      expect(Object.keys(zones).sort()).toEqual(['r', 'z']);
+      expect(zones['z']).toEqual({ open: false, nextChange: '2026-03-06T08:00:00.000Z' });
+      expect(zones['r']).toEqual({ open: false, nextChange: null });
+    });
   });
 });

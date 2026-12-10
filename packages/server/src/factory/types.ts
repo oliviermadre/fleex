@@ -454,10 +454,16 @@ export interface FactoryLotRow {
   /** What the run answered: written in each member's thread. */
   reply: string | null;
 }
+/** Whether a zone with opening hours is open now, and when that changes (null when it never does). */
+export interface ZoneHoursView { open: boolean; nextChange: string | null }
 /** Where a batch zone stands, as the page is told: its open lot if any, and when its next slot is. */
 export interface ZoneLotView {
   lot: Pick<FactoryLotRow, 'id' | 'status' | 'trigger' | 'ticketIds' | 'attempts' | 'createdAt' | 'startedAt' | 'error' | 'executionId'> | null;
   nextAt: string | null;
+  /** The latest slot that fell in closed hours, when it is newer than the latest one in open hours: a lot was due and did not form. */
+  skippedAt: string | null;
+  /** The latest lot let out of the zone since the server started; null before one, and after a restart. */
+  last: { at: string; tickets: number } | null;
   /** What it lacks to form lots, in a few words; null when it is set up. */
   gap: string | null;
 }

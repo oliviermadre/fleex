@@ -1,9 +1,6 @@
 import type { JsonSchema } from '@fleex/shared';
 import type { FactoryLotRow, LotTrigger, Weekday, ZoneBatch, ZoneSlot, ZoneSpec } from './types.js';
-import { slotCron, slotError } from './zoneHours.js';
-import { CronExpressionParser } from 'cron-parser';
-import type { RoutineTrigger } from '@fleex/shared';
-import { nextRunTimes } from '../domain/services/routine-schedule.js';
+import { slotError } from './zoneHours.js';
 
 /**
  * A zone that lets its tickets out together (`release: 'batch'`): a lot.
@@ -89,39 +86,20 @@ export function zoneGap(spec: Pick<ZoneSpec, 'release' | 'batch' | 'timezone' | 
   return null;
 }
 
-/** A slot as a cron expression: at a time on some weekdays (all of them unless said; Sunday is 0), or every N hours. */
-function triggerOf(slot: ZoneSlot, timezone: string | undefined): RoutineTrigger | null {
-  return timezone ? { kind: 'cron', cron: slotCron(slot), timezone } : null;
-}
-/** The latest slot of a zone at or before `now` (ms), and the next one after it; nulls with no usable slot. */
-export function batchSlots(slots: readonly ZoneSlot[] | undefined, timezone: string | undefined, now: number): { last: number | null; next: number | null } {
-  let last: number | null = null, next: number | null = null;
-  for (const slot of slots ?? []) {
-    const trigger = triggerOf(slot, timezone);
-    if (!trigger || trigger.kind !== 'cron' || slotError(slot, timezone)) continue;
-    try {
-      const l = CronExpressionParser.parse(trigger.cron.trim(), { currentDate: new Date(now + 1000), tz: trigger.timezone }).prev().toDate().getTime();
-      const n = nextRunTimes(trigger, new Date(now), 1)[0]?.getTime() ?? null;
-      if (last === null || l > last) last = l;
-      if (n !== null && (next === null || n < next)) next = n;
-    } catch { /* an unreadable slot is skipped */ }
-  }
-  return { last, next };
-}
-
 /**
  * Which tickets make a lot now, or null when none is due. `waiting` is what stands in the zone and was not let out,
- * oldest first. By size: the oldest `size` of them, once that many wait. By slot: all that were already waiting at
- * the latest slot (`lastSlot`); what came after it is for the next one. Nothing else is read: a slot missed while the
- * server was down is caught up, since what waited then still waits.
+ * oldest first. Nothing forms while the zone is closed (`open` false): a lot forms in open hours only. By size: once
+ * that many wait, a lot takes every ticket that waits (not only the first `size`). By slot: all that were already
+ * waiting at the latest slot that fell in open hours (`lastGreen`); what came after it is for the next one. A slot
+ * missed while the server was down or the zone closed is caught up, since what waited then still waits.
  */
-export function dueLot(batch: ZoneBatch | undefined, waiting: readonly { ticketId: string; since: string }[], lastSlot: number | null): { trigger: LotTrigger; ticketIds: string[]; dueAt: string | null } | null {
-  if (!batch || !waiting.length) return null;
-  if (lastSlot !== null && batch.slots?.length) {
-    const ids = waiting.filter((t) => Date.parse(t.since) < lastSlot).map((t) => t.ticketId);
-    if (ids.length) return { trigger: 'schedule', ticketIds: ids, dueAt: new Date(lastSlot).toISOString() };
+export function dueLot(batch: ZoneBatch | undefined, waiting: readonly { ticketId: string; since: string }[], open: boolean, lastGreen: number | null): { trigger: LotTrigger; ticketIds: string[]; dueAt: string | null } | null {
+  if (!batch || !open || !waiting.length) return null;
+  if (lastGreen !== null && batch.slots?.length) {
+    const ids = waiting.filter((t) => Date.parse(t.since) < lastGreen).map((t) => t.ticketId);
+    if (ids.length) return { trigger: 'schedule', ticketIds: ids, dueAt: new Date(lastGreen).toISOString() };
   }
-  if (batch.size && waiting.length >= batch.size) return { trigger: 'size', ticketIds: waiting.slice(0, batch.size).map((t) => t.ticketId), dueAt: null };
+  if (batch.size && waiting.length >= batch.size) return { trigger: 'size', ticketIds: waiting.map((t) => t.ticketId), dueAt: null };
   return null;
 }
 

@@ -10,14 +10,15 @@ import { LAYOUT_VERSION, upgradeLayout } from './layout-versions.js';
 import { PULLED_SOURCES, SOURCE_FIELDS } from './item-sources.js';
 import { htmlToText, looksLikeHtml, type TicketStatus } from '@fleex/shared';
 import type { FactoryStorePort, LotStorePort } from './factory-store.port.js';
-import { batchSlots, dueLot, LOT_MAX_ATTEMPTS, LOT_RETRY_MS, normaliseBatch, normaliseHours, normaliseOnRelease, zoneGap } from './lots.js';
+import { isOpen, lastGreenSlot, lastRedSlot, nextChange, nextGreenSlot } from './zoneHours.js';
+import { dueLot, LOT_MAX_ATTEMPTS, LOT_RETRY_MS, normaliseBatch, normaliseHours, normaliseOnRelease, zoneGap } from './lots.js';
 import type { StationRunnerPort } from './station-runner.js';
 import { normaliseSplit, SPLIT_OUTCOMES } from './split.js';
 import { acceptsOutcome, conditionsOf, evaluateAll, evaluateAny, isConditional, needsGithub, needsMergeState, normaliseConditions, normaliseList, QUESTION_OUTCOME, takesQuestions, type Verdict } from './conditions.js';
 import {
   AREA_LABELS, DEFAULT_FLOOR_ID, DEFAULT_SETTINGS, DX, DY, GROUP_SLOTS, ITEM_SOURCES, RUNS, SET_ASIDE,
   type AreaLabel, type ArmSpec, type BeltSpec, type ItemFields, type ItemRule, type FactoryFloorRow, type FactoryGroup, type FactoryItemInfo, type FactoryItemRow, type FactoryLayout, type FactoryRunRow, type FactorySettings,
-  type FactoryTicketInfo, type FactoryTicketState, type GithubSnapshot, type PrSnapshot, type ArmCondition, type IntakeSpec, type IntakePullRow, type ItemBody, type ItemInput, type ItemReading, type MachineSpec, type SchedulerSpec, type TeleporterSpec, type WebhookSpec, type WebhookState, type GithubIntakeSpec, type GithubIntakeView, GITHUB_EVERY, type StationSpec, type ZoneSpec, type FactoryLotRow, type ZoneLotView,
+  type FactoryTicketInfo, type FactoryTicketState, type GithubSnapshot, type PrSnapshot, type ArmCondition, type IntakeSpec, type IntakePullRow, type ItemBody, type ItemInput, type ItemReading, type MachineSpec, type SchedulerSpec, type TeleporterSpec, type WebhookSpec, type WebhookState, type GithubIntakeSpec, type GithubIntakeView, GITHUB_EVERY, type StationSpec, type ZoneSpec, type FactoryLotRow, type ZoneLotView, type ZoneHoursView,
 } from './types.js';
 
 /** Tiles per second on a belt. */
@@ -172,6 +173,8 @@ export interface FactorySnapshot {
   schedulers?: Record<string, unknown>;
   /** Where each batch zone stands: its open lot and its next slot, by the zone's id (`lots.ts`). */
   lots?: Record<string, ZoneLotView>;
+  /** Whether each zone that has opening hours is open now, and when that changes, by the zone's id. */
+  zones?: Record<string, ZoneHoursView>;
   serverTime: string;
   /** Something to tell the human once (the floor was started over for a new layout version), or null. */
   notice: string | null;
@@ -650,7 +653,9 @@ export class FactoryEngine {
   /** When a lot whose run failed may be tried again, by its id. */
   private lotRetryAt = new Map<string, number>();
   /** The slots of each batch zone's schedule, kept until the next one comes or the schedule changes. */
-  private lotSlots = new Map<string, { key: string; last: number | null; next: number | null; readAt: number }>();
+  private lotSlots = new Map<string, { key: string; lastGreen: number | null; lastRed: number | null; nextGreen: number | null; readAt: number }>();
+  /** The latest lot let out of each zone since this process started. */
+  private lastLots = new Map<string, { at: string; tickets: number }>();
   /** A read of pull requests in flight: never two at once. */
   private ghReading = false;
   /** GitHub could not be asked the last time: what went wrong, and when. */
@@ -1483,12 +1488,15 @@ export class FactoryEngine {
     void this.deps.lots?.saveLot({ ...lot }).catch((err) => this.deps.logger.warn('Factory: could not save a lot', { lotId: lot.id, error: String(err) }));
   }
 
-  /** The slots of a batch zone around now: read again when the next one came, or its slots changed. */
-  private slotsOf(spec: ZoneSpec): { last: number | null; next: number | null } {
-    const slots = spec.batch?.slots, key = JSON.stringify([slots ?? null, spec.timezone ?? null]), now = this.now();
+  /** The slots of a batch zone around now: read again when the next green one came, a minute went by, or its slots or hours changed. */
+  private slotsOf(spec: ZoneSpec): { lastGreen: number | null; lastRed: number | null; nextGreen: number | null } {
+    const slots = spec.batch?.slots, tz = spec.timezone || 'UTC', key = JSON.stringify([slots ?? null, spec.hours ?? null, tz]), now = this.now();
     const kept = this.lotSlots.get(spec.id);
-    if (kept && kept.key === key && now >= kept.readAt && (kept.next === null ? now - kept.readAt < 60_000 : now < kept.next)) return kept;
-    const read = { key, ...(slots?.length ? batchSlots(slots, spec.timezone, now) : { last: null, next: null }), readAt: now };
+    if (kept && kept.key === key && now >= kept.readAt && now - kept.readAt < 60_000 && (kept.nextGreen === null || now < kept.nextGreen)) return kept;
+    const lastGreen = slots?.length ? lastGreenSlot(slots, spec.hours, tz, now) : null;
+    const lastRed = slots?.length ? lastRedSlot(slots, spec.hours, tz, now) : null;
+    const nextGreen = slots?.length ? nextGreenSlot(slots, spec.hours, tz, now) : null;
+    const read = { key, lastGreen, lastRed, nextGreen, readAt: now };
     this.lotSlots.set(spec.id, read);
     return read;
   }
@@ -1528,6 +1536,7 @@ export class FactoryEngine {
   /** A lot is over: its tickets, and only they, are let out (unless it is closed without), and the zone may form the next. */
   private closeLot(lot: FactoryLotRow, release: boolean): void {
     if (release) for (const t of this.membersOf(lot)) { t.s.released = true; this.dirty.add(t.ticketId); }
+    if (release) this.lastLots.set(lot.machineId, { at: new Date(this.now()).toISOString(), tickets: lot.ticketIds.length });
     lot.status = 'done'; lot.finishedAt = new Date(this.now()).toISOString();
     this.saveLot(lot);
     if (this.lots.get(lot.machineId) === lot) this.lots.delete(lot.machineId);
@@ -1541,7 +1550,7 @@ export class FactoryEngine {
     if (spec.release !== 'batch') { if (lot && lot.status !== 'running') this.closeLot(lot, false); return; }
     if (!lot) {
       if (zoneGap(spec)) return;
-      const due = dueLot(spec.batch, this.waitingIn(m).map((t) => ({ ticketId: t.ticketId, since: t.s.since })), this.slotsOf(spec).last);
+      const due = dueLot(spec.batch, this.waitingIn(m).map((t) => ({ ticketId: t.ticketId, since: t.s.since })), isOpen(spec.hours, spec.timezone || 'UTC', this.now()), this.slotsOf(spec).lastGreen);
       if (!due) return;
       lot = this.openLot(m, due);
     }
@@ -1623,11 +1632,23 @@ export class FactoryEngine {
     const out: Record<string, ZoneLotView> = {};
     for (const m of this.machines) {
       if (m.spec.kind !== 'zone' || m.spec.release !== 'batch') continue;
-      const lot = this.lots.get(m.spec.id), next = this.slotsOf(m.spec).next;
+      const lot = this.lots.get(m.spec.id), { nextGreen: next, lastRed, lastGreen } = this.slotsOf(m.spec), skipped = lastRed !== null && (lastGreen === null || lastRed > lastGreen) ? lastRed : null;
       out[m.spec.id] = {
         lot: lot ? { id: lot.id, status: lot.status, trigger: lot.trigger, ticketIds: lot.ticketIds, attempts: lot.attempts, createdAt: lot.createdAt, startedAt: lot.startedAt, error: lot.error, executionId: lot.executionId } : null,
-        nextAt: next === null ? null : new Date(next).toISOString(), gap: zoneGap(m.spec),
+        nextAt: next === null ? null : new Date(next).toISOString(),
+        skippedAt: skipped === null ? null : new Date(skipped).toISOString(), last: this.lastLots.get(m.spec.id) ?? null, gap: zoneGap(m.spec),
       };
+    }
+    return out;
+  }
+
+  /** Whether each zone that has opening hours is open now, and when that changes. */
+  private zoneViews(): Record<string, ZoneHoursView> {
+    const out: Record<string, ZoneHoursView> = {}, now = this.now();
+    for (const m of this.machines) {
+      if (m.spec.kind !== 'zone' || !m.spec.hours) continue;
+      const tz = m.spec.timezone || 'UTC', change = nextChange(m.spec.hours, tz, now);
+      out[m.spec.id] = { open: isOpen(m.spec.hours, tz, now), nextChange: change === null ? null : new Date(change).toISOString() };
     }
     return out;
   }
@@ -2286,6 +2307,7 @@ export class FactoryEngine {
       armSwing: this.armSwing, beltSpeed: BELT_SPEED, fastBelt: FAST_BELT, pace: this.pace(),
       ...(this.schedulerViews ? { schedulers: this.schedulerViews() } : {}),
       lots: this.lotViews(),
+      zones: this.zoneViews(),
       runsLastHour: this.allRunsLastHour(), running: this.allRunning(), serverTime: new Date(this.now()).toISOString(),
     };
   }
