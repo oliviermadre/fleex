@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Tooltip } from '../components/ui/Tooltip';
+import { FloatingPortal, usePopover } from '../hooks/usePopover';
 import { cn } from '../lib/cn';
-import { dropPlace, floorLine, type FloorView } from './floors';
+import { FactoryFloorPeek } from './FactoryFloorPeek';
+import { dropPlace, type FloorView } from './floors';
+import type { SkinId } from './skins';
 
 /** How wide the rail is: a colour, a number, a name of a dozen letters and a count. */
 export const RAIL_W = 126;
@@ -9,12 +12,19 @@ export const RAIL_W = 126;
 const DRAG_PX = 5;
 /** Near the top or the foot of a rail that scrolls, a floor in hand scrolls it: this close, this much at a time. */
 const SCROLL_EDGE = 14, SCROLL_BY = 8;
+/** How long the pointer (or the keyboard's focus) rests on a floor before its card opens. */
+export const PEEK_MS = 250;
+/** A card closed by the pointer leaving its row this little before: the next row's opens at once, the pointer is going down the pile. */
+const PEEK_GLIDE_MS = 150;
 
 /**
  * The floors of the factory, piled beside the minimap: the top floor at the top, the ground floor at the bottom, the
  * one shown lit in its colour. Each row says what the floor is (its colour, its number from the ground, its name)
  * and what is on it: how many it carries, and when some of them wait for someone, how many out of it (`2/7`, or `2` when
  * all of them do) in a badge (red when a run failed there). So what waits elsewhere is seen without going there.
+ *
+ * The pointer resting on a row a quarter of a second opens a card beside it that tells the floor in words
+ * (`FactoryFloorPeek`): it goes the moment the pointer leaves the row, presses it or takes it away.
  *
  * A click goes to a floor, a double-click opens its settings, and a floor dragged up or down the rail is moved among
  * the others: a line shows where it would go, Escape puts it back. A floor where runs are going is lit as producing:
@@ -26,8 +36,10 @@ const SCROLL_EDGE = 14, SCROLL_BY = 8;
  *
  * Shown only for a factory that has several floors: with one, there is nothing to tell apart.
  */
-export function FactoryFloorRail({ floors, lit, away, onGo, onEdit, onMove, onStack, onNew }: {
+export function FactoryFloorRail({ floors, lit, away, skin = 'fleex', onGo, onEdit, onMove, onStack, onNew }: {
   floors: readonly FloorView[];
+  /** The skin the floor is painted in: the card's picture of a floor is too. */
+  skin?: SkinId;
   /** A floor to point out: the one the teleporter selected leads to. */
   lit?: string | null;
   /** The ticket selected on another floor: that floor, what to call the ticket (`#123`), and the way to it. */
@@ -42,6 +54,31 @@ export function FactoryFloorRail({ floors, lit, away, onGo, onEdit, onMove, onSt
   /* the floor under the pointer since it was pressed, and whether that press became a move (its click then does nothing) */
   const press = useRef<{ id: string; y: number } | null>(null), moved = useRef(false);
   const [drag, setDrag] = useState<{ id: string; slot: number; top: number } | null>(null);
+
+  /* the card of the floor the pointer (or the focus) rests on: its row, the wait before it opens, when the last one closed */
+  const [peek, setPeek] = useState<string | null>(null), peekId = useId();
+  const wait = useRef<ReturnType<typeof setTimeout> | null>(null), shutAt = useRef(0), pointerFocus = useRef(false);
+  const { refs, floatingStyles } = usePopover({ placement: 'right-start', gap: 8, role: null, open: peek !== null, enableClick: false, enableDismiss: false });
+  const stopWait = () => { if (wait.current !== null) { clearTimeout(wait.current); wait.current = null; } };
+  const shut = () => { stopWait(); setPeek((open) => { if (open !== null) shutAt.current = Date.now(); return null; }); };
+  /** A row rested on: its card opens after a while, at once when another was open a moment ago; never with a floor in hand. */
+  const aim = (id: string, el: HTMLElement) => {
+    stopWait();
+    if (press.current || drag) return;
+    refs.setReference(el);
+    if (peek !== null || Date.now() - shutAt.current < PEEK_GLIDE_MS) { setPeek(id); return; }
+    wait.current = setTimeout(() => { wait.current = null; setPeek(id); }, PEEK_MS);
+  };
+  useEffect(() => () => { if (wait.current !== null) clearTimeout(wait.current); }, []);
+  /* Escape closes the card, and is still what it was for the rest of the page */
+  const peeking = peek !== null;
+  useEffect(() => {
+    if (!peeking) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { stopWait(); setPeek(null); } };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [peeking]);
+  const peeked = peek !== null ? floors.find((f) => f.id === peek) ?? null : null;
 
   /* the floor shown stays in view when the rail scrolls: it may have been reached by a key, or from a card */
   useEffect(() => { list.current?.querySelector('[aria-checked="true"]')?.scrollIntoView({ block: 'nearest' }); }, [shownId, floors.length]);
@@ -69,7 +106,7 @@ export function FactoryFloorRail({ floors, lit, away, onGo, onEdit, onMove, onSt
     const frame = box.getBoundingClientRect();
     if (e.clientY < frame.top + SCROLL_EDGE) box.scrollTop -= SCROLL_BY; else if (e.clientY > frame.bottom - SCROLL_EDGE) box.scrollTop += SCROLL_BY;
     const gap = gapAt(e.clientY);
-    if (gap) setDrag({ id: p.id, ...gap });
+    if (gap) { shut(); setDrag({ id: p.id, ...gap }); }
   };
   const drop = () => {
     const p = press.current, d = drag;
@@ -83,37 +120,44 @@ export function FactoryFloorRail({ floors, lit, away, onGo, onEdit, onMove, onSt
   const foot = 'h-[18px] min-w-0 flex-1 rounded-[5px] border border-dashed border-[var(--theme-border-input)] text-[10.5px] leading-none text-[var(--theme-text-muted)] hover:border-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]';
   return (
     <div className="flex h-full flex-none flex-col gap-1" style={{ width: RAIL_W }} aria-label="Floors">
-      <div ref={list} className={cn('relative flex min-h-0 flex-1 flex-col gap-[3px] overflow-y-auto overflow-x-hidden [scrollbar-width:thin]', drag && 'cursor-grabbing')} role="radiogroup" aria-label="Floor shown">
+      <div ref={list} onScroll={shut} className={cn('relative flex min-h-0 flex-1 flex-col gap-[3px] overflow-y-auto overflow-x-hidden [scrollbar-width:thin]', drag && 'cursor-grabbing')} role="radiogroup" aria-label="Floor shown">
         {rows.map((f) => {
           const held = drag?.id === f.id, there = away?.floorId === f.id && !f.shown, hint = (lit === f.id || there) && !f.shown, on = f.tickets + f.items, run = f.running > 0;
           const way = there && shown ? (f.n > shown.n ? '↑' : '↓') : null;
           return (
-            <Tooltip key={f.id} placement="right" label={`${f.n} · ${f.name} — ${floorLine(f)}${f.shown ? ' (shown)' : ''}${there ? ` — selected ${away!.ticket} is here, click to go to it` : ''}. Double-click: its settings; drag: move it among the floors`}>
-              <button type="button" role="radio" aria-checked={f.shown} aria-label={`Floor ${f.n}, ${f.name}${there ? `, selected ${away!.ticket} is here` : ''}`} data-floor={f.id} data-away={there ? way : undefined} data-running={run ? f.running : undefined}
-                onClick={() => { if (moved.current) { moved.current = false; return; } if (there) away!.onGo(); else if (!f.shown) onGo(f.id); }} onDoubleClick={() => onEdit(f.id)}
-                onPointerDown={(e) => { if (e.button !== 0) return; press.current = { id: f.id, y: e.clientY }; moved.current = false; e.currentTarget.setPointerCapture(e.pointerId); }}
-                onPointerMove={onMovePointer} onPointerUp={drop} onPointerCancel={() => { press.current = null; setDrag(null); }}
-                className={cn('relative flex h-[22px] overflow-hidden min-h-[17px] w-full flex-shrink touch-none select-none items-center gap-[5px] rounded-[5px] border px-[5px] text-left text-[11px] first:mt-auto',
-                  f.shown ? 'font-semibold text-[var(--theme-text-primary)]' : 'bg-[var(--theme-bg-base)] text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]',
-                  !f.shown && !hint && 'border-transparent hover:border-[var(--theme-border-input)]', hint && 'border-dashed', held && 'opacity-45')}
-                style={{ ...({ '--fx-run': f.color } as React.CSSProperties), ...(f.shown ? { borderColor: f.color, background: `color-mix(in srgb, ${f.color} 22%, var(--theme-bg-base))` } : hint ? { borderColor: f.color } : {}) }}>
-                <span aria-hidden className="fx-floor-run-halo h-[7px] w-[7px] flex-none rounded-[2px]" style={{ background: f.color }} />
-                <span aria-hidden className="flex-none font-mono text-[9.5px] font-normal tabular-nums text-[var(--theme-text-muted)]">{f.n}</span>
-                <span className="min-w-0 flex-1 truncate">{f.name}</span>
+            <button key={f.id} type="button" role="radio" aria-checked={f.shown} aria-label={`Floor ${f.n}, ${f.name}${there ? `, selected ${away!.ticket} is here` : ''}`} aria-describedby={peek === f.id ? peekId : undefined} data-floor={f.id} data-away={there ? way : undefined} data-running={run ? f.running : undefined}
+              onClick={() => { if (moved.current) { moved.current = false; return; } if (there) away!.onGo(); else if (!f.shown) onGo(f.id); }} onDoubleClick={() => onEdit(f.id)}
+              onPointerEnter={(e) => { if (e.pointerType !== 'touch') aim(f.id, e.currentTarget); }} onPointerLeave={shut}
+              onFocus={(e) => { if (!pointerFocus.current) aim(f.id, e.currentTarget); }} onBlur={() => { pointerFocus.current = false; shut(); }}
+              onPointerDown={(e) => { pointerFocus.current = true; shut(); if (e.button !== 0) return; press.current = { id: f.id, y: e.clientY }; moved.current = false; e.currentTarget.setPointerCapture(e.pointerId); }}
+              onPointerMove={onMovePointer} onPointerUp={drop} onPointerCancel={() => { press.current = null; setDrag(null); }}
+              className={cn('relative flex h-[22px] overflow-hidden min-h-[17px] w-full flex-shrink touch-none select-none items-center gap-[5px] rounded-[5px] border px-[5px] text-left text-[11px] first:mt-auto',
+                f.shown ? 'font-semibold text-[var(--theme-text-primary)]' : 'bg-[var(--theme-bg-base)] text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]',
+                !f.shown && !hint && 'border-transparent hover:border-[var(--theme-border-input)]', hint && 'border-dashed', held && 'opacity-45')}
+              style={{ ...({ '--fx-run': f.color } as React.CSSProperties), ...(f.shown ? { borderColor: f.color, background: `color-mix(in srgb, ${f.color} 22%, var(--theme-bg-base))` } : hint ? { borderColor: f.color } : {}) }}>
+              <span aria-hidden className="fx-floor-run-halo h-[7px] w-[7px] flex-none rounded-[2px]" style={{ background: f.color }} />
+              <span aria-hidden className="flex-none font-mono text-[9.5px] font-normal tabular-nums text-[var(--theme-text-muted)]">{f.n}</span>
+              <span className="min-w-0 flex-1 truncate">{f.name}</span>
                 {way && <span aria-hidden className="flex-none font-mono text-[10px] font-bold leading-none" style={{ color: f.color }}>{way}</span>}
-                {run && <span className="flex-none font-mono text-[9.5px] font-normal tabular-nums" style={{ color: f.color }} aria-label={`${f.running} running`}>▸{f.running}</span>}
-                {f.needs > 0
-                  ? <span className={cn('min-w-[14px] flex-none rounded-full px-[4px] tabular-nums text-center font-mono text-[9.5px] font-bold leading-[13px] text-[var(--theme-bg-base)]', f.bad ? 'bg-[var(--theme-danger)]' : 'bg-[var(--theme-warning)]')} aria-label={f.needs >= on ? `${f.needs} need you` : `${f.needs} need you, of ${on} on it`}>{f.needs >= on ? f.needs : `${f.needs}/${on}`}</span>
-                  : <span className="flex-none font-mono text-[9.5px] font-normal tabular-nums text-[var(--theme-text-muted)]" aria-label={`${on} on it`}>{on}</span>}
-                {/* the belt at its foot: always there, faded out when nothing runs, so it stops without a jump */}
-                <span aria-hidden className="fx-floor-run-bar" />
-              </button>
-            </Tooltip>
+              {run && <span className="flex-none font-mono text-[9.5px] font-normal tabular-nums" style={{ color: f.color }} aria-label={`${f.running} running`}>▸{f.running}</span>}
+              {f.needs > 0
+                ? <span className={cn('min-w-[14px] flex-none rounded-full px-[4px] tabular-nums text-center font-mono text-[9.5px] font-bold leading-[13px] text-[var(--theme-bg-base)]', f.bad ? 'bg-[var(--theme-danger)]' : 'bg-[var(--theme-warning)]')} aria-label={f.needs >= on ? `${f.needs} need you` : `${f.needs} need you, of ${on} on it`}>{f.needs >= on ? f.needs : `${f.needs}/${on}`}</span>
+                : <span className="flex-none font-mono text-[9.5px] font-normal tabular-nums text-[var(--theme-text-muted)]" aria-label={`${on} on it`}>{on}</span>}
+              {/* the belt at its foot: always there, faded out when nothing runs, so it stops without a jump */}
+              <span aria-hidden className="fx-floor-run-bar" />
+            </button>
           );
         })}
         {/* where the floor in hand would go */}
         {drag && <span aria-hidden className="pointer-events-none absolute inset-x-0 h-[2px] rounded-full bg-[var(--theme-text-primary)]" style={{ top: drag.top }} />}
       </div>
+      {peeked && (
+        <FloatingPortal>
+          <div ref={refs.setFloating} id={peekId} role="tooltip" style={floatingStyles} className="pointer-events-none z-[9999]">
+            <FactoryFloorPeek f={peeked} skin={skin} />
+          </div>
+        </FloatingPortal>
+      )}
       <div className="flex flex-none gap-[3px]">
         <Tooltip placement="top" label="New floor, on top of the others">
           <button type="button" aria-label="New floor" onClick={onNew} className={foot}>+ floor</button>

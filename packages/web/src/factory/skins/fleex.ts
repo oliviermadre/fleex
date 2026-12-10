@@ -2016,7 +2016,7 @@ export class FleexSkin implements Skin {
       if (st.found?.has(t.ticketId)) { c.strokeStyle = pal.text; c.lineWidth = 1; c.strokeRect(ox + q.x * s - 3.5, oy + q.y * s - 3.5, 7, 7); }
     }
     if (st.pings) this.pings(c, st, scene, s, ox, oy, pal);
-    this.viewFrame(c, s, ox, oy, pal);
+    if (frame.view !== false) this.viewFrame(c, s, ox, oy, pal);
   }
   /** The rings of the pings that run, over the tickets and under the view's frame: red for a failed run, else the warning's colour. */
   protected pings(c: CanvasRenderingContext2D, st: ViewState, scene: SceneLookup, s: number, ox: number, oy: number, pal: Palette): void {

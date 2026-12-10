@@ -33,7 +33,11 @@ export interface Surface {
 }
 
 /** How the minimap frames the floor: its size in CSS pixels, its scale and its origin, and the floor's rectangle. */
-export interface MiniFrame { w: number; h: number; dpr: number; s: number; ox: number; oy: number; floor: { x: number; y: number; w: number; h: number } }
+export interface MiniFrame {
+  w: number; h: number; dpr: number; s: number; ox: number; oy: number; floor: { x: number; y: number; w: number; h: number };
+  /** False for a floor's picture with no view on it (the rail's card, `../floorThumb.ts`): the view's frame is left out. */
+  view?: boolean;
+}
 
 /**
  * The layers of a picture, painted in this order. Seen from three quarters, a single sort by depth is not enough:
