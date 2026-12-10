@@ -85,6 +85,8 @@ export interface WorktreeActionsDeps {
     listHookScripts(hooksDir: string): Promise<string[]>;
     ensureOverlayDirs(org: string, name: string): Promise<void>;
   };
+  /** The number (`displayId`) of a ticket, for FLEEX_TICKET_NUMBER. */
+  ticketNumber?: (ticketId: string) => Promise<number | undefined>;
   now?: () => Date;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (handle: unknown) => void;
@@ -106,6 +108,7 @@ interface WorktreeContext {
   branch: string;
   workspacePath?: string;
   ticketId?: string;
+  ticketNumber?: number;
 }
 
 interface ServerEntry {
@@ -793,6 +796,7 @@ export class WorktreeActionsService {
       const manifest = JSON.parse(await this.deps.hostFs.readFile(join(workspacePath, '.fleex.json'))) as { ticketId?: unknown };
       if (typeof manifest.ticketId === 'string') ticketId = manifest.ticketId;
     } catch { /* not in a ticket workspace */ }
+    const ticketNumber = ticketId && this.deps.ticketNumber ? await this.deps.ticketNumber(ticketId).catch(() => undefined) : undefined;
     return {
       path,
       repo: org ? `${org}/${name}` : null,
@@ -800,6 +804,7 @@ export class WorktreeActionsService {
       name,
       branch,
       ...(ticketId ? { workspacePath, ticketId } : {}),
+      ...(ticketNumber !== undefined ? { ticketNumber } : {}),
     };
   }
 
@@ -810,6 +815,7 @@ export class WorktreeActionsService {
       ...(ctx.workspacePath ? { workspacePath: ctx.workspacePath } : {}),
       ...(ctx.branch ? { branch: ctx.branch } : {}),
       ...(ctx.ticketId ? { ticketId: ctx.ticketId } : {}),
+      ...(ctx.ticketNumber !== undefined ? { ticketNumber: ctx.ticketNumber } : {}),
     };
   }
 

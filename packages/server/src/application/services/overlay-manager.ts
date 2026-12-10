@@ -96,6 +96,8 @@ export class OverlayManager {
   onSetupState: (snapshot: WorktreeSetupSnapshot) => void = () => {};
   /** Extra hook environment for a worktree (its reserved port range, when port reservation is on). */
   extraHookEnv: (worktreePath: string) => Promise<Record<string, string>> = async () => ({});
+  /** The number (`displayId`) of a ticket, for FLEEX_TICKET_NUMBER (wired to the ticket store). */
+  ticketNumber: (ticketId: string) => Promise<number | undefined> = async () => undefined;
 
   /**
    * Run the Setup hooks of a new worktree (formerly "post-checkout"), in order:
@@ -205,6 +207,7 @@ export class OverlayManager {
       const manifest = JSON.parse(await this.hostFs.readFile(join(workspacePath, '.fleex.json'))) as { ticketId?: unknown };
       if (typeof manifest.ticketId === 'string') ticketId = manifest.ticketId;
     } catch { /* not in a ticket workspace */ }
+    const ticketNumber = ticketId ? await this.ticketNumber(ticketId).catch(() => undefined) : undefined;
     const extra = await this.extraHookEnv(worktreePath).catch(() => ({}));
     return {
       ...buildFleexEnv({
@@ -212,6 +215,7 @@ export class OverlayManager {
         repoPath: this.resolver.barePath(org, name),
         worktreePath,
         ...(ticketId ? { workspacePath, ticketId } : {}),
+        ...(ticketNumber !== undefined ? { ticketNumber } : {}),
         branch,
       }),
       ...extra,

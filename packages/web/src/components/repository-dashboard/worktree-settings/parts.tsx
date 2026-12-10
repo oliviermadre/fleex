@@ -115,7 +115,7 @@ export const ERROR_TEXT = cn('text-[11px]', tintText('red'));
 
 /** Which variable a worktree command gets, and when it is filled (shown by `EnvHelp`). */
 export const ENV_HELP: readonly { vars: string; when: string }[] = [
-  { vars: 'FLEEX_REPO · FLEEX_BRANCH · FLEEX_TICKET_ID', when: 'toujours' },
+  { vars: 'FLEEX_REPO · FLEEX_BRANCH · FLEEX_TICKET_ID · FLEEX_TICKET_NUMBER', when: 'toujours (ticket : dans un workspace de ticket)' },
   { vars: 'FLEEX_WORKTREE_PATH · FLEEX_REPO_PATH · FLEEX_WORKSPACE_PATH', when: 'toujours (le worktree, le checkout principal, le workspace du ticket)' },
   { vars: 'FLEEX_PORT · FLEEX_PORT_COUNT', when: 'réservation de ports activée : début et taille de la plage du worktree, dès le Setup et le Start' },
   { vars: 'FLEEX_PORT · FLEEX_URL', when: 'serveur en marche : port et URL principaux (Stop, actions, probe suivant)' },

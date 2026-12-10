@@ -167,7 +167,7 @@ interface EditorProps {
 }
 
 const TEMPLATE_VARS = ['{{org}}', '{{repo}}', '{{branch}}', '{{worktree_path}}'];
-const ENV_VARS = ['$FLEEX_WORKTREE_PATH', '$FLEEX_BRANCH', '$FLEEX_REPO', '$FLEEX_REPO_PATH', '$FLEEX_WORKSPACE_PATH', '$FLEEX_TICKET_ID', '$FLEEX_PORT', '$FLEEX_URL'];
+const ENV_VARS = ['$FLEEX_WORKTREE_PATH', '$FLEEX_BRANCH', '$FLEEX_REPO', '$FLEEX_REPO_PATH', '$FLEEX_WORKSPACE_PATH', '$FLEEX_TICKET_ID', '$FLEEX_TICKET_NUMBER', '$FLEEX_PORT', '$FLEEX_URL'];
 
 function VarChips({ vars }: { vars: string[] }) {
   return (

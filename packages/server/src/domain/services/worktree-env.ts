@@ -14,6 +14,8 @@ export interface FleexEnvContext {
   workspacePath?: string;
   branch?: string;
   ticketId?: string;
+  /** The ticket's number (its `displayId`, e.g. 775). */
+  ticketNumber?: number;
   port?: number;
   url?: string;
   /** Size of the reserved port range (port reservation on). */
@@ -27,6 +29,7 @@ export function buildFleexEnv(ctx: FleexEnvContext): Record<string, string> {
   if (ctx.workspacePath) env['FLEEX_WORKSPACE_PATH'] = ctx.workspacePath;
   if (ctx.branch) env['FLEEX_BRANCH'] = ctx.branch;
   if (ctx.ticketId) env['FLEEX_TICKET_ID'] = ctx.ticketId;
+  if (ctx.ticketNumber !== undefined) env['FLEEX_TICKET_NUMBER'] = String(ctx.ticketNumber);
   if (ctx.port) env['FLEEX_PORT'] = String(ctx.port);
   if (ctx.url) env['FLEEX_URL'] = ctx.url;
   if (ctx.port && ctx.portCount) env['FLEEX_PORT_COUNT'] = String(ctx.portCount);

@@ -50,6 +50,7 @@ describe('WorktreeActionsService — server lifecycle', () => {
     expect(started.server.state).toBe('starting');
     expect(tmux.started[0]).toMatchObject({ cwd: FLEEX, maxMs: 0 }); // a dev server has no timeout
     expect(tmux.started[0]!.command).toContain("FLEEX_TICKET_ID='T-775'");
+    expect(tmux.started[0]!.command).toContain("FLEEX_TICKET_NUMBER='775'");
     expect(tmux.started[0]!.command).toContain("FLEEX_PORT='5173'");
     expect(tmux.started[0]!.command.endsWith('; pnpm dev')).toBe(true);
 

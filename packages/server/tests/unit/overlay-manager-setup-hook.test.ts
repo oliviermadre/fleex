@@ -17,6 +17,7 @@ function setup() {
   hostFs.writeFile(`${WS}/.fleex.json`, JSON.stringify({ ticketId: 'T-775' }));
   const config = new FakeConfigPort();
   const mgr = new OverlayManager(hostFs, new RepoPathResolver('/base'), execFn, config, new FakeLoggerPort(), new FakeGitPort());
+  mgr.ticketNumber = async (id) => (id === 'T-775' ? 775 : undefined);
   const settle = async () => { for (let i = 0; i < 10; i += 1) await new Promise((r) => setTimeout(r, 0)); };
   const inline = () => calls.find((c) => c.args.includes('-c'));
   return { mgr, hostFs, config, calls, settle, inline };
@@ -33,7 +34,7 @@ describe('Setup hook (formerly post-checkout)', () => {
     expect(call.cmd).toBe('env');
     expect(call.cwd).toBe(WT);
     expect(call.args).toEqual(expect.arrayContaining([
-      `FLEEX_WORKTREE_PATH=${WT}`, 'FLEEX_BRANCH=feat/x', 'FLEEX_REPO=o/fleex', 'FLEEX_TICKET_ID=T-775', `FLEEX_WORKSPACE_PATH=${WS}`,
+      `FLEEX_WORKTREE_PATH=${WT}`, 'FLEEX_BRANCH=feat/x', 'FLEEX_REPO=o/fleex', 'FLEEX_TICKET_ID=T-775', 'FLEEX_TICKET_NUMBER=775', `FLEEX_WORKSPACE_PATH=${WS}`,
     ]));
     expect(call.args.slice(-3)).toEqual(['bash', '-c', 'echo feat/x']);
   });

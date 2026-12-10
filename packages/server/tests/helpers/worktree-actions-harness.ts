@@ -91,6 +91,7 @@ export function setup(opts: { tmux?: FakeTmux; config?: FakeConfigPort; exec?: R
     },
     broadcast: (_t, data) => broadcasts.push(data),
     logger: new FakeLoggerPort(),
+    ticketNumber: async (id) => (id === 'T-775' ? 775 : undefined),
     now: () => new Date(clock.ms),
     setTimer: () => 0,
     sleep: async (ms: number) => {

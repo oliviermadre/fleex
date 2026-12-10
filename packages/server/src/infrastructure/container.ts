@@ -903,6 +903,8 @@ export async function createContainer() {
     await config.update(legacySetup);
     logger.info('Migrated post-checkout hooks to worktree Setup hooks');
   }
+  const ticketNumberOf = async (ticketId: string): Promise<number | undefined> => (await ticketStore_.getTicketById(ticketId))?.displayId;
+  overlayManager.ticketNumber = ticketNumberOf;
   const worktreeActions = new WorktreeActionsService({
     hostFs,
     getRepoInfo: (path) => git.getInfo(path),
@@ -915,6 +917,7 @@ export async function createContainer() {
     broadcast: (type, data) => pinnedStatusBroadcast(type, data),
     logger,
     overlay: overlayManager,
+    ticketNumber: ticketNumberOf,
   });
   onWorktreeRunFinished = (run) => worktreeActions.onRunFinished(run);
   // Setup progress at worktree creation, its reserved ports, and Teardown before every removal.
