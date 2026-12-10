@@ -59,3 +59,43 @@ describe('slot validity', () => {
     expect(slotError({ kind: 'at', time: '18:00' }, 'Mars/Olympus')).toMatch(/Mars\/Olympus.*time ?zone/i);
   });
 });
+
+describe('boundaries and cost', () => {
+  const allRed = Array(7).fill('0'.repeat(24)) as string[];
+  it('closes exactly at the end of the last green hour', () => {
+    expect(isOpen(office, 'UTC', Date.parse('2026-12-10T18:59:59Z'))).toBe(true);
+    expect(isOpen(office, 'UTC', Date.parse('2026-12-10T19:00:00Z'))).toBe(false);
+  });
+  it('counts a slot at exactly `at` as passed, not as next', () => {
+    const slots: ZoneSlot[] = [{ kind: 'at', time: '10:00' }];
+    const at = Date.parse('2026-12-10T10:00:00Z');
+    expect(lastGreenSlot(slots, undefined, 'UTC', at)).toBe(at);
+    expect(nextGreenSlot(slots, undefined, 'UTC', at)).toBe(Date.parse('2026-12-11T10:00:00Z'));
+  });
+  it('finds no green slot over a grid all red', () => {
+    const every2: ZoneSlot[] = [{ kind: 'every', hours: 2 }];
+    expect(lastGreenSlot(every2, allRed, 'UTC', Date.parse('2026-12-10T20:00:30Z'))).toBeNull();
+    expect(nextGreenSlot(every2, allRed, 'UTC', Date.parse('2026-12-10T20:00:30Z'))).toBeNull();
+  });
+  it('does not walk the occurrences of a minute cron inside a closed stretch', () => {
+    const minute: ZoneSlot[] = [{ kind: 'cron', cron: '* * * * *' }];
+    const sat = Date.parse('2026-12-12T12:00:30Z');
+    const t0 = performance.now();
+    expect(lastGreenSlot(minute, allRed, 'UTC', sat)).toBeNull();
+    expect(nextGreenSlot(minute, allRed, 'UTC', sat)).toBeNull();
+    expect(lastRedSlot(minute, allRed, 'UTC', sat)).toBe(Date.parse('2026-12-12T12:00:00Z'));
+    // over the weekend of the office grid: back to Thursday 18:59, forward to Monday 09:00
+    expect(lastGreenSlot(minute, office, 'UTC', sat)).toBe(Date.parse('2026-12-10T18:59:00Z'));
+    expect(nextGreenSlot(minute, office, 'UTC', sat)).toBe(Date.parse('2026-12-14T09:00:00Z'));
+    expect(performance.now() - t0).toBeLessThan(200);
+  });
+  it('finds the next green slot across a clock change', () => {
+    const nine: ZoneSlot[] = [{ kind: 'at', time: '09:00' }];
+    expect(nextGreenSlot(nine, office, 'Europe/Paris', Date.parse('2027-03-26T12:00:00Z'))).toBe(Date.parse('2027-03-29T07:00:00Z')); // mon 09:00 CEST
+  });
+  it('reads an unknown time zone as open and never throws', () => {
+    expect(isOpen(office, 'Mars/Olympus', Date.parse('2026-12-12T12:00:00Z'))).toBe(true);
+    expect(nextChange(office, 'Mars/Olympus', 0)).toBeNull();
+    expect(nextGreenSlot([{ kind: 'every', hours: 2 }], office, 'Mars/Olympus', 0)).toBeNull();
+  });
+});
