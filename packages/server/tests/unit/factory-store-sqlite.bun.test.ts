@@ -212,6 +212,19 @@ describe('SqliteFactoryStore', () => {
     expect((await store.listOpenLots('other'))).toEqual([]);
   });
 
+  it('lets a zone hold one release run per ticket alongside its single open lot', async () => {
+    const row = (id: string, over: Partial<FactoryLotRow> = {}): FactoryLotRow => ({
+      id, floorId: 'default', machineId: 'z1', machineName: 'Release train', trigger: 'release', status: 'open', ticketIds: [id],
+      dueAt: null, attempts: 0, createdAt: NOW, startedAt: null, finishedAt: null, executionId: null, error: null, reply: null, ...over,
+    });
+    await store.saveLot(row('t-1'));
+    await store.saveLot(row('t-2'));
+    await store.saveLot(row('l1', { trigger: 'size', ticketIds: ['t-1', 't-2'] }));
+    /* still one open lot (non-release) per zone */
+    await expect(store.saveLot(row('l2', { trigger: 'size' }))).rejects.toThrow();
+    expect((await store.listOpenLots('default')).map((l) => l.id).sort()).toEqual(['l1', 't-1', 't-2']);
+  });
+
   it('down() removes the eighteen tables and nothing else', async () => {
     const tables = () => (conn.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'factory_%' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
     expect(tables()).toEqual(['factory_floors', 'factory_github_claims', 'factory_github_log', 'factory_github_state', 'factory_github_stats', 'factory_intake_pulls', 'factory_item_bodies', 'factory_item_runs', 'factory_items', 'factory_lots', 'factory_runs', 'factory_scheduler_runs', 'factory_scheduler_states', 'factory_tickets', 'factory_webhook_calls', 'factory_webhook_keys', 'factory_webhook_stats', 'factory_webhook_tickets']);

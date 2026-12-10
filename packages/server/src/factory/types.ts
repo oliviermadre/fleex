@@ -435,8 +435,8 @@ export interface ItemReading { body: ItemBody; conversation: ConversationEntry[]
 /** Where a pulled intake stands: its last pull, and what went wrong with it if anything did. */
 export interface IntakePullRow { intakeId: string; floorId: string; lastPulledAt: string | null; error: string | null; updatedAt: string }
 
-/** What formed a lot: enough tickets waited, a slot of the zone's schedule came, or a human asked. */
-export type LotTrigger = 'size' | 'schedule' | 'manual';
+/** What formed a lot: enough tickets waited, a slot of the zone's schedule came, or a human asked. `release`: not a lot but the run of one ticket (`ticketIds: [id]`); a zone may hold several open. */
+export type LotTrigger = 'size' | 'schedule' | 'manual' | 'release';
 /** `open`: formed, its run not started (or to start again); `running`; `failed`: its run failed too often, a human decides; `done`. */
 export type LotStatus = 'open' | 'running' | 'failed' | 'done';
 /**

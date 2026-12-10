@@ -648,6 +648,8 @@ export class FactoryEngine {
   private readonly portMs: number;
   /** The open lot of each batch zone, by the zone's id: one at most (`lots.ts`). */
   private lots = new Map<string, FactoryLotRow>();
+  /** The open run of each ticket released by a zone, keyed by ticket id (trigger `release` rows). */
+  private releaseRuns = new Map<string, FactoryLotRow>();
   /** Lots formed and not written yet: nothing is done on one until it is. */
   private lotsUnsaved = new Set<string>();
   /** When a lot whose run failed may be tried again, by its id. */
@@ -717,7 +719,7 @@ export class FactoryEngine {
     /* a lot left open by the previous process is taken up again with the same tickets; its run, if one was in flight, starts over */
     for (const lot of await (this.deps.lots?.listOpenLots(this.floor.id) ?? Promise.resolve([]))) {
       if (lot.status === 'running') { lot.status = 'open'; lot.error = 'Run interrupted by a server restart'; this.saveLot(lot); }
-      this.lots.set(lot.machineId, lot);
+      if (lot.trigger === 'release') { const ticketId = lot.ticketIds[0]; if (ticketId) this.releaseRuns.set(ticketId, lot); } else this.lots.set(lot.machineId, lot);
     }
     await this.refreshInfos();
     this.ready = true;
