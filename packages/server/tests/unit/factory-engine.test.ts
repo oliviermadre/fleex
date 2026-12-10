@@ -3,8 +3,8 @@
  * arms and their filters, stations and their outcomes, gates, zones, the exit,
  * the safety limits and what survives a restart.
  */
-import { describe, it, expect, beforeEach } from 'vitest';
-import { FactoryEngine, FactoryError, normaliseLayout, type PrRead } from '../../src/factory/engine.js';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { FactoryEngine, FactoryError, normaliseLayout, RUN_COST_WAIT_MS, type PrRead } from '../../src/factory/engine.js';
 import type { SetOp, TicketChange } from '../../src/factory/set-ops.js';
 import { LAYOUT_VERSION, upgradeLayout, versionOf } from '../../src/factory/layout-versions.js';
 import type { FactoryStorePort } from '../../src/factory/factory-store.port.js';
@@ -77,6 +77,8 @@ let changes: [string, TicketChange][];
 let writes: { hold: boolean; fail: boolean; release: (() => void)[] };
 let engine: FactoryEngine;
 /** A fake GitHub: what it answers for each pull request, whether it fails or holds its answer, and what it was asked. */
+/** What the agent event store says an execution cost, when the test gives the floor a way to read it. */
+let runCost: ((executionId: string) => Promise<number | null>) | null = null;
 let github: { answers: Map<string, PrRead>; fail: boolean; hold: boolean; release: (() => void)[]; calls: [string[], string[]][] } | null;
 
 const info = (id: string, over: Partial<FactoryTicketInfo> = {}): FactoryTicketInfo => ({ id, displayId: 1, title: id, type: 'build', priority: 'medium', status: 'todo', tags: [], boardId: 'b1', complexity: null, favorite: false, blocked: false, ...over });
@@ -107,6 +109,7 @@ async function boot(machines: MachineSpec[], w = 30, h = 12, timing: { armSwing?
     recordDispatch: async (ticketId, st, lane, why) => { dispatched.push([ticketId, st, lane, why]); },
     jevReady: () => jevKey,
     agentRuns: (id) => liveRuns.get(id) ?? [],
+    ...(runCost ? { runCost } : {}),
     ...(github ? { readPrs: async (refs: string[], detail: string[]) => {
       const gh = github!; gh.calls.push([refs, detail]);
       if (gh.hold) await new Promise<void>((resolve) => { gh.release.push(resolve); });
@@ -119,7 +122,7 @@ async function boot(machines: MachineSpec[], w = 30, h = 12, timing: { armSwing?
 }
 
 beforeEach(() => {
-  github = null; jevKey = true; liveRuns = new Map();
+  github = null; jevKey = true; liveRuns = new Map(); runCost = null;
   store = new MemoryStore(); infos = new Map(); statuses = []; pending = []; cancelled = []; decisions = []; dispatched = []; changes = []; writes = { hold: false, fail: false, release: [] }; clock = Date.parse('2026-11-15T10:00:00.000Z');
   for (const id of ['a', 'b', 'c']) infos.set(id, info(id));
 });
@@ -2071,4 +2074,73 @@ describe('FactoryEngine: what the page is told of runs (run clock, floor pulse)'
     expect(ticketOf('b').phase).toBe('running');
     expect(Date.parse(ticketOf('b').runStartedAt!) - bCameIn).toBeGreaterThanOrEqual(60_000);
   });
+});
+
+describe('FactoryEngine: how a run ended, told with its end (the bilan over the station)', () => {
+  const ticketOf = (id: string) => engine.snapshot().tickets.find((t) => t.ticketId === id)!;
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('tells how long a run took and what its execution cost in the very snapshot where the ticket is done', async () => {
+    const asked: string[] = [];
+    runCost = async (id) => { asked.push(id); return 0.42; };
+    await boot([station('s', 0, 0), zone('z', 6, 0)]);
+    await engine.transfer('a', { machineId: 's' });
+    await run(0.2);
+    expect(ticketOf('a').phase).toBe('running');
+    /* while it runs, nothing is told of a run that has not ended */
+    expect(ticketOf('a').lastRun).toBeUndefined();
+    const startedAt = Date.parse(ticketOf('a').runStartedAt!);
+    await run(240);
+    pending[0]!.resolve({ status: 'completed', outcome: 'ok', executionId: 'exe-1', error: null });
+    const endedAt = clock;
+    await settle();
+    const t = ticketOf('a');
+    expect(t.phase).toBe('out');
+    expect(t.lastRun).toEqual({ ok: true, ms: endedAt - startedAt, costUsd: 0.42 });
+    expect(asked).toEqual(['exe-1']);
+    /* it is the run in this station: once the ticket is elsewhere, it is no longer told */
+    await engine.move('a', { machineId: 'z' });
+    expect(ticketOf('a').lastRun).toBeUndefined();
+  });
+
+  it('tells a run that failed, so the page can say it failed', async () => {
+    runCost = async () => 0.1;
+    await boot([station('s', 0, 0)]);
+    await engine.transfer('a', { machineId: 's' });
+    await run(0.2);
+    pending[0]!.resolve({ status: 'failed', outcome: '', executionId: 'exe-2', error: 'no key' });
+    await settle();
+    expect(ticketOf('a').phase).toBe('failed');
+    expect(ticketOf('a').lastRun).toMatchObject({ ok: false, costUsd: 0.1 });
+  });
+
+  it('says nothing of a cost it cannot know: a run with no execution (a script), or a read that fails', async () => {
+    runCost = async () => { throw new Error('event store is away'); };
+    await boot([station('s', 0, 0)]);
+    await engine.transfer('a', { machineId: 's' });
+    await engine.transfer('b', { machineId: 's' });
+    await run(0.2);
+    expect(pending.map((p) => p.ticketId)).toEqual(['a', 'b']);
+    for (const p of pending) p.resolve({ status: 'completed', outcome: 'ok', executionId: p.ticketId === 'a' ? 'exe-3' : null, error: null });
+    await settle();
+    expect(ticketOf('a')).toMatchObject({ phase: 'out', lastRun: { ok: true, costUsd: null } });
+    expect(ticketOf('b')).toMatchObject({ phase: 'out', lastRun: { ok: true, costUsd: null } });
+  });
+
+  it('never holds a ticket back longer than RUN_COST_WAIT_MS for a cost that does not come', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    runCost = () => new Promise<number | null>(() => undefined);
+    await boot([station('s', 0, 0)]);
+    await engine.transfer('a', { machineId: 's' });
+    await run(0.2);
+    pending[0]!.resolve({ status: 'completed', outcome: 'ok', executionId: 'exe-4', error: null });
+    await settle();
+    vi.advanceTimersByTime(RUN_COST_WAIT_MS - 1);
+    await settle();
+    expect(ticketOf('a').phase).toBe('running');
+    vi.advanceTimersByTime(1);
+    await settle();
+    expect(ticketOf('a')).toMatchObject({ phase: 'out', lastRun: { ok: true, costUsd: null } });
+  });
+
 });

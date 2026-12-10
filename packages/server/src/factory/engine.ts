@@ -75,6 +75,8 @@ interface Ticket {
   info: FactoryTicketInfo | null;
   /** When its current run started (ISO): told to the page while it runs, for the station's run clock. Not saved: a run does not outlive a restart. */
   runStartedAt?: string;
+  /** How its last run ended, and in which station: told to the page while it stays there done or failed. Not saved. */
+  lastRun?: FactoryLastRun & { machineId: string };
   /** Set when this is an item and not a ticket: its row, which is where it is saved. */
   item?: FactoryItemRow;
   /** What GitHub said of its pull requests: read for a ticket waiting before an arm or a toll that looks at them, let go when it moves on. */
@@ -139,10 +141,14 @@ function cleanFields(input: unknown): ItemFields {
 
 /** An agent execution running on a ticket that no station of the floor started: someone launched it by hand. */
 export interface FactoryAgentRun { executionId: string; startedAt: string }
+/** How a station's run ended: how long it took (ms), and what its execution cost (null when not known: a script, a read that failed or was too slow). */
+export interface FactoryLastRun { ok: boolean; ms: number; costUsd: number | null }
+/** How long the end of a run waits for what its execution cost before the ticket is let out without it. */
+export const RUN_COST_WAIT_MS = 500;
 
 export interface FactorySnapshot {
   floor: { id: string; name: string; layout: FactoryLayout; settings: FactorySettings };
-  tickets: (FactoryTicketState & { ticketId: string; machineId: string | null; info: FactoryTicketInfo | null; /** When it was handed over to the Factory (ISO). */ handedAt: string; /** Set on an item, which is not a ticket. */ item?: FactoryItemInfo; /** While it runs: when its run started (ISO). `since` is when it came into the station, a wait for a free place included. */ runStartedAt?: string; /** An agent launched by hand runs on it: it waits for no one meanwhile. Not counted in the floor's limits. */ agentRun?: FactoryAgentRun })[];
+  tickets: (FactoryTicketState & { ticketId: string; machineId: string | null; info: FactoryTicketInfo | null; /** When it was handed over to the Factory (ISO). */ handedAt: string; /** Set on an item, which is not a ticket. */ item?: FactoryItemInfo; /** While it runs: when its run started (ISO). `since` is when it came into the station, a wait for a free place included. */ runStartedAt?: string; /** An agent launched by hand runs on it: it waits for no one meanwhile. Not counted in the floor's limits. */ agentRun?: FactoryAgentRun; /** Done or failed in a station: how its run there ended, from the patch where it ended and while it stays there. */ lastRun?: FactoryLastRun })[];
   /** What each intake dropped over the last 24 hours, by its id. */
   /** Each webhook, by its id: whether it has a key, and the calls it received and refused over the last 24 hours. */
   webhooks?: Record<string, WebhookState>;
@@ -236,6 +242,8 @@ export interface FactoryEngineDeps {
    * station (`FactoryModule`, from the execution cache). Without it the floor only knows the runs of its stations.
    */
   agentRuns?(ticketId: string): FactoryAgentRun[];
+  /** What an agent execution cost (USD), null when not known (`FactoryModule`, from the agent event store). Without it a run's cost is not told. */
+  runCost?(executionId: string): Promise<number | null>;
   /** What a floor that does not exist yet is created with: its name, and the settings it starts from. */
   fresh?: { name: string; settings?: Partial<FactorySettings> };
   /** The other floors of the factory, when it has several (`FactoryModule`). Without it the floor is alone. */
@@ -1338,10 +1346,15 @@ export class FactoryEngine {
           item: t.item!, earlier: earlier.filter((r) => r.id !== run.id), body: reading?.body ?? kept, conversation: reading?.conversation ?? [],
         }))
       : this.deps.runner.run(spec, t.ticketId, run.id, targets, started);
+    /* how the run ended, for the page: told in the same patch as the ticket being done or failed */
+    const startedAt = Date.parse(t.runStartedAt);
+    const ended = (ok: boolean, finishedAt: number, costUsd: number | null) => { t.lastRun = { machineId: spec.id, ok, ms: Math.max(0, finishedAt - startedAt), costUsd }; };
     void going
-      .then((res) => {
+      .then(async (res) => {
+        const finishedAt = this.now();
+        const costUsd = (res.status === 'completed' || res.status === 'failed') && !res.born?.length ? await this.runCost(res.executionId ?? run.executionId) : null;
         this.openRuns.delete(run.id);
-        run.finishedAt = new Date(this.now()).toISOString(); run.executionId = res.executionId ?? run.executionId; run.error = res.error;
+        run.finishedAt = new Date(finishedAt).toISOString(); run.executionId = res.executionId ?? run.executionId; run.error = res.error;
         if ('reply' in run) { run.reply = res.reply ?? null; run.deliverableId = res.deliverableId ?? null; }
         /* a splitter replaced the ticket: it is cancelled wherever it stands now, and what was made of it is born here */
         if (res.status === 'completed' && res.born?.length) {
@@ -1354,23 +1367,38 @@ export class FactoryEngine {
         if (res.verdict) run.verdict = res.verdict;
         if (res.status === 'completed' && res.tags?.length) {
           /* what the station concluded is written before the ticket may leave: the arm that takes it reads it */
-          const done = () => { run.status = 'completed'; run.outcome = res.outcome; this.saveRun(run); if (this.tickets.get(t.ticketId) === t && t.s.runId === run.id) { t.s.phase = 'out'; t.s.outcome = res.outcome; t.s.since = new Date(this.now()).toISOString(); this.dirty.add(t.ticketId); } };
+          const done = () => { run.status = 'completed'; run.outcome = res.outcome; this.saveRun(run); if (this.tickets.get(t.ticketId) === t && t.s.runId === run.id) { ended(true, finishedAt, costUsd); t.s.phase = 'out'; t.s.outcome = res.outcome; t.s.since = new Date(this.now()).toISOString(); this.dirty.add(t.ticketId); } };
           void this.writeTags(t, res.tags).then(done, (err) => {
             run.status = 'failed'; run.error = `Its tags could not be written: ${err instanceof Error ? err.message : String(err)}`; this.saveRun(run);
-            if (this.tickets.get(t.ticketId) === t && t.s.runId === run.id) { t.s.phase = 'failed'; t.s.note = run.error; this.dirty.add(t.ticketId); }
+            if (this.tickets.get(t.ticketId) === t && t.s.runId === run.id) { ended(false, finishedAt, costUsd); t.s.phase = 'failed'; t.s.note = run.error; this.dirty.add(t.ticketId); }
           });
           return;
         }
-        if (res.status === 'completed') { run.status = 'completed'; run.outcome = res.outcome; t.s.phase = 'out'; t.s.outcome = res.outcome; t.s.since = run.finishedAt; }
+        if (res.status === 'completed') { ended(true, finishedAt, costUsd); run.status = 'completed'; run.outcome = res.outcome; t.s.phase = 'out'; t.s.outcome = res.outcome; t.s.since = run.finishedAt; }
         else if (res.status === 'question') { run.status = 'question'; t.s.phase = 'question'; t.s.outcome = QUESTION_OUTCOME; t.s.note = t.item ? 'The agent asked a question: read it on the item, then run it again or send it on' : 'The agent asked a question in the ticket thread'; }
-        else { run.status = 'failed'; t.s.phase = 'failed'; t.s.note = res.error ?? 'The run failed'; }
+        else { ended(false, finishedAt, costUsd); run.status = 'failed'; t.s.phase = 'failed'; t.s.note = res.error ?? 'The run failed'; }
         this.saveRun(run); this.dirty.add(t.ticketId);
       })
       .catch((err) => {
         this.openRuns.delete(run.id);
         run.status = 'failed'; run.error = err instanceof Error ? err.message : String(err); run.finishedAt = new Date(this.now()).toISOString(); this.saveRun(run);
-        if (this.tickets.get(t.ticketId) === t && t.s.runId === run.id) { t.s.phase = 'failed'; t.s.note = run.error; this.dirty.add(t.ticketId); }
+        if (this.tickets.get(t.ticketId) === t && t.s.runId === run.id) { ended(false, this.now(), null); t.s.phase = 'failed'; t.s.note = run.error; this.dirty.add(t.ticketId); }
       });
+  }
+
+  /**
+   * What a run's execution cost, read before its ticket is let out so the page has it when the run ends. Never longer
+   * than `RUN_COST_WAIT_MS`, never a failure: past it, or when the read fails, it is not known (null).
+   */
+  private async runCost(executionId: string | null): Promise<number | null> {
+    const read = this.deps.runCost;
+    if (!executionId || !read) return null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), RUN_COST_WAIT_MS); });
+    try {
+      const cost = await Promise.race([read(executionId).catch(() => null), late]);
+      return typeof cost === 'number' && Number.isFinite(cost) ? cost : null;
+    } finally { clearTimeout(timer); }
   }
 
   /**
@@ -2227,6 +2255,10 @@ export class FactoryEngine {
     return { beltSpeed: BELT_SPEED, fastBelt: FAST_BELT, armSwing: this.armSwing, fastArm: FAST_ARM, tollSwing: TOLL_SWING, stationRestMs: this.restMs, teleportRestMs: this.portMs };
   }
 
+  private lastRunField(t: Ticket): { lastRun?: FactoryLastRun } {
+    const r = t.lastRun;
+    return r && r.machineId === t.machineId && (t.s.phase === 'out' || t.s.phase === 'failed') ? { lastRun: { ok: r.ok, ms: r.ms, costUsd: r.costUsd } } : {};
+  }
   private agentRunField(t: Ticket): { agentRun?: FactoryAgentRun } { const r = this.agentRunOf(t); return r ? { agentRun: r } : {}; }
 
   snapshot(): FactorySnapshot {
@@ -2234,7 +2266,7 @@ export class FactoryEngine {
       notice: this.notice,
       github: this.ghError,
       floor: { id: this.floor.id, name: this.floor.name, layout: this.floor.layout, settings: this.floor.settings },
-      tickets: [...this.tickets.values()].map((t) => ({ ticketId: t.ticketId, machineId: t.machineId, info: this.shown(t), handedAt: t.createdAt, ...t.s, ...(t.item ? { item: itemOf(t.item) } : {}), ...(t.s.phase === 'running' && t.runStartedAt ? { runStartedAt: t.runStartedAt } : {}), ...this.agentRunField(t) })),
+      tickets: [...this.tickets.values()].map((t) => ({ ticketId: t.ticketId, machineId: t.machineId, info: this.shown(t), handedAt: t.createdAt, ...t.s, ...(t.item ? { item: itemOf(t.item) } : {}), ...(t.s.phase === 'running' && t.runStartedAt ? { runStartedAt: t.runStartedAt } : {}), ...this.agentRunField(t), ...this.lastRunField(t) })),
       intakes: Object.fromEntries(this.machines.filter((m) => m.spec.kind === 'intake').map((m) => {
         const pull = PULLED_SOURCES[(m.spec as IntakeSpec).source] ? this.pulls.get(m.spec.id) : undefined;
         return [m.spec.id, { dropped: this.dropped.get(m.spec.id) ?? 0, ...(PULLED_SOURCES[(m.spec as IntakeSpec).source] ? { pulledAt: pull?.lastPulledAt ?? null, pullError: pull?.error ?? null } : {}) }];
