@@ -63,6 +63,7 @@ import { FactoryPeek } from './FactoryPeek';
 import { FloatingExecutionPanel } from '../components/tickets/ExecutionModal';
 import { needsOf, stepNeed } from './needs';
 import { edgeCursorCss, useEdgeScroll } from './edgeScroll';
+import { isArrow, useKeyPan } from './keyPan';
 import { addTo, areaGrip, groupOf, machineIds, machinesSel, openOf, outOfBuild, sameSelection, ticketIds, ticketsIn, ticketsSel } from './pick';
 import { zoneExits } from './armLetters';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
@@ -1139,6 +1140,8 @@ function Floor() {
   /* not while the view is being dragged: one hand moves it at a time */
   const edgePaused = useCallback(() => press.current?.kind === 'pan', []);
   useEdgeScroll(rootRef, edgeRect, edgeMove, edgePaused);
+  /* the arrows glide the view as the edges do, faster the longer they are held (keyPan.ts) */
+  const keyPan = useKeyPan(edgeMove, edgePaused);
   peekFor.current = peekOpen && selTicket && !building ? selTicket.ticketId : null;
   /* the workbench: a ticket opened over the floor. Moving to another one in it selects that one on the floor too, so the floor is on it when the workbench goes down */
   const openOn = useCallback((ticketId: string) => { setSelection({ ticket: ticketId }); setOpenTicket(ticketId); }, []);
@@ -1420,8 +1423,7 @@ function Floor() {
       /* seen through a camera, Shift with the arrows turns round the floor and tilts over it; the arrows alone move the view as it is turned */
       const v0 = viewRef.current;
       if (arrow && v0?.eye && e.shiftKey) { e.preventDefault(); v0.orbit(-arrow[0]! * ORBIT_STEP, -arrow[1]! * ORBIT_STEP * 0.5); return; }
-      if (arrow && v0?.eye) { e.preventDefault(); v0.pan(-arrow[0]! * 3 * v0.cam.z, -arrow[1]! * 3 * v0.cam.z); return; }
-      if (arrow && v0) { e.preventDefault(); v0.cam.x += arrow[0]! * 3; v0.cam.y += arrow[1]! * 3; return; }
+      if (isArrow(e.key) && v0) { e.preventDefault(); keyPan.press(e.key); return; }
       /* H frames the floor, as the minimap's button does: a key outside the card, which uses all fifteen of its own */
       if (e.code === FLOOR_CODES.fit) { e.preventDefault(); fit(); return; }
       const digit = /^Digit([0-9])$/.exec(e.code);
@@ -1434,12 +1436,12 @@ function Floor() {
       /* Escape that nothing on the floor takes opens the main menu, as in a strategy game */
       else if (key === 'Escape') { e.preventDefault(); setMenuOpen(true); }
     };
-    const onKeyUp = (e: KeyboardEvent) => { if (e.code === 'Space') { live.current.space = false; if (canvasRef.current && !press.current) canvasRef.current.style.cursor = ''; } };
+    const onKeyUp = (e: KeyboardEvent) => { if (isArrow(e.key)) keyPan.release(e.key); if (e.code === 'Space') { live.current.space = false; if (canvasRef.current && !press.current) canvasRef.current.style.cursor = ''; } };
     /* a key released while the window is elsewhere never says so: let go of it */
-    const onBlur = () => { live.current.space = false; };
+    const onBlur = () => { live.current.space = false; keyPan.stop(); };
     window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKeyUp); window.addEventListener('blur', onBlur);
     return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', onBlur); };
-  }, [card, runCommand, fit, selection, transferOpen, deskForm, openItem, newItemAt, openTicket, openMachine, exitLog, archived, archivedItem, building, floorOpen, limitsOpen, flipHud, onGroup, copy, paste, selTicket, selMachine, stepWaiting, talkOpen, stackOpen, floorEdit, stepFloors, several, floorByKey]);
+  }, [card, runCommand, fit, selection, transferOpen, deskForm, openItem, newItemAt, openTicket, openMachine, exitLog, archived, archivedItem, building, floorOpen, limitsOpen, flipHud, onGroup, copy, paste, selTicket, selMachine, stepWaiting, talkOpen, stackOpen, floorEdit, stepFloors, several, floorByKey, keyPan]);
 
   /* another skin chosen while the page is open, or its decor switched: the floor is painted with it from the next frame */
   const skinShown = useRef(skinKey);
