@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '../components/ui/Button';
 import { Composer } from '../components/work/task/Composer';
 import { useFactoryStore } from './factoryStore';
+import { ticketAnywhere } from './floors';
 import { SET_ASIDE } from './types';
 
 /**
@@ -11,12 +12,20 @@ import { SET_ASIDE } from './types';
  */
 export function useItemActions(itemId: string) {
   const store = useFactoryStore();
-  const t = store.snapshot?.tickets.find((x) => x.ticketId === itemId) ?? null;
-  const machine = t?.machineId ? store.layout?.machines.find((m) => m.id === t.machineId) ?? null : null;
+  /* on the floor shown, or on another one (selected from Needs you): the station is that floor's */
+  const { ticket: t = null, machine = null } = itemWhere(store, itemId) ?? {};
   const station = machine?.kind === 'station' ? machine : null;
   const aside = !!station && !!t && SET_ASIDE.includes(t.phase), gate = !!station && t?.phase === 'review';
   const release = !!t && t.phase === 'zone' && !t.released;
   return { t, station, aside, gate, release, any: gate || aside || release };
+}
+
+/** Where an item stands, on any floor: its ticket, and the machine it is in, among that floor's. */
+export function itemWhere(store: Pick<ReturnType<typeof useFactoryStore.getState>, 'snapshot' | 'floorStates' | 'layout'>, itemId: string) {
+  const found = ticketAnywhere(store.snapshot, store.floorStates ?? {}, itemId);
+  if (!found) return null;
+  const machines = found.here ? store.layout?.machines : found.state.floor.layout.machines;
+  return { ticket: found.ticket, machine: found.ticket.machineId ? machines?.find((m) => m.id === found.ticket.machineId) ?? null : null };
 }
 
 /* the reason is never sent on its own: only a gate's outcome sends it, with the decision */

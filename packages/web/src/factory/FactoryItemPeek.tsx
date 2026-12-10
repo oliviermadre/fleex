@@ -11,8 +11,13 @@ import { SOURCE_FIELDS } from './itemSources';
 import { fullDate, span } from './format';
 import { shippedWhen } from './FactoryExitLog';
 import { SET_ASIDE } from './types';
-import { ItemVisits, useItemDeliverables, useItemVisits, useOpenDeliverable } from './ItemVisits';
-import { ItemActions } from './ItemActions';
+import { ItemVisits, useItemDeliverables, useItemVisits } from './ItemVisits';
+import { ItemActions, useItemActions } from './ItemActions';
+import { SourceOpenIcon } from './icons';
+import { ExternalLinkIcon } from '../components/sidebar/icons';
+
+/** An icon button in the peek's corner, as a ticket's peek has its Open. */
+const CORNER = 'flex h-6 w-6 items-center justify-center rounded-md text-[var(--theme-text-muted)] hover:bg-[var(--theme-bg-overlay)] hover:text-[var(--theme-text-primary)]';
 
 /** What the card leaves to the item's popup: a mail's labels, whether it has an attachment. */
 const POPUP_ONLY = new Set(['labels', 'attachment']);
@@ -22,15 +27,15 @@ const POPUP_ONLY = new Set(['labels', 'attachment']);
  * came from, who it is from and when, where it stands, how many messages, who else it went to, the few lines it came
  * with, and what is done with it from here. An item has no thread: what the
  * stations it went through answered is listed here instead (its visits, `GET /api/factory/items/:id/runs`), with the
- * deliverable each produced. When a station waits on it (a question, a failed run, a gate), its actions are here too.
+ * deliverable each produced, as a card under it. When a station waits on it (a question, a failed run, a gate), its actions are here too.
  */
-export function FactoryItemPeek({ itemId, onOpen, onClose, hudHidden = false }: { itemId: string; onOpen: () => void; onClose: () => void; hudHidden?: boolean }) {
+export function FactoryItemPeek({ itemId, onOpen, hudHidden = false }: { itemId: string; onOpen: () => void; onClose: () => void; hudHidden?: boolean }) {
   const store = useFactoryStore();
   /* on the floor shown, or selected from Needs you on another floor: its own floor's machines say where it is */
   const found = ticketAnywhere(store.snapshot, store.floorStates, itemId), t = found?.ticket ?? null;
   const machines = found?.here ? store.layout?.machines : found?.state.floor.layout.machines;
   const machine = t?.machineId ? machines?.find((m) => m.id === t.machineId) ?? null : null;
-  const runs = useItemVisits(itemId), delivered = useItemDeliverables(runs), openDeliverable = useOpenDeliverable();
+  const runs = useItemVisits(itemId), delivered = useItemDeliverables(runs), decide = useItemActions(itemId);
 
   /* its first lines as text: an item kept before mails had their text apart came with HTML there */
   const excerpt = t?.item?.excerpt ?? '';
@@ -42,7 +47,7 @@ export function FactoryItemPeek({ itemId, onOpen, onClose, hudHidden = false }: 
   const inIntake = machine?.kind === 'intake';
   const where = machine ? machine.name || (inIntake ? `${source} intake` : machine.kind) : 'On the floor';
   const station = machine?.kind === 'station' ? machine : null;
-  const aside = !!station && SET_ASIDE.includes(t.phase), gate = !!station && t.phase === 'review';
+  const aside = !!station && SET_ASIDE.includes(t.phase);
   const shownFields = Object.entries(item.fields ?? {}).filter(([k]) => !POPUP_ONLY.has(k));
   const said = (runs ?? []).filter((r) => r.reply || r.deliverableId || r.status !== 'running');
 
@@ -59,6 +64,11 @@ export function FactoryItemPeek({ itemId, onOpen, onClose, hudHidden = false }: 
             <span className="shrink-0 whitespace-pre"> · </span>
             <time className="shrink-0 whitespace-nowrap" dateTime={item.lastActivityAt} title={fullDate(item.lastActivityAt)}>{shippedWhen(item.lastActivityAt, new Date(now))}</time>
           </span>
+        </div>
+        {/* where it opens, in its corner as a ticket's peek has it: the item whole, and its source */}
+        <div role="group" aria-label="Open" className="flex flex-none items-center gap-0.5 self-start">
+          {item.url && <button type="button" onClick={() => window.open(item.url!, '_blank', 'noopener')} aria-label={`Open in ${source}`} title={`Open it in ${source}`} className={CORNER}><SourceOpenIcon source={item.source} /></button>}
+          <button type="button" onClick={onOpen} aria-label="Open the item" title="The item: what the Factory keeps of it, its tags, its source's fields (also Enter)" className={CORNER}><ExternalLinkIcon size={14} /></button>
         </div>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2.5 text-[12.5px]">
@@ -77,19 +87,16 @@ export function FactoryItemPeek({ itemId, onOpen, onClose, hudHidden = false }: 
           ? <p className="line-clamp-[14] whitespace-pre-wrap break-words text-[var(--theme-text-primary)]">{lines}</p>
           : <p className="text-[var(--theme-text-muted)]">Nothing more came with it: open it where it lives.</p>}
         {said.length > 0 && <div className="mt-1 border-t border-[var(--theme-border)] pt-2 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--theme-text-muted)]">What stations said</div>}
-        <ItemVisits runs={runs} links={false} clamp />
+        {/* what it delivered, as a card under the visit that made it: in its place in the thread, as in its popup */}
+        <ItemVisits runs={runs} links={false} clamp delivered={delivered} />
         {t.note && <p className={cn('text-[11px]', aside ? 'text-[var(--theme-warning)]' : 'text-[var(--theme-text-muted)]')}>{t.note}</p>}
       </div>
-      <div className="flex flex-none flex-wrap items-center gap-1.5 border-t border-[var(--theme-border)] p-2">
-        <ItemActions itemId={itemId} />
-        {/* what it delivered, first: the latest deliverable (picked on docs/factory/item-content.html, card: A) */}
-        {delivered[0] && <Button size="sm" variant="primary" className="max-w-full" onClick={() => openDeliverable(delivered[0]!)} title={delivered.length > 1 ? `The latest of ${delivered.length} deliverables; the others are in the item (Open)` : 'Open what a station delivered on it'}>
-          <span className="truncate">Open delivered: {delivered[0].deliverable?.title ?? 'deliverable'}</span>
-        </Button>}
-        <Button size="sm" variant={aside || gate || delivered.length ? 'secondary' : 'primary'} onClick={onOpen} title="The item: what the Factory keeps of it, its tags, its source's fields (also Enter)">Open</Button>
-        {item.url && <Button size="sm" variant="secondary" onClick={() => window.open(item.url!, '_blank', 'noopener')}>Open in {source}</Button>}
-        <Button size="sm" variant="ghost" className="ml-auto" onClick={() => { void store.archiveItem(itemId); onClose(); }} title="Junk, or done with: it leaves the floor. A new message brings it back">Archive</Button>
-      </div>
+      {/* what is decided on it from here, and nothing else: it is archived from the console (G) */}
+      {decide.any && (
+        <div className="flex flex-none flex-wrap items-center gap-1.5 border-t border-[var(--theme-border)] p-2">
+          <ItemActions itemId={itemId} />
+        </div>
+      )}
     </div>
   );
 }

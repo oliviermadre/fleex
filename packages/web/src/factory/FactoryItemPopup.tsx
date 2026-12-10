@@ -9,7 +9,7 @@ import { TicketToken } from './FactoryTicketMeta';
 import { CommitInput, machineKind, PHASE } from './FactoryMachinePopup';
 import { ItemVisits, useItemDeliverables, useItemVisits, useOpenDeliverable } from './ItemVisits';
 import { ItemContent } from './FactoryItemContent';
-import { ItemActions, useItemActions } from './ItemActions';
+import { ItemActions, itemWhere, useItemActions } from './ItemActions';
 import { SOURCE_LABEL } from './items';
 import { SOURCE_FIELDS, type SourceField } from './itemSources';
 import { fullDate, since, span } from './format';
@@ -50,8 +50,7 @@ export function FieldInput({ f, value, onChange, id }: { f: SourceField; value: 
  */
 export function FactoryItemPopup({ itemId, onClose }: { itemId: string; onClose: () => void }) {
   const store = useFactoryStore();
-  const t = store.snapshot?.tickets.find((x) => x.ticketId === itemId) ?? null;
-  const machine = t?.machineId ? store.layout?.machines.find((m) => m.id === t.machineId) ?? null : null;
+  const { ticket: t = null, machine = null } = itemWhere(store, itemId) ?? {};
   const runs = useItemVisits(itemId), delivered = useItemDeliverables(runs), openDeliverable = useOpenDeliverable();
   const [rawOpen, setRawOpen] = useState(false);
   const decide = useItemActions(itemId);

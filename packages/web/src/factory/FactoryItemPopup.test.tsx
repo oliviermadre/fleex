@@ -153,3 +153,58 @@ describe('an item at the first click', () => {
     expect(said.querySelector('time')!.getAttribute('title')).toBe(fullDate('2026-12-03T15:10:00.000Z'));
   });
 });
+
+describe('an item at the first click, what it delivered', () => {
+  it('shows each deliverable as a card in its thread, under the visit that made it, and no button for the latest', async () => {
+    itemRuns.mockResolvedValue([
+      run('r1', 'Rédaction', '2026-12-03T14:40:00.000Z'),
+      run('r2', 'Brouillon', '2026-12-03T14:50:00.000Z', { deliverableId: 'd1' }),
+      run('r3', 'Envoi', '2026-12-03T15:10:00.000Z', { status: 'running', reply: null, outcome: '' }),
+    ]);
+    seed(mail({}));
+    render(<FactoryItemPeek itemId="i1" onOpen={vi.fn()} onClose={vi.fn()} />);
+    const card = await screen.findByRole('group', { name: 'Delivered: Report d1' });
+    expect(card.parentElement!.firstElementChild!.getAttribute('aria-label')).toBe('Brouillon said');
+    expect(screen.queryByRole('button', { name: /Open delivered/ })).toBeNull();
+    fireEvent.click(within(card).getByRole('button', { name: 'Open' }));
+    expect(openOverlay).toHaveBeenCalledWith(expect.objectContaining({ id: 'd1' }));
+  });
+});
+
+describe('an item at the first click, its corner', () => {
+  it('opens the item and its source from icons in its corner, not from buttons at its foot', () => {
+    seed(mail({}));
+    const open = vi.fn(), win = vi.spyOn(window, 'open').mockImplementation(() => null);
+    render(<FactoryItemPeek itemId="i1" onOpen={open} onClose={vi.fn()} />);
+    const corner = screen.getByRole('group', { name: 'Open' });
+    fireEvent.click(within(corner).getByRole('button', { name: 'Open the item' }));
+    expect(open).toHaveBeenCalled();
+    fireEvent.click(within(corner).getByRole('button', { name: 'Open in Gmail' }));
+    expect(win).toHaveBeenCalledWith('https://mail.google.com/x', '_blank', 'noopener');
+    expect(screen.getAllByRole('button', { name: /^Open/ })).toHaveLength(2);
+    /* archived from the console, not from here */
+    expect(screen.queryByRole('button', { name: 'Archive' })).toBeNull();
+    win.mockRestore();
+  });
+});
+
+describe('an item on another floor than the one shown', () => {
+  /* the floor shown holds nothing; the item waits at a gate of another floor, as Needs you selects it */
+  function seedAway(t: FactoryTicket) {
+    const acts = seed(t), shown = useFactoryStore.getState().snapshot!;
+    const here: FactorySnapshot = { ...shown, floor: { ...shown.floor, id: 'here', layout: { ...shown.floor.layout, machines: [] } }, tickets: [] };
+    useFactoryStore.setState({ snapshot: here, layout: here.floor.layout, floorStates: { f: shown, here } } as never);
+    return acts;
+  }
+
+  it('offers the decisions of the gate it waits at, in its peek and in its popup, and sends the one picked', () => {
+    const acts = seedAway(mail({}));
+    render(<FactoryItemPeek itemId="i1" onOpen={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'creer' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'non' })).toBeTruthy();
+    cleanup();
+    render(<FactoryItemPopup itemId="i1" onClose={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'non' }));
+    expect(acts.resolve).toHaveBeenCalledWith('i1', 'non', '');
+  });
+});
