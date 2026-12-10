@@ -6,6 +6,7 @@ import { Button } from '../components/ui/Button';
 import { tintClasses, type TintHue } from '../lib/tints';
 import { SLOTS, type Command, type Menu, type Tone } from './menu';
 import { useKeyLabels } from './keys';
+import { pressSlot } from './cardPress';
 import { HUD } from './hudShape';
 import { HAZARD, HAZARD_INK } from './FactoryBuildFrame';
 import { FactoryAvatar, type AvatarOf } from './FactoryAvatar';
@@ -175,7 +176,7 @@ function Side({ side, edge, children }: { side: 'left' | 'right'; edge?: string 
 }
 
 /** One command of the card: the key of its place, a large icon, its label whole. */
-function Tile({ c, slotKey, onRun }: { c: Command; slotKey: string; onRun: (c: Command) => void }) {
+function Tile({ c, slot, slotKey, onRun }: { c: Command; slot: number; slotKey: string; onRun: (c: Command) => void }) {
   const tone = c.tone ?? 'plain', hue = HUE[tone], t = hue ? tintClasses(hue) : null;
   const look = t ? (c.active ? cn(t.solid, t.onSolid, 'border-transparent') : cn(t.bg, t.text, t.borderColor, t.hoverBg))
     : tone === 'go' ? 'border-transparent bg-[var(--theme-accent)] text-[var(--theme-accent-fg)] hover:bg-[var(--theme-accent-hover)]'
@@ -184,7 +185,7 @@ function Tile({ c, slotKey, onRun }: { c: Command; slotKey: string; onRun: (c: C
     : 'border-[var(--theme-border-input)] bg-[var(--theme-bg-overlay)] text-[var(--theme-text-primary)] hover:bg-[var(--theme-border-input)]';
   const shortcut = c.also ? `${slotKey}, ${alsoLabel(c.also)}` : slotKey;
   return (
-    <button type="button" disabled={c.disabled} onClick={() => onRun(c)} aria-pressed={c.active} aria-haspopup={c.menu ? 'menu' : undefined} title={`${c.title ?? c.label}${shortcut ? ` (${shortcut})` : ''}`}
+    <button type="button" data-card-slot={slot} disabled={c.disabled} onClick={() => { pressSlot(slot); onRun(c); }} aria-pressed={c.active} aria-haspopup={c.menu ? 'menu' : undefined} title={`${c.title ?? c.label}${shortcut ? ` (${shortcut})` : ''}`}
       className={cn('relative flex h-[64px] w-[68px] flex-col items-center justify-end gap-[2px] rounded-lg border px-0.5 pb-[5px] transition-colors', look,
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-accent)] disabled:pointer-events-none disabled:opacity-35')}>
       <kbd className="absolute left-1.5 top-1 font-mono text-[9.5px] font-bold opacity-75">{slotKey}{c.also === 'Escape' ? ' Esc' : ''}</kbd>
@@ -455,7 +456,7 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
           <div className="grid grid-cols-5 gap-1.5" role="toolbar" aria-label="Factory commands">
             {Array.from({ length: SLOTS }, (_, i) => {
               const c = menu.slots[i];
-              return c ? <Tile key={`${i}-${c.id}`} c={c} slotKey={keys.labels[i] ?? ''} onRun={onRun} /> : <EmptySlot key={i} slotKey={keys.labels[i] ?? ''} />;
+              return c ? <Tile key={`${i}-${c.id}`} c={c} slot={i} slotKey={keys.labels[i] ?? ''} onRun={onRun} /> : <EmptySlot key={i} slotKey={keys.labels[i] ?? ''} />;
             })}
           </div>
         </div>

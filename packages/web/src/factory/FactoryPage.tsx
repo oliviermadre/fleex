@@ -30,6 +30,7 @@ import { FactoryConsole } from './FactoryConsole';
 import { factoryMenu } from './factoryMenu';
 import { byKey, menuAt, type Command } from './menu';
 import { FLOOR_CODES, slotOfCode } from './keys';
+import { pressSlot } from './cardPress';
 import { lessMotion, type CamAt } from './flight';
 import { Voyager } from './voyage';
 import { ride, stillOf } from './elevator';
@@ -1428,7 +1429,7 @@ function Floor() {
       /* the card's keys: the one of a command's place on the keyboard, whatever it types; then the named keys (Escape, Delete) */
       const slot = slotOfCode(e.code), key = e.key === 'Backspace' ? 'Delete' : e.key;
       const cmd = (slot >= 0 ? card.menu.slots[slot] : null) ?? byKey(card.menu, key);
-      if (cmd) { e.preventDefault(); if (!cmd.disabled) runCommand(cmd); }
+      if (cmd) { e.preventDefault(); if (!cmd.disabled) { pressSlot(card.menu.slots.indexOf(cmd)); runCommand(cmd); } }
       else if (key === 'Escape' && selection) setSelection(null);
       /* Escape that nothing on the floor takes opens the main menu, as in a strategy game */
       else if (key === 'Escape') { e.preventDefault(); setMenuOpen(true); }
