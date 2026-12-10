@@ -460,7 +460,7 @@ export interface ZoneHoursView { open: boolean; nextChange: string | null }
 export interface ZoneLotView {
   lot: Pick<FactoryLotRow, 'id' | 'status' | 'trigger' | 'ticketIds' | 'attempts' | 'createdAt' | 'startedAt' | 'error' | 'executionId'> | null;
   nextAt: string | null;
-  /** The latest slot that fell in closed hours, when it is newer than the latest one in open hours: a lot was due and did not form. */
+  /** The latest slot that fell in closed hours, when it is newer than the latest one in open hours; null otherwise. */
   skippedAt: string | null;
   /** The latest lot let out of the zone since the server started; null before one, and after a restart. */
   last: { at: string; tickets: number } | null;

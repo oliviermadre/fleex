@@ -321,7 +321,7 @@ describe('a zone that lets out by lots', () => {
     expect(brief).toContain('Do not list the zone');
   });
 
-  it('with no action, lets out exactly the lot: the ticket that comes after belongs to the next', async () => {
+  it('with no action, lets out the lot and leaves what comes after it to the next', async () => {
     await boot([zone('z', 1, 1, { release: 'batch', batch: { size: 3 } })]);
     await put('a', 'z'); clock += 1000; await put('b', 'z');
     await run(1);
@@ -429,42 +429,50 @@ describe('a zone that lets out by lots', () => {
   });
 
   describe('with opening hours', () => {
-    /** Monday to Friday, 08:00 to 18:00 (hours 8 to 17 open). */
-    const office = Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (_, h) => (d < 5 && h >= 8 && h < 18 ? '1' : '0')).join(''));
+    /** Monday to Thursday, 09:00 to 19:00 (hours 9 to 18 open); no Friday. */
+    const office = Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (_, h) => (d < 4 && h >= 9 && h < 19 ? '1' : '0')).join(''));
 
     it('forms no lot while closed, then one of every ticket waiting when it opens', async () => {
-      clock = at('2026-03-06T12:00:00Z');                                // Friday noon
+      clock = at('2026-03-05T12:00:00Z');                                // Thursday noon
       await boot([zone('z', 1, 1, { release: 'batch', batch: { size: 2 }, hours: office, timezone: 'UTC' })]);
-      clock = at('2026-03-06T19:00:00Z');                                // Friday evening: closed
+      clock = at('2026-03-05T19:30:00Z');                                // Thursday evening: closed
       await put('a', 'z'); await put('b', 'z'); await put('c', 'z');
       await run(1);
       expect(['a', 'b', 'c'].map((id) => snap(id)!.released)).toEqual([false, false, false]);
       expect(mem.lots.size).toBe(0);
-      clock = at('2026-03-09T09:00:00Z');                                // Monday 09:00
+      clock = at('2026-03-09T09:00:00Z');                                // Monday 09:00: it opens
       await run(1);
       expect(['a', 'b', 'c'].map((id) => snap(id)!.released)).toEqual([true, true, true]);
       expect([...mem.lots.values()][0]).toMatchObject({ trigger: 'size', ticketIds: ['a', 'b', 'c'] });
     });
 
-    it('skips a slot that fell in closed hours, also after a restart, and lets the lot out at the first green slot', async () => {
+    it('catches up a green slot missed while the server was down, not a red one, and forms the next lot at the next green slot', async () => {
       const machines = [zone('z', 1, 1, { release: 'batch', batch: { slots: [{ kind: 'every', hours: 2 }] }, hours: office, timezone: 'UTC' })];
       clock = at('2026-03-05T17:00:00Z');                                // Thursday 17:00
       await boot(machines);
       await put('a', 'z');
+      clock = at('2026-03-05T18:30:00Z'); await put('c', 'z');           // after the 18:00 slot (green); the server then goes down
       await engine.flush();
-      clock = at('2026-03-05T20:00:00Z');                                // the 18:00 slot fell in red; the server was down
+      clock = at('2026-03-05T20:00:00Z');                                // restart: the 20:00 slot is red
       await boot(machines);
       await run(1);
-      expect(snap('a')!.released).toBe(false);
+      expect([snap('a')!.released, snap('c')!.released]).toEqual([false, false]);
       expect(mem.lots.size).toBe(0);
-      expect(engine.snapshot().lots!['z']).toMatchObject({ skippedAt: '2026-03-05T20:00:00.000Z', nextAt: '2026-03-06T08:00:00.000Z' });
-      clock = at('2026-03-09T09:00:00Z');                                // Monday 09:00: the 08:00 slot is green
+      expect(engine.snapshot().lots!['z']).toMatchObject({ skippedAt: '2026-03-05T20:00:00.000Z', nextAt: '2026-03-09T10:00:00.000Z' });
+      clock = at('2026-03-09T09:00:00Z');                                // Monday 09:00: it opens, between two slots
       await run(1);
-      expect(snap('a')!.released).toBe(true);
-      expect(mem.lots.size).toBe(1);
+      expect([snap('a')!.released, snap('c')!.released]).toEqual([true, false]);   // the missed 18:00 slot is caught up, the red 20:00 one is not
+      expect([...mem.lots.values()].map((l) => l.ticketIds)).toEqual([['a']]);
       expect(engine.snapshot().lots!['z']).toMatchObject({ skippedAt: null, last: { tickets: 1 } });
-      clock = at('2026-03-10T09:00:00Z'); await run(1);
-      expect(mem.lots.size).toBe(1);
+      clock = at('2026-03-09T10:00:00Z'); await run(1);                  // the 10:00 slot is green
+      expect(snap('c')!.released).toBe(true);
+      expect(mem.lots.size).toBe(2);
+      clock = at('2026-03-09T10:30:00Z'); await put('b', 'z'); await run(1);   // same slot period: no second lot
+      expect(snap('b')!.released).toBe(false);
+      expect(mem.lots.size).toBe(2);
+      clock = at('2026-03-09T12:00:00Z'); await run(1);                  // the next green slot
+      expect(snap('b')!.released).toBe(true);
+      expect(mem.lots.size).toBe(3);
     });
 
     it('tells the page whether a zone is open and when that changes', async () => {
@@ -472,7 +480,7 @@ describe('a zone that lets out by lots', () => {
       await boot([zone('z', 1, 1, { release: 'batch', batch: { size: 2 }, hours: office, timezone: 'UTC' }), zone('n', 6, 1, { release: 'manual' }), zone('r', 11, 1, { release: 'manual', hours: Array(7).fill('0'.repeat(24)), timezone: 'UTC' })]);
       const zones = engine.snapshot().zones!;
       expect(Object.keys(zones).sort()).toEqual(['r', 'z']);
-      expect(zones['z']).toEqual({ open: false, nextChange: '2026-03-06T08:00:00.000Z' });
+      expect(zones['z']).toEqual({ open: false, nextChange: '2026-03-09T09:00:00.000Z' });
       expect(zones['r']).toEqual({ open: false, nextChange: null });
     });
   });

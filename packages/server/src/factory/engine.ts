@@ -1535,8 +1535,11 @@ export class FactoryEngine {
 
   /** A lot is over: its tickets, and only they, are let out (unless it is closed without), and the zone may form the next. */
   private closeLot(lot: FactoryLotRow, release: boolean): void {
-    if (release) for (const t of this.membersOf(lot)) { t.s.released = true; this.dirty.add(t.ticketId); }
-    if (release) this.lastLots.set(lot.machineId, { at: new Date(this.now()).toISOString(), tickets: lot.ticketIds.length });
+    if (release) {
+      const members = this.membersOf(lot);
+      for (const t of members) { t.s.released = true; this.dirty.add(t.ticketId); }
+      this.lastLots.set(lot.machineId, { at: new Date(this.now()).toISOString(), tickets: members.length });
+    }
     lot.status = 'done'; lot.finishedAt = new Date(this.now()).toISOString();
     this.saveLot(lot);
     if (this.lots.get(lot.machineId) === lot) this.lots.delete(lot.machineId);
