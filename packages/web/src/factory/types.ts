@@ -302,6 +302,8 @@ export interface FactoryTicket {
    * than it. Mirrors `FactoryLastRun` in the server's `factory/engine.ts`.
    */
   lastRun?: { ok: boolean; ms: number; costUsd: number | null };
+  /** Sent on by a dispatch station and still on it: the rule that held, from 0 (-1: none, the fallback). Absent from a server older than it. */
+  dispatchRule?: number;
 }
 export interface FactoryItemInfo { source: ItemSource; author: string; excerpt: string; url: string | null; messages: number; lastActivityAt: string; /** What its source says of it beyond that. Absent on a server older than this field. */ fields?: ItemFields }
 /** The paces the engine moves by (mirrors `FloorPace` in the server's `factory/engine.ts`): read them through `pace.ts`. */

@@ -77,6 +77,8 @@ interface Ticket {
   runStartedAt?: string;
   /** How its last run ended, and in which station: told to the page while it stays there done or failed. Not saved. */
   lastRun?: FactoryLastRun & { machineId: string };
+  /** Which rule of a dispatch station held for it (-1: none, the fallback), and which station: told to the page while it waits there to be taken. Not saved. */
+  dispatched?: { machineId: string; rule: number };
   /** Set when this is an item and not a ticket: its row, which is where it is saved. */
   item?: FactoryItemRow;
   /** What GitHub said of its pull requests: read for a ticket waiting before an arm or a toll that looks at them, let go when it moves on. */
@@ -148,7 +150,7 @@ export const RUN_COST_WAIT_MS = 500;
 
 export interface FactorySnapshot {
   floor: { id: string; name: string; layout: FactoryLayout; settings: FactorySettings };
-  tickets: (FactoryTicketState & { ticketId: string; machineId: string | null; info: FactoryTicketInfo | null; /** When it was handed over to the Factory (ISO). */ handedAt: string; /** Set on an item, which is not a ticket. */ item?: FactoryItemInfo; /** While it runs: when its run started (ISO). `since` is when it came into the station, a wait for a free place included. */ runStartedAt?: string; /** An agent launched by hand runs on it: it waits for no one meanwhile. Not counted in the floor's limits. */ agentRun?: FactoryAgentRun; /** Done or failed in a station: how its run there ended, from the patch where it ended and while it stays there. */ lastRun?: FactoryLastRun })[];
+  tickets: (FactoryTicketState & { ticketId: string; machineId: string | null; info: FactoryTicketInfo | null; /** When it was handed over to the Factory (ISO). */ handedAt: string; /** Set on an item, which is not a ticket. */ item?: FactoryItemInfo; /** While it runs: when its run started (ISO). `since` is when it came into the station, a wait for a free place included. */ runStartedAt?: string; /** An agent launched by hand runs on it: it waits for no one meanwhile. Not counted in the floor's limits. */ agentRun?: FactoryAgentRun; /** Done or failed in a station: how its run there ended, from the patch where it ended and while it stays there. */ lastRun?: FactoryLastRun; /** Sent on by a dispatch station and still on it: the rule that held (-1: none, the fallback). */ dispatchRule?: number })[];
   /** What each intake dropped over the last 24 hours, by its id. */
   /** Each webhook, by its id: whether it has a key, and the calls it received and refused over the last 24 hours. */
   webhooks?: Record<string, WebhookState>;
@@ -941,6 +943,7 @@ export class FactoryEngine {
           ...(t.item ? { reply: `${now.name || 'Dispatch'} → ${to} (${describeChoice(now.rules, rule)})`, deliverableId: null } : {}),
         });
         t.s.phase = 'out'; t.s.outcome = to; t.s.since = nowIso; t.s.runId = null; t.s.note = '';
+        t.dispatched = { machineId: now.id, rule };
         this.dirty.add(t.ticketId);
         if (this.deps.recordDispatch && !t.item) void this.deps.recordDispatch(t.ticketId, now.name || 'Dispatch', to, describeChoice(now.rules, rule))
           .catch((err) => this.deps.logger.warn('Factory: could not write a dispatch in the thread', { ticketId: t.ticketId, error: String(err) }));
@@ -2259,6 +2262,10 @@ export class FactoryEngine {
     const r = t.lastRun;
     return r && r.machineId === t.machineId && (t.s.phase === 'out' || t.s.phase === 'failed') ? { lastRun: { ok: r.ok, ms: r.ms, costUsd: r.costUsd } } : {};
   }
+  private dispatchField(t: Ticket): { dispatchRule?: number } {
+    const d = t.dispatched;
+    return d && d.machineId === t.machineId && t.s.phase === 'out' ? { dispatchRule: d.rule } : {};
+  }
   private agentRunField(t: Ticket): { agentRun?: FactoryAgentRun } { const r = this.agentRunOf(t); return r ? { agentRun: r } : {}; }
 
   snapshot(): FactorySnapshot {
@@ -2266,7 +2273,7 @@ export class FactoryEngine {
       notice: this.notice,
       github: this.ghError,
       floor: { id: this.floor.id, name: this.floor.name, layout: this.floor.layout, settings: this.floor.settings },
-      tickets: [...this.tickets.values()].map((t) => ({ ticketId: t.ticketId, machineId: t.machineId, info: this.shown(t), handedAt: t.createdAt, ...t.s, ...(t.item ? { item: itemOf(t.item) } : {}), ...(t.s.phase === 'running' && t.runStartedAt ? { runStartedAt: t.runStartedAt } : {}), ...this.agentRunField(t), ...this.lastRunField(t) })),
+      tickets: [...this.tickets.values()].map((t) => ({ ticketId: t.ticketId, machineId: t.machineId, info: this.shown(t), handedAt: t.createdAt, ...t.s, ...(t.item ? { item: itemOf(t.item) } : {}), ...(t.s.phase === 'running' && t.runStartedAt ? { runStartedAt: t.runStartedAt } : {}), ...this.agentRunField(t), ...this.lastRunField(t), ...this.dispatchField(t) })),
       intakes: Object.fromEntries(this.machines.filter((m) => m.spec.kind === 'intake').map((m) => {
         const pull = PULLED_SOURCES[(m.spec as IntakeSpec).source] ? this.pulls.get(m.spec.id) : undefined;
         return [m.spec.id, { dropped: this.dropped.get(m.spec.id) ?? 0, ...(PULLED_SOURCES[(m.spec as IntakeSpec).source] ? { pulledAt: pull?.lastPulledAt ?? null, pullError: pull?.error ?? null } : {}) }];

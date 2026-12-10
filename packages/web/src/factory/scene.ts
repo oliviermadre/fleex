@@ -141,6 +141,8 @@ export interface StationView {
   plate: string[] | null;
   /** A Jev station's lanes, in order: whether an arm takes each, and how many tickets left by it over the last 7 days. */
   lanes: { name: string; armed: boolean; count: number }[] | null;
+  /** A dispatch station: what its drum is drawn from (see `dispatchDrum.ts`), the arm that takes each of its lanes giving that lane its colour. */
+  dispatch: { tickets: FactoryTicket[]; stuck: FactoryTicket[]; arms: Record<string, ArmSpec | null> } | null;
 }
 export interface StatusView {
   kind: 'status'; m: StationSpec; big: boolean; busy: boolean; full: boolean;
@@ -622,7 +624,7 @@ export class FloorScene {
       what: gate ? 'you decide' : m.exec === 'script' ? scriptSummary(m.script) : m.exec === 'jev' ? jevSummary(m.jev) : m.ref || 'nothing chosen',
       deciding: [], decidingMore: 0, places: [], extra: 0, stuck: [], stuckCount: D.stuck.length, stuckMore: 0, aside: [], asideCount: asideT.length, asideMore: 0,
       quays: [], model: null, plate: null,
-      lanes: null,
+      lanes: null, dispatch: null,
     };
     if (gate) {
       const pitch = 0.8, cols = Math.max(1, Math.floor((P.work.w - 0.2) / pitch)), rows = Math.max(1, Math.floor((P.work.h - 0.36) / pitch)), n = cols * rows;
@@ -652,6 +654,7 @@ export class FloorScene {
       v.asideMore = asideT.length - fit;
     }
     v.quays = this.quays(takers, D);
+    if (m.exec === 'dispatch') v.dispatch = { tickets, stuck: D.stuck, arms: Object.fromEntries(m.outcomes.map((o) => [o, armFor(takers, o)])) };
     if (m.exec === 'jev') {
       const counts = st.lanesOf?.(m.id) ?? {};
       v.lanes = m.outcomes.map((o) => ({ name: o, armed: armFor(takers, o) !== null, count: counts[o] ?? 0 }));

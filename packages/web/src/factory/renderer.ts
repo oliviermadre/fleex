@@ -823,7 +823,7 @@ export class FactoryView {
     }
     const m = raise ? this.seenAt(p.x, p.y, st.layout, raise) : this.at(Math.floor(p.x), Math.floor(p.y)), up = raise ? raise(m) : 0;
     /* out of build mode, the light of a machine is its own target: its switch, and what it has to say */
-    if (m && withTickets && m.kind === 'station' && m.exec !== 'native' && inRect(machineParts(m).lamp, p.x, p.y + up)) return { lamp: m.id };
+    if (m && withTickets && m.kind === 'station' && m.exec !== 'native' && m.exec !== 'dispatch' && inRect(machineParts(m).lamp, p.x, p.y + up)) return { lamp: m.id };
     /* a token of an exit's shelf says what left */
     if (m && withTickets && m.kind === 'exit') {
       const v = this.lastScene?.boxes.find((b): b is ExitView => b.kind === 'exit' && b.m.id === m.id);

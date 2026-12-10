@@ -781,6 +781,17 @@ describe('FactoryEngine', () => {
       expect(dispatched.find((d) => d[0] === 'c')?.[3]).toBe('no rule held: fallback');
     });
 
+    it('tells the page which rule held, while the ticket waits there to be taken', async () => {
+      infos.set('a', info('a', { complexity: '1' }));
+      infos.set('c', info('c', { complexity: '5' }));
+      await boot([station('dispatch', 1, 1, { exec: 'dispatch', rules, fallback: 'spec', h: 5 } as Partial<StationSpec>)]);
+      for (const id of ['a', 'c']) await engine.transfer(id, { machineId: 'dispatch' });
+      await run(1);
+      const of = (id: string) => engine.snapshot().tickets.find((t) => t.ticketId === id)!;
+      expect(of('a')).toMatchObject({ phase: 'out', outcome: 'direct', dispatchRule: 1 });
+      expect(of('c')).toMatchObject({ phase: 'out', outcome: 'spec', dispatchRule: -1 });   // no rule held: the fallback
+    });
+
     it('decides on what the ticket is when it arrives, not on what the floor last read', async () => {
       await boot(floor());
       infos.set('a', info('a', { complexity: '21' }));   // written by the station before, no event yet

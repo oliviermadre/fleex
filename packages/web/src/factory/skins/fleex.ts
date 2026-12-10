@@ -15,7 +15,8 @@ import { fadeIn, floorLook, isLight, legible, luminance, MAJOR, mix, SLAB, slabI
 import { MAP_Z } from '../zoomLevel';
 import { refOf, SOURCE_COLORS, SOURCE_LABEL, SOURCE_TYPE_COLORS, sourceType } from '../items';
 import { schedulerDial } from '../schedulerDock';
-import { BAR, bodyOf, CUT, DESK_COLOR, SCHEDULER_COLOR, KIND_LOOK, kindOf, MACHINE_ICONS, ROUND, SHOULDER, STACK, type Lamp, type Rect, type RunKind } from '../machineArt';
+import { dispatchDrum, type Drum, type DrumMemo } from '../dispatchDrum';
+import { BAR, bodyOf, CUT, DESK_COLOR, DISPATCH_COLOR, SCHEDULER_COLOR, KIND_LOOK, kindOf, MACHINE_ICONS, ROUND, SHOULDER, STACK, type Lamp, type Rect, type RunKind } from '../machineArt';
 import { portColor } from '../teleport';
 import { LOCK_K, lockAnchor } from '../zoneLock';
 import { WEBHOOK_COLOR } from '../webhook';
@@ -1106,10 +1107,15 @@ export class FleexSkin implements Skin {
     const ctx = this.ctx, z = this.cam.z, { m, gate, parts: P, sorted: S, lamp: L } = v, { x, y, w, h } = m;
     const kind = v.run, look = kind ? KIND_LOOK[kind] : null, tint = look?.hue ?? pal.amber, tiny = (text: string, r: Rect, color = pal.text3) => this.label(text, r.x + 0.1, r.y + 0.17, 0.15, color, { weight: 700 });
     const pit = (r: Rect) => this.pit(r, pal);
-    this.stationBody(v, tint, pal);
-    if (this.runMarks && v.runFrom !== null) this.runSweep(v, pal);
-    this.stationHead(v, tint, pal);
-    this.lamp(v, st.hoverLamp === m.id, pal);
+    const drum = v.dispatch ? this.drumOf(v) : null;
+    /* a dispatch station is a drum of its own (no switch, nothing runs): drawn whole by `dispatchBox` */
+    if (drum) this.dispatchBox(v, drum, pal);
+    else {
+      this.stationBody(v, tint, pal);
+      if (this.runMarks && v.runFrom !== null) this.runSweep(v, pal);
+      this.stationHead(v, tint, pal);
+      this.lamp(v, st.hoverLamp === m.id, pal);
+    }
     /* places, or what a gate decides on */
     if (gate) {
       pit(P.work); this.stamp(P.work, pal); tiny(`TO DECIDE · ${S.deciding.length}`, P.work);
@@ -1126,7 +1132,7 @@ export class FleexSkin implements Skin {
         if (!t && kind && c.w * z >= 38) this.idle(kind, cx, cy, size, c, pal.light ? mix(tint, '#000000', 0.3) : tint);
         if (p) this.ticket(p, st);
       }
-      if (v.extra) this.label(`+${v.extra}`, P.work.x + P.work.w - 0.1, P.work.y + 0.2, 0.22, pal.text2, { mono: true, align: 'right', plate: 'rgba(9,9,11,0.84)' });
+      if (v.extra && !drum) this.label(`+${v.extra}`, P.work.x + P.work.w - 0.1, P.work.y + 0.2, 0.22, pal.text2, { mono: true, align: 'right', plate: 'rgba(9,9,11,0.84)' });
     }
     if (P.lanes && v.lanes) this.lanes(P.lanes, v.lanes, tint, pal);
     /* what is done and that no arm takes: it will not leave by itself, and says so in red */
@@ -1258,6 +1264,75 @@ export class FleexSkin implements Skin {
     const what = v.what;
     this.label(worded ? what : `${gate ? 'gate' : m.exec} · ${what}`, P.name.x, P.name.y + (worded ? 0.44 : 0.36), worded ? 0.19 : 0.2, pal.text3, { fit });
   }
+  /** Where each dispatch station's drum last stopped, and the decision it last played (see `dispatchDrum.ts`). */
+  private drums = new Map<string, DrumMemo>();
+  private drumOf(v: StationView): Drum {
+    const d = v.dispatch!, id = v.m.id;
+    const { drum, memo } = dispatchDrum(v.m, d.tickets, d.stuck, this.drums.get(id), Date.now(), stillMotion());
+    if (memo) this.drums.set(id, memo);
+    /* the band runs, or shows where it stopped: painted again at every frame */
+    if (drum.face === 'spin' || drum.face === 'landed') void this.clock;
+    return drum;
+  }
+  /** The colour of a lane: the one of the arm that takes it, as its quay shows it; a lane no arm takes is grey. */
+  private laneInk(v: StationView, lane: string, pal: Palette): string {
+    const arm = v.dispatch?.arms[lane];
+    return arm ? armColor(arm, { plain: pal.text2, sorts: pal.warn }) : pal.text3;
+  }
+  /**
+   * A dispatch station, as its mock-up has it (the canvas "Dispatch — propositions visuelles par état", piste B,
+   * drawn for a box 5 tiles wide: 48 px a tile). A body tinted with its colour; a badge, the word DISPATCH over its
+   * name, and under them what it is doing; a window where its drum turns, its rules then its fallback on a band, the
+   * row in the window's frame the one that held; under the window, what it did. Unset: dashed amber.
+   */
+  private dispatchBox(v: StationView, d: Drum, pal: Palette): void {
+    const ctx = this.ctx, z = this.cam.z, m = v.m, { x, y, w, h } = m, lit = pal.light, col = DISPATCH_COLOR;
+    const ink = lit ? '#a4441f' : '#e8a083', edge = lit ? '#e9b9a5' : veil(col, 0.6), unset = d.face === 'unset';
+    const state = unset ? pal.amber : d.face === 'stuck' ? pal.danger : d.face === 'landed' && d.pick !== null ? this.laneInk(v, d.rows[d.pick]!.lane, pal) : d.face === 'spin' ? col : ink;
+    /* the body */
+    rr(ctx, x + 0.04, y + 0.04, w - 0.08, h - 0.08, 0.33);
+    ctx.fillStyle = lit ? mix(pal.floor, col, 0.06) : mix(pal.body, col, 0.07); ctx.fill();
+    ctx.strokeStyle = unset ? pal.amber : d.face === 'spin' || d.face === 'landed' ? col : edge; ctx.lineWidth = 0.045;
+    if (unset) ctx.setLineDash([0.18, 0.12]); ctx.stroke(); ctx.setLineDash([]);
+    /* the head: badge, word, name, and what it is doing */
+    const bx = x + 0.25, by = y + 0.25, bs = 0.75;
+    rr(ctx, bx, by, bs, bs, 0.19); ctx.fillStyle = veil(col, lit ? 0.12 : 0.18); ctx.fill(); ctx.strokeStyle = unset ? pal.amber : edge; ctx.lineWidth = 0.03; ctx.stroke();
+    if (bs * z >= 11) this.glyph('dispatch', bx + bs * 0.17, by + bs * 0.17, bs * 0.66, ink, 2);
+    const nx = x + 1.21, fit = w - 1.21 - 0.25;
+    if (z >= 7) this.label('DISPATCH', nx, y + 0.35, 0.19, ink, { mono: true, weight: 700, min: 7, max: 10, fit, spacing: 0.04 });
+    this.label(m.name || 'Dispatch', nx, y + 0.68, 0.29, pal.text, { weight: 650, min: 9, max: 15, fit, name: { m, edge: col } });
+    this.label(d.head, x + 0.25, y + 1.3, 0.2, state, { mono: true, weight: 700, min: 7, max: 11, fit: w - 0.5 });
+    /* the window: 3 rows of 28 px, its middle one framed */
+    const rowH = 0.58, mx = 0.58, win: Rect = { x: x + mx, y: y + 2.17, w: w - mx * 2, h: rowH * 3 }, cy = win.y + win.h / 2;
+    if (win.y + win.h > y + h - 0.2) return;
+    /* the notch over the window, pointing at the frame */
+    ctx.beginPath(); ctx.moveTo(win.x + win.w / 2 - 0.125, win.y - 0.17); ctx.lineTo(win.x + win.w / 2 + 0.125, win.y - 0.17); ctx.lineTo(win.x + win.w / 2, win.y - 0.04); ctx.closePath();
+    ctx.fillStyle = unset ? pal.amber : d.face === 'idle' ? edge : state; ctx.fill();
+    rr(ctx, win.x, win.y, win.w, win.h, 0.17); ctx.fillStyle = lit ? 'rgba(24,24,27,0.05)' : 'rgba(0,0,0,0.32)'; ctx.fill();
+    if (unset) this.label('no rule yet', win.x + win.w / 2, cy, 0.23, pal.text3, { mono: true, weight: 700, align: 'center', min: 8, max: 12 });
+    else if (z * rowH >= 9) {
+      /* the band: each row at its place from the window's middle, fading out towards its edges */
+      const n = d.rows.length, x0 = win.x + 0.17, x1 = win.x + win.w - 0.17;
+      for (let k = Math.floor(d.pos) - 2; k <= Math.ceil(d.pos) + 2; k++) {
+        const dist = k - d.pos, a = Math.abs(dist), alpha = a <= 1 ? 1 - 0.6 * a : Math.max(0, 0.4 - (a - 1) * 0.8);
+        if (alpha < 0.04) continue;
+        const r = d.rows[((k % n) + n) % n]!, ry = cy + dist * rowH;
+        this.label(r.index < 0 ? '—' : String(r.index), x0, ry, 0.19, pal.text3, { mono: true, weight: 700, min: 7, max: 10, alpha });
+        this.label(r.lane, x0 + 0.33, ry, 0.23, this.laneInk(v, r.lane, pal), { mono: true, weight: 700, min: 8, max: 12, alpha, fit: (x1 - x0) * 0.48 });
+        this.label(r.cond, x1, ry, 0.2, pal.text3, { align: 'right', min: 7, max: 10, alpha, fit: (x1 - x0) * 0.45 });
+      }
+    }
+    /* the frame the band stops in: tinted with the lane once it has stopped */
+    rr(ctx, win.x - 0.04, cy - 0.31, win.w + 0.08, 0.62, 0.15);
+    if (d.face === 'landed' || d.face === 'stuck') { ctx.fillStyle = veil(state, lit ? 0.08 : 0.12); ctx.fill(); }
+    ctx.strokeStyle = unset ? pal.amber : d.face === 'idle' ? edge : state; ctx.lineWidth = 0.042;
+    if (unset) ctx.setLineDash([0.1, 0.08]); ctx.stroke(); ctx.setLineDash([]);
+    /* what it did, under the window */
+    const ly = win.y + win.h + 0.36;
+    if (ly + 0.1 < y + h) this.label(d.line, x + w / 2, ly, 0.21, d.face === 'idle' ? pal.text2 : state, { mono: true, weight: 700, align: 'center', min: 7, max: 11, fit: w - 0.5 });
+    if (ly + 0.45 < y + h) this.label(d.note, x + w / 2, ly + 0.33, 0.21, pal.text3, { align: 'center', min: 7, max: 11, fit: w - 0.5 });
+  }
+
   /** A station's run marks (a sweep round its edge, a run clock on its head): this skin's alone, a skin that paints stations its own way says no. */
   protected runMarks = true;
   /**
