@@ -1,5 +1,5 @@
 /**
- * A station at work shows it (S3): a light sweeps round its edge and its head says how long its run has been going.
+ * A station at work shows it (S3): a light sweeps round its edge and each place at work says how long its run has been going.
  * At rest nothing of it is painted, and the skins that paint their stations their own way are left as they were.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -50,14 +50,30 @@ describe('a station at work', () => {
   });
   afterEach(() => { vi.restoreAllMocks(); });
 
-  it('sweeps a light round its edge and says how long its oldest run has been going, the wait before it left out', () => {
+  it('sweeps a light round its edge, and each run says in its own place how long it has been going, the wait before it left out', () => {
     const r = paint([
       ticket('a', 'running', { since: '2026-12-08T11:40:00Z', runStartedAt: '2026-12-08T11:47:30Z' }),
       ticket('b', 'running', { runStartedAt: '2026-12-08T11:57:00Z' }),
     ]);
     expect(r.conic.length).toBeGreaterThan(0);
-    expect(r.written).toContain('12m');
-    expect(r.written.filter((t) => CLOCK.test(t))).toEqual(['12m']);
+    /* one clock a run, none on the head: both places are shown */
+    expect(r.written.filter((t) => CLOCK.test(t)).sort()).toEqual(['12m', '3m']);
+  });
+
+  it('puts no clock on a place whose ticket waits', () => {
+    const r = paint([ticket('a', 'running', { runStartedAt: '2026-12-08T11:57:00Z' }), ticket('b', 'wait')]);
+    expect(r.written.filter((t) => CLOCK.test(t))).toEqual(['3m']);
+  });
+
+  it('keeps a clock on its head for the runs no place shows: the oldest of them', () => {
+    const r = paint([
+      ticket('a', 'running', { runStartedAt: '2026-12-08T11:57:00Z' }),
+      ticket('b', 'running', { runStartedAt: '2026-12-08T11:50:00Z' }),
+      ticket('c', 'running', { runStartedAt: '2026-12-08T11:30:00Z' }),
+    ]);
+    const clocks = r.written.filter((t) => CLOCK.test(t));
+    expect(clocks).toHaveLength(3);
+    expect(clocks).toContain('30m');
   });
 
   it('keeps its sweep but not its clock when seen from too far to read it', () => {

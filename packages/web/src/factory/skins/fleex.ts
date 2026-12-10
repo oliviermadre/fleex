@@ -24,7 +24,7 @@ import { modelTag, modelTagLook } from '../stationModel';
 import { span } from '../format';
 import { tokenSprite, type TokenLook } from '../ticketToken';
 import { greyOf, shelfGrid, slotAt, type ShelfGrid, type ShelfView } from '../exitShelf';
-import { GAIN_S, WEBHOOK_HELD_UP } from '../scene';
+import { GAIN_S, WEBHOOK_HELD_UP, runFrom } from '../scene';
 import type { ArmView, ArmWay, BeltView, BridgeView, DockView, ExitView, FinishView, LabelView, PortView, Placed, Quay, Scene, StationView, StatusView, ZoneView } from '../scene';
 import { DX, DY, exitStatus, humanCall, type AreaLabel, type AreaSpec, type FactoryLayout, type FactoryTicket, type MachineSpec, type SchedulerSpec, type StationSpec, type GithubIntakeSpec, type GithubIntakeView } from '../types';
 import type { ViewState } from '../renderer';
@@ -1120,6 +1120,9 @@ export class FleexSkin implements Skin {
         pit(c);
         const t = p?.t;
         tiny(t ? (t.phase === 'running' ? (kind === 'jev' ? 'ASKING' : 'RUNNING') : 'HELD') : 'FREE', c, t?.phase === 'running' ? pal.ok : pal.text3);
+        /* each run its own clock, on the line of its word: several at once, each says how long it has been going */
+        const from = this.runMarks && t?.phase === 'running' && 0.17 * z >= 6 ? runFrom([t]) : null;
+        if (from !== null) this.label(span(Date.now() - from), c.x + c.w - 0.1, c.y + 0.17, 0.15, pal.ok, { mono: true, weight: 700, align: 'right', min: 9, max: 12 });
         if (!t && kind && c.w * z >= 38) this.idle(kind, cx, cy, size, c, pal.light ? mix(tint, '#000000', 0.3) : tint);
         if (p) this.ticket(p, st);
       }
@@ -1246,8 +1249,8 @@ export class FleexSkin implements Skin {
     if (kind) { ctx.fillStyle = tint; ctx.fill(); } else { ctx.fillStyle = veil(tint, 0.16); ctx.fill(); ctx.lineWidth = 0.035; ctx.strokeStyle = veil(tint, 0.55); ctx.stroke(); }
     if (P.badge.w * z >= 11) this.glyph(m.exec, P.badge.x + P.badge.w * 0.15, P.badge.y + P.badge.h * 0.15, P.badge.w * 0.7, kind ? '#09090b' : tint, kind ? 2.2 : 2);
     /* the word needs room to be read: seen from far, the head keeps its two lines and the shape and the hue say the kind */
-    /* at work: how long its oldest run has been going, just left of the light, where it can be read; the name and the word make room for it */
-    const since = this.runMarks && v.runFrom !== null && 0.17 * z >= 6 ? span(Date.now() - v.runFrom) : null, sinceW = since ? (since.length * 0.62 * Math.min(12, Math.max(9, 0.2 * z))) / z + 0.12 : 0;
+    /* each place says how long its own run has been going; the head, just left of the light, only for the runs no place shows (the oldest of them) */
+    const since = this.runMarks && v.extraFrom !== null && 0.17 * z >= 6 ? span(Date.now() - v.extraFrom) : null, sinceW = since ? (since.length * 0.62 * Math.min(12, Math.max(9, 0.2 * z))) / z + 0.12 : 0;
     if (since) this.label(since, P.lamp.x - 0.08, P.name.y - 0.13, 0.2, pal.ok, { mono: true, weight: 700, align: 'right', min: 9, max: 12 });
     const fit = P.lamp.x - P.name.x - 0.1 - sinceW, worded = !!look && 0.17 * z >= 6;
     if (worded) this.label(look.word, P.name.x, P.name.y - 0.13, 0.17, tint, { mono: true, weight: 700, spacing: 0.16, fit });

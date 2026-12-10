@@ -135,6 +135,8 @@ export interface StationView {
   model: string | null;
   /** When the oldest of its runs in progress started (ms since the epoch), null when none runs: its run clock counts from it. A gate never runs. */
   runFrom: number | null;
+  /** The same, among the runs no place shows (the `extra`): the head's clock counts from it, each place has its own. */
+  extraFrom: number | null;
   /** What a script station runs, one line a command: only while it is selected or pointed at. */
   plate: string[] | null;
   /** A Jev station's lanes, in order: whether an arm takes each, and how many tickets left by it over the last 7 days. */
@@ -616,7 +618,7 @@ export class FloorScene {
     /* a question an arm takes is on its way out: it stands at that arm's quay, not in the bay */
     const asideT = S.aside.filter((t) => !D.quay.has(t.ticketId));
     const v: StationView = {
-      kind: 'station', m, run, gate, parts: P, sorted: S, lamp: lampOf(m, tickets), runFrom: gate ? null : runFrom(tickets),
+      kind: 'station', m, run, gate, parts: P, sorted: S, lamp: lampOf(m, tickets), runFrom: gate ? null : runFrom(tickets), extraFrom: null,
       what: gate ? 'you decide' : m.exec === 'script' ? scriptSummary(m.script) : m.exec === 'jev' ? jevSummary(m.jev) : m.ref || 'nothing chosen',
       deciding: [], decidingMore: 0, places: [], extra: 0, stuck: [], stuckCount: D.stuck.length, stuckMore: 0, aside: [], asideCount: asideT.length, asideMore: 0,
       quays: [], model: null, plate: null,
@@ -635,7 +637,7 @@ export class FloorScene {
         v.places.push({ c, size, cx, cy, t: t ? this.place(t, cx, cy, size, t.phase === 'running' ? 'run' : 'wait') : null });
       });
       S.extra.forEach((t) => this.shown.set(t.ticketId, { x: P.work.x + P.work.w - 0.3, y: P.work.y + 0.3 }));
-      v.extra = S.extra.length;
+      v.extra = S.extra.length; v.extraFrom = runFrom(S.extra);
     }
     if (P.out) {
       const o = P.out, os = Math.min(0.42, o.w * 0.56), room = Math.max(1, Math.floor((o.h - 0.36) / (os + 0.12)));
