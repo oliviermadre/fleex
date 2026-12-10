@@ -463,7 +463,7 @@ describe('a zone that lets out by lots', () => {
       await run(1);
       expect([snap('a')!.released, snap('c')!.released]).toEqual([true, false]);   // the missed 18:00 slot is caught up, the red 20:00 one is not
       expect([...mem.lots.values()].map((l) => l.ticketIds)).toEqual([['a']]);
-      expect(engine.snapshot().lots!['z']).toMatchObject({ skippedAt: null, last: { tickets: 1 } });
+      expect(engine.snapshot().lots!['z']).toMatchObject({ skippedAt: '2026-03-09T08:00:00.000Z', last: { tickets: 1 } });
       clock = at('2026-03-09T10:00:00Z'); await run(1);                  // the 10:00 slot is green
       expect(snap('c')!.released).toBe(true);
       expect(mem.lots.size).toBe(2);
