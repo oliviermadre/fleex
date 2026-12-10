@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { DEFAULT_SHOW, loadConsoleHidden, loadShow, saveConsoleHidden, saveShow, TOGGLES } from './viewToggles';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { DEFAULT_SHOW, loadConsoleHidden, loadNeedsMinimized, loadShow, saveConsoleHidden, saveNeedsMinimized, saveShow, TOGGLES } from './viewToggles';
 
 beforeEach(() => window.localStorage.clear());
 
@@ -36,5 +36,24 @@ describe('what the floor shows', () => {
     const a = loadShow(); a.names = true;
     expect(loadShow().names).toBe(false);
     expect(DEFAULT_SHOW.names).toBe(false);
+  });
+
+  it('remembers that Needs you was put down to chips, and shows the cards when nothing was kept', () => {
+    expect(loadNeedsMinimized()).toBe(false);
+    saveNeedsMinimized(true);
+    expect(window.localStorage.getItem('fleex.factory.needs-minimized')).toBe('1');
+    expect(loadNeedsMinimized()).toBe(true);
+    saveNeedsMinimized(false);
+    expect(loadNeedsMinimized()).toBe(false);
+    expect(loadConsoleHidden()).toBe(false);                                         // one does not touch the other
+  });
+
+  it('shows the cards, without an error, in a browser that keeps nothing', () => {
+    const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
+    try {
+      expect(() => saveNeedsMinimized(true)).not.toThrow();
+      expect(loadNeedsMinimized()).toBe(false);
+    } finally { get.mockRestore(); set.mockRestore(); }
   });
 });

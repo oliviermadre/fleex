@@ -74,7 +74,7 @@ import { loadModels } from '../hooks/useModels';
 import { FactoryTicketsModal } from './FactoryTicketsModal';
 import { FactoryExitLog } from './FactoryExitLog';
 import { FactoryArchivedItemPopup, FactoryArchivedItems } from './FactoryArchivedItems';
-import { loadConsoleHidden, loadShow, saveConsoleHidden, saveShow, type Show } from './viewToggles';
+import { loadConsoleHidden, loadNeedsMinimized, loadShow, saveConsoleHidden, saveNeedsMinimized, saveShow, type Show } from './viewToggles';
 import { LENS_LABEL, lensLayer, type LensLayer } from './lens';
 import { canSetAside, hasPopup, humanCall, needsHuman, RUNS, type AreaSpec, type DeskSpec, type Dir, type FactoryLayout, type FactoryTicket, type Lens, type MachineSpec, type Selection, type StationSpec, type Target } from './types';
 
@@ -322,6 +322,9 @@ function Floor() {
   /* the main menu: the way to the rest of Fleex, the nav bar being hidden on the Factory */
   const [menuOpen, setMenuOpen] = useState(false);
   const flipHud = useCallback(() => setHudHidden((h) => { saveConsoleHidden(!h); return !h; }), []);
+  /* Needs you put down to a column of chips, to see the machines under it: kept in the browser, and across its comings and goings */
+  const [needsMin, setNeedsMin] = useState(loadNeedsMinimized);
+  const flipNeeds = useCallback(() => setNeedsMin((m) => { saveNeedsMinimized(!m); return !m; }), []);
   const [planOpen, setPlanOpen] = useState(false);
   /* a floor read from a file, while it is asked where it goes; then what was taken off its machines */
   const [importing, setImporting] = useState<{ name: string; read: Extract<ReadFloor, { ok: true }> } | null>(null);
@@ -1424,7 +1427,7 @@ function Floor() {
           <FactoryTicketTip ref={tipRef} />
           <FactoryLampTip ref={lampTipRef} />
           {several && floorHere && !stackOpen && <FactoryFloorPlate floor={floorHere} count={floorsNow.length} />}
-          {!building && needs.length + unset.length > 0 && <FactoryNeeds needs={needs} unset={unset} shownFloor={floorId} selected={selTicket?.ticketId ?? selMachine?.id ?? null} onPick={selectNeed} onFocus={focusNeed} onPickMachine={pickUnset} below={hudHidden ? 40 : HUD.step + NEEDS_ROOM} />}
+          {!building && needs.length + unset.length > 0 && <FactoryNeeds needs={needs} unset={unset} shownFloor={floorId} selected={selTicket?.ticketId ?? selMachine?.id ?? null} onPick={selectNeed} onFocus={focusNeed} onPickMachine={pickUnset} below={hudHidden ? 40 : HUD.step + NEEDS_ROOM} minimized={needsMin} onToggleMinimized={flipNeeds} />}
           {peekFor.current && selTicket?.item && <FactoryItemPeek key={peekFor.current} hudHidden={hudHidden} itemId={peekFor.current} onOpen={() => setOpenItem(peekFor.current)} onClose={() => setPeekOpen(false)} />}
           {peekFor.current && !selTicket?.item && <FactoryPeek key={peekFor.current} hudHidden={hudHidden} ticketId={peekFor.current} onOpen={() => setOpenTicket(peekFor.current)} onClose={() => setPeekOpen(false)} onPopOut={(executionId, title) => setRunLog({ executionId, title })} />}
           {runLog && <FloatingExecutionPanel key={runLog.executionId} executionId={runLog.executionId} title={runLog.title} onClose={() => setRunLog(null)} />}
