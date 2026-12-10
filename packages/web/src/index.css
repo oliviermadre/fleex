@@ -76,6 +76,20 @@ html, body {
   animation: blink 1.5s ease-in-out infinite;
 }
 
+/* A floor counter's change ("+1"), as a resource gained in a game: rises 8px and fades in 700ms (FactoryHudOverlay). */
+@keyframes counter-delta-rise {
+  from { transform: translateY(0); opacity: 1; }
+  to { transform: translateY(-8px); opacity: 0; }
+}
+
+.counter-delta {
+  animation: counter-delta-rise 700ms ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .counter-delta { display: none; }
+}
+
 /* ── Scratchpad floating panel ── */
 
 .scratchpad-backdrop {
