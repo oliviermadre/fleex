@@ -10,7 +10,7 @@ import { LAYOUT_VERSION, upgradeLayout } from './layout-versions.js';
 import { PULLED_SOURCES, SOURCE_FIELDS } from './item-sources.js';
 import { htmlToText, looksLikeHtml, type TicketStatus } from '@fleex/shared';
 import type { FactoryStorePort, LotStorePort } from './factory-store.port.js';
-import { batchGap, batchSlots, dueLot, LOT_MAX_ATTEMPTS, LOT_RETRY_MS, normaliseBatch } from './lots.js';
+import { batchSlots, dueLot, LOT_MAX_ATTEMPTS, LOT_RETRY_MS, normaliseBatch, normaliseHours, normaliseOnRelease, zoneGap } from './lots.js';
 import type { StationRunnerPort } from './station-runner.js';
 import { normaliseSplit, SPLIT_OUTCOMES } from './split.js';
 import { acceptsOutcome, conditionsOf, evaluateAll, evaluateAny, isConditional, needsGithub, needsMergeState, normaliseConditions, normaliseList, QUESTION_OUTCOME, takesQuestions, type Verdict } from './conditions.js';
@@ -501,7 +501,12 @@ export function normaliseLayout(input: FactoryLayout, among?: { floorId: string;
       m.w = Math.max(2, Math.min(30, Math.floor(m.w || 4))); m.h = Math.max(2, Math.min(30, Math.floor(m.h || 4)));
       m.release = m.release === 'auto' ? 'auto' : m.release === 'batch' ? 'batch' : 'manual';
       /* what forms its lots is kept only while it lets out by lots */
-      if (m.release === 'batch') m.batch = normaliseBatch(m.batch); else delete m.batch;
+      const { batch, legacy } = normaliseBatch(m.batch);
+      if (m.release === 'batch') m.batch = batch; else delete m.batch;
+      m.hours = normaliseHours(m.hours); if (!m.hours) delete m.hours;
+      m.timezone = (typeof m.timezone === 'string' ? m.timezone.trim().slice(0, 120) : '') || legacy.timezone || (m.hours || batch.slots?.length ? 'UTC' : undefined);
+      if (!m.timezone) delete m.timezone;
+      m.onRelease = normaliseOnRelease(m.onRelease ?? legacy.run); if (!m.onRelease) delete m.onRelease;
       m.inbound = m.inbound === true && !machines.some((o) => o.kind === 'zone' && o.inbound);
       if (m.needsYou === true) m.needsYou = true; else delete m.needsYou;
     } else if (m.kind === 'exit') {
@@ -1478,12 +1483,12 @@ export class FactoryEngine {
     void this.deps.lots?.saveLot({ ...lot }).catch((err) => this.deps.logger.warn('Factory: could not save a lot', { lotId: lot.id, error: String(err) }));
   }
 
-  /** The slots of a batch zone's schedule around now: read again when the next one came, or the schedule changed. */
+  /** The slots of a batch zone around now: read again when the next one came, or its slots changed. */
   private slotsOf(spec: ZoneSpec): { last: number | null; next: number | null } {
-    const b = spec.batch, key = JSON.stringify([b?.schedule ?? null, b?.timezone ?? null]), now = this.now();
+    const slots = spec.batch?.slots, key = JSON.stringify([slots ?? null, spec.timezone ?? null]), now = this.now();
     const kept = this.lotSlots.get(spec.id);
     if (kept && kept.key === key && now >= kept.readAt && (kept.next === null ? now - kept.readAt < 60_000 : now < kept.next)) return kept;
-    const read = { key, ...(b?.schedule ? batchSlots(b.schedule, b.timezone, now) : { last: null, next: null }), readAt: now };
+    const read = { key, ...(slots?.length ? batchSlots(slots, spec.timezone, now) : { last: null, next: null }), readAt: now };
     this.lotSlots.set(spec.id, read);
     return read;
   }
@@ -1535,17 +1540,17 @@ export class FactoryEngine {
     /* the zone no longer lets out by lots: what was frozen is given back to it as it was */
     if (spec.release !== 'batch') { if (lot && lot.status !== 'running') this.closeLot(lot, false); return; }
     if (!lot) {
-      if (batchGap(spec.batch)) return;
+      if (zoneGap(spec)) return;
       const due = dueLot(spec.batch, this.waitingIn(m).map((t) => ({ ticketId: t.ticketId, since: t.s.since })), this.slotsOf(spec).last);
       if (!due) return;
       lot = this.openLot(m, due);
     }
     if (this.lotsUnsaved.has(lot.id) || lot.status !== 'open') return;
-    const members = this.membersOf(lot), run = spec.batch?.run;
+    const members = this.membersOf(lot), run = spec.onRelease;
     /* nothing to run, or no one left to run it on (they were taken out by hand): it leaves as it is */
     if (!run || !members.length) { this.closeLot(lot, true); return; }
     if (this.now() < (this.lotRetryAt.get(lot.id) ?? 0)) return;
-    const gap = batchGap(spec.batch);
+    const gap = zoneGap(spec);
     if (gap || !this.deps.runLot) { lot.status = 'failed'; lot.error = gap ? `The zone is not set up: ${gap}` : 'Lots cannot run here'; this.saveLot(lot); return; }
     if (this.roomForRun()) return;
     this.startLot(spec, lot, members.map((t) => t.ticketId));
@@ -1589,7 +1594,7 @@ export class FactoryEngine {
   async formLot(machineId: string): Promise<void> {
     const m = this.batchZone(machineId);
     if (this.lots.has(machineId)) throw new FactoryError('This zone already has a lot open');
-    const gap = (m.spec as ZoneSpec).batch?.run ? batchGap({ ...(m.spec as ZoneSpec).batch, size: 1 }) : null;
+    const zs = m.spec as ZoneSpec, gap = zs.onRelease ? zoneGap({ ...zs, batch: { ...zs.batch, size: 1 } }) : null;
     if (gap) throw new FactoryError(`The zone is not set up: ${gap}`);
     const waiting = this.waitingIn(m);
     if (!waiting.length) throw new FactoryError('Nothing waits in this zone');
@@ -1621,7 +1626,7 @@ export class FactoryEngine {
       const lot = this.lots.get(m.spec.id), next = this.slotsOf(m.spec).next;
       out[m.spec.id] = {
         lot: lot ? { id: lot.id, status: lot.status, trigger: lot.trigger, ticketIds: lot.ticketIds, attempts: lot.attempts, createdAt: lot.createdAt, startedAt: lot.startedAt, error: lot.error, executionId: lot.executionId } : null,
-        nextAt: next === null ? null : new Date(next).toISOString(), gap: batchGap(m.spec.batch),
+        nextAt: next === null ? null : new Date(next).toISOString(), gap: zoneGap(m.spec),
       };
     }
     return out;

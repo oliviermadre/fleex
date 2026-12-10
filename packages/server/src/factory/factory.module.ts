@@ -349,7 +349,7 @@ export class FactoryFloor {
        * asked to find them: what it works on is what the engine froze. Its answer goes to each of them, then they leave.
        */
       runLot: async (zone, lot, ticketIds, started) => {
-        const run = zone.batch?.run, name = zone.name || 'Zone', author = `Factory → ${name}`;
+        const run = zone.onRelease, name = zone.name || 'Zone', author = `Factory → ${name}`;
         if (!run) return { status: 'failed' as const, executionId: null, error: 'The zone has no action', reply: null };
         const members: (LotMember & { id: string; boardId: string })[] = [];
         for (const id of ticketIds) {
@@ -362,7 +362,7 @@ export class FactoryFloor {
         const res = await runner.runAgent({
           runId: `${lot.id}:${lot.attempts}`, name, persona: run.persona, model: run.model || null, prompt: run.prompt,
           heading: `${name}: lot of ${members.length} ticket${members.length > 1 ? 's' : ''}`,
-          brief: lotBrief(zone, lot, members, zone.batch?.timezone || 'UTC'),
+          brief: lotBrief(zone, lot, members, zone.timezone || 'UTC'),
           repos: [...new Set(members.flatMap((m) => m.repos))], boardId: members[0]!.boardId, outputSchema: LOT_SCHEMA,
         }, started);
         if (res.status !== 'completed') return { status: 'failed' as const, executionId: res.executionId, error: res.error ?? 'The run failed', reply: null };

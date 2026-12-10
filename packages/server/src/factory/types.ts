@@ -116,23 +116,30 @@ export interface ZoneSpec extends MachineBase {
   kind: 'zone'; status?: TicketStatus | ''; release: 'manual' | 'auto' | 'batch';
   /** A zone that lets its tickets out together, as a lot (`release: 'batch'`, see `lots.ts`). */
   batch?: ZoneBatch;
+  /** The time zone its opening hours and slots are read in. */
+  timezone?: string;
+  /** When it lets tickets out: seven days (Monday first) of 24 hours, `1` for an open hour. None when always open. */
+  hours?: string[];
+  /** What a persona does on what leaves, whatever the release: once per lot, or on each ticket. */
+  onRelease?: { persona: string; model?: string; prompt: string };
   /** Where a ticket lands when it is handed over without saying where. One per floor. */
   inbound?: boolean;
   /** Its tickets wait for someone (a zone of work done by hand): the page lists them under Needs you while they are in it. */
   needsYou?: boolean;
 }
 /** Sets the ticket to its `status` (done by default) and hands it back to plain Fleex. Items are archived either way. */
+export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
+/** A moment of the zone's day: at a time (on some weekdays, every day unless said), every N hours, or a cron. */
+export type ZoneSlot = { kind: 'at'; time: string; days?: Weekday[] } | { kind: 'every'; hours: number } | { kind: 'cron'; cron: string };
 /**
- * When a zone forms a lot, and what is done on it before it leaves. A lot forms when `size` tickets wait, or at each
- * slot of `schedule` (read in `timezone`) for what was already waiting then; with both, whichever comes first. With
- * `run`, a persona runs once on the whole lot (the tickets are given to it by the Factory, never read by it), what it
- * answers is written in the thread of each, and only then do they leave.
+ * When a zone forms a lot. A lot forms when `size` tickets wait, or at each of `slots` (read in the zone's `timezone`)
+ * for what was already waiting then; with both, whichever comes first. With the zone's `onRelease`, a persona runs once
+ * on the whole lot (the tickets are given to it by the Factory, never read by it), what it answers is written in the
+ * thread of each, and only then do they leave.
  */
 export interface ZoneBatch {
   size?: number;
-  schedule?: SchedulerSchedule;
-  timezone?: string;
-  run?: { persona: string; model?: string; prompt: string };
+  slots?: ZoneSlot[];
 }
 export interface ExitSpec extends MachineBase { kind: 'exit'; status?: 'done' | 'cancelled' }
 export interface LabelSpec extends MachineBase { kind: 'label'; text: string; color?: string }
