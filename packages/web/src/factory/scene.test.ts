@@ -320,6 +320,49 @@ describe('a zone\'s count', () => {
   });
 });
 
+describe('a zone and its rules (piste A)', () => {
+  const zoneOf = (S: ReturnType<FloorScene['build']>) => S.boxes.find((b): b is ZoneView => b.kind === 'zone')!;
+  const hours = Array.from({ length: 7 }, (_, d) => (d < 4 ? '0'.repeat(9) + '1'.repeat(10) + '0'.repeat(5) : '0'.repeat(24)));
+  const train = { id: 'z', kind: 'zone', x: 0, y: 0, w: 6, h: 4, name: 'Merge train', status: 'todo', release: 'batch', batch: { size: 10, slots: [{ kind: 'at', time: '18:00', days: ['mon', 'tue', 'wed', 'thu'] }] }, hours, timezone: 'Europe/Paris' } as MachineSpec;
+  const inZone = (n: number, more: Partial<FactoryTicket> = {}) => Array.from({ length: n }, (_, i) => ticket(`t${i}`, 'z', 'zone', more));
+
+  it('fills its stock from the top left, row after row, under its second line', () => {
+    const v = zoneOf(new FloorScene().build(state(layout(train), inZone(13)), 1 / 60));
+    expect(v.look).toMatchObject({ line2: 'full', rule: 'full', week: 'grid', stockTop: 1.6 });
+    /* 11 to a row of 6 tiles, half a tile apart */
+    expect(v.held.slice(0, 2).map((p) => [p.x, p.y])).toEqual([[0.475, 1.6], [0.975, 1.6]]);
+    expect([v.held[11]!.x, v.held[11]!.y]).toEqual([0.475, 2.1]);
+    expect(v.more).toBe(0);
+  });
+
+  it('stops above its bottom band and says how many more in the last place', () => {
+    const v = zoneOf(new FloorScene().build(state(layout(train), inZone(30)), 1 / 60));
+    /* two rows over the week and its state: 22 places, the last one for +N */
+    expect(v.held).toHaveLength(21);
+    expect(v.more).toBe(9);
+    expect(v.moreAt).toEqual({ x: 0.475 + 10 * 0.5, y: 2.1 });
+  });
+
+  it('carries where its hours and lot stand, the cell of its week now, and whether its agent runs', () => {
+    vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-10T16:30:00Z'));
+    try {
+      const lotView = { lot: null, nextAt: '2026-12-10T17:00:00Z', skippedAt: null, last: null, gap: null };
+      const S = new FloorScene().build(state(layout(train), inZone(2), { zones: { z: { open: true, nextChange: '2026-12-10T18:00:00Z' } }, lots: { z: lotView } }), 1 / 60);
+      expect(zoneOf(S)).toMatchObject({ hoursView: { open: true }, lotView, nowCell: { day: 3, hour: 17.5 } });
+      expect(zoneOf(S).agentRuns).toBeUndefined();
+      const run = { status: 'running' as const, attempts: 1, error: null };
+      expect(zoneOf(new FloorScene().build(state(layout(train), [...inZone(1), ticket('r', 'z', 'zone', { released: true, releaseRun: run })]), 1 / 60)).agentRuns).toBe(true);
+      expect(zoneOf(new FloorScene().build(state(layout(train), [], { lots: { z: { ...lotView, lot: { id: 'l', status: 'running', trigger: 'size', ticketIds: [], attempts: 1, createdAt: '', startedAt: null, error: null, executionId: null } } } }), 1 / 60)).agentRuns).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('leaves the Inbound as it is: its stock from the bottom up, nothing of the rules', () => {
+    const v = zoneOf(new FloorScene().build(state(layout({ ...train, inbound: true } as MachineSpec), inZone(2)), 1 / 60));
+    expect(v.look).toBeUndefined();
+    expect(v.ids).toEqual(['t0', 't1']);
+  });
+});
+
 describe('a station at work', () => {
   it('counts from the start of its oldest run, not from when its ticket came in and waited for a place', () => {
     expect(runFrom([

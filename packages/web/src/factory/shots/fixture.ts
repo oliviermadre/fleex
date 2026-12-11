@@ -9,7 +9,7 @@
 import type { LensLayer } from '../lens';
 import { LEGACY_PACE } from '../pace';
 import type { ViewState } from '../renderer';
-import type { FactoryLayout, FactoryTicket, MachineSpec, TicketPhase } from '../types';
+import type { FactoryLayout, FactoryTicket, MachineSpec, TicketPhase, ZoneHoursView, ZoneLotView } from '../types';
 
 const M: MachineSpec[] = [
   { id: 'z_in', kind: 'zone', x: 0, y: 0, w: 4, h: 3, name: 'Inbound', release: 'manual', inbound: true },
@@ -127,3 +127,68 @@ export const floorState = (over: Partial<ViewState> = {}): ViewState => ({
   exits: { ex1: 12 }, exitDays: 7, shelves,
   ...over,
 });
+
+/*
+ * Zones and their rules (the canvas "La zone, repensée", piste A): its eight situations, each a zone of 6 by 4, and the
+ * three zones of "Piste A, par taille" at each of its sizes. Painted at one moment, Thursday 10 December 2026 at
+ * 18:00:05 UTC (`ZONES_NOW`): each zone's time zone puts it open or closed as its situation has it.
+ */
+export const ZONES_NOW = Date.parse('2026-12-10T18:00:05Z');
+const hoursOf = (days: number, from: number, to: number): string[] => Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (_, h) => (d < days && h >= from && h < to ? '1' : '0')).join(''));
+const OFFICE = hoursOf(5, 8, 22), TRAIN = hoursOf(4, 9, 19), ALWAYS = hoursOf(7, 0, 24);
+const AGENT = { persona: 'release-notes', prompt: 'Write the release notes of the lot' };
+const SLOTS = [{ kind: 'at' as const, time: '18:00', days: ['mon', 'tue', 'wed', 'thu'] as ('mon' | 'tue' | 'wed' | 'thu')[] }, { kind: 'at' as const, time: '15:00', days: ['wed' as const] }];
+const iso = (ms: number) => new Date(ms).toISOString();
+const at = (i: number) => ({ x: (i % 4) * 7 + 1, y: Math.floor(i / 4) * 5 + 1, w: 6, h: 4 });
+const ZM: MachineSpec[] = [
+  { id: 'zs1', kind: 'zone', ...at(0), name: 'QA manuelle', release: 'manual', status: 'reviewing', needsYou: true },
+  { id: 'zs2', kind: 'zone', ...at(1), name: 'Ready', release: 'auto', status: 'todo', hours: OFFICE, timezone: 'UTC' },
+  { id: 'zs3', kind: 'zone', ...at(2), name: 'Ready', release: 'auto', status: 'todo', hours: OFFICE, timezone: 'Asia/Tokyo' },
+  { id: 'zs4', kind: 'zone', ...at(3), name: 'Notify', release: 'auto', status: 'done', hours: ALWAYS, timezone: 'UTC', onRelease: { persona: 'notifier', prompt: 'Tell the outside world' } },
+  { id: 'zs5', kind: 'zone', ...at(4), name: 'Release note', release: 'batch', status: '', batch: { size: 10 }, onRelease: AGENT },
+  { id: 'zs6', kind: 'zone', ...at(5), name: 'Merge train', release: 'batch', status: 'todo', batch: { size: 10, slots: SLOTS }, hours: TRAIN, timezone: 'UTC' },
+  { id: 'zs7', kind: 'zone', ...at(6), name: 'Merge train', release: 'batch', status: 'todo', batch: { slots: SLOTS }, hours: TRAIN, timezone: 'UTC' },
+  { id: 'zs8', kind: 'zone', ...at(7), name: 'Merge 2h', release: 'batch', status: 'todo', batch: { size: 10, slots: [{ kind: 'every', hours: 2 }] }, hours: TRAIN, timezone: 'Europe/Athens' },
+];
+const inZone = (id: string, k: number, more: Partial<FactoryTicket> = {}) => Array.from({ length: k }, () => tk(id, 'zone', more));
+const lotOf = (status: 'open' | 'running', ids: string[]) => ({ id: 'lot', status, trigger: 'size' as const, ticketIds: ids, attempts: 1, createdAt: iso(ZONES_NOW - 3000), startedAt: null, error: null, executionId: null });
+const zoneTickets = [
+  ...inZone('zs1', 3), ...inZone('zs2', 3), ...inZone('zs3', 4), ...inZone('zs4', 1), ...inZone('zs4', 1, { released: true, releaseRun: { status: 'running', attempts: 1, error: null } }),
+  ...inZone('zs5', 10), ...inZone('zs6', 6), ...inZone('zs7', 3), ...inZone('zs8', 10),
+];
+const idsIn = (id: string) => zoneTickets.filter((t) => t.machineId === id).map((t) => t.ticketId);
+const noLot = { lot: null, skippedAt: null, last: null, gap: null };
+
+/** The eight situations of the canvas, on one floor. */
+export const zonesState = (): ViewState => floorState({
+  layout: { version: 2, w: 0, h: 0, machines: ZM }, tickets: zoneTickets, arms: new Map(), selTicket: null, hoverMachine: null, dim: new Set(), found: new Set(), named: new Set(), exits: {},
+  zones: {
+    zs2: { open: true, nextChange: '2026-12-10T22:00:00Z' }, zs3: { open: false, nextChange: '2026-12-10T23:00:00Z' }, zs4: { open: true, nextChange: null },
+    zs6: { open: true, nextChange: '2026-12-10T19:00:00Z' }, zs7: { open: true, nextChange: '2026-12-10T19:00:00Z' }, zs8: { open: false, nextChange: '2026-12-14T07:00:00Z' },
+  },
+  lots: {
+    zs5: { ...noLot, lot: lotOf('running', idsIn('zs5')), nextAt: null },
+    zs6: { ...noLot, nextAt: '2026-12-14T18:00:00Z', last: { at: iso(ZONES_NOW - 2000), tickets: 6 } },
+    zs7: { ...noLot, nextAt: '2026-12-14T18:00:00Z' },
+    zs8: { ...noLot, nextAt: '2026-12-14T08:00:00Z', skippedAt: iso(ZONES_NOW - 5000) },
+  },
+});
+
+/** The three zones of "Piste A, par taille" (a release train with everything on, one at a time closed, held by hand) at 6×4, 5×3, 4×3, 3×2 and 2×2. */
+export const sizesState = (): ViewState => {
+  const SIZES = [[6, 4], [5, 3], [4, 3], [3, 2], [2, 2]] as const, xs = [1, 8, 14, 19, 23];
+  const kinds = [
+    { k: 'train', z: { name: 'Merge train', release: 'batch', status: 'todo', needsYou: true, onRelease: AGENT, batch: { size: 10, slots: SLOTS }, hours: TRAIN, timezone: 'Europe/London' }, held: 8 },
+    { k: 'closed', z: { name: 'Ready', release: 'auto', status: 'todo', hours: OFFICE, timezone: 'Asia/Tokyo' }, held: 4 },
+    { k: 'parked', z: { name: 'QA manuelle', release: 'manual', status: 'reviewing', needsYou: true }, held: 3 },
+  ] as const;
+  const machines: MachineSpec[] = [], ts: FactoryTicket[] = [], zones: Record<string, ZoneHoursView> = {}, lots: Record<string, ZoneLotView> = {};
+  kinds.forEach(({ k, z, held }, row) => SIZES.forEach(([w, h], i) => {
+    const id = `${k}${w}x${h}`;
+    machines.push({ id, kind: 'zone', x: xs[i]!, y: 1 + row * 5, w, h, ...z } as MachineSpec);
+    ts.push(...inZone(id, held));
+    if (k === 'train') { zones[id] = { open: true, nextChange: '2026-12-10T19:00:00Z' }; lots[id] = { ...noLot, nextAt: '2026-12-14T18:00:00Z' }; }
+    if (k === 'closed') zones[id] = { open: false, nextChange: '2026-12-10T23:00:00Z' };
+  }));
+  return floorState({ layout: { version: 2, w: 0, h: 0, machines }, tickets: ts, arms: new Map(), selTicket: null, hoverMachine: null, dim: new Set(), found: new Set(), named: new Set(), exits: {}, zones, lots });
+};

@@ -12,7 +12,7 @@ import { NeonSkin, type NeonOptions } from '../skins/neon';
 import type { Skin } from '../skins/skin';
 import { DECOR, PEOPLE } from '../skins';
 import type { Sky } from '../sky';
-import { floorState, later, lens } from './fixture';
+import { floorState, later, lens, sizesState, zonesState, ZONES_NOW } from './fixture';
 
 /** The 3D skin, lit at a fixed hour (the page's own follows the computer's clock), its lot round the hall when `lot`. */
 const s3 = (sky: Sky = { hour: 13, lights: true }, lot = false) => (): Fleex3DSkin => { const k = new Fleex3DSkin(); k.sky = sky; if (lot) k.setDecor(DECOR); return k; };
@@ -100,26 +100,41 @@ const SKINS: { name: string; skin: () => Skin }[] = [
 ];
 const looks = (): Shot[] => SKINS.flatMap(({ name, skin }) => ['verdant', 'light'].map((theme) => ({ name: `${name}-${theme}`, theme, cam: { x: 13, y: 9.6, z: 44 }, st: {}, skin })));
 
-async function shoot(which: 'checks' | 'looks' | '3d' | `3d:${string}` = 'checks', type = 'image/png'): Promise<Record<string, string>> {
+/** Zones and their rules (the canvas "La zone, repensée" and "Piste A, par taille"), at 40 px a tile as the canvas, and from further. */
+const zoneShots = (): Shot[] => (['verdant', 'light'] as const).flatMap((theme) => {
+  const look = theme === 'light' ? 'light' : 'dark';
+  return [
+    { name: `zones-${look}`, theme, cam: { x: 14.5, y: 5.5, z: 40 }, st: zonesState() },
+    { name: `zones-far-${look}`, theme, cam: { x: 14.5, y: 5.5, z: 24 }, st: zonesState() },
+    { name: `zone-sizes-${look}`, theme, cam: { x: 13.5, y: 7.5, z: 40 }, st: sizesState() },
+  ];
+});
+
+async function shoot(which: 'checks' | 'looks' | 'zones' | '3d' | `3d:${string}` = 'checks', type = 'image/png'): Promise<Record<string, string>> {
   await document.fonts.ready;
   const out: Record<string, string> = {};
   const only = which.startsWith('3d') ? `3d-${which.slice(3)}` : null;
-  for (const s of which === 'looks' ? looks() : only ? SHOTS.filter((x) => x.name.startsWith(only)) : SHOTS) {
-    const theme = BUILT_IN_THEMES.find((t) => t.id === s.theme);
-    if (!theme) throw new Error(`no theme ${s.theme}`);
-    applyTheme(theme);
-    const cv = document.createElement('canvas');
-    cv.style.width = `${W}px`; cv.style.height = `${H}px`; cv.style.display = 'block';
-    document.body.replaceChildren(cv);
-    /* a fresh view each time: it keeps where tickets were drawn and the theme it read */
-    const painter = s.skin?.(), v = new FactoryView(cv, painter), st = { ...base(), ...s.st };
-    /* a skin that loads what it paints with (the 3D one) is shot once it has */
-    await painter?.ready;
-    v.resize(); v.cam = { ...v.cam, ...s.cam };
-    for (let i = 0; i < FRAMES; i++) v.draw(st, DT);
-    if (s.then) { const next = { ...st, ...s.then }; for (let i = 0; i < (s.after ?? 10); i++) v.draw(next, DT); }
-    out[s.name] = cv.toDataURL(type, 0.86);
-  }
+  /* zones say what their clock says: painted at one moment */
+  const realNow = Date.now;
+  if (which === 'zones') Date.now = () => ZONES_NOW;
+  try {
+    for (const s of which === 'looks' ? looks() : which === 'zones' ? zoneShots() : only ? SHOTS.filter((x) => x.name.startsWith(only)) : SHOTS) {
+      const theme = BUILT_IN_THEMES.find((t) => t.id === s.theme);
+      if (!theme) throw new Error(`no theme ${s.theme}`);
+      applyTheme(theme);
+      const cv = document.createElement('canvas');
+      cv.style.width = `${W}px`; cv.style.height = `${H}px`; cv.style.display = 'block';
+      document.body.replaceChildren(cv);
+      /* a fresh view each time: it keeps where tickets were drawn and the theme it read */
+      const painter = s.skin?.(), v = new FactoryView(cv, painter), st = { ...base(), ...s.st };
+      /* a skin that loads what it paints with (the 3D one) is shot once it has */
+      await painter?.ready;
+      v.resize(); v.cam = { ...v.cam, ...s.cam };
+      for (let i = 0; i < FRAMES; i++) v.draw(st, DT);
+      if (s.then) { const next = { ...st, ...s.then }; for (let i = 0; i < (s.after ?? 10); i++) v.draw(next, DT); }
+      out[s.name] = cv.toDataURL(type, 0.86);
+    }
+  } finally { Date.now = realNow; }
   return out;
 }
 

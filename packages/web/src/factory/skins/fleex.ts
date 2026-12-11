@@ -20,6 +20,7 @@ import { BORN_MS, deskBirth, deskForm, type DeskMemo } from '../deskDock';
 import { BAR, bodyOf, CUT, DESK_COLOR, DISPATCH_COLOR, SCHEDULER_COLOR, KIND_LOOK, kindOf, MACHINE_ICONS, ROUND, SHOULDER, STACK, type Lamp, type Rect, type RunKind } from '../machineArt';
 import { portColor } from '../teleport';
 import { LOCK_K, lockAnchor } from '../zoneLock';
+import { openAt, PX, ruleText, zoneBand, zoneClock, type ZoneLook } from '../zoneLook';
 import { WEBHOOK_COLOR } from '../webhook';
 import { GITHUB_COLOR, githubDock } from '../githubIntake';
 import { modelTag, modelTagLook } from '../stationModel';
@@ -95,6 +96,17 @@ const linesPath = lazyPath('M-38 -6.5L-6 25.5M-19 -6.5L-4 25.5M19 -6.5L4 25.5M38
 /** A landing ticket's own canopy, in the pixels of a ticket of 16 about its middle. */
 const chutePath = lazyPath('M-14 -24A14 12 0 0 1 14 -24Q7 -28 0 -24Q-7 -28 -14 -24Z');
 const chuteLinesPath = lazyPath('M-14 -24L-5 -8M14 -24L5 -8');
+/* the marks in a zone's top right corner (the canvas "Piste A"), in its pixels (40 to the tile) from their top left */
+const bellPath = lazyPath('M6 1a4.5 4.5 0 0 1 4.5 4.5v3.5l1.5 2.5h-12l1.5-2.5v-3.5a4.5 4.5 0 0 1 4.5-4.5zM4.3 13a1.8 1.8 0 0 0 3.4 0');
+const robotHeadPath = lazyPath('M2.5 3h7a2.5 2.5 0 0 1 2.5 2.5v4a2.5 2.5 0 0 1 -2.5 2.5h-7a2.5 2.5 0 0 1 -2.5 -2.5v-4a2.5 2.5 0 0 1 2.5 -2.5z');
+const robotEyesPath = lazyPath('M5.3 7.5a1.3 1.3 0 1 1 -2.6 0a1.3 1.3 0 1 1 2.6 0zM9.3 7.5a1.3 1.3 0 1 1 -2.6 0a1.3 1.3 0 1 1 2.6 0z');
+const lotPath = lazyPath('M1.5 6h9a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1 -1.5 1.5h-9a1.5 1.5 0 0 1 -1.5 -1.5v-5a1.5 1.5 0 0 1 1.5 -1.5zM2 4h8M4 1.5h4');
+/** The robot of a zone's agent, in its own amber (the canvas's flap colour). */
+const ROBOT = { dark: '#fbbf24', light: '#d97706' };
+/** Seconds the robot of an agent at work takes to swing to and fro. */
+const AGITATE_S = 0.48;
+/** How long a lot that has just left, and a slot skipped while closed, are said in place of the next departure (ms). */
+const LEFT_MS = 8000, SKIPPED_MS = 60_000;
 
 /** Seconds the light round a station at work takes to sweep once round its edge. */
 export const SWEEP_S = 2;
@@ -1486,12 +1498,13 @@ export class FleexSkin implements Skin {
   }
 
   /**
-   * A zone is paint on the floor: a faint fill, a dashed line round it, three corners. Everything it says is
+   * The Inbound is paint on the floor (any other zone shows its rules: `ruledZone`): a faint fill, a dashed line round it, three corners. Everything it says is
    * stencilled: its name, a padlock (shut, nothing leaves without you; open with chevrons, it lets tickets out by
    * itself), how many tickets it holds as a large figure on the ground, and, where it stops releasing above a number
    * of tickets in work, that number as a line that fills.
    */
   protected zone(v: ZoneView, S: Scene, st: ViewState, pal: Palette): void {
+    if (!v.m.inbound && v.look) { this.ruledZone(v, v.look, st, pal); return; }
     const ctx = this.ctx, { m, stock } = v, { x, y, w, h } = m, auto = m.release === 'auto', c = m.inbound ? pal.accent : ZONE_PAINT[m.status ?? ''] ?? PAINT;
     ctx.fillStyle = c; ctx.globalAlpha = pal.light ? 0.1 : 0.055; ctx.fillRect(x, y, w, h); ctx.globalAlpha = 1;
     const chute = m.inbound ? parachuteAt(m) : null;
@@ -1528,6 +1541,137 @@ export class FleexSkin implements Skin {
     else for (const p of v.held) this.ticket(p, st);
     if (v.more > 0) this.label(`+${v.more}`, x + w - 0.28, chute ? y + 0.95 : y + h - 0.72, 0.26, pal.text2, { align: 'right', mono: true, plate: 'rgba(9,9,11,0.84)' });
     this.quays(v.quays, st, pal, true);
+  }
+
+  /**
+   * Any zone but the Inbound (the canvas "La zone, repensée", piste A, drawn at 40 px a tile; the numbers below are its
+   * pixels): neutral paint, its rules stencilled. Its name; in its top right corner, always in the same places, its
+   * agent, needs you and how it lets tickets out (pale when not set); a second line, the status it sets and the rule
+   * of its lot; its stock; at the bottom its count, its next departure and its week. What a size keeps: `zoneLook.ts`.
+   */
+  private ruledZone(v: ZoneView, look: ZoneLook, st: ViewState, pal: Palette): void {
+    const ctx = this.ctx, { m, stock } = v, { x, y, w, h } = m, P = PX, ink = pal.text3, still = stillMotion(), band = zoneBand(w, h, look);
+    const auto = m.release === 'auto', batch = m.release === 'batch', status = m.status || '';
+    /* the paint: a faint fill, a dashed line round it, four corners */
+    ctx.fillStyle = ink; ctx.globalAlpha = pal.light ? 0.06 : 0.05; ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = ink; ctx.globalAlpha = pal.light ? 0.7 : 0.5; ctx.lineWidth = 1.8 * P; ctx.setLineDash([8 * P, 6.4 * P]); ctx.strokeRect(x + 1.4 * P, y + 1.4 * P, w - 2.8 * P, h - 2.8 * P); ctx.setLineDash([]);
+    ctx.globalAlpha = 1; ctx.lineWidth = 4.4 * P; ctx.lineCap = 'square'; ctx.beginPath();
+    for (const [cx, cy, sx, sy] of [[x, y, 1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1], [x + w, y, -1, 1]] as const) { ctx.moveTo(cx + sx * 16 * P, cy + sy * 2.2 * P); ctx.lineTo(cx + sx * 2.2 * P, cy + sy * 2.2 * P); ctx.lineTo(cx + sx * 2.2 * P, cy + sy * 16 * P); }
+    ctx.stroke(); ctx.lineCap = 'butt';
+    /* the top right corner: how it lets tickets out; before it, needs you and its agent */
+    const lock = lockAnchor(m), ty = y + 8 * P, mx = lock.x;
+    if (batch) this.cornerMark(lotPath(), mx, ty + P, pal.amber, 1, 'stroke', 1.6);
+    else if (st.edit && st.hoverLock === m.id) {
+      /* build mode, the pointer on it: the shackle going to and fro towards what a click makes of it, in its colour */
+      const t = (1 - Math.cos(this.clock * 5)) / 2, col = auto ? pal.ok : pal.danger, to = auto ? pal.danger : pal.ok;
+      this.padlock(lock.x, lock.y, auto ? 1 - t : t, mix(col, to, t * 0.85), auto);
+    } else this.padlock(lock.x, lock.y, auto ? 1 : 0, auto ? pal.ok : pal.danger, auto);
+    let left = mx;
+    if (look.marks.needs) this.cornerMark(bellPath(), mx - 19 * P, ty, m.needsYou ? pal.amber : pal.text3, m.needsYou ? 1 : 0.2, 'fill');
+    if (look.marks.agent) {
+      const on = !!m.onRelease?.persona, rx = mx - 37 * P, ry = ty + P, col = on ? (pal.light ? ROBOT.light : ROBOT.dark) : pal.text3;
+      /* at work: it swings to and fro about its middle */
+      const turn = on && v.agentRuns && !still ? (12 * Math.PI / 180) * Math.sin((this.clock * 2 * Math.PI) / AGITATE_S) : 0;
+      ctx.save(); ctx.globalAlpha = on ? 1 : 0.2; ctx.translate(rx + 6 * P, ry + 7 * P); ctx.rotate(turn); ctx.scale(P, P); ctx.translate(-6, -7);
+      ctx.fillStyle = col; ctx.fill(robotHeadPath()); ctx.strokeStyle = col; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(6, 3); ctx.lineTo(6, 0); ctx.stroke();
+      ctx.fillStyle = '#0b0b0d'; ctx.fill(robotEyesPath());
+      ctx.restore();
+      left = rx;
+    }
+    /* the name; on a zone too low for a second line, the status it sets as a dot before it */
+    const paint = ZONE_PAINT[status] ?? ink;
+    if (look.statusDot) { ctx.beginPath(); ctx.arc(x + 13 * P, y + 17.5 * P, 3.4 * P, 0, Math.PI * 2); ctx.fillStyle = paint; ctx.fill(); }
+    const nx = x + (look.statusDot ? 20 : 10) * P;
+    this.label((m.name || 'Zone').toUpperCase(), nx, y + 0.42, 0.26, pal.text, { mono: true, weight: 700, min: 9, max: 15, fit: Math.max(0.3, left - nx - 6 * P), name: { m, edge: ink } });
+    /* the second line: the status it sets on the left, the rule of its lot on the right */
+    const l2 = y + 35.5 * P, word = { mono: true, weight: 700 } as const;
+    if (look.line2 === 'full' && status) {
+      rr(ctx, x + 9 * P, y + 28 * P, (36 + status.length * 6.2) * P, 15 * P, 7.5 * P); ctx.fillStyle = veil(pal.text, pal.light ? 0.05 : 0.07); ctx.fill();
+      ctx.beginPath(); ctx.arc(x + 18 * P, l2, 3.4 * P, 0, Math.PI * 2); ctx.fillStyle = paint; ctx.fill();
+      this.stencil(`SET ${status.toUpperCase()}`, x + 25 * P, l2, 8.5 * P, pal.text, 1, word);
+    } else if (look.line2 === 'compact' && status) {
+      ctx.beginPath(); ctx.arc(x + 14 * P, l2, 3.4 * P, 0, Math.PI * 2); ctx.fillStyle = paint; ctx.fill();
+      this.stencil(status.toUpperCase(), x + 21 * P, l2, 8 * P, pal.text, 1, word);
+    } else if (look.line2) this.stencil(look.line2 === 'full' ? 'STATUS UNCHANGED' : 'UNCHANGED', x + 10 * P, l2, 8 * P, pal.text3, 1, word);
+    if (look.rule && m.batch) {
+      const r = ruleText(m.batch, look.rule === 'short'), rx = x + w - 10 * P;
+      this.stencil(r.head, rx, l2, (look.rule === 'short' ? 8 : 8.5) * P, pal.amber, 1, { ...word, align: 'right' });
+      if (r.slots) this.stencil(r.slots, rx, y + 47 * P, 7.5 * P, pal.text2, 1, { ...word, align: 'right', fit: w - 20 * P });
+    }
+    /* a lot forming: a dashed frame round its tickets, marching; one that failed, in red and still */
+    const lot = v.lotView?.lot, framed = lot && (lot.status === 'failed' || ((lot.status === 'open' || lot.status === 'running') && !still));
+    if (framed && v.held.length) {
+      const mine = v.held.filter((p) => lot.ticketIds.includes(p.t.ticketId)), of = mine.length ? mine : v.held, half = 0.25;
+      const x0 = Math.min(...of.map((p) => p.x)) - half, y0 = Math.min(...of.map((p) => p.y)) - half, x1 = Math.max(...of.map((p) => p.x)) + half, y1 = Math.max(...of.map((p) => p.y)) + half;
+      rr(ctx, x0, y0, x1 - x0, y1 - y0, 6 * P); ctx.strokeStyle = lot.status === 'failed' ? pal.danger : pal.amber; ctx.lineWidth = 1.6 * P; ctx.setLineDash([4 * P, 3 * P]);
+      if (lot.status !== 'failed') ctx.lineDashOffset = -this.clock * 0.25;
+      ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+    }
+    /* the count, on the ground: tickets stand on it; a change counts from the old figure to the new one and swells once */
+    const t = still ? undefined : v.tally, n = t ? Math.round(t.from + (stock - t.from) * (1 - (1 - t.k) ** 3)) : stock, swell = t?.pulse != null ? Math.sin(Math.PI * t.pulse) : 0;
+    const figure = String(n).padStart(2, '0'), base = y + band.base, countEnd = x + 9 * P + figure.length * band.count * MONO_EM;
+    if (w >= 2 && h >= 2) this.stencil(figure, x + 9 * P, base - band.count * 0.35, band.count, ink, zoneCountAlpha(n, pal.light), { ...word, ...(swell > 0 ? { scale: 1 + 0.15 * swell } : {}) });
+    /* its week: open (green) or closed (red), the cursor on the hour now; or a dot by the count */
+    const open = v.hoursView?.open ?? (v.nowCell ? openAt(m.hours, v.nowCell.day, v.nowCell.hour) : true), stateCol = open ? pal.ok : pal.danger;
+    if (band.grid && m.hours) {
+      const g = band.grid, gx = x + g.x, gy = y + g.y, u = g.w / 24;
+      for (let d = 0; d < 7; d++) {
+        const yy = gy + d * (g.row + g.gap), row = m.hours[d] ?? '';
+        ctx.fillStyle = pal.danger; ctx.globalAlpha = 0.38; rr(ctx, gx, yy, g.w, g.row, P); ctx.fill();
+        ctx.fillStyle = pal.ok; ctx.globalAlpha = 0.85;
+        for (let a = 0; a < 24; a++) {
+          if (row[a] !== '1') continue;
+          let b = a; while (b < 24 && row[b] === '1') b++;
+          rr(ctx, gx + a * u, yy, (b - a) * u, g.row, P); ctx.fill(); a = b;
+        }
+      }
+      ctx.globalAlpha = 1;
+      if (v.nowCell) {
+        const cx = gx + v.nowCell.hour * u, cy = gy + v.nowCell.day * (g.row + g.gap);
+        ctx.strokeStyle = pal.text; ctx.lineWidth = 1.6 * P; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(cx, cy - 2.2 * P); ctx.lineTo(cx, cy + g.row + 2.2 * P); ctx.stroke(); ctx.lineCap = 'butt';
+      }
+      if (look.weekCaption) this.stencil(this.hoursCaption(v, open), x + w - 10 * P, gy - 7.5 * P, 7 * P, stateCol, 1, { ...word, align: 'right' });
+      else if (look.weekWord) this.stencil(open ? 'OPEN' : 'CLOSED', x + w - 10 * P, gy - 6.5 * P, 7 * P, stateCol, 1, { ...word, align: 'right' });
+    } else if (look.week === 'dot') {
+      ctx.beginPath(); ctx.arc(countEnd + 8 * P, base - 5 * P, 4 * P, 0, Math.PI * 2); ctx.fillStyle = stateCol; ctx.fill();
+      if (w >= 3) this.stencil(open ? 'OPEN' : 'CLOSED', countEnd + 15 * P, base - 4 * P, 7 * P, stateCol, 1, word);
+    }
+    /* a lot on slots: when it next leaves, between the count and the week, where it fits */
+    if (look.departure && countEnd + (8 + 14 * 7 * MONO_EM + 6) * P <= (band.grid ? x + band.grid.x : x + w)) {
+      const d = this.departure(v, pal), dx = countEnd + 8 * P;
+      this.stencil(d.cap, dx, base - 13.5 * P, 7 * P, pal.text2, 1, word);
+      this.stencil(d.value, dx, base - 3.2 * P, 9 * P, d.col, 1, word);
+    }
+    for (const p of v.held) this.ticket(p, st);
+    if (v.more > 0 && v.moreAt) this.label(`+${v.more}`, v.moreAt.x, v.moreAt.y, 9 * P, pal.text2, { align: 'center', mono: true, weight: 700, min: 7 });
+    this.quays(v.quays, st, pal, true);
+  }
+
+  /** A glyph of a zone's corner, in the canvas's pixels from its top left, filled or stroked. */
+  private cornerMark(path: Path2D, x: number, y: number, col: string, alpha: number, how: 'fill' | 'stroke', width = 1): void {
+    const ctx = this.ctx;
+    ctx.save(); ctx.translate(x, y); ctx.scale(PX, PX); ctx.globalAlpha = alpha;
+    if (how === 'fill') { ctx.fillStyle = col; ctx.fill(path); } else { ctx.strokeStyle = col; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke(path); }
+    ctx.restore();
+  }
+
+  /** Whether a zone is open, and when that changes: its time alone when it is today on its clock, with its day otherwise. */
+  private hoursCaption(v: ZoneView, open: boolean): string {
+    const at = v.hoursView?.nextChange ? Date.parse(v.hoursView.nextChange) : NaN, word = open ? 'OPEN' : 'CLOSED';
+    if (Number.isNaN(at)) return word;
+    const now = Date.now(), then = zoneClock(at, v.m.timezone), today = at - now < 86_400_000 && then.day === zoneClock(now, v.m.timezone).day;
+    return `${word} · ${open ? 'CLOSES' : 'OPENS'} ${today ? then.hm : then.text}`;
+  }
+
+  /** What a lot on slots says of its departure: the next one; for a moment, the lot that has just left, or a slot skipped while closed. */
+  private departure(v: ZoneView, pal: Palette): { cap: string; value: string; col: string } {
+    const lv = v.lotView, tz = v.m.timezone, now = Date.now(), when = (ms: number) => zoneClock(ms, tz).text;
+    const left = lv?.last ? Date.parse(lv.last.at) : NaN, skipped = lv?.skippedAt ? Date.parse(lv.skippedAt) : NaN;
+    /* a slot skipped is said only when newer than the last lot: after a catch-up at opening, it is the red slot before it */
+    if (now - skipped >= 0 && now - skipped < SKIPPED_MS && !(skipped <= left)) return { cap: 'SKIPPED · CLOSED', value: when(skipped), col: pal.danger };
+    if (lv?.last && now - left >= 0 && now - left < LEFT_MS) return { cap: `LEFT · ${lv.last.tickets} TICKET${lv.last.tickets === 1 ? '' : 'S'}`, value: when(left), col: pal.ok };
+    const next = lv?.nextAt ? Date.parse(lv.nextAt) : NaN;
+    return { cap: 'NEXT DEPARTURE', value: Number.isNaN(next) ? '—' : when(next), col: pal.amber };
   }
 
   /**

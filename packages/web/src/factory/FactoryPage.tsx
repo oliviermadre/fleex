@@ -473,7 +473,7 @@ function Floor() {
       allNames: l.show.names, armTags: l.show.arms, numbers: l.show.numbers, grid: l.show.grid,
       lanesOf: (id) => tally.current.counts(id, s.week),
       exits: s.stats?.exits ?? null, exitDays: s.stats?.days, exitsAt: s.stats?.until, shelves: s.exitShelves, now: s.snapshot.serverTime,
-      intakes: s.snapshot.intakes ?? null, schedulers: s.snapshot.schedulers ?? null, lots: s.snapshot.lots ?? null,
+      intakes: s.snapshot.intakes ?? null, schedulers: s.snapshot.schedulers ?? null, lots: s.snapshot.lots ?? null, zones: s.snapshot.zones ?? null,
       webhooks: s.snapshot.webhooks ?? null,
       githubIntakes: s.snapshot.githubIntakes ?? null,
       unset: l.unset,
