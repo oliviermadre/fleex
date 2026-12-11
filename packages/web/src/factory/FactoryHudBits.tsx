@@ -11,6 +11,7 @@ import { TicketToken, typeLabel } from './FactoryTicketMeta';
 import { machineIds, ticketIds } from './pick';
 import type { FactoryLayout, FactoryTicket, MachineSpec, Selection } from './types';
 import { refOf } from './items';
+import { ENGRAVED } from './plate';
 
 /** The time it is, to the second: a floor that runs by itself is watched over hours. */
 export function Clock({ className }: { className?: string }) {
@@ -73,19 +74,37 @@ export function Units({ units, onPick }: { units: Unit[]; onPick: (id: string, s
 const ticketName = (t: FactoryTicket) => `${refOf(t.info)} ${t.info?.title ?? ''}`.trim();
 const machineName = (m: MachineSpec) => ('name' in m && m.name) || (m.kind === 'label' ? m.text : machineKind(m));
 
+/** Shift and a group's key, as the keyboard says it: ⇧1 on a Mac, Shift+1 elsewhere. */
+export const groupKeyLabel = (key: number, mac: boolean): string => (mac ? `⇧${key}` : `Shift+${key}`);
+/** The same test as the ⌘ / Ctrl+ of the floor's other shortcuts. */
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+
 /**
  * The saved selections, as in a strategy game: ten places that never move, over the middle of the console. A place
- * shows only once something is saved in it, and is always the same size: its key, an icon, and a ticket's number or
- * how many things it holds. Pointing at one says what it holds.
+ * with something saved in it is always the same size: its key, an icon, and a ticket's number or how many things it
+ * holds; pointing at one says what it holds. A place never saved is an engraved plate carrying the keys that save
+ * into it (Shift and its digit), so the way to fill it is written on it.
  */
-export function Groups({ groups, selection, tickets, layout, onGroup }: {
+export function Groups({ groups, selection, tickets, layout, onGroup, mac = IS_MAC }: {
   groups: Selection[]; selection: Selection; tickets: FactoryTicket[]; layout: FactoryLayout | null; onGroup: (index: number, save: boolean) => void;
+  /** Whether to say Shift as a Mac does; read from the browser unless told. */
+  mac?: boolean;
 }) {
   return (
     <div className="grid min-w-0 flex-1 gap-1" style={{ gridTemplateColumns: `repeat(${groups.length}, minmax(0, 60px))` }} role="group" aria-label="Saved selections">
       {groups.map((g, i) => {
         const key = (i + 1) % 10;
-        if (!g) return <span key={i} aria-hidden="true" />;
+        if (!g) {
+          const keys = groupKeyLabel(key, mac);
+          return (
+            <Tooltip key={i} placement="top" label={<Tip name={`Group ${key} · empty`} lines={[`Select, then ${keys} to assign it`]} />}>
+              <button type="button" onClick={(e) => onGroup(i, e.shiftKey)} aria-label={`Group ${key}: empty`}
+                className={cn('relative flex h-7 min-w-0 items-center justify-center overflow-hidden rounded-t-md px-1', ENGRAVED)}>
+                <kbd className="min-w-0 overflow-hidden whitespace-nowrap font-mono text-[9.5px] font-bold leading-none text-[color-mix(in_srgb,var(--theme-text-primary)_25%,transparent)]">{keys}</kbd>
+              </button>
+            </Tooltip>
+          );
+        }
         const ts = ticketIds(g).map((id) => tickets.find((t) => t.ticketId === id)).filter((t): t is FactoryTicket => !!t);
         const ms = machineIds(g).map((id) => layout?.machines.find((m) => m.id === id)).filter((m): m is MachineSpec => !!m);
         const n = ts.length + ms.length, of = ticketIds(g).length ? 'tickets' : 'machines';

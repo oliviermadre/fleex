@@ -8,6 +8,7 @@ import { SLOTS, type Command, type Menu, type Tone } from './menu';
 import { useKeyLabels } from './keys';
 import { pressSlot } from './cardPress';
 import { HUD } from './hudShape';
+import { ENGRAVED } from './plate';
 import { HAZARD, HAZARD_INK } from './FactoryBuildFrame';
 import { FactoryAvatar, type AvatarOf } from './FactoryAvatar';
 import { Clock, Groups, Units, type Unit } from './FactoryHudBits';
@@ -201,11 +202,7 @@ function Tile({ c, slot, slotKey, onRun }: { c: Command; slot: number; slotKey: 
 export function EmptySlot({ slotKey }: { slotKey: string }) {
   return (
     <span data-key={slotKey} aria-hidden="true"
-      className={cn('relative flex h-[64px] w-[68px] cursor-default items-center justify-center rounded-lg border-0 opacity-55',
-        'bg-[color-mix(in_srgb,var(--theme-text-primary)_4%,transparent)]',
-        // four rivets, one per corner, 6px in (written out whole: Tailwind only builds the classes it reads)
-        'bg-[image:radial-gradient(circle_at_6px_6px,color-mix(in_srgb,var(--theme-text-primary)_18%,transparent)_1px,transparent_1.5px),radial-gradient(circle_at_calc(100%-6px)_6px,color-mix(in_srgb,var(--theme-text-primary)_18%,transparent)_1px,transparent_1.5px),radial-gradient(circle_at_6px_calc(100%-6px),color-mix(in_srgb,var(--theme-text-primary)_18%,transparent)_1px,transparent_1.5px),radial-gradient(circle_at_calc(100%-6px)_calc(100%-6px),color-mix(in_srgb,var(--theme-text-primary)_18%,transparent)_1px,transparent_1.5px)]',
-        'shadow-[inset_0_2px_4px_rgb(0_0_0/0.35),inset_0_-1px_0_color-mix(in_srgb,var(--theme-text-primary)_8%,transparent)]',
+      className={cn('relative flex h-[64px] w-[68px] items-center justify-center rounded-lg', ENGRAVED,
         'after:font-mono after:text-[20px] after:font-bold after:text-[color-mix(in_srgb,var(--theme-text-primary)_15%,transparent)] after:opacity-0 after:transition-opacity after:duration-150 after:content-[attr(data-key)] hover:after:opacity-100')} />
   );
 }
