@@ -695,7 +695,7 @@ that many tickets and takes everything waiting), slots (`slots`: `at` a time on 
 nothing leaves by itself and a slot that falls in red is skipped; a human gesture (Release, Let it out, form a lot)
 overrides it. The zone's `onRelease` (a persona, a prompt, a model) is an agent run before tickets leave: once per lot in
 `batch`, once per ticket in `manual` and `auto` (in `auto` tickets still leave one at a time, runs included; parallel runs
-come from human Releases). A run that fails three times sets the ticket aside with Retry / Let it out. The older
+come from human Releases). A run that fails three times sets its ticket aside with Retry / Let it out (per ticket); a lot stays shut until a human retries it or lets it out (per lot). The older
 `batch.schedule`, `batch.timezone` and `batch.run` are read as `slots`, `timezone` and `onRelease`. A zone has no WIP
 `limit` any more.
 

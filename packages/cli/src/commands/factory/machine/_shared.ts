@@ -84,7 +84,8 @@ export const SPEC_NOTES = `  --spec takes the machine's settings as the layout h
                   {"kind":"every","hours":2} | {"kind":"cron","cron":"0 * * * *"}]} (a lot forms from "size" tickets,
                   taking everything waiting, or at a slot; its tickets are fixed then and only they are let out)
                 · "onRelease": {"persona":"…","prompt":"…","model":"…"} (an agent run before tickets leave: once per lot in
-                  batch, once per ticket in manual and auto; failed after 3 tries, the ticket is set aside with Retry / Let it out)
+                  batch, once per ticket in manual and auto; failed after 3 tries, a ticket is set aside with Retry / Let it out,
+                  a lot stays shut until a human retries it or lets it out)
     exit        "status": "cancelled" (done unless said)
     intake      "source": "slack|gmail|github|manual" · "quietSec": 120 · "query": "from:@acme.com" · "everySec": 300
                 · "rules": [{"field":"channel","op":"contains|is|is_not","value":"#ops","keep":true}]
