@@ -59,6 +59,18 @@ describe('factory layout history', () => {
     expect(saved.map((l) => l.machines.length)).toEqual([2, 3, 2, 1, 2, 3]);
   });
 
+  it('shows an edit, an undo and a redo at once, before the server answers: the page reads them as its own actions (buildFx.ts)', async () => {
+    const edit = store().setLayout(floor('a', 'b'));
+    expect(ids()).toBe('ab');
+    await edit;
+    const undo = store().undo();
+    expect(ids()).toBe('a');
+    await undo;
+    const redo = store().redo();
+    expect(ids()).toBe('ab');
+    await redo;
+  });
+
   it('a new edit after an undo drops what could be put back', async () => {
     await store().setLayout(floor('a', 'b'));
     await store().undo();

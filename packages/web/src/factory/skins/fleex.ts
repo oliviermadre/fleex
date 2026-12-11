@@ -36,6 +36,7 @@ import { Crowd, workerState, type PeopleOptions, type Person } from '../people';
 import { flatPerson, flatWorker, zees } from './peoplePaint';
 import { flatProps, flatWalls, flatYard, type DecorStyle, type FlatDecorPaint } from './flatDecor';
 import { dropPose, inboundDrops, type InboundMemo } from '../inboundDrop';
+import { dustLook, warpLook, type ActiveFx } from '../buildFx';
 import { EDGE, isTruncated, nameplateWidth, OPEN_MS, openings, openWidth, PAD, plateAbove, unfolding } from './nameplate';
 
 /** A ticket's colour on the floor: the hue Fleex gives its type everywhere else (see `TicketTypeBadge`). A colour with a meaning: another skin may soften it, not replace it. */
@@ -305,6 +306,7 @@ export class FleexSkin implements Skin {
   pieces(S: Scene, st: ViewState, out: Piece[]): void {
     this.decorPieces(st, out, false);
     this.peoplePieces(S, st, out, false);
+    const machinesFrom = out.length;
     const pal = this.palette(), z = this.cam.z, at = (depth: number, draw: () => void, turns?: boolean, box?: Piece['box']) => { out.push(turns ? { layer: 'standing', depth, draw, turns } : box ? { layer: 'standing', depth, draw, box } : { layer: 'standing', depth, draw }); };
     /* where a box, or a ticket, paints what moves by itself: itself and a little room round it (a halo, an antenna, a hand raised) */
     const round = (m: { x: number; y: number; w: number; h: number }) => () => ({ x: m.x - BOX_ROOM, y: m.y - BOX_ROOM, w: m.w + 2 * BOX_ROOM, h: m.h + 2 * BOX_ROOM }), about = (p: { x: number; y: number }) => () => ({ x: p.x - 0.5 - BOX_ROOM, y: p.y - 0.5 - BOX_ROOM, w: 1 + 2 * BOX_ROOM, h: 1 + 2 * BOX_ROOM });
@@ -344,6 +346,47 @@ export class FleexSkin implements Skin {
     for (const b of belts) if (b.toll) at(8, () => this.tollArm(b, st, pal));
     at(9, () => this.departures(S, pal));
     at(10, () => this.portLinks(S, pal));
+    if (st.fx?.length) this.buildFx(st.fx, out, machinesFrom, pal);
+  }
+
+  /**
+   * What building shows (`buildFx.ts`): a machine that warps in is painted only up to where it has filled from its
+   * bottom, in its wire frame, then ringed; one taken off leaves a dashed outline and grains. Nothing at rest.
+   */
+  private buildFx(fx: readonly ActiveFx[], out: Piece[], from: number, pal: Palette): void {
+    const hidden: { x: number; y: number; w: number; h: number }[] = [];
+    for (const f of fx) if (f.kind === 'warp') { const { fill } = warpLook(f.progress); if (fill < 1) hidden.push({ ...f.box, h: f.box.h * (1 - fill) }); }
+    /* what stands on a machine still filling is cut above its fill line: the floor and its grid show there */
+    if (hidden.length) for (let i = from; i < out.length; i++) {
+      const p = out[i]!; if (p.layer !== 'standing') continue;
+      const draw = p.draw;
+      p.draw = () => {
+        const ctx = this.ctx; ctx.save();
+        try {
+          ctx.beginPath(); ctx.rect(-1e5, -1e5, 2e5, 2e5);
+          for (const r of hidden) ctx.rect(r.x, r.y, r.w, r.h);
+          ctx.clip('evenodd'); draw();
+        } finally { ctx.restore(); }
+      };
+    }
+    out.push({ layer: 'overhead', depth: 1e6, draw: () => {
+      const ctx = this.ctx; ctx.save();
+      for (const f of fx) {
+        const { x, y, w, h } = f.box;
+        if (f.kind === 'warp') {
+          const { ring } = warpLook(f.progress);
+          ctx.strokeStyle = pal.accent;
+          if (!ring) { ctx.globalAlpha = 1; ctx.lineWidth = 0.05; ctx.setLineDash([]); ctx.strokeRect(x, y, w, h); }
+          else { ctx.globalAlpha = ring.alpha; ctx.lineWidth = 0.08; rr(ctx, x - ring.room, y - ring.room, w + 2 * ring.room, h + 2 * ring.room, 0.15 + ring.room); ctx.stroke(); }
+        } else {
+          const { alpha, grains } = dustLook(f.progress, f.box);
+          ctx.globalAlpha = alpha; ctx.strokeStyle = pal.text3; ctx.fillStyle = pal.text3; ctx.lineWidth = 0.05; ctx.setLineDash([0.15, 0.1]);
+          ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
+          for (const g of grains) ctx.fillRect(g.x - 0.05, g.y - 0.05, 0.1, 0.1);
+        }
+      }
+      ctx.restore();
+    } });
   }
 
   top(S: Scene, st: ViewState): void {

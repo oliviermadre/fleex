@@ -11,6 +11,7 @@ import { CamHold, levelOf, turns, type Level } from './zoomLevel';
 import { Flight, lessMotion, type CamAt } from './flight';
 import type { LensLayer } from './lens';
 import type { ActivePing } from './minimapPing';
+import type { ActiveFx } from './buildFx';
 import type { FloorPace } from './types';
 import { inRect, machineParts } from './machineArt';
 import { shelfHit, type ShelfEntry } from './exitShelf';
@@ -60,6 +61,8 @@ export interface ViewState {
   dim?: ReadonlySet<string> | null;
   /** The pings running on the minimap, by ticket (`minimapPing.ts`); null when none runs. */
   pings?: ReadonlyMap<string, ActivePing> | null;
+  /** What building shows, running (`buildFx.ts`): a machine put down warps in, one taken off leaves dust; null when none runs. */
+  fx?: readonly ActiveFx[] | null;
   /** Build mode: the area selected (its handles show), and the one being drawn, moved or resized (and whether it may be there). */
   areaSel?: string | null;
   areaGhost?: { x: number; y: number; w: number; h: number; ok: boolean } | null;
@@ -493,7 +496,8 @@ export class FactoryView {
     this.flight?.settled(this.cam);
     let trailing = false;
     for (const t of this.trails.values()) if (t.length > 1) { trailing = true; break; }
-    const moving = S.moving || trailing || !this.resting || this.steering || !!this.skin.unfolding, same = this.unchanged(st);
+    /* an effect of building runs: painted anew at every frame, as what moves */
+    const moving = S.moving || trailing || !this.resting || this.steering || !!this.skin.unfolding || !!st.fx?.length, same = this.unchanged(st);
     if (moving || !same || !this.skin.layered || !this.skin.aim) { this.layers = null; this.straight(S, st); this.painted = 'straight'; }
     else if (!fresh) { this.layered(S, st, now); this.painted = 'layers'; }
     else { this.compose(S, false); this.painted = 'kept'; }
