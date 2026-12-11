@@ -1300,7 +1300,7 @@ function Floor() {
     ticket: selTicket ? { phase: selTicket.phase, released: selTicket.released, favorite: selTicket.info ? selTicket.info.favorite : null, outcomes: gate?.kind === 'station' ? gate.outcomes : [], canAside: canSetAside(selTicket, gate), ...(selTicket.releaseRun ? { releaseRun: selTicket.releaseRun.status } : {}), ...(selTicket.item ? { item: { url: selTicket.item.url } } : {}), ...(gate?.kind === 'zone' && !selAway && layout ? (() => { const exits = zoneExits(layout.machines, gate.id), picked = selTicket.released && selTicket.releasedTo ? exits.find((e) => e.id === selTicket.releasedTo)?.letter : undefined; return { exits, ...(picked ? { picked } : {}) }; })() : {}) } : null,
     waiting: needs.length, speed: beltSpeed, group,
     floors: { count: Math.max(1, floorsNow.length), up: !!stepFloor(floorsNow, 1), down: !!stepFloor(floorsNow, -1), others: floorsNow.filter((f) => !f.shown).map((f) => ({ id: f.id, label: f.name.length <= 18 ? f.name : `${f.name.slice(0, 17).trimEnd()}…`, name: f.name })) },
-    machine: selMachine ? { kind: selMachine.kind, waiting: !!zoneNext, popup: hasPopup(selMachine), ...(selMachine.kind === 'zone' && layout ? { exits: zoneExits(layout.machines, selMachine.id) } : {}), power: selMachine.kind === 'station' && RUNS.includes(selMachine.exec) ? (selMachine.off ? 'off' : 'on') : null, ...(selMachine.kind === 'scheduler' ? { runNow: schedRefusal } : {}) } : null,
+    machine: selMachine ? { kind: selMachine.kind, waiting: !!zoneNext, popup: hasPopup(selMachine), ...(selMachine.kind === 'zone' && layout ? { exits: zoneExits(layout.machines, selMachine.id) } : {}), power: selMachine.kind === 'station' && RUNS.includes(selMachine.exec) ? (selMachine.off ? 'off' : 'on') : null, ...(selMachine.kind === 'scheduler' ? { runNow: schedRefusal } : {}), ...(selMachine.kind === 'zone' && selMachine.release === 'batch' ? { lot: snapshot?.lots?.[selMachine.id]?.lot ? 'open' as const : 'none' as const } : {}) } : null,
     act: {
       build: () => { setBuilding(true); setSelection(null); },
       done: () => setBuilding(false),
@@ -1396,6 +1396,7 @@ function Floor() {
       next: () => stepWaiting(1),
       speed: () => { const l = useFactoryStore.getState().layout; if (l && beltSpeed) commit(setSpeed(l, new Set(selMany.length > 1 ? selMany : selMachine ? [selMachine.id] : []), beltSpeed === 'up')); },
       releaseNext: () => { if (zoneNext) void store.release(zoneNext.ticketId); },
+      formLot: () => { if (selMachine?.kind === 'zone') void store.lot(selMachine.id, 'form'); },
       releaseAll: (arm) => { if (selMachine?.kind === 'zone') for (const t of useFactoryStore.getState().snapshot?.tickets ?? []) if (t.machineId === selMachine.id && t.phase === 'zone' && !t.released) void store.release(t.ticketId, arm); },
     },
   }), [building, tool, dir, selMany, selTicket, selAway, selMachine, gate, zoneNext, hasClip, store, paste, copy, commit, removeMachine, needs.length, stepWaiting, beltSpeed, group, selTickets, layout, downloadFloor, schedRefusal, floorsNow, floorId, stepFloors, newFloor]);

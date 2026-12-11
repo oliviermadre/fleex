@@ -38,10 +38,13 @@ describe('badges and the tab a popup opens on', () => {
     expect(openingTab(agent(), [])).toBe('activity');
     expect(openingTab(agent({ ref: '' }), [])).toBe('setup');
     expect(openingTab(agent(), [ticket('review')])).toBe('inside');
-    /* a gate is a family of its own, and a zone has no Activity tab to go back to */
+    /* a gate is a family of its own; a zone has no Routing tab to go back to, but has its runs under Activity */
     expect(openingTab(agent({ exec: 'human_gate' }), [])).toBe('setup');
+    const zone = { id: 'z', kind: 'zone', x: 0, y: 0, w: 2, h: 2, release: 'manual' } as MachineSpec;
+    rememberTab('zone', 'routing');
+    expect(openingTab(zone, [])).toBe('setup');
     rememberTab('zone', 'activity');
-    expect(openingTab({ id: 'z', kind: 'zone', x: 0, y: 0, w: 2, h: 2, release: 'manual' } as MachineSpec, [])).toBe('setup');
+    expect(openingTab(zone, [])).toBe('activity');
   });
 });
 

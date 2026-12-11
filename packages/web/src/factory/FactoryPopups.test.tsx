@@ -161,7 +161,7 @@ describe('<FactoryMachinePopup/>', () => {
     expect(screen.queryByLabelText('Persona')).toBeNull();
     cleanup();
     open('parked');
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Inside', 'Setup']);
+    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Inside', 'Setup', 'Activity']);
     expect(screen.getByRole('tab', { selected: true }).textContent).toBe('Setup');        // nothing waits on you there
     tab('Inside');
     fireEvent.click(screen.getByRole('button', { name: 'Release' }));

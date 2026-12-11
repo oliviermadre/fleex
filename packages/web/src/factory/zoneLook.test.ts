@@ -98,6 +98,12 @@ describe('the rule of a lot, in words', () => {
     expect(ruleText({ size: 10, slots }, false)).toEqual({ head: 'LOT ≥ 10', slots: 'OR 18:00 MON–THU · WED 15:00' });
     expect(ruleText({ size: 10 }, false)).toEqual({ head: 'LOT ≥ 10', slots: null });
   });
+  it('neither: a lot forms by hand', () => {
+    expect(ruleText({}, false)).toEqual({ head: 'LOT BY HAND', slots: null });
+    expect(ruleText({}, true)).toEqual({ head: 'BY HAND', slots: null });
+    expect(zoneLook(6, 4, { release: 'batch', status: '' }).rule).toBe('full');
+    expect(zoneLook(4, 3, { release: 'batch', status: '' }).rule).toBe('short');
+  });
   it('slots alone', () => {
     expect(ruleText({ slots }, false)).toEqual({ head: 'LOT ON SLOTS', slots: '18:00 MON–THU · WED 15:00' });
   });

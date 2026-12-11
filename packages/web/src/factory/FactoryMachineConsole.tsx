@@ -35,6 +35,7 @@ import { canSetAside, humanCall, QUESTION_OUTCOME, RUNS, SET_ASIDE, type ArmSpec
 import { localZone } from './timeRules';
 import { ZoneHoursField } from './ZoneHoursField';
 import { ZoneSlotsField } from './ZoneSlotsField';
+import { FactoryZoneRuns } from './FactoryZoneRuns';
 
 const REFRESH_MS = 4000;
 const TAB_LABEL: Record<TabId, { label: string; icon: string }> = {
@@ -606,6 +607,7 @@ function ZoneLots({ m, onPatch }: { m: ZoneSpec; onPatch: Patch }) {
       <ZoneSlotsField batch={batch} hours={m.hours} onChange={save} />
       {slots.length > 0 && <Hint>Read in {tz}.</Hint>}
       {view?.gap && <Hint tone="warning">Not set up yet ({view.gap}): no lot forms until it is.</Hint>}
+      {!batch.size && !slots.length && <Hint>No threshold and no slot: a lot forms only when you ask, with Form a lot now below, or Form lot on the floor.</Hint>}
       <Hint>{batch.size && slots.length ? 'Whichever comes first. ' : ''}A lot takes every ticket that waits when it forms: one that arrives afterwards waits for the next lot, and no second lot forms while one is open.{slots.length ? ' A slot missed while the server was down is caught up when it is back.' : ''}</Hint>
       <div className="flex flex-col gap-1.5 rounded-lg border border-[var(--theme-border)] bg-[var(--theme-bg-base)] p-2.5 text-xs" role="status" aria-label="Lot">
         {lot ? (
@@ -935,6 +937,7 @@ export function FactoryMachineConsole({ m, view, onClose, onPatch, onRemove, onO
           </Columns>
         )}
         {tab === 'activity' && station && <ActivityTab m={station} onOpenTicket={onOpenTicket} />}
+        {tab === 'activity' && m.kind === 'zone' && <FactoryZoneRuns m={m} />}
       </div>
     </FactoryConsolePopup>
   );

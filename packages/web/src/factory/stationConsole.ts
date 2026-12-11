@@ -43,7 +43,7 @@ export function lampOf(m: MachineSpec, halted: boolean): Lamp | null {
 export type TabId = 'inside' | 'setup' | 'routing' | 'activity';
 export type Family = 'station' | 'gate' | 'zone';
 export const familyOf = (m: MachineSpec): Family => (m.kind === 'zone' ? 'zone' : m.kind === 'station' && m.exec === 'human_gate' ? 'gate' : 'station');
-export const TABS: Record<Family, TabId[]> = { station: ['inside', 'setup', 'routing', 'activity'], gate: ['inside', 'setup', 'activity'], zone: ['inside', 'setup'] };
+export const TABS: Record<Family, TabId[]> = { station: ['inside', 'setup', 'routing', 'activity'], gate: ['inside', 'setup', 'activity'], zone: ['inside', 'setup', 'activity'] };
 
 /** The arm an outcome leaves through: one that asks for it, else one with no condition. */
 export const armFor = (takers: ArmSpec[], outcome: string): ArmSpec | null =>
