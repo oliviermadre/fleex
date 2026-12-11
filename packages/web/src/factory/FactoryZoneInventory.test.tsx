@@ -194,6 +194,9 @@ describe('the inventory, when the pointer rests on a zone', () => {
     expect(tipEl.parentElement).toBe(container.firstChild);
     const z = (el: HTMLElement) => Number(/(?:^|\s)z-\[?(\d+)\]?(?:\s|$)/.exec(el.className)?.[1]);
     expect(z(tipEl)).toBeGreaterThan(z(cardEl));
+    /* the console's overlays on the floor (saved groups, Filters tab, strip) are z-10 and come later in the page: at the
+       same z-index they would cover the card, so the card must sit strictly above them */
+    expect(z(cardEl)).toBeGreaterThan(10);
   });
 
   it('a row clicked selects its ticket and closes the card', () => {

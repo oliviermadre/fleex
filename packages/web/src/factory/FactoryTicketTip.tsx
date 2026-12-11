@@ -48,7 +48,7 @@ export const FactoryTicketTip = forwardRef<TicketTipHandle>(function FactoryTick
   const info = ticket.info, why = needsHuman(ticket);
   const where = machine ? (machine.kind === 'belt' || machine.kind === 'arm' || machine.kind === 'bridge' ? '' : machine.name || machine.kind) : '';
   return (
-    <div ref={el} role="tooltip" className="pointer-events-none absolute left-0 top-0 z-[11] flex w-max max-w-[340px] flex-col gap-1.5 rounded-lg border border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)] px-3 py-2 shadow-xl">
+    <div ref={el} role="tooltip" className="pointer-events-none absolute left-0 top-0 z-[12] flex w-max max-w-[340px] flex-col gap-1.5 rounded-lg border border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)] px-3 py-2 shadow-xl">
       <div className="flex items-start gap-1.5 text-sm font-semibold leading-snug text-[var(--theme-text-primary)]">
         <span className="flex-none font-mono text-xs font-normal leading-5 text-[var(--theme-text-muted)]">{refOf(info)}</span>
         <span className="line-clamp-3 min-w-0">{info?.title ?? ticket.ticketId}</span>

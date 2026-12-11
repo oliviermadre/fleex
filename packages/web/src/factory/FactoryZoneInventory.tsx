@@ -190,12 +190,13 @@ export const FactoryZoneInventory = forwardRef<ZoneInventoryHandle, Props>(funct
 
   if (!openId || tickets.length === 0) return null;
   const done = (then: () => void) => { hovered.current = null; shut(); then(); };
-  /* in the floor, not in a portal: over the peek (z-[9]), under the ticket's tooltip (z-[11]) when the pointer is over a token of the zone */
+  /* in the floor, not in a portal: over the peek (z-[9]) and the console's overlays on the floor (groups, Filters tab, strip: z-10, later in the
+     page), under the ticket's tooltip (z-[12]) when the pointer is over a token of the zone */
   return (
     <div ref={refs.setFloating} style={floatingStyles} {...getFloatingProps()} aria-label={`What ${name || 'the zone'} holds`}
       onPointerEnter={() => { onCard.current = true; window.clearTimeout(closeTimer.current); }}
       onPointerLeave={() => { onCard.current = false; leaveSoon(); }}
-      className="z-10 w-[400px] rounded-lg border border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)] p-1 shadow-xl">
+      className="z-[11] w-[400px] rounded-lg border border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)] p-1 shadow-xl">
       {context.open && <ZoneInventoryCard name={name} tickets={tickets} now={now} onPick={(id) => done(() => onPick(id))} onMore={() => { const id = openId; done(() => onMore(id)); }} />}
     </div>
   );
