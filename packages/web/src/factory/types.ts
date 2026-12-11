@@ -261,6 +261,8 @@ export interface FactoryTicketInfo {
   boardId: string; complexity: string | null; favorite: boolean;
   /** Absent on a snapshot from a server older than this field. */
   blocked?: boolean;
+  /** When it is due (ISO); absent on a snapshot from a server older than this field. */
+  dueDate?: string | null;
   /** Its repositories (`org/name`), and its other links: pull requests (`org/name#n`), how many GitHub issues and Slack messages. */
   repos?: string[];
   links?: { prs: string[]; issues: number; slack: number };

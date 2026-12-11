@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createRef } from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useFactoryStore } from './factoryStore';
+import { useUnreadStore } from '../stores/unreadStore';
+import { FactoryTicketTip, type TicketTipHandle } from './FactoryTicketTip';
 import { FactoryZoneInventory, INVENTORY_DELAY_MS, INVENTORY_GRACE_MS, inventoryOf, ZoneInventoryCard, type ZoneInventoryHandle } from './FactoryZoneInventory';
 import type { FactoryTicket } from './types';
 
@@ -20,7 +22,12 @@ const rows = () => screen.getAllByRole('button');
 const card = (tickets: FactoryTicket[], onPick = vi.fn(), onMore = vi.fn()) =>
   render(<ZoneInventoryCard name="WAITING DND" tickets={inventoryOf(tickets, 'z1')} now={NOW} onPick={onPick} onMore={onMore} />);
 
-afterEach(() => cleanup());
+/** Messages and deliverables counts already known for these tickets: the card asks the server for none. */
+const counts = (c: Record<string, [comments: number, deliverables: number]>) => useUnreadStore.setState({
+  unreadByTicket: Object.fromEntries(Object.entries(c).map(([id, [m, d]]) => [id, { ticketId: id, totalComments: m, totalDeliverables: d, unreadComments: 0, unreadDeliverables: 0 }])),
+});
+
+afterEach(() => { cleanup(); useUnreadStore.setState({ unreadByTicket: {} }); });
 
 describe('the inventory of a zone, as a list', () => {
   it('shows nothing for an empty zone: no card to open', () => {
@@ -66,6 +73,22 @@ describe('the inventory of a zone, as a list', () => {
     expect(within(rows()[1]!).getByText('GitHub')).toBeTruthy();
   });
 
+  it('shows the marks a ticket carries after its title, and none on a plain ticket, so a row says what it is at a glance', () => {
+    const full = ticket(1, 2, { info: { ...ticket(1, 2).info!, priority: 'high', complexity: '3', favorite: true, blocked: true, dueDate: '2026-12-01T00:00:00.000Z' } });
+    const plain = ticket(2, 1, { info: { ...ticket(2, 1).info!, priority: 'none' } });
+    counts({ t1: [4, 2], t2: [0, 0] });
+    card([full, plain]);
+    const [a, b] = rows();
+    const marks = (row: HTMLElement) => [...row.querySelectorAll('[data-mark]')].map((m) => m.getAttribute('data-mark'));
+    expect(marks(a!)).toEqual(['priority', 'complexity', 'favorite', 'blocked', 'due', 'messages', 'deliverables']);
+    expect(a!.querySelector('[data-mark="messages"]')!.textContent).toBe('4');
+    expect(a!.querySelector('[data-mark="deliverables"]')!.textContent).toBe('2');
+    /* a ticket with nothing to say keeps its row short: the title gets the room */
+    expect(marks(b!)).toEqual([]);
+    /* the title gives way to the marks, never the other way round */
+    expect(within(a!).getByText('Ticket number 1').className).toContain('truncate');
+  });
+
   it('selects the ticket of the row clicked, and opens the zone from “+N more”', () => {
     const onPick = vi.fn(), onMore = vi.fn();
     card(Array.from({ length: 12 }, (_, i) => ticket(i + 1, 20 - i)), onPick, onMore);
@@ -90,7 +113,7 @@ describe('the inventory, when the pointer rests on a zone', () => {
   const card = () => screen.queryByRole('dialog');
   const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 
-  beforeEach(() => { vi.useFakeTimers(); seed([ticket(1, 3), ticket(2, 2), ticket(3, 1, { machineId: 'z2' })]); });
+  beforeEach(() => { vi.useFakeTimers(); counts({ t1: [0, 0], t2: [0, 0], t3: [0, 0] }); seed([ticket(1, 3), ticket(2, 2), ticket(3, 1, { machineId: 'z2' })]); });
   afterEach(() => { vi.useRealTimers(); useFactoryStore.setState({ snapshot: null, layout: null } as never); });
 
   it('opens after 300 ms on the zone, not before; crossing it quicker opens nothing', () => {
@@ -157,6 +180,20 @@ describe('the inventory, when the pointer rests on a zone', () => {
     expect(card()).toBeNull();
     wait(INVENTORY_DELAY_MS);
     expect(within(card()!).getByText('OTHER · 1')).toBeTruthy();
+  });
+
+  it('lies in the floor under the tooltip of a ticket: hovering a token of the zone, its tooltip shows over the card', () => {
+    const tip = createRef<TicketTipHandle>(), ref = createRef<ZoneInventoryHandle>();
+    const { container } = render(<div><FactoryTicketTip ref={tip} /><FactoryZoneInventory ref={ref} onPick={vi.fn()} onMore={vi.fn()} /></div>);
+    act(() => ref.current!.hover('z1', rect));
+    wait(INVENTORY_DELAY_MS);
+    act(() => tip.current!.show('t1', 120, 120));
+    const tipEl = screen.getByRole('tooltip'), cardEl = card()!;
+    /* both in the same box (no portal for the card), so their z-index alone says which one is on top */
+    expect(cardEl.parentElement).toBe(container.firstChild);
+    expect(tipEl.parentElement).toBe(container.firstChild);
+    const z = (el: HTMLElement) => Number(/(?:^|\s)z-\[?(\d+)\]?(?:\s|$)/.exec(el.className)?.[1]);
+    expect(z(tipEl)).toBeGreaterThan(z(cardEl));
   });
 
   it('a row clicked selects its ticket and closes the card', () => {
