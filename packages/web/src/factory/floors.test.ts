@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dropPlace, factoryCounts, farPorts, floorHolding, floorLine, floorViews, needsEverywhere, newFloorName, sameFar, stepFloor, ticketAnywhere } from './floors';
+import { dropPlace, factoryContents, factoryCounts, farPorts, floorHolding, floorLine, floorViews, needsEverywhere, newFloorName, sameFar, selectionFloor, stepFloor, ticketAnywhere } from './floors';
 import { arrivalOf, destinationName, leadsAway, portColor, portDrop, portLine, portState, relink } from './teleport';
 import type { FactoryFloorSummary, FactoryLayout, FactorySnapshot, FactoryTicket, MachineSpec, TeleporterSpec } from './types';
 
@@ -161,5 +161,33 @@ describe('a ticket wherever it is in the factory', () => {
   it('is not found on a stale copy of the floor shown', () => {
     const stale = snap('g', 'Ground', [], [t('gone')]);
     expect(ticketAnywhere(ground, { g: stale }, 'gone')).toBeNull();
+  });
+});
+
+describe('a saved selection, recalled on any floor', () => {
+  const states = { default: product, 'f-dev': dev, 'f-qa': qa };
+
+  it('is seen where it is: on the floor shown, it does not go anywhere', () => {
+    expect(selectionFloor({ machine: 'back' }, product, states)).toBeNull();
+    expect(selectionFloor({ tickets: ['t1', 't3'] }, product, states)).toBeNull();
+  });
+
+  it('names the floor that holds it, for a machine or a ticket of another floor', () => {
+    expect(selectionFloor({ machine: 'qa-out' }, product, states)).toBe('f-qa');
+    expect(selectionFloor({ tickets: ['t3'] }, product, states)).toBe('f-dev');
+    expect(selectionFloor({ ticket: 't1' }, dev, states)).toBe('default');
+  });
+
+  it('goes nowhere for what is no longer anywhere, or for nothing', () => {
+    expect(selectionFloor({ machines: ['gone'] }, product, states)).toBeNull();
+    expect(selectionFloor(null, product, states)).toBeNull();
+  });
+});
+
+describe('what the whole factory holds, for the saved selections', () => {
+  it('has the tickets and the machines of every floor, the floor shown first, each ticket once', () => {
+    const all = factoryContents(dev, { default: product, 'f-dev': dev, 'f-qa': qa });
+    expect(all.tickets.map((t) => t.ticketId)).toEqual(['t3', 'i1', 't1', 't2', 't4']);
+    expect(all.machines.map((m) => m.id)).toEqual(['dev-in', 'back', 'to-dev', 'local', 'qa-out']);
   });
 });

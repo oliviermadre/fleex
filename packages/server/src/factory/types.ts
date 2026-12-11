@@ -306,8 +306,9 @@ export interface FactorySettings {
   /** The emergency stop is on: nothing moves and nothing runs until it is lifted. Kept across restarts. */
   halted?: boolean;
   /**
-   * The saved selections of the floor (Shift+1…9, Shift+0), slot by slot: kept with the floor so that a reload or a
-   * restart does not lose them. Ids of machines or tickets that have since gone are left in, and ignored on use.
+   * The saved selections (Shift+1…9, Shift+0), slot by slot: the factory's, the same on every floor (`setSettings`
+   * writes them to all), so that a reload or a restart does not lose them. A selection may hold machines or tickets of
+   * any floor. Ids of machines or tickets that have since gone are left in, and ignored on use.
    */
   groups?: FactoryGroup[];
   /** The floor's colour, as `#rrggbb`: what the page paints its name plate, its rail entry and its walls with. */

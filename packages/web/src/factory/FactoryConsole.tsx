@@ -236,11 +236,14 @@ export function EmptySlot({ slotKey }: { slotKey: string }) {
   );
 }
 
-export function FactoryConsole({ view, snapshot, layout, selection, onSelect, menu, trail, onRun, title, hint, groups, onGroup, miniRef, lens, onLens, onFit, show, onShow, hidden = false, tab, strip, rail, floor, far, building = false, onFocus, away = null }: {
+export function FactoryConsole({ view, snapshot, layout, selection, onSelect, menu, trail, onRun, title, hint, groups, onGroup, miniRef, lens, onLens, onFit, show, onShow, hidden = false, tab, strip, rail, floor, far, building = false, onFocus, away = null, everywhere }: {
   view: FactoryView | null; snapshot: FactorySnapshot | null; layout: FactoryLayout | null; selection: Selection; onSelect: (s: Selection) => void;
   /** The menu shown in the command card, the menus that lead to it, and what running one of its commands does. */
   menu: Menu; trail: string[]; onRun: (c: Command) => void;
-  title: string; hint: string; groups: Selection[]; onGroup: (index: number, save: boolean) => void; miniRef: React.RefObject<HTMLCanvasElement | null>;
+  title: string; hint: string; groups: Selection[]; onGroup: (index: number, save: boolean) => void;
+  /** The tickets and the machines of every floor, where the saved selections find what they hold (the floor shown's alone, untold). */
+  everywhere?: { tickets: readonly FactoryTicket[]; machines: readonly MachineSpec[] };
+  miniRef: React.RefObject<HTMLCanvasElement | null>;
   lens: Lens; onLens: (lens: Lens) => void; onFit: () => void;
   /** What the floor shows on top of the machines, and the switch for each. */
   show: Show; onShow: (key: keyof Show) => void;
@@ -378,7 +381,7 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
 
       {/* in the notch: the saved selections at their ten places */}
       <div className="absolute bottom-full z-10 flex items-end gap-2" style={{ left: HUD.left + 8, right: HUD.right + 8 }}>
-        <Groups groups={groups} selection={selection} tickets={tickets} layout={layout} onGroup={onGroup} />
+        <Groups groups={groups} selection={selection} tickets={everywhere?.tickets ?? tickets} machines={everywhere?.machines ?? layout?.machines ?? []} onGroup={onGroup} />
       </div>
       {/* on the top edges of the two side blocks: the Filters tab over the minimap, the strip over the command card */}
       {tab && <div className="absolute z-10" style={{ left: 12, bottom: HUD.mid + HUD.step }}>{tab}</div>}

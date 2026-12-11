@@ -9,7 +9,7 @@ import { FIcon } from './icons';
 import { machineIcon, machineKind } from './FactoryMachinePopup';
 import { TicketToken, typeLabel } from './FactoryTicketMeta';
 import { machineIds, ticketIds } from './pick';
-import type { FactoryLayout, FactoryTicket, MachineSpec, Selection } from './types';
+import type { FactoryTicket, MachineSpec, Selection } from './types';
 import { refOf } from './items';
 import { ENGRAVED } from './plate';
 
@@ -85,8 +85,9 @@ const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(naviga
  * holds; pointing at one says what it holds. A place never saved is an engraved plate carrying the keys that save
  * into it (Shift and its digit), so the way to fill it is written on it.
  */
-export function Groups({ groups, selection, tickets, layout, onGroup, mac = IS_MAC }: {
-  groups: Selection[]; selection: Selection; tickets: FactoryTicket[]; layout: FactoryLayout | null; onGroup: (index: number, save: boolean) => void;
+export function Groups({ groups, selection, tickets, machines, onGroup, mac = IS_MAC }: {
+  /** The tickets and the machines of every floor: a saved selection is the factory's, and says what it holds wherever it is. */
+  groups: Selection[]; selection: Selection; tickets: readonly FactoryTicket[]; machines: readonly MachineSpec[]; onGroup: (index: number, save: boolean) => void;
   /** Whether to say Shift as a Mac does; read from the browser unless told. */
   mac?: boolean;
 }) {
@@ -106,10 +107,10 @@ export function Groups({ groups, selection, tickets, layout, onGroup, mac = IS_M
           );
         }
         const ts = ticketIds(g).map((id) => tickets.find((t) => t.ticketId === id)).filter((t): t is FactoryTicket => !!t);
-        const ms = machineIds(g).map((id) => layout?.machines.find((m) => m.id === id)).filter((m): m is MachineSpec => !!m);
+        const ms = machineIds(g).map((id) => machines.find((m) => m.id === id)).filter((m): m is MachineSpec => !!m);
         const n = ts.length + ms.length, of = ticketIds(g).length ? 'tickets' : 'machines';
         const names = [...ts.map(ticketName), ...ms.map(machineName)];
-        const tip = n === 0 ? <Tip name="Nothing left" lines={[`What was saved here is no longer on the floor`]} foot={`Shift+${key} replaces`} />
+        const tip = n === 0 ? <Tip name="Nothing left" lines={[`What was saved here is no longer in the factory`]} foot={`Shift+${key} replaces`} />
           : n === 1 ? <Tip name={names[0]!} lines={[ts[0] ? typeLabel(ts[0].info) : machineKind(ms[0]!)]} foot={`${key} selects, again goes there · Shift+${key} replaces`} />
           : <Tip name={`${n} ${of}`} lines={[...names.slice(0, 4), ...(n > 4 ? [`and ${n - 4} more`] : [])]} foot={`${key} selects, again goes there · Shift+${key} replaces`} />;
         return (

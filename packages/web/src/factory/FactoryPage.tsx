@@ -60,7 +60,7 @@ import { FactoryFloorRail } from './FactoryFloorRail';
 import { FactoryFloorPlate, FLOOR_NOTCH } from './FactoryFloorPlate';
 import { FactoryFloorEdit } from './FactoryFloorEdit';
 import { FactoryStack } from './FactoryStack';
-import { factoryCounts, farPorts, floorHolding, floorViews, needsEverywhere, sameFar, stepFloor, tagOf, ticketAnywhere, type FloorTag } from './floors';
+import { factoryContents, factoryCounts, farPorts, floorHolding, floorViews, needsEverywhere, sameFar, selectionFloor, stepFloor, tagOf, ticketAnywhere, type FloorTag } from './floors';
 import { leadsAway, type FarPorts } from './teleport';
 import { FactoryPeek } from './FactoryPeek';
 import { FloatingExecutionPanel } from '../components/tickets/ExecutionModal';
@@ -301,11 +301,14 @@ function Floor() {
   const findRef = useRef<HTMLInputElement>(null);
   const jumpAt = useRef(0);
   const groupsRef = useRef(groups); groupsRef.current = groups;
-  /* the saved selections live with the floor: taken from the first snapshot of each floor shown, written back on each Shift+digit */
-  const groupsOf = useRef<string | null>(null);
+  /*
+   * the saved selections are the factory's, the same on every floor: taken from the first snapshot, then kept here
+   * across the floors (another floor's snapshot may be older than the last Shift+digit), written back on each one
+   */
+  const groupsRead = useRef(false);
   useEffect(() => {
-    if (!snapshot || groupsOf.current === snapshot.floor.id) return;
-    groupsOf.current = snapshot.floor.id;
+    if (!snapshot || groupsRead.current) return;
+    groupsRead.current = true;
     const saved = snapshot.floor.settings.groups;
     setGroups(Array.from({ length: GROUPS }, (_, k) => saved?.[k] ?? null));
   }, [snapshot]);
@@ -885,6 +888,8 @@ function Floor() {
   const selMany = useMemo(() => (selection && 'machines' in selection ? selection.machines : []), [selection]);
   /* the ticket selected: on the floor shown, or on another one (selected from Needs you, without going there) */
   const floorStatesNow = store.floorStates;
+  /* what every floor holds: the saved selections are the factory's, and say what they hold on any floor */
+  const everywhere = useMemo(() => factoryContents(snapshot, floorStatesNow), [snapshot, floorStatesNow]);
   const selFound = useMemo(() => (selection && 'ticket' in selection ? ticketAnywhere(snapshot, floorStatesNow, selection.ticket) : null), [selection, snapshot, floorStatesNow]);
   const selTicket = selFound?.ticket ?? null;
   /* selected on another floor: that floor, and its machines (where the ticket stands, the gate it waits at) */
@@ -1439,10 +1444,13 @@ function Floor() {
     if (!g || !v) return;
     /* as in a strategy game: the key selects, and pressed again on what is already selected it goes there */
     if (!sameSelection(g, live.current.selection)) { setSelection(g); return; }
+    /* what it holds is on another floor: the camera goes there, up or down the floors, and frames it (selected again there: a floor shown clears the selection) */
+    const away = selectionFloor(g, s.snapshot, s.floorStates);
+    if (away) { void voyager.go({ floorId: away, at: framingOf(ticketIds(g), machineIds(g)), onFloor: () => setSelection(g) }); return; }
     const at = [...ticketIds(g).map((id) => v.ticketPos(id)), ...machineIds(g).map((id) => { const m = s.layout?.machines.find((q) => q.id === id); return m ? { x: m.x + m.w / 2, y: m.y + m.h / 2 } : null; })].filter((p): p is { x: number; y: number } => !!p);
     /* the middle of what it holds: several things are framed around their centre */
     if (at.length) { v.cam.x = (Math.min(...at.map((p) => p.x)) + Math.max(...at.map((p) => p.x))) / 2; v.cam.y = (Math.min(...at.map((p) => p.y)) + Math.max(...at.map((p) => p.y))) / 2; }
-  }, []);
+  }, [voyager, framingOf]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1591,7 +1599,7 @@ function Floor() {
           )}
         </div>
       </div>
-      <FactoryConsole view={view} snapshot={snapshot} layout={layout} selection={selection} onSelect={setSelection} menu={card.menu} trail={trail} onRun={runCommand} groups={groups} onGroup={onGroup} miniRef={miniRef} lens={lens} onLens={setLens} onFit={fit} show={show} onShow={flipShow} hidden={hudHidden} building={building}
+      <FactoryConsole view={view} snapshot={snapshot} layout={layout} selection={selection} onSelect={setSelection} menu={card.menu} trail={trail} onRun={runCommand} groups={groups} onGroup={onGroup} everywhere={everywhere} miniRef={miniRef} lens={lens} onLens={setLens} onFit={fit} show={show} onShow={flipShow} hidden={hudHidden} building={building}
         tab={snapshot && <FiltersTab finder={finder} found={found} total={snapshot.tickets.length} open={filtersOpen} onToggle={() => setFiltersOpen((o) => !o)} tabRef={filters.refs.setReference} tabProps={filters.getReferenceProps()} />}
         strip={<ConsoleStrip halted={halted} onHalt={(on) => void store.halt(on)} hidden={hudHidden} onHide={flipHud} onMenu={() => setMenuOpen(true)} />}
         far={far} floor={several && floorHere ? floorHere : null} onFocus={focusSelection} away={selAway}

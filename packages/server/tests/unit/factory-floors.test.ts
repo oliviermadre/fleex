@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { FactoryEngine, FactoryError, normaliseLayout, type FactoryPeers, type OtherFloors } from '../../src/factory/engine.js';
+import { FactoryEngine, FactoryError, mergeGroups, normaliseLayout, type FactoryPeers, type OtherFloors } from '../../src/factory/engine.js';
 import { createFactoryModule, type FactoryModule } from '../../src/factory/factory.module.js';
 import type { FactoryStorePort } from '../../src/factory/factory-store.port.js';
 import type { FactoryFloorRow, FactoryItemRow, FactoryLayout, FactoryRunRow, FactoryTicketRow, MachineSpec } from '../../src/factory/types.js';
@@ -166,6 +166,15 @@ describe('FactoryEngine: two floors of one factory', () => {
   });
 });
 
+describe('mergeGroups: the saved selections of several floors made one', () => {
+  it('takes each slot from the first floor that has it, and says when none was ever saved', () => {
+    expect(mergeGroups([undefined, undefined])).toBeNull();
+    const merged = mergeGroups([[{ machine: 'a' }, null, null], undefined, [{ machine: 'b' }, { tickets: ['t1', 't2'] }]])!;
+    expect(merged).toHaveLength(10);
+    expect(merged.slice(0, 3)).toEqual([{ machine: 'a' }, { tickets: ['t1', 't2'] }, null]);
+  });
+});
+
 describe('FactoryModule: the floors of a factory', () => {
   let mem: ReturnType<typeof memoryStore>, factory: FactoryModule;
   const open = (store: FactoryStorePort) => createFactoryModule({
@@ -231,8 +240,30 @@ describe('FactoryModule: the floors of a factory', () => {
     await factory.setHalted(false);
     await factory.setSettings(lab.id, { maxRunsPerHour: 5, groups: [{ machine: 'm' }] });
     expect(factory.listFloors().map((f) => factory.floor(f.id).engine.snapshot().floor.settings.maxRunsPerHour)).toEqual([5, 5, 5]);
-    expect(factory.floor(lab.id).engine.snapshot().floor.settings.groups?.[0]).toEqual({ machine: 'm' });
-    expect(factory.floor().engine.snapshot().floor.settings.groups).toBeUndefined();
+  });
+
+  it('keeps the saved selections the factory\'s: set on one floor, they are every floor\'s, and a new floor has them', async () => {
+    const lab = await factory.createFloor({ name: 'Lab' });
+    await factory.setSettings(lab.id, { groups: [{ machine: 'm' }, null, { tickets: ['t1', 't2'] }] });
+    for (const f of factory.listFloors()) {
+      const g = factory.floor(f.id).engine.snapshot().floor.settings.groups;
+      expect(g?.[0]).toEqual({ machine: 'm' });
+      expect(g?.[2]).toEqual({ tickets: ['t1', 't2'] });
+    }
+    const late = await factory.createFloor({});
+    expect(factory.floor(late.id).engine.snapshot().floor.settings.groups?.[0]).toEqual({ machine: 'm' });
+  });
+
+  it('makes the selections each floor once saved the factory\'s at load: the home floor\'s first, the others in its empty slots', async () => {
+    const lab = await factory.createFloor({ name: 'Lab' });
+    /* as they were kept before: each floor its own */
+    await factory.floor().engine.setSettings({ groups: [{ machine: 'home' }, null] });
+    await factory.floor(lab.id).engine.setSettings({ groups: [{ machine: 'lab' }, { ticket: 't1' }] });
+    const again = open(mem.store); await again.ensureReady();
+    for (const f of again.listFloors()) {
+      const g = again.floor(f.id).engine.snapshot().floor.settings.groups;
+      expect(g?.slice(0, 3)).toEqual([{ machine: 'home' }, { ticket: 't1' }, null]);
+    }
   });
 
   it('removes a floor: its tickets go to the home floor\'s Inbound, what led to it leads nowhere, its row is kept', async () => {

@@ -21,7 +21,7 @@ describe('<Groups/>', () => {
   const groups = (over: Record<number, Selection>): Selection[] => Array.from({ length: 10 }, (_, i) => over[i] ?? null);
 
   it('has ten places that never move: the saved ones as tabs, the others as plates in their own place', () => {
-    render(<Groups groups={groups({ 1: { ticket: 't5' }, 3: { tickets: ['t5', 't12', 't18'] } })} selection={null} tickets={[t(5), t(12), t(18)]} layout={layout} onGroup={vi.fn()} />);
+    render(<Groups groups={groups({ 1: { ticket: 't5' }, 3: { tickets: ['t5', 't12', 't18'] } })} selection={null} tickets={[t(5), t(12), t(18)]} machines={layout.machines} onGroup={vi.fn()} />);
     const row = screen.getByRole('group', { name: 'Saved selections' });
     expect(row.children).toHaveLength(10);
     const at = (b: HTMLElement) => [...row.children].indexOf(b);
@@ -31,7 +31,7 @@ describe('<Groups/>', () => {
   });
 
   it('says a single ticket by its number, several things by how many, a single machine by its icon alone', () => {
-    render(<Groups groups={groups({ 0: { machine: 'dev' }, 1: { ticket: 't5' }, 2: { tickets: ['t5', 't12'] }, 3: { machines: ['dev', 'b1'] } })} selection={null} tickets={[t(5), t(12)]} layout={layout} onGroup={vi.fn()} />);
+    render(<Groups groups={groups({ 0: { machine: 'dev' }, 1: { ticket: 't5' }, 2: { tickets: ['t5', 't12'] }, 3: { machines: ['dev', 'b1'] } })} selection={null} tickets={[t(5), t(12)]} machines={layout.machines} onGroup={vi.fn()} />);
     const text = (name: string) => screen.getByRole('button', { name }).textContent;
     expect(text('Group 1: Build')).toBe('1');                                      // its key, and an icon
     expect(text('Group 2: #5 Ticket 5')).toBe('25');                               // its key, then the ticket's number
@@ -41,14 +41,14 @@ describe('<Groups/>', () => {
 
   it('recalls on a click and saves over it on Shift and a click', () => {
     const onGroup = vi.fn();
-    render(<Groups groups={groups({ 4: { ticket: 't5' } })} selection={null} tickets={[t(5)]} layout={layout} onGroup={onGroup} />);
+    render(<Groups groups={groups({ 4: { ticket: 't5' } })} selection={null} tickets={[t(5)]} machines={layout.machines} onGroup={onGroup} />);
     const chip = screen.getByRole('button', { name: 'Group 5: #5 Ticket 5' });
     fireEvent.click(chip); expect(onGroup).toHaveBeenLastCalledWith(4, false);
     fireEvent.click(chip, { shiftKey: true }); expect(onGroup).toHaveBeenLastCalledWith(4, true);
   });
 
   it('keeps its place when what it held has left the floor, and says so', () => {
-    render(<Groups groups={groups({ 0: { ticket: 'gone' } })} selection={null} tickets={[]} layout={layout} onGroup={vi.fn()} />);
+    render(<Groups groups={groups({ 0: { ticket: 'gone' } })} selection={null} tickets={[]} machines={layout.machines} onGroup={vi.fn()} />);
     expect(screen.getByRole('button', { name: /^Group 1:/ }).textContent).toBe('1–');
   });
 });
@@ -67,16 +67,16 @@ describe('<Groups/>: an empty place', () => {
   const plate = (key: number) => screen.getByRole('button', { name: `Group ${key}: empty` });
 
   it('carries the keys that save into it, always shown, so the way to fill it is written on it', () => {
-    const { rerender } = render(<Groups groups={groups({})} selection={null} tickets={[]} layout={layout} onGroup={vi.fn()} mac={false} />);
+    const { rerender } = render(<Groups groups={groups({})} selection={null} tickets={[]} machines={layout.machines} onGroup={vi.fn()} mac={false} />);
     expect(plate(1).textContent).toBe('Shift+1');
     expect(plate(0).textContent).toBe('Shift+0');                                  // the tenth place
-    rerender(<Groups groups={groups({})} selection={null} tickets={[]} layout={layout} onGroup={vi.fn()} mac />);
+    rerender(<Groups groups={groups({})} selection={null} tickets={[]} machines={layout.machines} onGroup={vi.fn()} mac />);
     expect(plate(1).textContent).toBe('⇧1');
     expect(plate(0).textContent).toBe('⇧0');
   });
 
   it('is an engraved plate like an empty slot of the card: no border, no press, the same height as a tab', () => {
-    render(<Groups groups={groups({})} selection={null} tickets={[]} layout={layout} onGroup={vi.fn()} />);
+    render(<Groups groups={groups({})} selection={null} tickets={[]} machines={layout.machines} onGroup={vi.fn()} />);
     const c = plate(1).className.split(/\s+/);
     for (const k of ['border-0', 'opacity-55', 'cursor-default', 'rounded-t-md', 'h-7', 'overflow-hidden']) expect(c).toContain(k);
     expect(c.some((k) => k.includes('border-dashed') || k.startsWith('active:') || k.startsWith('hover:'))).toBe(false);
@@ -84,26 +84,26 @@ describe('<Groups/>: an empty place', () => {
   });
 
   it('says on hover how to fill it, with the keys of the platform', () => {
-    const { rerender } = render(<Groups groups={groups({})} selection={null} tickets={[]} layout={layout} onGroup={vi.fn()} mac={false} />);
+    const { rerender } = render(<Groups groups={groups({})} selection={null} tickets={[]} machines={layout.machines} onGroup={vi.fn()} mac={false} />);
     fireEvent.mouseEnter(plate(3));
     expect(screen.getByRole('tooltip').textContent).toBe('Group 3 · emptySelect, then Shift+3 to assign it');
     fireEvent.mouseLeave(plate(3));
-    rerender(<Groups groups={groups({})} selection={null} tickets={[]} layout={layout} onGroup={vi.fn()} mac />);
+    rerender(<Groups groups={groups({})} selection={null} tickets={[]} machines={layout.machines} onGroup={vi.fn()} mac />);
     fireEvent.mouseEnter(plate(7));
     expect(screen.getByRole('tooltip').textContent).toBe('Group 7 · emptySelect, then ⇧7 to assign it');
   });
 
   it('saves the selection into it on Shift and a click; a plain click asks the page, which does nothing with an empty group', () => {
     const onGroup = vi.fn();
-    render(<Groups groups={groups({})} selection={null} tickets={[]} layout={layout} onGroup={onGroup} />);
+    render(<Groups groups={groups({})} selection={null} tickets={[]} machines={layout.machines} onGroup={onGroup} />);
     fireEvent.click(plate(5)); expect(onGroup).toHaveBeenLastCalledWith(4, false);
     fireEvent.click(plate(5), { shiftKey: true }); expect(onGroup).toHaveBeenLastCalledWith(4, true);
   });
 
   it('gives way to the usual tab once something is saved in it, and the tab is the one a saved group always had', () => {
-    const { rerender } = render(<Groups groups={groups({})} selection={null} tickets={[t(5)]} layout={layout} onGroup={vi.fn()} />);
+    const { rerender } = render(<Groups groups={groups({})} selection={null} tickets={[t(5)]} machines={layout.machines} onGroup={vi.fn()} />);
     expect(plate(1)).toBeTruthy();
-    rerender(<Groups groups={groups({ 0: { ticket: 't5' } })} selection={{ ticket: 't5' }} tickets={[t(5)]} layout={layout} onGroup={vi.fn()} />);
+    rerender(<Groups groups={groups({ 0: { ticket: 't5' } })} selection={{ ticket: 't5' }} tickets={[t(5)]} machines={layout.machines} onGroup={vi.fn()} />);
     expect(screen.queryByRole('button', { name: 'Group 1: empty' })).toBeNull();
     const tab = screen.getByRole('button', { name: 'Group 1: #5 Ticket 5' });
     expect(tab.textContent).toBe('15');

@@ -30,7 +30,7 @@ import { AgentStepExecutor } from '../application/services/step-executors/agent-
 import { SkillStepExecutor } from '../application/services/step-executors/skill-step-executor.js';
 import { PanelStepExecutor } from '../application/services/step-executors/panel-step-executor.js';
 import type { FactoryStorePort } from './factory-store.port.js';
-import { FactoryEngine, FactoryError, type FactoryAgentRun, type FactoryPeers, type FactorySnapshot, type OtherFloors } from './engine.js';
+import { FactoryEngine, FactoryError, mergeGroups, type FactoryAgentRun, type FactoryPeers, type FactorySnapshot, type OtherFloors } from './engine.js';
 import { needs } from './operate.js';
 import { FactoryFeed, type FactoryPatch } from './factory-feed.js';
 import { StationRunner } from './station-runner.js';
@@ -830,9 +830,9 @@ export class FactoryModule {
     if (input.color != null && (typeof input.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(input.color))) throw new FactoryError('A floor colour is written #rrggbb');
     const used = new Set(floors.map((f, i) => this.infoOf(f, i).color));
     const color = typeof input.color === 'string' ? input.color.toLowerCase() : FLOOR_COLORS.find((c) => !used.has(c)) ?? FLOOR_COLORS[floors.length % FLOOR_COLORS.length]!;
-    const { maxRunsPerHour, maxConcurrentRuns, halted } = this.home.engine.identity().settings;
+    const { maxRunsPerHour, maxConcurrentRuns, halted, groups } = this.home.engine.identity().settings;
     await this.renumber(floors);
-    const floor = this.open(`f-${randomUUID().slice(0, 8)}`, { name, settings: { maxRunsPerHour, maxConcurrentRuns, ...(halted ? { halted } : {}), color, position: floors.length + 1 } });
+    const floor = this.open(`f-${randomUUID().slice(0, 8)}`, { name, settings: { maxRunsPerHour, maxConcurrentRuns, ...(halted ? { halted } : {}), ...(groups ? { groups } : {}), color, position: floors.length + 1 } });
     try { await floor.init(); } catch (err) { this.floors.delete(floor.id); throw err; }
     if (this.started) this.run(floor);
     return this.infoOf(floor, floors.length);
@@ -877,12 +877,26 @@ export class FactoryModule {
     return { removed: id, moved };
   }
 
-  /** The limits are the factory's: set on one floor, they are every floor's. The saved selections are the floor's own. */
+  /**
+   * The limits and the saved selections (Shift+1…9, Shift+0) are the factory's: set on one floor, they are every
+   * floor's. A selection may hold machines or tickets of any floor.
+   */
   async setSettings(floorId: string | null | undefined, patch: Partial<FactorySettings>): Promise<void> {
-    const target = this.floor(floorId), { maxRunsPerHour, maxConcurrentRuns, groups } = patch ?? {};
+    this.floor(floorId);
+    const { maxRunsPerHour, maxConcurrentRuns, groups } = patch ?? {};
     for (const f of this.ordered()) {
-      await f.engine.setSettings({ ...(maxRunsPerHour != null ? { maxRunsPerHour } : {}), ...(maxConcurrentRuns != null ? { maxConcurrentRuns } : {}), ...(f === target && groups !== undefined ? { groups } : {}) });
+      await f.engine.setSettings({ ...(maxRunsPerHour != null ? { maxRunsPerHour } : {}), ...(maxConcurrentRuns != null ? { maxConcurrentRuns } : {}), ...(groups !== undefined ? { groups } : {}) });
     }
+  }
+  /**
+   * The saved selections were once each floor's own: made the factory's at load, slot by slot (the home floor's
+   * first, then the others' from the ground up, for the slots it left empty), and written to every floor that differs.
+   */
+  private async unifyGroups(): Promise<void> {
+    const floors = this.ordered(), merged = mergeGroups([this.home, ...floors.filter((f) => f !== this.home)].map((f) => f.engine.identity().settings.groups));
+    if (!merged) return;
+    const same = JSON.stringify(merged);
+    for (const f of floors) if (JSON.stringify(f.engine.identity().settings.groups ?? null) !== same) await f.engine.setSettings({ groups: merged });
   }
   /** The emergency stop is the factory's: every floor stops, and every floor starts again. */
   async setHalted(on: boolean): Promise<void> { for (const f of this.ordered()) await f.engine.setHalted(on); }
@@ -982,6 +996,7 @@ export class FactoryModule {
       try { await floor.init(); } catch (err) { this.floors.delete(row.id); throw err; }
       if (this.started) this.run(floor);
     }
+    await this.unifyGroups();
   }
 
   /** What changed on each floor since its last patch, for the pages watching live; empty when off, not loaded or unchanged. */

@@ -6,7 +6,7 @@
  */
 import { needsOf, type Need } from './needs';
 import { portName, type FarPorts, type FarPort } from './teleport';
-import type { FactoryFloorSummary, FactoryLayout, FactorySnapshot, FactoryTicket, MachineSpec } from './types';
+import type { FactoryFloorSummary, FactoryLayout, FactorySnapshot, FactoryTicket, MachineSpec, Selection } from './types';
 
 /** A floor as the page lists it: its place from the ground up (1 for the ground floor), and what it carries. */
 export interface FloorView extends FactoryFloorSummary {
@@ -82,6 +82,33 @@ export function stepFloor(views: readonly FloorView[], dir: 1 | -1): FloorView |
   return i < 0 ? null : views[i + dir] ?? null;
 }
 /** The floor that holds a ticket or an item, among those the page does not show. */
+/**
+ * The floor a saved selection is to be seen on, when it is not the one shown: the floor that holds the first of its
+ * machines or tickets, the floor shown holding none of them. Null when it holds some of them, or when none is anywhere.
+ */
+export function selectionFloor(sel: Selection, shown: FactorySnapshot | null, states: Readonly<Record<string, FactorySnapshot>>): string | null {
+  if (!sel) return null;
+  const machines = 'machine' in sel ? [sel.machine] : 'machines' in sel ? sel.machines : [];
+  const tickets = 'ticket' in sel ? [sel.ticket] : 'tickets' in sel ? sel.tickets : [];
+  const holds = (s: FactorySnapshot) => machines.some((id) => s.floor.layout.machines.some((m) => m.id === id)) || tickets.some((id) => s.tickets.some((t) => t.ticketId === id));
+  if (shown && holds(shown)) return null;
+  return Object.values(states).find((s) => s.floor.id !== shown?.floor.id && holds(s))?.floor.id ?? null;
+}
+
+/**
+ * What the whole factory holds, as the page last read each floor: the tickets and the machines of the floor shown
+ * first, then the others'. What a saved selection holds is found there, whatever floor it is on.
+ */
+export function factoryContents(shown: FactorySnapshot | null, states: Readonly<Record<string, FactorySnapshot>>): { tickets: FactoryTicket[]; machines: MachineSpec[] } {
+  const all = [...(shown ? [shown] : []), ...Object.values(states).filter((s) => s.floor.id !== shown?.floor.id)];
+  const seen = new Set<string>(), tickets: FactoryTicket[] = [], machines: MachineSpec[] = [];
+  for (const s of all) {
+    for (const t of s.tickets) if (!seen.has(t.ticketId)) { seen.add(t.ticketId); tickets.push(t); }
+    machines.push(...s.floor.layout.machines);
+  }
+  return { tickets, machines };
+}
+
 export function floorHolding(views: readonly FloorView[], ticketId: string): FloorView | null {
   return views.find((f) => !f.shown && !!f.state?.tickets.some((t) => t.ticketId === ticketId)) ?? null;
 }

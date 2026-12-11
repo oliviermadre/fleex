@@ -336,6 +336,15 @@ export function cleanGroups(input: unknown): FactoryGroup[] {
     return null;
   });
 }
+/**
+ * The saved selections of several floors made one, the factory's: slot by slot, the first floor's (the home floor,
+ * given first) where it has one, else the next floor's that has one. Null when no floor ever saved any.
+ */
+export function mergeGroups(lists: readonly (readonly FactoryGroup[] | undefined)[]): FactoryGroup[] | null {
+  const kept = lists.filter((l): l is readonly FactoryGroup[] => Array.isArray(l));
+  if (!kept.length) return null;
+  return Array.from({ length: GROUP_SLOTS }, (_, i) => kept.map((l) => l[i] ?? null).find((g) => g !== null) ?? null);
+}
 function isBox(m: Machine | null): boolean { return !!m && (m.spec.kind === 'station' || m.spec.kind === 'zone' || m.spec.kind === 'exit' || m.spec.kind === 'desk' || m.spec.kind === 'intake' || m.spec.kind === 'scheduler' || m.spec.kind === 'webhook' || m.spec.kind === 'github'); }
 /** A dock where tickets are born, already free to go: a desk, a Scheduler, a webhook or a GitHub Intake. */
 const bornAt = (kind: string): boolean => kind === 'desk' || kind === 'scheduler' || kind === 'webhook' || kind === 'github';
