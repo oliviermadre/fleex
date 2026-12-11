@@ -1062,7 +1062,19 @@ function Floor() {
     void voyager.go({ at: tickets.length === 1 && !machineList.length ? closeOn(tickets[0]!) : framingOf(tickets, machineList) });
   }, [voyager, closeOn, framingOf]);
   /* the floors: go to one (what is being built there is put down first), up, down, a new one */
-  const goToFloor = useCallback((id: string) => { setStackOpen(false); if (id !== useFactoryStore.getState().floorId) void useFactoryStore.getState().goToFloor(id); }, []);
+  /*
+   * Going to a floor is a voyage like the one to a ticket: the camera backs away, rides up or down past the floors
+   * between (their names and colours go by) and stands over the floor gone to. From the view of every floor at once
+   * there is no floor to leave: that one is shown straight away.
+   */
+  const goToFloor = useCallback((id: string) => {
+    const from = useFactoryStore.getState().floorId;
+    setStackOpen(false);
+    if (id === from) return;
+    /* a floor the voyage does not know yet (one just made) is shown straight away too */
+    if (stackOpen || !from || !floorsRef.current.some((f) => f.id === id)) { void useFactoryStore.getState().goToFloor(id); return; }
+    void voyager.go({ floorId: id, at: () => { const v = viewRef.current, l = useFactoryStore.getState().layout; return v && l ? v.framing(l, false, frameRoom.current) : null; } });
+  }, [voyager, stackOpen]);
   const stepFloors = useCallback((dir: 1 | -1) => { const to = stepFloor(floorsNow, dir); if (to) goToFloor(to.id); }, [floorsNow, goToFloor]);
   /* F1 to F12 (desktop app): floor n from the ground, framed whole; the floor shown is framed again */
   const floorByKey = useCallback((n: number) => {
