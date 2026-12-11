@@ -29,7 +29,7 @@ const Hint = ({ children, tone, id }: { children: ReactNode; tone?: 'warning' | 
 );
 const FieldLabel = ({ children, htmlFor }: { children: ReactNode; htmlFor?: string }) => <label htmlFor={htmlFor} className="fx-display text-xs font-medium text-[var(--theme-text-secondary)]">{children}</label>;
 const Card = ({ children, label }: { children: ReactNode; label?: string }) => (
-  <section aria-label={label} className="flex min-w-0 flex-col gap-3 rounded-xl border border-[var(--theme-border)] bg-[var(--theme-bg-base)]/40 p-3.5">{children}</section>
+  <section aria-label={label} className="flex min-w-0 flex-col gap-3 fx-card rounded-xl border border-[var(--theme-border)] bg-[var(--theme-bg-base)]/40 p-3.5">{children}</section>
 );
 const Columns = ({ children }: { children: ReactNode }) => <div className="grid grid-cols-1 items-start gap-3 @min-[700px]:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">{children}</div>;
 const Pill = ({ tone, title, children }: { tone: string; title: string; children: ReactNode }) => (

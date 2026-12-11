@@ -377,6 +377,14 @@ function Floor() {
   }, []);
   /* Needs you put down to a column of chips, to see the machines under it: kept in the browser, and across its comings and goings */
   const [needsMin, setNeedsMin] = useState(loadNeedsMinimized);
+  /*
+   * While the Factory is the page, the document says so (and in which skin): what it opens over itself is drawn in a
+   * portal, out of `.factory-page`, and takes the console's look from this (`[data-factory]` in index.css).
+   */
+  useEffect(() => {
+    document.documentElement.dataset.factory = skin.id;
+    return () => { delete document.documentElement.dataset.factory; };
+  }, [skin.id]);
   const flipNeeds = useCallback(() => setNeedsMin((m) => { saveNeedsMinimized(!m); return !m; }), []);
   const [planOpen, setPlanOpen] = useState(false);
   /* a floor read from a file, while it is asked where it goes; then what was taken off its machines */

@@ -29,7 +29,7 @@ const ARROW = ['→', '↓', '←', '↑'] as const;
 const CHIPS_UP_TO = 8;
 
 const Card = ({ children, className }: { children: ReactNode; className?: string }) => (
-  <div className={cn('flex min-w-0 flex-col gap-3 rounded-xl border border-[var(--theme-border)] bg-[var(--theme-bg-base)]/40 p-3.5', className)}>{children}</div>
+  <div className={cn('flex min-w-0 flex-col gap-3 fx-card rounded-xl border border-[var(--theme-border)] bg-[var(--theme-bg-base)]/40 p-3.5', className)}>{children}</div>
 );
 const Hint = ({ children }: { children: ReactNode }) => <p className="text-xs text-[var(--theme-text-muted)]">{children}</p>;
 

@@ -42,6 +42,7 @@ export function Button({
 }: ButtonProps) {
   return (
     <button
+      data-variant={variant}
       className={buttonClasses(variant, size, className)}
       disabled={disabled}
       {...props}

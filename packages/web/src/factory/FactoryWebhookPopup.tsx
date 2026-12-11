@@ -24,7 +24,7 @@ const Hint = ({ children, tone }: { children: ReactNode; tone?: 'warning' | 'dan
 const FieldLabel = ({ children }: { children: ReactNode }) => <span className="fx-display text-xs font-medium text-[var(--theme-text-secondary)]">{children}</span>;
 /** A panel of the console, as a station's: a frame that groups what goes together. */
 const Card = ({ children }: { children: ReactNode }) => (
-  <div className="flex min-w-0 flex-col gap-3 rounded-xl border border-[var(--theme-border)] bg-[var(--theme-bg-base)]/40 p-3.5">{children}</div>
+  <div className="flex min-w-0 flex-col gap-3 fx-card rounded-xl border border-[var(--theme-border)] bg-[var(--theme-bg-base)]/40 p-3.5">{children}</div>
 );
 const Columns = ({ children, wide }: { children: ReactNode; wide?: 'left' }) => (
   <div className={cn('grid grid-cols-1 items-start gap-3', wide === 'left' ? '@min-[700px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]' : '@min-[700px]:grid-cols-2')}>{children}</div>

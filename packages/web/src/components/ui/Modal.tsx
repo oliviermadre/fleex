@@ -80,6 +80,7 @@ export function Modal({ open, onClose, children, className, maxWidth = 'max-w-lg
   const glass = variant === 'glass';
   const dialog = (
     <div
+      data-dialog={glass ? 'glass' : 'solid'}
       className={cn(
         `w-full ${maxWidth} rounded-xl border`,
         glass ? 'border-[var(--theme-border-input)]' : 'border-[var(--theme-border)] bg-[var(--theme-bg-surface)] shadow-2xl',

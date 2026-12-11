@@ -50,7 +50,7 @@ export const Hint = ({ children, tone }: { children: ReactNode; tone?: 'warning'
 export const FieldLabel = ({ children }: { children: ReactNode }) => <span className="fx-display text-xs font-medium text-[var(--theme-text-secondary)]">{children}</span>;
 /** A panel of the console: a frame that groups what goes together. */
 export const Card = ({ children, className }: { children: ReactNode; className?: string }) => (
-  <div className={cn('flex min-w-0 flex-col gap-3 rounded-xl border border-[var(--theme-border)] bg-[var(--theme-bg-base)]/40 p-3.5', className)}>{children}</div>
+  <div className={cn('flex min-w-0 flex-col gap-3 fx-card rounded-xl border border-[var(--theme-border)] bg-[var(--theme-bg-base)]/40 p-3.5', className)}>{children}</div>
 );
 export const Columns = ({ children, wide }: { children: ReactNode; wide?: 'left' | 'right' }) => (
   <div className={cn('grid grid-cols-1 gap-3', wide === 'left' ? '@min-[700px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]' : wide === 'right' ? '@min-[700px]:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]' : '@min-[700px]:grid-cols-2')}>{children}</div>
