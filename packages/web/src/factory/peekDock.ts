@@ -3,6 +3,11 @@ import { HUD } from './hudShape';
 
 /** How tall the strip of floor controls (Stop hold · U hide) stands: its padding, a chip, its top border. */
 export const STRIP_H = 39;
+/**
+ * Under the counters' tab at its deepest: the column that hangs down the right edge (38 px of tab, 14 of column:
+ * `COUNTERS_NOTCH`) and a gap, so the card never bites into the tab's cut corner.
+ */
+export const PEEK_TOP = 38 + 14 + 8;
 
 /**
  * Where the card about the selected ticket or item stands: fixed on the right of the floor, never following what it
@@ -14,5 +19,5 @@ export const STRIP_H = 39;
  */
 export function peekDock(hudHidden: boolean): CSSProperties {
   const right = 12, strip = (hudHidden ? 0 : HUD.step) + STRIP_H;
-  return { top: 44, right, bottom: strip + 8, width: `min(${HUD.right - right}px, calc(100% - 16px))`, overflowY: 'auto' };
+  return { top: PEEK_TOP, right, bottom: strip + 8, width: `min(${HUD.right - right}px, calc(100% - 16px))`, overflowY: 'auto' };
 }

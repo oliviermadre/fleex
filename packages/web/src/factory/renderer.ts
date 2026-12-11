@@ -215,6 +215,12 @@ export class FactoryView {
   resize(): void {
     const d = Math.min(window.devicePixelRatio || 1, 2), w = this.cv.clientWidth, h = this.cv.clientHeight;
     if (w === this.w && h === this.h && d === this.dpr) return;
+    /*
+     * The view got taller or shorter at its foot only (the console put away or brought back): what was on screen stays
+     * where it was, and the foot shows more or less of the floor. The camera looks at the middle of the view, so it
+     * goes down by half of what was added. Not for a skin seen through a camera, whose framing is its own.
+     */
+    if (this.h > 0 && w === this.w && h !== this.h && !this.skin.eye) this.cam.y += (h - this.h) / 2 / this.cam.z;
     this.w = w; this.h = h; this.dpr = d;
     this.cv.width = Math.max(1, Math.round(w * d)); this.cv.height = Math.max(1, Math.round(h * d));
   }

@@ -866,6 +866,71 @@ html, body {
 /* A small read-out let into the desk the same way: the clock, a count. */
 .fx-readout { box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.32), 0 1px 0 rgba(255, 255, 255, 0.35); }
 
+/* The console put away and brought back (U): it goes down into the foot of the page, in three parts a beat apart.
+   The middle goes first; the minimap's block and the command card follow it, each carrying down what stands on it
+   (the Filters tab, the strip of floor controls), which end at the foot of the floor where they then stay
+   (`--hud-drop`). Nothing crosses anything. Brought back, the sides rise first and the middle closes the desk. */
+[data-hud-part='left'], [data-hud-part='tab'] { animation: fx-hud-rise 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+[data-hud-part='right'] { animation: fx-hud-rise 260ms cubic-bezier(0.2, 0.8, 0.2, 1) 40ms both; }
+[data-hud-part='strip'] { animation: fx-hud-rise-strip 260ms cubic-bezier(0.2, 0.8, 0.2, 1) 40ms both; }
+[data-hud-part='mid'] { animation: fx-hud-rise-mid 240ms cubic-bezier(0.2, 0.8, 0.2, 1) 90ms both; }
+[data-hud-part='groups'] { animation: fx-hud-groups 200ms ease-out 200ms both; }
+@keyframes fx-hud-rise { from { transform: translateY(var(--hud-drop)); } }
+@keyframes fx-hud-rise-strip { from { transform: translate(12px, var(--hud-drop)); } }
+@keyframes fx-hud-rise-mid { from { transform: translateY(112%); } }
+@keyframes fx-hud-groups { from { opacity: 0; transform: translateY(14px); } }
+[data-hud-leaving] [data-hud-part='groups'] { animation: fx-hud-groups-out 100ms ease-in forwards; }
+[data-hud-leaving] [data-hud-part='mid'] { animation: fx-hud-sink-mid 190ms cubic-bezier(0.5, 0, 0.9, 0.4) forwards; }
+[data-hud-leaving] [data-hud-part='left'], [data-hud-leaving] [data-hud-part='tab'] { animation: fx-hud-sink 190ms cubic-bezier(0.5, 0, 0.9, 0.4) 50ms forwards; }
+[data-hud-leaving] [data-hud-part='right'] { animation: fx-hud-sink 190ms cubic-bezier(0.5, 0, 0.9, 0.4) 50ms forwards; }
+[data-hud-leaving] [data-hud-part='strip'] { animation: fx-hud-sink-strip 190ms cubic-bezier(0.5, 0, 0.9, 0.4) 50ms forwards; }
+@keyframes fx-hud-sink { to { transform: translateY(var(--hud-drop)); } }
+@keyframes fx-hud-sink-strip { to { transform: translate(12px, var(--hud-drop)); } }
+@keyframes fx-hud-sink-mid { to { transform: translateY(112%); } }
+@keyframes fx-hud-groups-out { to { opacity: 0; transform: translateY(14px); } }
+@media (prefers-reduced-motion: reduce) { [data-hud-part] { animation: none !important; } }
+
+/* A panel docked over the floor (the card about a ticket or an item): the console's material, lit along its top
+   edge, a deep shadow under it. Its head and its foot are plates of it, a line engraved between them and the body. */
+.fx-panel {
+  background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 120px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 3px 0 color-mix(in srgb, var(--theme-text-primary) 26%, var(--theme-bg-surface)), 0 18px 40px rgba(0, 0, 0, 0.3), 0 4px 10px rgba(0, 0, 0, 0.16);
+}
+/* On a floor that has a colour (`--fx-floor`, a factory of several), the panel is framed in it as the console is, two
+   pixels wide, and the shadow it casts is that colour deepened. */
+@supports (color: color-mix(in srgb, red, blue)) {
+  .fx-panel { border-color: var(--fx-floor, var(--theme-border-input)); }
+  [style*='--fx-floor'] > .fx-panel {
+    border-width: 2px;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.45),
+      0 3px 0 color-mix(in srgb, var(--fx-floor) 70%, black),
+      0 18px 40px color-mix(in srgb, var(--fx-floor) 42%, transparent),
+      0 4px 12px color-mix(in srgb, color-mix(in srgb, var(--fx-floor) 62%, black) 30%, transparent);
+  }
+}
+.fx-panel-head {
+  background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.02));
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--theme-text-primary) 14%, transparent), 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.fx-panel-foot {
+  background-color: color-mix(in srgb, var(--theme-text-primary) 3%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--theme-text-primary) 14%, transparent), inset 0 2px 0 rgba(255, 255, 255, 0.3);
+}
+/* The card grows out of what it is about and folds back into it (`PeekShell` gives the point, counted from the card's
+   top left corner): the click and the card are one gesture. */
+.fx-peek {
+  transform-origin: var(--peek-ox, 100%) var(--peek-oy, 30%);
+  animation: fx-peek-in 230ms cubic-bezier(0.2, 0.85, 0.25, 1.06) both;
+}
+@keyframes fx-peek-in { from { opacity: 0; transform: scale(0.06); } 55% { opacity: 1; } }
+[data-peek-leaving] > .fx-peek { animation: fx-peek-out 150ms ease-in forwards; pointer-events: none; }
+@keyframes fx-peek-out { to { opacity: 0; transform: scale(0.06); } }
+@media (prefers-reduced-motion: reduce) {
+  .fx-peek { animation: fx-tooltip-in 110ms ease-out; }
+  [data-peek-leaving] > .fx-peek { animation: none; opacity: 0; }
+}
+
 /* The Factory's tooltip (`TooltipSkin` in components/ui/Tooltip.tsx): a plate of the console's own material (its
    surface, its glass, the light along its top edge), told from what is under it by its relief: a clean border and a
    deep shadow. A touch of the accent comes in from its top left corner, in the gradient and nowhere as a line. It fades in on its own opacity only: its place is a transform the

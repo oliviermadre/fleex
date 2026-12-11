@@ -137,25 +137,25 @@ export function FactoryPeek({ ticketId, onOpen, onClose, onPopOut, hudHidden = f
 
   return (
     <div role="dialog" aria-label={`Ticket ${info?.displayId ?? ''}`} style={peekDock(hudHidden)}
-      className="absolute z-[9] flex flex-col rounded-xl border border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)] text-[var(--theme-text-primary)] shadow-2xl">
-      <div className="flex flex-none flex-wrap items-start gap-x-2.5 gap-y-1 border-b border-[var(--theme-border)] px-2.5 py-2">
+      className="fx-peek fx-panel absolute z-[9] flex flex-col rounded-xl border border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)] text-[var(--theme-text-primary)]">
+      <div className="fx-panel-head flex flex-none flex-wrap items-start gap-x-2.5 gap-y-1 rounded-t-xl px-2.5 py-2">
         <TicketToken info={info ? { ...info, favorite: false } : null} size={26} />
         <div className="min-w-0 flex-1">
           <b className="block truncate text-[13px] text-[var(--theme-text-primary)]">{info?.title ?? ticketId}</b>
           <span className="block truncate text-[11px] text-[var(--theme-text-muted)]"><span className="font-mono">#{info?.displayId ?? '?'}</span> · {where}</span>
         </div>
         {switchable && (
-          <div role="tablist" aria-label="Thread or run" className="flex flex-none gap-0.5 rounded-md bg-[var(--theme-bg-overlay)] p-0.5">
+          <div role="tablist" aria-label="Thread or run" className="fx-readout flex flex-none gap-0.5 rounded-md bg-[var(--theme-bg-overlay)] p-0.5">
             {(['thread', 'run'] as const).map((k) => (
               <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setTab(k)}
-                className={cn('flex items-center gap-1.5 rounded px-2 py-0.5 text-[11.5px] font-semibold', view === k ? 'bg-[var(--theme-bg-surface)] text-[var(--theme-text-primary)] shadow-sm' : 'text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)]')}>
+                className={cn('flex items-center gap-1.5 rounded px-2 py-0.5 text-[11.5px] font-semibold', view === k ? 'fx-key fx-key-sm bg-[var(--theme-bg-surface)] text-[var(--theme-text-primary)]' : 'text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)]')}>
                 {k === 'thread' ? <>Thread{comments && comments.length > 0 && <span className="font-normal text-[var(--theme-text-faint)]">{comments.length}</span>}</> : <><RunDot run={current} starting={pending} />Run</>}
               </button>
             ))}
           </div>
         )}
         <button type="button" onClick={onOpen} aria-label="Open the ticket" title="Open the whole ticket (also a double-click; Enter on the floor talks to it)"
-          className="flex h-6 w-6 flex-none items-center justify-center rounded-md text-[var(--theme-text-muted)] hover:bg-[var(--theme-bg-overlay)] hover:text-[var(--theme-text-primary)]">
+          className="fx-key fx-key-sm flex h-6 w-6 flex-none items-center justify-center rounded-md border border-[var(--theme-border-input)] bg-[var(--theme-bg-overlay)] text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]">
           <ExternalLinkIcon size={14} />
         </button>
         {/* full width under the token: the tabs leave the title column too narrow for two PR chips side by side */}
@@ -178,7 +178,7 @@ export function FactoryPeek({ ticketId, onOpen, onClose, onPopOut, hudHidden = f
             : entry.kind === 'comment' ? <Bubble key={entry.comment.id} c={entry.comment} />
             : entry.kind === 'deliverable' ? <DeliverableCard key={`d-${entry.deliverable.id}`} deliverable={entry.deliverable} /> : null)}
       </div>
-      <div className="flex flex-none flex-wrap items-center gap-1.5 border-t border-[var(--theme-border)] p-2">
+      <div className="fx-panel-foot flex flex-none flex-wrap items-center gap-1.5 rounded-b-xl p-2">
         {gate ? (
           <>
             <span className="basis-full text-[11px] font-semibold text-[var(--theme-warning)]">{gate.name || 'The gate'} waits for your decision</span>

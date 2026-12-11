@@ -1,5 +1,5 @@
 import { SHEEN } from './FactoryConsole';
-import { useLightTheme } from './FactoryHudShadow';
+import { shadowInk, useLightTheme } from './FactoryHudShadow';
 import type { FloorView } from './floors';
 
 /** The tab's height (its line included), and how much is cut off its two lower corners: the console's cut, to its size. */
@@ -27,8 +27,8 @@ export function FactoryFloorPlate({ floor, count }: {
   return (
     <div className="absolute left-1/2 top-0 z-[6] flex min-w-[min(260px,calc(100%-620px))] max-w-[min(440px,calc(100%-620px))] -translate-x-1/2" style={{ height: FLOOR_NOTCH.height }} data-floor-notch="">
       {/* the shadow it casts on the floor, as the console's (`FactoryHudShadow.tsx`): one still shape, blurred once */}
-      <div className="pointer-events-none absolute inset-0" aria-hidden="true" style={{ filter: `blur(${light ? 8 : 10}px)`, opacity: light ? 0.32 : 0.9, transform: 'translateY(5px)' }}>
-        <div className="absolute inset-0 bg-black" style={{ clipPath: clip }} />
+      <div className="pointer-events-none absolute inset-0" aria-hidden="true" style={{ filter: `blur(${light ? 8 : 10}px)`, opacity: light ? 0.45 : 0.9, transform: 'translateY(5px)' }}>
+        <div className="absolute inset-0" style={{ clipPath: clip, background: shadowInk(floor.color) }} />
       </div>
       {/* the line along its edge is the tab itself, in the floor's colour, under a copy of it two pixels smaller (no line on top) */}
       <div role="group" title={`Floor ${floor.n} of ${count}: PgUp and PgDn go up and down, O shows them all`}

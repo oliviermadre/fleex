@@ -12,8 +12,8 @@ describe('peekDock', () => {
   });
 
   it('starts under the counters, so they stay visible and clickable', () => {
-    expect(peekDock(false).top).toBe(44);
-    expect(peekDock(true).top).toBe(44);
+    expect(peekDock(false).top).toBe(60);
+    expect(peekDock(true).top).toBe(60);
   });
 
   it('stops 8 px over the strip of floor controls sitting on the command card, never over the console', () => {

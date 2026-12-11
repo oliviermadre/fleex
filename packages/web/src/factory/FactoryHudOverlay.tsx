@@ -4,7 +4,7 @@ import { cn } from '../lib/cn';
 import { HAZARD, HAZARD_INK } from './FactoryBuildFrame';
 import { HUD_EDGE, SHEEN } from './FactoryConsole';
 import { FRAME } from './FactoryFloorFrame';
-import { useLightTheme } from './FactoryHudShadow';
+import { shadowInk, useLightTheme } from './FactoryHudShadow';
 import { reduced, useCountUp } from './useCountUp';
 
 /**
@@ -119,8 +119,8 @@ export function FactoryCounters({ c, edge }: { c: Counts; edge?: string | null }
   return (
     <div className="pointer-events-auto absolute right-0 top-0 z-[5]" style={{ height: N.height + N.drop }} data-counters-notch="">
       {/* its shadow on the floor, as the floor's tab casts one */}
-      <div className="pointer-events-none absolute inset-0" aria-hidden="true" style={{ filter: `blur(${light ? 8 : 10}px)`, opacity: light ? 0.32 : 0.9, transform: 'translateY(5px)' }}>
-        <div className="absolute inset-0 bg-black" style={{ clipPath: clip }} />
+      <div className="pointer-events-none absolute inset-0" aria-hidden="true" style={{ filter: `blur(${light ? 8 : 10}px)`, opacity: light ? (edge ? 0.45 : 0.32) : 0.9, transform: 'translateY(5px)' }}>
+        <div className="absolute inset-0" style={{ clipPath: clip, background: shadowInk(edge) }} />
       </div>
       <div className="relative h-full" data-edge={edge ?? 'none'} style={{ clipPath: clip, background: edge ?? HUD_EDGE }}>
         <div className="h-full bg-[var(--theme-bg-surface)]" style={{ margin: `0 0 ${FRAME}px ${FRAME}px`, height: `calc(100% - ${FRAME}px)`, clipPath: countersNotchShape(N.height - FRAME, N.column - FRAME, N.cut - 1), backgroundImage: SHEEN }}>

@@ -1,7 +1,7 @@
 import { LaneTally } from './laneTally';
 import { dropAt, type Drop } from './dropTarget';
 import { paceOf } from './pace';
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Modal } from '../components/ui/Modal';
@@ -22,11 +22,13 @@ import { FactorySkinContext } from './FactoryConsolePopup';
 import { FactoryBuildFrame } from './FactoryBuildFrame';
 import { FactoryFloorFrame } from './FactoryFloorFrame';
 import { HUD } from './hudShape';
+import { peekDock } from './peekDock';
+import { PeekShell } from './FactoryPeekShell';
 import { FactoryHudShadow } from './FactoryHudShadow';
 import { useFactorySkin } from './useFactorySkin';
 import { FactoryFloorPopup } from './FactoryFloorPopup';
 import { FactoryLimitsPopup } from './FactoryLimits';
-import { FactoryConsole } from './FactoryConsole';
+import { HUD_OUT_MS, FactoryConsole } from './FactoryConsole';
 import { factoryMenu } from './factoryMenu';
 import { byKey, menuAt, type Command } from './menu';
 import { FLOOR_CODES, slotOfCode } from './keys';
@@ -356,7 +358,23 @@ function Floor() {
   const filters = usePopover({ placement: 'top-start', gap: 6, role: 'dialog', open: filtersOpen, onOpenChange: setFiltersOpen, enableClick: false, outsidePress: outsideFilterBanner });
   /* the main menu: the way to the rest of Fleex, the nav bar being hidden on the Factory */
   const [menuOpen, setMenuOpen] = useState(false);
-  const flipHud = useCallback(() => setHudHidden((h) => { saveConsoleHidden(!h); return !h; }), []);
+  /*
+   * Put away, the console goes down into the foot of the page in three parts a beat apart, each side carrying what
+   * stands on it (`fx-hud-…` in index.css). It is hidden for good once they are gone (`HUD_OUT_MS`); brought back,
+   * the three come in the same way. One move at a time; none of it for who asked for less motion.
+   */
+  const [hudLeaving, setHudLeaving] = useState(false);
+  const hudNow = useRef(hudHidden), hudTimer = useRef<number | null>(null);
+  hudNow.current = hudHidden;
+  useEffect(() => () => { if (hudTimer.current !== null) window.clearTimeout(hudTimer.current); }, []);
+  const flipHud = useCallback(() => {
+    if (hudTimer.current !== null) return;
+    const hide = !hudNow.current;
+    saveConsoleHidden(hide);
+    if (!hide || (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) { setHudHidden(hide); return; }
+    setHudLeaving(true);
+    hudTimer.current = window.setTimeout(() => { hudTimer.current = null; setHudLeaving(false); setHudHidden(true); }, HUD_OUT_MS);
+  }, []);
   /* Needs you put down to a column of chips, to see the machines under it: kept in the browser, and across its comings and goings */
   const [needsMin, setNeedsMin] = useState(loadNeedsMinimized);
   const flipNeeds = useCallback(() => setNeedsMin((m) => { saveNeedsMinimized(!m); return !m; }), []);
@@ -950,6 +968,13 @@ function Floor() {
   const steerNow = useCallback(() => { owed.current = true; wokeAt.current = performance.now(); hurry.current(); }, []);
   /* the floor drawn now, whatever the loop's pace: a still of it is about to be taken */
   const drawNow = useCallback(() => { const v = viewRef.current, st = viewState(); if (v && st) v.draw(st, 0); }, [viewState]);
+  /*
+   * The console put away or brought back changes the height of the floor's view at once. The floor is drawn again
+   * before the page is painted: left to the loop's own pace, the old picture would be shown squeezed into the new
+   * height for a frame or more, and the floor seen to jump and come back.
+   */
+  const drawRef = useRef(drawNow); drawRef.current = drawNow;
+  useLayoutEffect(() => { drawRef.current(); }, [hudHidden]);
   /**
    * The camera taken anywhere in the factory (`voyage.ts`): back from where it is, up or down the floors, down onto
    * what it goes to. The page lends it the view, the floors and the ride between them.
@@ -1214,6 +1239,13 @@ function Floor() {
   /* the arrows glide the view as the edges do, faster the longer they are held (keyPan.ts) */
   const keyPan = useKeyPan(edgeMove, edgePaused);
   peekFor.current = peekOpen && selTicket && !building ? selTicket.ticketId : null;
+  /* where the ticket the card is about stands, counted from the card's top left corner: the card grows out of there */
+  const peekOrigin = (): { x: number; y: number } | null => {
+    const v = viewRef.current, id = peekFor.current, p = v && id ? v.ticketPos(id) : null;
+    if (!v || !p) return null;
+    const at = v.toScreen(p.x, p.y), dock = peekDock(hudHidden), right = Number(dock.right), width = Math.min(HUD.right - right, v.w - 16);
+    return { x: at.x - (v.w - right - width), y: at.y - Number(dock.top) };
+  };
   /* the workbench: a ticket opened over the floor. Moving to another one in it selects that one on the floor too, so the floor is on it when the workbench goes down */
   const openOn = useCallback((ticketId: string) => { setSelection({ ticket: ticketId }); setOpenTicket(ticketId); }, []);
   const closeTicket = useCallback(() => setOpenTicket(null), []);
@@ -1539,7 +1571,10 @@ function Floor() {
   const toolHint = building && tool !== 'select' ? TOOLS.find((t) => t[0] === tool)?.[3] : null;
   return (
     <FactorySkinContext.Provider value={skinCtx}>
-    <div ref={rootRef} className="factory-page relative flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--theme-bg-base)]" data-skin={skin.id} style={chromeStyle}>
+    {/* The page clips what goes past it (`overflow-clip`) and is not a box that scrolls (`overflow-hidden` is one, even
+        with no bar): the console's parts go down past its foot when it is put away, and a box that scrolls is scrolled
+        by the browser to keep the button just pressed in sight, taking the whole floor up with it. */}
+    <div ref={rootRef} className="factory-page relative flex min-w-0 flex-1 flex-col overflow-clip bg-[var(--theme-bg-base)]" data-skin={skin.id} style={chromeStyle}>
       <style>{EDGE_CSS}</style>
       <div className="flex min-h-0 flex-1">
         <div className="relative min-w-0 flex-1">
@@ -1549,7 +1584,7 @@ function Floor() {
             onPointerLeave={() => { live.current.hover = null; live.current.hoverPin = null; live.current.hoverLamp = null; live.current.hoverLock = null; live.current.ghost = null; tipRef.current?.hide(); lampTipRef.current?.hide(); zoneInvRef.current?.hover(null, null); }} onWheel={onWheel} onDoubleClick={onDoubleClick} onContextMenu={(e) => e.preventDefault()}
           />
           {/* the console casts a shadow on the floor along its contour; the build tape lies over it */}
-          {!hudHidden && <FactoryHudShadow hud={HUD} light={chrome ? chrome.light : undefined} />}
+          {!hudHidden && !hudLeaving && <FactoryHudShadow hud={HUD} light={chrome ? chrome.light : undefined} color={several && floorHere ? floorHere.color : null} />}
           {/* build mode says so all round the view: tape, and a plate in its corner */}
           {/* the floor framed in its colour, a window up to the console; the tape takes its place in build mode */}
           {several && floorHere && !building && !halted && <FactoryFloorFrame color={floorHere.color} hud={hudHidden ? null : HUD} />}
@@ -1569,8 +1604,11 @@ function Floor() {
           <FactoryLampTip ref={lampTipRef} />
           {several && floorHere && !stackOpen && <FactoryFloorPlate floor={floorHere} count={floorsNow.length} />}
           {!building && needs.length + unset.length > 0 && <FactoryNeeds needs={needs} unset={unset} shownFloor={floorId} selected={selTicket?.ticketId ?? selMachine?.id ?? null} onPick={selectNeed} onFocus={focusNeed} onPickMachine={pickUnset} below={hudHidden ? 40 : HUD.step + NEEDS_ROOM} minimized={needsMin} onToggleMinimized={flipNeeds} />}
-          {peekFor.current && selTicket?.item && <FactoryItemPeek key={peekFor.current} hudHidden={hudHidden} itemId={peekFor.current} onOpen={() => setOpenItem(peekFor.current)} onClose={() => setPeekOpen(false)} />}
-          {peekFor.current && !selTicket?.item && <FactoryPeek key={peekFor.current} hudHidden={hudHidden} ticketId={peekFor.current} onOpen={() => setOpenTicket(peekFor.current)} onClose={() => setPeekOpen(false)} onPopOut={(executionId, title) => setRunLog({ executionId, title })} />}
+          {/* the card about what is selected grows out of it and folds back into it (`PeekShell`) */}
+          <PeekShell origin={peekOrigin()} color={several && floorHere ? floorHere.color : null}>
+            {peekFor.current ? (selTicket?.item ? <FactoryItemPeek key={peekFor.current} hudHidden={hudHidden} itemId={peekFor.current} onOpen={() => setOpenItem(peekFor.current)} onClose={() => setPeekOpen(false)} />
+              : <FactoryPeek key={peekFor.current} hudHidden={hudHidden} ticketId={peekFor.current} onOpen={() => setOpenTicket(peekFor.current)} onClose={() => setPeekOpen(false)} onPopOut={(executionId, title) => setRunLog({ executionId, title })} />) : null}
+          </PeekShell>
           {runLog && <FloatingExecutionPanel key={runLog.executionId} executionId={runLog.executionId} title={runLog.title} onClose={() => setRunLog(null)} />}
           {/* the banners of the top, one under the other so none covers another: the stop, a notice, GitHub, then the filter */}
           {(halted || snapshot?.notice || snapshot?.github || marks.dim) && (
@@ -1613,7 +1651,7 @@ function Floor() {
           )}
         </div>
       </div>
-      <FactoryConsole view={view} snapshot={snapshot} layout={layout} selection={selection} onSelect={setSelection} menu={card.menu} trail={trail} onRun={runCommand} groups={groups} onGroup={onGroup} everywhere={everywhere} miniRef={miniRef} lens={lens} onLens={setLens} onFit={fit} show={show} onShow={flipShow} hidden={hudHidden} building={building}
+      <FactoryConsole leaving={hudLeaving} view={view} snapshot={snapshot} layout={layout} selection={selection} onSelect={setSelection} menu={card.menu} trail={trail} onRun={runCommand} groups={groups} onGroup={onGroup} everywhere={everywhere} miniRef={miniRef} lens={lens} onLens={setLens} onFit={fit} show={show} onShow={flipShow} hidden={hudHidden} building={building}
         tab={snapshot && <FiltersTab finder={finder} found={found} total={snapshot.tickets.length} open={filtersOpen} onToggle={() => setFiltersOpen((o) => !o)} tabRef={filters.refs.setReference} tabProps={filters.getReferenceProps()} />}
         strip={<ConsoleStrip halted={halted} onHalt={(on) => void store.halt(on)} hidden={hudHidden} onHide={flipHud} onMenu={() => setMenuOpen(true)} />}
         far={far} floor={several && floorHere ? floorHere : null} onFocus={focusSelection} away={selAway}

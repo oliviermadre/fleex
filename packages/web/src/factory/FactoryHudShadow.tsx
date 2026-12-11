@@ -31,11 +31,14 @@ export function hudShadowShape(hud: HudShape): string {
  * under the build tape): nothing in the console is filtered, so what moves in it costs nothing more. Deep on a dark
  * floor, where a shadow hardly shows; light on a light one.
  */
-export function FactoryHudShadow({ hud, light: forced }: { hud: HudShape; /** Set when the page is not in the theme's colours (a skin with its own): light or not. */ light?: boolean }) {
+/** A shadow cast by something of a floor: the floor's colour, deepened, so it is a shadow still and not a glow; black without one. */
+export const shadowInk = (color?: string | null): string => (color ? `color-mix(in srgb, ${color} 62%, black)` : 'black');
+
+export function FactoryHudShadow({ hud, light: forced, color }: { hud: HudShape; /** Set when the page is not in the theme's colours (a skin with its own): light or not. */ light?: boolean; /** The colour of the floor shown, in a factory of several: the shadow takes it. */ color?: string | null }) {
   const themed = useLightTheme(), light = forced ?? themed;
   return (
-    <div className="pointer-events-none absolute inset-0" aria-hidden="true" data-hud-shadow={light ? 'light' : 'dark'} style={{ filter: `blur(${light ? 12 : 14}px)`, opacity: light ? 0.38 : 0.95, transform: 'translateY(-9px)' }}>
-      <div className="absolute inset-0 bg-black" style={{ clipPath: hudShadowShape(hud) }} />
+    <div className="pointer-events-none absolute inset-0" aria-hidden="true" data-hud-shadow={light ? 'light' : 'dark'} style={{ filter: `blur(${light ? 12 : 14}px)`, opacity: light ? (color ? 0.5 : 0.38) : 0.95, transform: 'translateY(-9px)' }}>
+      <div className="absolute inset-0" style={{ clipPath: hudShadowShape(hud), background: shadowInk(color) }} />
     </div>
   );
 }

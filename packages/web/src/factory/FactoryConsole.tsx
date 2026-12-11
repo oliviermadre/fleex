@@ -199,7 +199,7 @@ export const SHEEN = 'linear-gradient(to bottom, rgba(255,255,255,0.055), rgba(2
 function Side({ side, edge, children }: { side: 'left' | 'right'; edge?: string | null; children: React.ReactNode }) {
   const c = HUD.cut, clip = side === 'left' ? `polygon(0 0, calc(100% - ${c}px) 0, 100% ${c}px, 100% 100%, 0 100%)` : `polygon(${c}px 0, 100% 0, 100% 100%, 0 100%, 0 ${c}px)`;
   return (
-    <div className="absolute bottom-0" style={{ [side]: 0, width: HUD[side], height: HUD.mid + HUD.step, clipPath: clip, background: edge ?? EDGE }}>
+    <div className="absolute bottom-0" data-hud-part={side} style={{ [side]: 0, width: HUD[side], height: HUD.mid + HUD.step, clipPath: clip, background: edge ?? EDGE }}>
       <div className="absolute bg-[var(--theme-bg-surface)] p-2" style={{ top: edge ? 2 : 1, bottom: 0, left: side === 'right' ? (edge ? 2 : 1) : 0, right: side === 'left' ? (edge ? 2 : 1) : 0, clipPath: clip, backgroundImage: SHEEN }}>{children}</div>
     </div>
   );
@@ -248,7 +248,12 @@ export function EmptySlot({ slotKey }: { slotKey: string }) {
   );
 }
 
-export function FactoryConsole({ view, snapshot, layout, selection, onSelect, menu, trail, onRun, title, hint, groups, onGroup, miniRef, lens, onLens, onFit, show, onShow, hidden = false, tab, strip, rail, floor, far, building = false, onFocus, away = null, everywhere }: {
+/** How long the console takes to come apart when it is put away (`fx-hud-…-out` in index.css). */
+export const HUD_OUT_MS = 240;
+
+export function FactoryConsole({ leaving = false, view, snapshot, layout, selection, onSelect, menu, trail, onRun, title, hint, groups, onGroup, miniRef, lens, onLens, onFit, show, onShow, hidden = false, tab, strip, rail, floor, far, building = false, onFocus, away = null, everywhere }: {
+  /** Being put away: its three parts are leaving (the page hides it for good `HUD_OUT_MS` later). */
+  leaving?: boolean;
   view: FactoryView | null; snapshot: FactorySnapshot | null; layout: FactoryLayout | null; selection: Selection; onSelect: (s: Selection) => void;
   /** The menu shown in the command card, the menus that lead to it, and what running one of its commands does. */
   menu: Menu; trail: string[]; onRun: (c: Command) => void;
@@ -326,7 +331,7 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
    * gives the console the height of its middle; the two side blocks rise over the foot of the floor.
    */
   return (
-    <div className="relative flex-shrink-0" style={{ height: HUD.mid }} aria-label="Factory console">
+    <div className="relative flex-shrink-0" style={{ height: HUD.mid, ['--hud-drop' as string]: `${HUD.mid + HUD.step}px` }} aria-label="Factory console" data-hud-leaving={leaving ? '' : undefined}>
       <Side side="left" edge={floor?.color}>
         {/* one instrument: a screen, the four toggles as tabs on its top edge, the layers as a column on its right edge, the zoom in its corner */}
         <div className="flex h-full gap-1.5">
@@ -394,15 +399,15 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
       </Side>
 
       {/* in the notch: the saved selections at their ten places */}
-      <div className="absolute bottom-full z-10 flex items-end gap-2" style={{ left: HUD.left + 8, right: HUD.right + 8 }}>
+      <div className="absolute bottom-full z-10 flex items-end gap-2" data-hud-part="groups" style={{ left: HUD.left + 8, right: HUD.right + 8 }}>
         <Groups groups={groups} selection={selection} tickets={everywhere?.tickets ?? tickets} machines={everywhere?.machines ?? layout?.machines ?? []} onGroup={onGroup} />
       </div>
       {/* on the top edges of the two side blocks: the Filters tab over the minimap, the strip over the command card */}
-      {tab && <div className="absolute z-10" style={{ left: 12, bottom: HUD.mid + HUD.step }}>{tab}</div>}
-      {strip && <div className="absolute z-10" style={{ right: 12, bottom: HUD.mid + HUD.step }}>{strip}</div>}
+      {tab && <div className="absolute z-10" data-hud-part="tab" style={{ left: 12, bottom: HUD.mid + HUD.step }}>{tab}</div>}
+      {strip && <div className="absolute z-10" data-hud-part="strip" style={{ right: 12, bottom: HUD.mid + HUD.step }}>{strip}</div>}
 
       {/* the middle: what is selected, and its portrait against the command card */}
-      <div className={cn('@container absolute inset-y-0 flex gap-2 bg-[var(--theme-bg-surface)] p-2', floor ? 'border-t-2' : 'border-t')} style={{ left: HUD.left, right: HUD.right, borderColor: floor?.color ?? EDGE, backgroundImage: SHEEN }}>
+      <div data-hud-part="mid" className={cn('@container absolute inset-y-0 flex gap-2 bg-[var(--theme-bg-surface)] p-2', floor ? 'border-t-2' : 'border-t')} style={{ left: HUD.left, right: HUD.right, borderColor: floor?.color ?? EDGE, backgroundImage: SHEEN }}>
         <div className={cn(box, 'flex min-w-0 flex-1 p-2')}>
           <div className="flex min-w-0 flex-1 flex-col gap-1 overflow-hidden">
             {ticket ? (

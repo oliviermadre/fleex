@@ -17,7 +17,7 @@ import { SourceOpenIcon } from './icons';
 import { ExternalLinkIcon } from '../components/sidebar/icons';
 
 /** An icon button in the peek's corner, as a ticket's peek has its Open. */
-const CORNER = 'flex h-6 w-6 items-center justify-center rounded-md text-[var(--theme-text-muted)] hover:bg-[var(--theme-bg-overlay)] hover:text-[var(--theme-text-primary)]';
+const CORNER = 'fx-key fx-key-sm flex h-6 w-6 items-center justify-center rounded-md border border-[var(--theme-border-input)] bg-[var(--theme-bg-overlay)] text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]';
 
 /** What the card leaves to the item's popup: a mail's labels, whether it has an attachment. */
 const POPUP_ONLY = new Set(['labels', 'attachment']);
@@ -53,8 +53,8 @@ export function FactoryItemPeek({ itemId, onOpen, hudHidden = false }: { itemId:
 
   return (
     <div role="dialog" aria-label={`Item from ${source}`} style={peekDock(hudHidden)}
-      className="absolute z-[9] flex flex-col rounded-xl border border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)] shadow-2xl">
-      <div className="flex flex-none items-center gap-2.5 border-b border-[var(--theme-border)] px-2.5 py-2">
+      className="fx-peek fx-panel absolute z-[9] flex flex-col rounded-xl border border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)]">
+      <div className="fx-panel-head flex flex-none items-center gap-2.5 rounded-t-xl px-2.5 py-2">
         <TicketToken info={t.info} size={26} />
         <div className="min-w-0 flex-1">
           <b className="block truncate text-[13px] text-[var(--theme-text-primary)]">{t.info?.title ?? 'Item'}</b>
