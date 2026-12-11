@@ -58,6 +58,10 @@ export class TicketDeliverableEntity {
     );
   }
 
+  /**
+   * Overwrite in place, bumping the counter on a content change. Only the system summaries still use it: they
+   * are regenerated, never versioned (RG-12). Every other write goes through CreateDeliverableVersion.
+   */
   update(changes: { title?: string; content?: string; status?: DeliverableStatus }): void {
     // Sanitize *before* comparing: the stored value is already escaped, so
     // comparing a raw resubmission against it would always look like a change
@@ -75,6 +79,24 @@ export class TicketDeliverableEntity {
     if (changes.status !== undefined) {
       this.status = changes.status;
     }
+    this.updatedAt = new Date();
+  }
+
+  /**
+   * Make a stored version the current one: the deliverable row is a copy of its current version (#992).
+   * Values are expected already sanitized (they come from the version row).
+   */
+  applyVersion(v: { version: number; title: string; content: string; status: DeliverableStatus }): void {
+    this.version = v.version;
+    this.title = v.title;
+    this.content = v.content;
+    this.status = v.status;
+    this.updatedAt = new Date();
+  }
+
+  /** Status-only change: the current version's status changes in place, no new version (RG-3). */
+  setStatus(status: DeliverableStatus): void {
+    this.status = status;
     this.updatedAt = new Date();
   }
 

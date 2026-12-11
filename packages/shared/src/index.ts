@@ -39,6 +39,15 @@ export type { ComplexitySum } from './ticket-complexity.js';
 
 export { buildTicketWorkspaceId } from './utils/workspace.js';
 export { htmlToText, looksLikeHtml } from './utils/html-text.js';
+export {
+  computeLineDiff,
+  unifiedLines,
+  diffStats,
+  formatUnifiedDiff,
+  type DiffRow,
+  type DiffRowType,
+  type UnifiedLine,
+} from './utils/line-diff.js';
 
 export {
   sanitizeForStorage,
@@ -246,6 +255,10 @@ export type {
   TicketMention,
   MentionExecutionFailedPayload,
   TicketDeliverable,
+  DeliverableVersionAuthorKind,
+  DeliverableVersionMeta,
+  DeliverableVersion,
+  DeliverableVersionList,
   DeliverableOrigin,
   DeliverableListItem,
   DeliverablePage,
@@ -289,6 +302,9 @@ export {
   colorForType,
   isValidDeliverableTypeId,
   stripHtmlCodeFence,
+  DELIVERABLE_VERSION_NAME_MAX,
+  SYSTEM_DELIVERABLE_TYPES,
+  isSystemDeliverableType,
   ANNOTATION_TONES,
   ANNOTATION_TITLE_MAX,
   ANNOTATION_BODY_MAX,

@@ -97,6 +97,38 @@ export class DeliverableNotFoundError extends DomainError {
   }
 }
 
+/** System deliverables (ticket / CLI-session summaries) are regenerated, never edited (RG-12). */
+export class SystemDeliverableError extends DomainError {
+  constructor() {
+    super("System deliverables can't be edited", 'SYSTEM_DELIVERABLE');
+  }
+}
+
+export class DeliverableContentEmptyError extends DomainError {
+  constructor() {
+    super('A deliverable version needs some content', 'CONTENT_EMPTY');
+  }
+}
+
+export class DeliverableVersionNotFoundError extends DomainError {
+  constructor(deliverableId: string, version: number) {
+    super(`Version ${version} of deliverable ${deliverableId} not found`, 'VERSION_NOT_FOUND');
+  }
+}
+
+/**
+ * The edit started from `baseVersion` but someone saved a newer version meanwhile (RG-6). `details.current`
+ * is sent back so the caller can say who saved what.
+ */
+export class DeliverableVersionConflictError extends DomainError {
+  constructor(
+    baseVersion: number,
+    public readonly details: { current: unknown; currentVersion: number },
+  ) {
+    super(`Base version ${baseVersion} is stale: current is v${details.currentVersion}`, 'VERSION_CONFLICT');
+  }
+}
+
 export class ForbiddenError extends DomainError {
   constructor(message: string) {
     super(message, 'FORBIDDEN');

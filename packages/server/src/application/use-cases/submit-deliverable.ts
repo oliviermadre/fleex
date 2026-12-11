@@ -8,6 +8,8 @@ import type { DeliverableStorePort } from '../ports/deliverable-store.port.js';
 import type { TicketStorePort } from '../ports/ticket-store.port.js';
 import type { ConfigPort } from '../ports/config.port.js';
 import type { LoggerPort } from '../ports/logger.port.js';
+import type { DeliverableVersionStorePort } from '../ports/deliverable-version-store.port.js';
+import { recordInitialVersion } from './deliverable-versions.js';
 
 export class SubmitDeliverableUseCase {
   constructor(
@@ -15,6 +17,8 @@ export class SubmitDeliverableUseCase {
     private readonly ticketStore: TicketStorePort,
     private readonly config: ConfigPort,
     private readonly logger: LoggerPort,
+    /** Where v1 is frozen (#992). Optional so tests that do not look at history need not wire it. */
+    private readonly versionStore: DeliverableVersionStorePort | null = null,
   ) {}
 
   async execute(params: {
@@ -65,6 +69,7 @@ export class SubmitDeliverableUseCase {
     });
 
     await this.deliverableStore.save(deliverable);
+    if (this.versionStore) await recordInitialVersion(this.versionStore, deliverable, this.logger);
 
     // The activity feed is a ticket-scoped timeline; a run-anchored deliverable
     // has nothing to append to.

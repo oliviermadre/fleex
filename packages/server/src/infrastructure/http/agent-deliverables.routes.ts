@@ -72,38 +72,29 @@ export function agentDeliverablesRoutes(container: Container) {
       return reply.code(201).send(deliverable.toDTO());
     });
 
-    // Update a deliverable
+    // Update a deliverable. Any agent working on this ticket may revise its deliverables, not only their author
+    // (D8): a downstream step revises an upstream spec instead of duplicating it. A title/content change creates
+    // a version; a status-only change edits the current version in place.
     app.patch<{
       Params: { id: string; delivId: string };
-      Body: { title?: string; content?: string; status?: DeliverableStatus };
+      Body: { title?: string; content?: string; status?: DeliverableStatus; versionName?: string | null; baseVersion?: number };
     }>('/tickets/:id/deliverables/:delivId', async (request) => {
       const deliverable = await container.deliverableStore.getById(request.params.delivId);
       if (!deliverable) throw new DeliverableNotFoundError(request.params.delivId);
-
-      const agentName = request.agent?.name ?? '';
-      if (!deliverable.isOwnedBy(agentName)) {
-        throw new ForbiddenError('Only the author can update this deliverable');
+      if (deliverable.ticketId !== request.params.id) {
+        throw new ForbiddenError('This deliverable does not belong to this ticket');
       }
 
-      const oldStatus = deliverable.status;
-      const deliverableType = deliverable.type;
-      deliverable.update(request.body);
-      await container.deliverableStore.save(deliverable);
-
-      emit({
-        type: 'deliverable.updated',
+      const result = await container.deliverableVersions.execute({
         deliverableId: deliverable.id,
-        ticketId: deliverable.ticketId,
-        agentName,
-        oldStatus,
-        newStatus: deliverable.status,
-        oldType: deliverableType,
-        newType: deliverable.type,
-        title: deliverable.title,
-        occurredAt: new Date(),
+        title: request.body.title,
+        content: request.body.content,
+        status: request.body.status,
+        name: request.body.versionName,
+        baseVersion: typeof request.body.baseVersion === 'number' ? request.body.baseVersion : undefined,
+        author: { kind: 'agent', name: request.agent?.name ?? 'unknown' },
       });
-
-      return deliverable.toDTO();
+      return result.deliverable.toDTO();
     });
 
     // Delete a deliverable
