@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BuildFx, DUST_MS, FILL_MS, GRAIN_COUNT, GRAIN_REACH, MAX_FX, RING_ROOM, WARP_MS, dustLook, warpLook } from './buildFx';
+import { BuildFx, DUST_MS, FILL_MS, GRAIN_MAX, GRAIN_MIN, MAX_FX, MAX_GRAINS, REACH_MAX, REACH_MIN, RING_ROOM, WARP_MS, dustGrains, dustLook, warpLook } from './buildFx';
 import type { MachineSpec } from './types';
 
 /** A machine of the floor: only what the effects read (its id, its kind, its tiles). */
@@ -74,6 +74,19 @@ describe('BuildFx', () => {
     expect(fx.active(10)).toHaveLength(MAX_FX + 1);
   });
 
+  it('does not fill a belt from its bottom: it would blur the line it draws; a station is filled', () => {
+    const fx = new BuildFx();
+    fx.observe([], [m('b', 'belt', 0, 0, 1, 1), m('s')], 0, false);
+    expect(fx.active(0).map((e) => `${e.id}:${e.fills}`)).toEqual(['b:false', 's:true']);
+  });
+
+  it('draws the grains of a dust once, when it starts: they do not shake from one frame to the next', () => {
+    const fx = new BuildFx();
+    fx.observe([m('a')], [], 0, false);
+    expect(fx.active(0)[0]!.grains.length).toBeGreaterThan(0);
+    expect(fx.active(100)[0]!.grains).toEqual(fx.active(0)[0]!.grains);
+  });
+
   it('stops the warp-in of a machine taken off as it lands, and plays its dust instead (CA14)', () => {
     const fx = new BuildFx();
     fx.observe([], [m('a')], 0, false);
@@ -131,25 +144,68 @@ describe('warpLook (RG8)', () => {
   });
 });
 
-describe('dustLook (RG9)', () => {
-  const box = { x: 0, y: 0, w: 2, h: 2 };
+describe('dustGrains (RG9)', () => {
+  const ids = Array.from({ length: 200 }, (_, i) => `machine-${i}`);
+  const counts = (w: number, h: number) => ids.map((id) => dustGrains({ x: 0, y: 0, w, h }, id).length);
 
-  it('sends 8 grains from the middle, one every 45°, no chance involved', () => {
-    const { grains } = dustLook(0, box);
-    expect(grains).toHaveLength(GRAIN_COUNT);
-    for (const g of grains) { expect(g.x).toBeCloseTo(1, 5); expect(g.y).toBeCloseTo(1, 5); }
-    expect(dustLook(0.5, box)).toEqual(dustLook(0.5, box));
+  it('throws 6 to 12 grains for a belt and 12 to 24 for a 2×2 station: more for a bigger machine', () => {
+    const belt = counts(1, 1), station = counts(2, 2);
+    expect(Math.min(...belt)).toBeGreaterThanOrEqual(6); expect(Math.max(...belt)).toBeLessThanOrEqual(12);
+    expect(Math.min(...station)).toBeGreaterThanOrEqual(12); expect(Math.max(...station)).toBeLessThanOrEqual(24);
+    /* random: not the same count for every machine */
+    expect(new Set(belt).size).toBeGreaterThan(1);
   });
 
-  it('takes them 0.6 tile past the edge as the outline and the grains fade out', () => {
-    const end = dustLook(1, box);
+  it('never throws more than 48, however big the machine', () => {
+    expect(Math.max(...counts(10, 10))).toBeLessThanOrEqual(MAX_GRAINS);
+  });
+
+  it('draws the same grains from the same seed, other ones from another', () => {
+    const box = { x: 0, y: 0, w: 2, h: 2 };
+    expect(dustGrains(box, 'a')).toEqual(dustGrains(box, 'a'));
+    expect(dustGrains(box, 'a')).not.toEqual(dustGrains(box, 'b'));
+  });
+
+  it('sends them every way, small and near from a belt, up to big and far only from a big machine', () => {
+    const all = (w: number, h: number) => ids.flatMap((id) => dustGrains({ x: 0, y: 0, w, h }, id));
+    const belt = all(1, 1), big = all(3, 3);
+    for (const g of [...belt, ...big]) {
+      expect(g.size).toBeGreaterThanOrEqual(GRAIN_MIN); expect(g.size).toBeLessThanOrEqual(GRAIN_MAX);
+      expect(g.reach).toBeGreaterThanOrEqual(REACH_MIN); expect(g.reach).toBeLessThanOrEqual(REACH_MAX);
+      expect(g.angle).toBeGreaterThanOrEqual(0); expect(g.angle).toBeLessThan(2 * Math.PI);
+    }
+    /* a belt's grains stay under the biggest and the farthest a big machine throws */
+    expect(Math.max(...belt.map((g) => g.size))).toBeLessThan(Math.max(...big.map((g) => g.size)));
+    expect(Math.max(...belt.map((g) => g.reach))).toBeLessThan(Math.max(...big.map((g) => g.reach)));
+    /* not 8 fixed directions: the angles are free */
+    expect(new Set(belt.map((g) => g.angle.toFixed(3))).size).toBeGreaterThan(100);
+  });
+});
+
+describe('dustLook (RG9)', () => {
+  const box = { x: 0, y: 0, w: 2, h: 2 };
+  const right = { angle: 0, size: 0.1, reach: 0.6 }, diagonal = { angle: Math.PI / 4, size: 0.05, reach: 0.6 };
+
+  it('starts every grain in the middle of the machine, at its own size', () => {
+    const { grains } = dustLook(0, box, [right, diagonal]);
+    for (const g of grains) { expect(g.x).toBeCloseTo(1, 5); expect(g.y).toBeCloseTo(1, 5); }
+    expect(grains.map((g) => g.size)).toEqual([0.1, 0.05]);
+  });
+
+  it('takes each grain its reach past the edge as the outline and the grains fade out', () => {
+    const end = dustLook(1, box, [right, diagonal]);
     expect(end.alpha).toBe(0);
-    /* straight right: from the middle (1) to the edge (2) and 0.6 past it */
-    expect(end.grains[0]!.x).toBeCloseTo(2 + GRAIN_REACH, 5);
+    /* straight right: from the middle (1) to the edge (2) and its reach past it */
+    expect(end.grains[0]!.x).toBeCloseTo(2 + right.reach, 5);
     expect(end.grains[0]!.y).toBeCloseTo(1, 5);
-    /* on the diagonal of a square machine: its corner, then 0.6 further along */
-    const d = end.grains[1]!, r = Math.hypot(d.x - 1, d.y - 1);
-    expect(r).toBeCloseTo(Math.SQRT2 + GRAIN_REACH, 5);
-    expect(dustLook(0.25, box).alpha).toBeCloseTo(0.75, 5);
+    /* on the diagonal of a square machine: its corner, then its reach further along */
+    const d = end.grains[1]!;
+    expect(Math.hypot(d.x - 1, d.y - 1)).toBeCloseTo(Math.SQRT2 + diagonal.reach, 5);
+    expect(dustLook(0.25, box, []).alpha).toBeCloseTo(0.75, 5);
+  });
+
+  it('slows the grains down as they reach their end: more than half the way at half the time', () => {
+    const half = dustLook(0.5, box, [right]).grains[0]!.x - 1, whole = dustLook(1, box, [right]).grains[0]!.x - 1;
+    expect(half / whole).toBeCloseTo(0.75, 5);
   });
 });

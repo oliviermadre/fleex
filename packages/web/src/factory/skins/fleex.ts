@@ -351,11 +351,12 @@ export class FleexSkin implements Skin {
 
   /**
    * What building shows (`buildFx.ts`): a machine that warps in is painted only up to where it has filled from its
-   * bottom, in its wire frame, then ringed; one taken off leaves a dashed outline and grains. Nothing at rest.
+   * bottom (a belt is not cut: it shows whole), in its wire frame, then ringed; one taken off leaves a dashed outline
+   * and grains. Nothing at rest.
    */
   private buildFx(fx: readonly ActiveFx[], out: Piece[], from: number, pal: Palette): void {
     const hidden: { x: number; y: number; w: number; h: number }[] = [];
-    for (const f of fx) if (f.kind === 'warp') { const { fill } = warpLook(f.progress); if (fill < 1) hidden.push({ ...f.box, h: f.box.h * (1 - fill) }); }
+    for (const f of fx) if (f.kind === 'warp' && f.fills) { const { fill } = warpLook(f.progress); if (fill < 1) hidden.push({ ...f.box, h: f.box.h * (1 - fill) }); }
     /* what stands on a machine still filling is cut above its fill line: the floor and its grid show there */
     if (hidden.length) for (let i = from; i < out.length; i++) {
       const p = out[i]!; if (p.layer !== 'standing') continue;
@@ -379,10 +380,10 @@ export class FleexSkin implements Skin {
           if (!ring) { ctx.globalAlpha = 1; ctx.lineWidth = 0.05; ctx.setLineDash([]); ctx.strokeRect(x, y, w, h); }
           else { ctx.globalAlpha = ring.alpha; ctx.lineWidth = 0.08; rr(ctx, x - ring.room, y - ring.room, w + 2 * ring.room, h + 2 * ring.room, 0.15 + ring.room); ctx.stroke(); }
         } else {
-          const { alpha, grains } = dustLook(f.progress, f.box);
+          const { alpha, grains } = dustLook(f.progress, f.box, f.grains);
           ctx.globalAlpha = alpha; ctx.strokeStyle = pal.text3; ctx.fillStyle = pal.text3; ctx.lineWidth = 0.05; ctx.setLineDash([0.15, 0.1]);
           ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
-          for (const g of grains) ctx.fillRect(g.x - 0.05, g.y - 0.05, 0.1, 0.1);
+          for (const g of grains) ctx.fillRect(g.x - g.size / 2, g.y - g.size / 2, g.size, g.size);
         }
       }
       ctx.restore();

@@ -38,8 +38,8 @@ const paint = (fx: ActiveFx[] | null, skin: FleexSkin = new FleexSkin()) => {
   v.draw(state(fx), 0);
   return { ...r, view: v };
 };
-const warp = (progress: number): ActiveFx => ({ kind: 'warp', id: 's', box: { x: 0, y: 0, w: 2, h: 2 }, startedAt: 0, progress });
-const dust: ActiveFx = { kind: 'dust', id: 'gone', box: { x: 4, y: 1, w: 1, h: 1 }, startedAt: 0, progress: 0.5 };
+const warp = (progress: number, fills = true): ActiveFx => ({ kind: 'warp', id: 's', box: { x: 0, y: 0, w: 2, h: 2 }, fills, grains: [], startedAt: 0, progress });
+const dust: ActiveFx = { kind: 'dust', id: 'gone', box: { x: 4, y: 1, w: 1, h: 1 }, fills: false, grains: [{ angle: 0, size: 0.1, reach: 0.5 }], startedAt: 0, progress: 0.5 };
 
 describe('build effects on a flat skin', () => {
   beforeEach(() => { vi.spyOn(document, 'createElement').mockImplementation(() => recording().cv as unknown as HTMLElement); });
@@ -54,6 +54,12 @@ describe('build effects on a flat skin', () => {
   it('cuts a machine that fills above its fill line and frames it in the accent', () => {
     const r = paint([warp(0.3)]);
     expect(r.clips).toContain('evenodd');
+    expect(r.strokes.some((s) => s.join() === '0,0,2,2')).toBe(true);
+  });
+
+  it('does not cut a belt that warps in, but still frames it in the accent', () => {
+    const r = paint([warp(0.3, false)]);
+    expect(r.clips).not.toContain('evenodd');
     expect(r.strokes.some((s) => s.join() === '0,0,2,2')).toBe(true);
   });
 
