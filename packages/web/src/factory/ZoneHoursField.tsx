@@ -37,7 +37,7 @@ export function ZoneHoursField({ hours, timezone, onChange }: { hours?: string[]
     setDraft(g.week);
   };
   const start = (e: React.PointerEvent<HTMLButtonElement>, d: number, h: number) => {
-    if (e.button > 0) return;   // the main button (or a touch) only
+    if (e.button > 0 || drag.current) return;   // the main button (or a touch) only, and one stroke at a time
     e.preventDefault();
     /* a touch captures the pointer to the hour it started on: let go of it, so that the hours it crosses hear it */
     if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);

@@ -665,7 +665,7 @@ function ZoneReleaseAgent({ m, onPatch }: { m: ZoneSpec; onPatch: Patch }) {
           <FieldLabel>{lot ? 'What to do with the lot' : 'What to do with each ticket'}</FieldLabel>
           <PromptField title={`${m.name || 'Zone'} · when tickets leave`} value={run.prompt} colour={machineColour(m)} onSave={(v) => save({ ...run, prompt: v })}
             placeholder={lot ? 'What the agent does with the tickets of the lot: a weekly note, a release summary, a check before they ship…' : 'What the agent does with the ticket on its way out: tell someone, write a note, check it is ready…'} />
-          {(!run.persona || !run.prompt.trim()) && <Hint tone="warning">{!run.persona ? 'No persona chosen' : 'No prompt'}: {lot ? 'no lot forms' : 'nothing is let out by itself'} until it is set.</Hint>}
+          {(!run.persona || !run.prompt.trim()) && <Hint tone="warning">{!run.persona ? 'No persona chosen' : 'No prompt'}: {lot ? 'no lot forms' : m.release === 'auto' ? 'nothing is let out by itself, and a release fails' : 'a release fails'} until it is set.</Hint>}
           <Hint>{lot
             ? 'The Factory gives the agent the tickets of the lot, in full, in its brief: it is told not to list the zone, which may hold more by then. What it answers is written in the thread of each of those tickets, then they leave together, and only they. A run that fails keeps the lot shut: three tries, then it waits for you.'
             : 'The Factory gives the agent the ticket, in full, in its brief. What it answers is written in the ticket\'s thread, then the ticket leaves. A run that fails is tried three times, then the ticket is set aside here for you, and the next one goes on. Release by hand runs it too.'}</Hint>

@@ -37,6 +37,19 @@ describe('ZoneHoursField', () => {
     expect((onChange.mock.calls[0]![0] as { hours: string[] }).hours[0]).toBe('11' + '0'.repeat(22));
   });
 
+  it('a second pointer down during a stroke does not start another one', () => {
+    const onChange = vi.fn();
+    render(<ZoneHoursField timezone="UTC" onChange={onChange} />);
+    fireEvent.pointerDown(cell('mon 09:00'));
+    fireEvent.pointerEnter(cell('mon 10:00'));
+    fireEvent.pointerDown(cell('tue 09:00'));
+    fireEvent.pointerUp(cell('tue 09:00'));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    const next = onChange.mock.calls[0]![0] as { hours: string[] };
+    expect(next.hours[0]).toBe('1'.repeat(9) + '00' + '1'.repeat(13));
+    expect(next.hours[1]).toBe('1'.repeat(24));
+  });
+
   it('Always open leaves no hours; the other presets set the week', () => {
     const onChange = vi.fn();
     render(<ZoneHoursField hours={['0'.repeat(24), ...Array.from({ length: 6 }, () => '1'.repeat(24))]} timezone="UTC" onChange={onChange} />);
@@ -73,6 +86,28 @@ describe('ZoneSlotsField', () => {
     expect(onChange).toHaveBeenLastCalledWith({ size: 5, slots: [{ kind: 'at', time: '18:00' }, { kind: 'every', hours: 2 }] });
     fireEvent.click(screen.getByRole('button', { name: 'Remove this slot' }));
     expect(onChange).toHaveBeenLastCalledWith({ size: 5 });
+  });
+
+  it('a time is saved when its field is left, not at each key', () => {
+    const onChange = vi.fn();
+    render(<ZoneSlotsField batch={{ slots: [{ kind: 'at', time: '18:00' }] }} onChange={onChange} />);
+    const input = screen.getByLabelText('Time');
+    fireEvent.change(input, { target: { value: '19:00' } });
+    fireEvent.change(input, { target: { value: '19:30' } });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.blur(input);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenLastCalledWith({ slots: [{ kind: 'at', time: '19:30' }] });
+  });
+
+  it('a cron being typed stays on its own slot when a slot above it is removed', () => {
+    const onChange = vi.fn();
+    const both = { slots: [{ kind: 'every', hours: 2 }, { kind: 'cron', cron: '0 9 * * 1' }] } as const;
+    const { rerender } = render(<ZoneSlotsField batch={{ slots: [...both.slots] }} onChange={onChange} />);
+    fireEvent.change(screen.getByLabelText(/Cron/), { target: { value: '0 10 * * 2' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Remove this slot' })[0]!);
+    rerender(<ZoneSlotsField batch={{ slots: [both.slots[1]] }} onChange={onChange} />);
+    expect((screen.getByLabelText(/Cron/) as HTMLInputElement).value).toBe('0 10 * * 2');
   });
 
   it('an empty threshold means none', () => {

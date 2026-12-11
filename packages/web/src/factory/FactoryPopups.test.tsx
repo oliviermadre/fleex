@@ -196,16 +196,18 @@ describe('<FactoryMachinePopup/>', () => {
     expect(onPatch).toHaveBeenLastCalledWith('parked', { onRelease: { persona: '', prompt: '' } });
     expect((screen.getByRole('checkbox', { name: /Run an agent when tickets leave/ }) as HTMLInputElement).checked).toBe(true);
     expect(screen.getByLabelText('Persona')).toBeTruthy();
+    expect(screen.getByText(/No persona chosen: nothing is let out by itself, and a release fails until it is set/)).toBeTruthy();
   });
 
   it('the agent card says one run per ticket, or per lot, in every mode', () => {
     for (const release of ['auto', 'manual', 'batch'] as const) {
-      seed([], [{ ...zone, release, ...(release === 'batch' ? { batch: { size: 5 } } : {}) } as MachineSpec]);
+      seed([], [{ ...zone, release, onRelease: { persona: '', prompt: '' }, ...(release === 'batch' ? { batch: { size: 5 } } : {}) } as MachineSpec]);
       open('parked');
       const box = screen.getByRole('checkbox', { name: /Run an agent when tickets leave/ });
       expect(box.closest('label')!.textContent).toMatch(release === 'batch' ? /one run per lot/i : /one run per ticket/i);
       expect(!!screen.queryByText('Opening hours')).toBe(release !== 'manual');
       expect(!!screen.queryByText('A lot forms')).toBe(release === 'batch');
+      expect(screen.getByText(release === 'batch' ? /No persona chosen: no lot forms until it is set/ : release === 'manual' ? /No persona chosen: a release fails until it is set/ : /nothing is let out by itself, and a release fails/)).toBeTruthy();
       cleanup();
     }
   });

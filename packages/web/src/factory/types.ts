@@ -86,9 +86,9 @@ export interface ZoneLotView {
   /** The next slot that falls in open hours. */
   nextAt: string | null;
   /** The latest slot that fell in closed hours, when it is newer than the latest one in open hours. */
-  skippedAt?: string | null;
+  skippedAt: string | null;
   /** The latest lot let out since the server started. */
-  last?: { at: string; tickets: number } | null;
+  last: { at: string; tickets: number } | null;
   gap: string | null;
 }
 /** Whether a zone with opening hours is open now, and when that changes (null when it never does). */
@@ -397,6 +397,8 @@ export interface FactoryPatch {
   schedulers?: Record<string, SchedulerState>;
   /** Each batch zone, by its id: its open lot and its next slot. */
   lots?: Record<string, ZoneLotView>;
+  /** Each zone that has opening hours, by its id: whether it is open now, and when that changes. */
+  zones?: Record<string, ZoneHoursView>;
   webhooks?: Record<string, WebhookState>;
   /** Each GitHub Intake, by its id: whether it was started, its last pull, its 24-hour counters, an import in progress. */
   githubIntakes?: Record<string, GithubIntakeView>;

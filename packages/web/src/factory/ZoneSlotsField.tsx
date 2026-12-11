@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Select } from '../components/ui/Select';
@@ -17,6 +17,14 @@ function CronSlot({ cron, index, onCommit }: { cron: string; index: number; onCo
   useEffect(() => setDraft(cron), [cron]);
   const commit = () => { const v = draft.trim(); if (v && v !== cron) onCommit(v); else setDraft(cron); };
   return <Input id={`f-slot-${index}-cron`} aria-label="Cron (minute hour day month weekday)" value={draft} className="font-mono" onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />;
+}
+
+/** An `at` slot's time, saved when the field is left (or on Enter): a key typed is not a layout saved, nor a step to undo. */
+function TimeSlot({ time, index, onCommit }: { time: string; index: number; onCommit: (time: string) => void }) {
+  const [draft, setDraft] = useState(time);
+  useEffect(() => setDraft(time), [time]);
+  const commit = () => { if (/^\d\d:\d\d$/.test(draft) && draft !== time) onCommit(draft); else setDraft(time); };
+  return <Input id={`f-slot-${index}-time`} type="time" aria-label="Time" value={draft} className="w-28" onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />;
 }
 
 /** The weekdays of an `at` slot: none said is every day; the last one left cannot be turned off. */
@@ -45,7 +53,11 @@ function Days({ days, onChange }: { days: Weekday[] | undefined; onChange: (days
  */
 export function ZoneSlotsField({ batch, onChange }: { batch: ZoneBatch; onChange: (b: ZoneBatch) => void }) {
   const slots = batch.slots ?? [];
-  const save = (next: ZoneSlot[]) => { const { slots: _s, ...rest } = batch; onChange(next.length ? { ...rest, slots: next } : rest); };
+  /* each row keeps its own key, the page's only, so that a field being typed in stays on its slot when another is removed */
+  const keys = useRef<number[]>([]), nextKey = useRef(0);
+  if (keys.current.length !== slots.length) keys.current = slots.map((_, i) => keys.current[i] ?? nextKey.current++);
+  const save = (next: ZoneSlot[], nextKeys = keys.current) => { keys.current = nextKeys; const { slots: _s, ...rest } = batch; onChange(next.length ? { ...rest, slots: next } : rest); };
+  const add = (slot: ZoneSlot) => save([...slots, slot], [...keys.current, nextKey.current++]);
   const put = (i: number, s: ZoneSlot) => save(slots.map((x, j) => (j === i ? s : x)));
   return (
     <div className="flex flex-col gap-2">
@@ -53,11 +65,11 @@ export function ZoneSlotsField({ batch, onChange }: { batch: ZoneBatch; onChange
         onCommit={(v) => { const n = Math.floor(Number(v)); const { size: _n, ...rest } = batch; onChange(v.trim() && n >= 1 ? { ...rest, size: Math.min(LOT_SIZE_MAX, n) } : rest); }} />
       <ul className="flex flex-col gap-1.5" aria-label="Slots">
         {slots.map((s, i) => (
-          <li key={i} className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--theme-border)] px-2 py-1.5 text-xs">
+          <li key={keys.current[i]} className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--theme-border)] px-2 py-1.5 text-xs">
             {s.kind === 'at' && (
               <>
                 <span className="text-[var(--theme-text-muted)]">At</span>
-                <Input id={`f-slot-${i}-time`} type="time" aria-label="Time" value={s.time} className="w-28" onChange={(e) => { if (/^\d\d:\d\d$/.test(e.target.value)) put(i, { ...s, time: e.target.value }); }} />
+                <TimeSlot time={s.time} index={i} onCommit={(time) => put(i, { ...s, time })} />
                 <Days days={s.days} onChange={(days) => { const { days: _d, ...rest } = s; put(i, days ? { ...rest, days } : rest); }} />
               </>
             )}
@@ -74,14 +86,14 @@ export function ZoneSlotsField({ batch, onChange }: { batch: ZoneBatch; onChange
                 <span className="min-w-0 flex-1"><CronSlot cron={s.cron} index={i} onCommit={(cron) => put(i, { kind: 'cron', cron })} /></span>
               </>
             )}
-            <button type="button" aria-label="Remove this slot" title="Remove this slot" onClick={() => save(slots.filter((_, j) => j !== i))} className="ml-auto text-[var(--theme-text-muted)] hover:text-[var(--theme-danger)]"><FIcon name="trash" size={14} /></button>
+            <button type="button" aria-label="Remove this slot" title="Remove this slot" onClick={() => save(slots.filter((_, j) => j !== i), keys.current.filter((_, j) => j !== i))} className="ml-auto text-[var(--theme-text-muted)] hover:text-[var(--theme-danger)]"><FIcon name="trash" size={14} /></button>
           </li>
         ))}
       </ul>
       <div className="flex flex-wrap gap-1.5">
-        <Button size="sm" onClick={() => save([...slots, { kind: 'at', time: '18:00' }])}>+ At a time, on days</Button>
-        <Button size="sm" onClick={() => save([...slots, { kind: 'every', hours: 2 }])}>+ Every N hours</Button>
-        <Button size="sm" onClick={() => save([...slots, { kind: 'cron', cron: '0 9 * * 1' }])}>+ Cron</Button>
+        <Button size="sm" onClick={() => add({ kind: 'at', time: '18:00' })}>+ At a time, on days</Button>
+        <Button size="sm" onClick={() => add({ kind: 'every', hours: 2 })}>+ Every N hours</Button>
+        <Button size="sm" onClick={() => add({ kind: 'cron', cron: '0 9 * * 1' })}>+ Cron</Button>
       </div>
     </div>
   );
