@@ -91,6 +91,33 @@ export function shortLabel(date: string): string {
   return date;
 }
 
+/** ISO 8601 week number of a UTC day (the week of its Thursday). */
+function isoWeek(day: Date): number {
+  const d = new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate()));
+  d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
+  const yearStart = Date.UTC(d.getUTCFullYear(), 0, 1);
+  return Math.ceil(((d.getTime() - yearStart) / 86_400_000 + 1) / 7);
+}
+
+/**
+ * A bucket's label in full, year first so the order of the parts is never in doubt:
+ * - day: `2026-12-08`;
+ * - week: `2026-12-07 to 2026-12-13 FW50`: the days it covers and their ISO week. A week runs Monday to Sunday;
+ *   the first bucket starts where the range starts and the last one stops where it ends, so either may be shorter;
+ * - month: `2026-12`.
+ * `date` is the bucket's own label (`YYYY-MM-DD`, or `YYYY-MM` by month); `rangeEnd` the end of the period asked for.
+ */
+export function bucketLabel(date: string, granularity: 'day' | 'week' | 'month', rangeEnd?: string): string {
+  if (granularity === 'month') return date.slice(0, 7);
+  if (granularity !== 'week' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
+  const start = new Date(`${date}T00:00:00Z`);
+  // up to the Sunday of that week
+  let end = new Date(start.getTime() + (7 - (start.getUTCDay() || 7)) * 86_400_000);
+  const limit = rangeEnd ? new Date(rangeEnd) : null;
+  if (limit && !Number.isNaN(limit.getTime()) && limit < end && limit >= start) end = limit;
+  return `${date} to ${end.toISOString().slice(0, 10)} FW${String(isoWeek(start)).padStart(2, '0')}`;
+}
+
 // ── Card shell ────────────────────────────────────────────────────────────
 
 export function ChartCard({
@@ -557,18 +584,27 @@ export function Sparkline({
   data,
   color,
   height = 36,
+  labels,
+  name,
+  format,
 }: {
   data: number[];
   color: string;
   height?: number;
+  /** One label per point (its bucket's date): what the hover tooltip is titled with. */
+  labels?: string[];
+  /** What the series measures, as the tooltip names it. */
+  name?: string;
+  format?: (v: number) => string;
 }) {
   const gid = useId().replace(/:/g, '');
   if (data.length < 2) return <div style={{ height }} />;
-  const chartData = data.map((v, i) => ({ i, v }));
+  const chartData = data.map((v, i) => ({ label: labels?.[i] ?? '', v }));
 
   return (
     <ResponsiveContainer width="100%" height={height}>
-      <AreaChart data={chartData} margin={{ top: 2, right: 0, left: 0, bottom: 1 }}>
+      {/* The margins leave room for the hover dot (r 3 + its stroke) at the peak and at both ends. */}
+      <AreaChart data={chartData} margin={{ top: 5, right: 4, left: 4, bottom: 1 }}>
         <defs>
           <linearGradient id={`spark-${gid}`} x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor={color} stopOpacity={0.4} />
@@ -577,8 +613,31 @@ export function Sparkline({
         </defs>
         {/* Keep a flat baseline visible even when every value is 0. */}
         <YAxis hide domain={[0, (max: number) => (max === 0 ? 1 : max)]} />
-        <Area type="monotone" dataKey="v" stroke={color} strokeWidth={1.5} fill={`url(#spark-${gid})`} dot={false} isAnimationActive={false} />
+        <Tooltip
+          content={<SparkTooltip format={format} />}
+          cursor={{ stroke: GRID_STROKE }}
+          allowEscapeViewBox={{ x: false, y: true }}
+          wrapperStyle={{ zIndex: 20 }}
+          offset={12}
+        />
+        <Area
+          type="monotone"
+          dataKey="v"
+          name={name}
+          stroke={color}
+          strokeWidth={1.5}
+          fill={`url(#spark-${gid})`}
+          dot={false}
+          activeDot={{ r: 3, strokeWidth: 1.5 }}
+          isAnimationActive={false}
+        />
       </AreaChart>
     </ResponsiveContainer>
   );
+}
+
+/** StatTooltip titled with the hovered point's own label: a sparkline has no X axis to take it from. */
+function SparkTooltip({ active, payload, format }: { active?: boolean; payload?: TooltipPayloadItem[]; format?: (v: number) => string }) {
+  const label = (payload?.[0] as { payload?: { label?: string } } | undefined)?.payload?.label;
+  return <StatTooltip active={active} payload={payload} label={label || undefined} format={format} />;
 }

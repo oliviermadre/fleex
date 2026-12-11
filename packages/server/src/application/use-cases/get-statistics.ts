@@ -32,6 +32,7 @@ import type { RoutineStorePort } from '../ports/routine-store.port.js';
 import type { StepRunStorePort } from '../ports/step-run-store.port.js';
 import type { WorkflowRunEntity } from '../../domain/entities/workflow-run.entity.js';
 import { SCHEDULER_TRIGGERED_BY } from '../../domain/services/routine-scheduler.js';
+import { skillIdOfMention } from '../../domain/services/execution-mention.js';
 
 interface CacheEntry {
   data: StatisticsResponse;
@@ -52,6 +53,11 @@ function percentile(sorted: number[], p: number): number | null {
 /** Execution origin for the cost-by-source breakdown. NULL is read as agentic (`sdk`). */
 function sourceOf(e: AgentExecution): 'sdk' | 'cli' {
   return e.source === 'cli' ? 'cli' : 'sdk';
+}
+
+/** A run of a skill, launched on its own or by a workflow step / a Factory station. */
+function isSkillRun(e: AgentExecution): boolean {
+  return skillIdOfMention(e.mentionId) !== null;
 }
 
 /** Sum costUsd grouped by source over a set of executions. */
@@ -132,9 +138,21 @@ export class GetStatisticsUseCase {
       const dto = s as unknown as Record<string, unknown>;
       return dto.worktreeBranch || dto.type === 'claude';
     });
-    const prLinks = filteredTickets.flatMap((t) =>
-      t.toDTO().links.filter((l: TicketLink) => l.type === 'github_pr'),
-    );
+    // PRs linked to a ticket within the period. Fleex keeps no creation date of
+    // the PR itself: the closest it has is when the link was attached, which for
+    // a PR an agent opens is the same moment. A PR linked to several tickets
+    // counts once, at its first link. (This used to count the links of the
+    // tickets *created* in the period, whenever their PRs came.)
+    const firstLinkedAt = new Map<string, string>();
+    for (const t of tickets) {
+      for (const l of t.toDTO().links) {
+        if (l.type !== 'github_pr') continue;
+        const pr = l.url || l.ref;
+        const seen = firstLinkedAt.get(pr);
+        if (!seen || new Date(l.createdAt) < new Date(seen)) firstLinkedAt.set(pr, l.createdAt);
+      }
+    }
+    const prLinkDates = [...firstLinkedAt.values()].filter((d) => inRange(d));
     const mergedTickets = tickets.filter(
       (t) => t.toDTO().status === 'done' && t.toDTO().links.some((l: TicketLink) => l.type === 'github_pr'),
     ).filter((t) => inRange(t.toDTO().statusChangedAt));
@@ -150,11 +168,11 @@ export class GetStatisticsUseCase {
       ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length)
       : null;
 
-    const skillExecutions = filteredExecutions.filter((e) => e.mentionId.startsWith('skill:'));
+    const skillExecutions = filteredExecutions.filter((e) => isSkillRun(e));
 
     const summary: StatisticsSummary = {
       worktreesCreated: worktreeSessions.length,
-      prsCreated: prLinks.length,
+      prsCreated: prLinkDates.length,
       prsMerged: mergedTickets.length,
       agentsSpawned: filteredExecutions.length,
       avgAgentDurationMs: avgDuration,
@@ -217,9 +235,7 @@ export class GetStatisticsUseCase {
           const dto = s as unknown as Record<string, unknown>;
           return dto.worktreeBranch || dto.type === 'claude';
         }).length,
-        prsCreated: bTickets.flatMap((t) =>
-          t.toDTO().links.filter((l: TicketLink) => l.type === 'github_pr'),
-        ).length,
+        prsCreated: prLinkDates.filter((d) => inBucket(d)).length,
         // Tickets with a PR link that moved to done within this bucket.
         prsMerged: mergedTickets.filter((t) => inBucket(t.toDTO().statusChangedAt)).length,
         agentsSpawned: bExecutions.length,
@@ -231,7 +247,7 @@ export class GetStatisticsUseCase {
         mentionsResolved: bMentions.filter((m) => m.toDTO().status === 'resolved').length,
         ticketsCreated: bTickets.length,
         ticketsCompleted: bTickets.filter((t) => t.toDTO().status === 'done').length,
-        skillsExecuted: bExecutions.filter((e) => e.mentionId.startsWith('skill:')).length,
+        skillsExecuted: bExecutions.filter((e) => isSkillRun(e)).length,
         // Panels & workflows live outside agent executions — backfilled per
         // bucket from usageByType once those sources are fetched (see below).
         panelsExecuted: 0,
@@ -305,7 +321,7 @@ export class GetStatisticsUseCase {
     const skillMap = new Map(skills.map((s) => [s.id, s]));
     const execBySkill = new Map<string, AgentExecution[]>();
     for (const exec of skillExecutions) {
-      const skillId = exec.mentionId.replace('skill:', '');
+      const skillId = skillIdOfMention(exec.mentionId)!;
       const list = execBySkill.get(skillId) ?? [];
       list.push(exec);
       execBySkill.set(skillId, list);
@@ -401,6 +417,11 @@ export class GetStatisticsUseCase {
       const t = r.startedAt.getTime();
       return t >= from.getTime() && t <= to.getTime();
     });
+    // A routine that targets a primitive (an agent, a skill) is kept as a run
+    // with no template: it is a routine run, not a workflow. Counting it here
+    // made the "Workflows Started" card disagree with the workflow board, which
+    // leaves those runs out. A routine that launches a workflow keeps its template.
+    const workflowRuns = filteredRuns.filter((r) => r.templateId !== null);
 
     // Activity heatmap (C4): every agent/skill execution by weekday × hour, in
     // the *client's* local time. We shift the absolute instant by the client's
@@ -430,7 +451,7 @@ export class GetStatisticsUseCase {
     });
 
     // Workflows started within the selected window (summary KPI).
-    const workflowsStarted = filteredRuns.length;
+    const workflowsStarted = workflowRuns.length;
 
     // Usage trend by execution mode (C13).
     const usageByType: UsageByTypeBucket[] = buckets.map((bucket) => {
@@ -438,10 +459,10 @@ export class GetStatisticsUseCase {
       const bExec = filteredExecutions.filter((e) => inB(new Date(e.startedAt)));
       return {
         date: bucket.label,
-        agents: bExec.filter((e) => !e.mentionId.startsWith('skill:')).length,
-        skills: bExec.filter((e) => e.mentionId.startsWith('skill:')).length,
+        agents: bExec.filter((e) => !isSkillRun(e)).length,
+        skills: bExec.filter((e) => isSkillRun(e)).length,
         panels: panelEvents.filter((e) => inB(e.occurredAt)).length,
-        workflows: filteredRuns.filter((r) => inB(r.startedAt)).length,
+        workflows: workflowRuns.filter((r) => inB(r.startedAt)).length,
       };
     });
 
@@ -500,7 +521,7 @@ export class GetStatisticsUseCase {
     }
     const agentRunsByTicket = new Map<string, number>();
     for (const e of executions) {
-      if (e.mentionId.startsWith('skill:')) continue;
+      if (isSkillRun(e)) continue;
       const tid = mentionTicket.get(e.mentionId);
       if (!tid) continue;
       agentRunsByTicket.set(tid, (agentRunsByTicket.get(tid) ?? 0) + 1);
@@ -596,11 +617,10 @@ export class GetStatisticsUseCase {
     // Synthetic runs (routine → single primitive) have no template: they'd all
     // collapse into one meaningless "null" row, so they stay off the board.
     const runsByTemplate = new Map<string, typeof filteredRuns>();
-    for (const r of filteredRuns) {
-      if (r.templateId === null) continue;
-      const list = runsByTemplate.get(r.templateId) ?? [];
+    for (const r of workflowRuns) {
+      const list = runsByTemplate.get(r.templateId!) ?? [];
       list.push(r);
-      runsByTemplate.set(r.templateId, list);
+      runsByTemplate.set(r.templateId!, list);
     }
     const workflowLeaderboard: WorkflowLeaderboardEntry[] = [...runsByTemplate.entries()]
       .map(([templateId, runs]) => {
@@ -720,11 +740,15 @@ export class GetStatisticsUseCase {
           end.setDate(end.getDate() + 1);
           label = start.toISOString().split('T')[0]!;
           break;
-        case 'week':
-          end = new Date(current);
-          end.setDate(end.getDate() + 7);
+        case 'week': {
+          // A week runs Monday to Sunday: the bucket ends at the next Monday,
+          // so the first one is shorter when the range starts mid-week (and
+          // the last one is cut at `to`, below). Counted in UTC, as the label is.
+          const daysToMonday = (8 - current.getUTCDay()) % 7 || 7;
+          end = new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth(), current.getUTCDate() + daysToMonday));
           label = start.toISOString().split('T')[0]!;
           break;
+        }
         case 'month':
           end = new Date(current);
           end.setMonth(end.getMonth() + 1);

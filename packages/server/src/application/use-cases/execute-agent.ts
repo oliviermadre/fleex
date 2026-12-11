@@ -38,6 +38,7 @@ import type { AutoReviewWorkflowUseCase } from './auto-review-workflow.js';
 import type { SkillStorePort } from '../ports/skill-store.port.js';
 import { SkillEntity } from '../../domain/entities/skill.entity.js';
 import { buildClaudeCodeSkillInstructions } from '../../domain/services/claude-code-skills.js';
+import { workflowSkillMentionId } from '../../domain/services/execution-mention.js';
 import type { ClaudeCodeSkillsUseCase } from './claude-code-skills.js';
 import type { FileMetaStorePort } from '../ports/file-meta-store.port.js';
 import type { FileStorePort } from '../ports/file-store.port.js';
@@ -1738,10 +1739,12 @@ export class ExecuteAgentUseCase implements CancelExecutionPort, ExecutionRegist
     // 3. Start execution tracking
     // Tag workflow-driven skill runs with a `workflow:` mentionId so the
     // Execution Log can filter them out of the standalone SKILL listing
-    // (they're already represented by the parent workflow row). Non-workflow
-    // skill runs keep the `skill:` prefix used for internal lookups.
+    // (they're already represented by the parent workflow row). The skill id
+    // stays in it (`workflow:skill:<skillId>:<executionId>`) so Statistics still
+    // count the run as a run of that skill — a Factory station's included.
+    // Non-workflow skill runs keep the `skill:` prefix used for internal lookups.
     const startMentionId = opts?.workflowContext
-      ? `workflow:${executionId}`
+      ? workflowSkillMentionId(skillId, executionId)
       : `skill:${skillId}`;
     await this.agentEventStore.startExecution({
       executionId,
@@ -2232,6 +2235,11 @@ export class ExecuteAgentUseCase implements CancelExecutionPort, ExecutionRegist
     actorName?: string;
     /** Runs this step on another model than the persona's. Empty or absent: the persona's own. */
     model?: string | null;
+    /**
+     * The skill this step runs as its persona (a skill step with no ticket).
+     * Kept in the execution's `mentionId` so the run counts as a run of that skill.
+     */
+    skillId?: string | null;
   }): Promise<{
     structuredOutput: Record<string, unknown> | null;
     rawText: string;
@@ -2248,8 +2256,11 @@ export class ExecuteAgentUseCase implements CancelExecutionPort, ExecutionRegist
     const executionId = randomUUID();
     // Register the execution so the Terminate button / cancel run / force
     // restart can find and abort it, exactly like mention & skill executions.
-    // Keyed by `workflow:${executionId}` (no backing mention to key on).
-    const workflowExecKey = `workflow:${executionId}`;
+    // Keyed by `workflow:${executionId}` (no backing mention to key on); a
+    // skill run as its persona names its skill too — see `execution-mention.ts`.
+    const workflowExecKey = params.skillId
+      ? workflowSkillMentionId(params.skillId, executionId)
+      : `workflow:${executionId}`;
     const abortController = new AbortController();
     this.activeExecutions.set(workflowExecKey, {
       mentionId: workflowExecKey, executionId, personaId: persona.id,
@@ -2329,7 +2340,7 @@ export class ExecuteAgentUseCase implements CancelExecutionPort, ExecutionRegist
         personaId: persona.id,
         personaName: persona.name,
         ticketId: params.ticketId,
-        mentionId: `workflow:${executionId}`,
+        mentionId: workflowExecKey,
         model: model,
         effectiveMode,
         worktreePath,

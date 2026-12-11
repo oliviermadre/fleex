@@ -12,6 +12,7 @@ import type { PersonaStorePort } from '../../src/application/ports/persona-store
 import type { SessionStorePort } from '../../src/application/ports/session-store.port.js';
 import type { DomainEventLogStorePort } from '../../src/application/ports/domain-event-log-store.port.js';
 import { DomainEventLogEntity } from '../../src/domain/entities/domain-event-log.entity.js';
+import { workflowSkillMentionId } from '../../src/domain/services/execution-mention.js';
 
 /**
  * Builds a done TicketEntity on a given board whose status transitioned at
@@ -332,6 +333,11 @@ describe('GetStatisticsUseCase — routine leaderboard', () => {
 
     expect(result.workflowLeaderboard).toHaveLength(0);
     expect(result.routineLeaderboard).toHaveLength(1);
+    // …and they are no workflow either: the "Workflows Started" card must agree
+    // with the workflow board next to it, not count what the routine board shows.
+    expect(result.summary.workflowsStarted).toBe(0);
+    expect(result.usageByType[0]!.workflows).toBe(0);
+    expect(result.timeSeries[0]!.workflowsStarted).toBe(0);
     expect(result.routineLeaderboard[0]).toMatchObject({
       routineId: 'rt-1',
       routineName: 'Daily recap',
@@ -360,6 +366,54 @@ describe('GetStatisticsUseCase — routine leaderboard', () => {
 
     expect(result.routineLeaderboard).toHaveLength(1);
     expect(result.routineLeaderboard[0]!.routineId).toBe('gone');
+  });
+});
+
+// ── Skills run by a workflow step or a Factory station ─────────────────────
+
+describe('GetStatisticsUseCase — skills launched by a workflow or the Factory', () => {
+  const params = { from: '2026-06-01', to: '2026-06-04', granularity: 'day' as const };
+
+  it('counts them as skill runs, on the card, the trend and the skill board', async () => {
+    const exec = (mentionId: string, over: Record<string, unknown> = {}) => ({
+      id: randomUUID(), mentionId, personaId: 'p1', status: 'completed',
+      startedAt: '2026-06-01T09:00:00Z', completedAt: '2026-06-01T09:10:00Z', ...over,
+    });
+    const empty = () => ({
+      getAll: vi.fn().mockResolvedValue([]),
+      getAllSummaries: vi.fn().mockResolvedValue([]),
+      getCreatedAtBetween: vi.fn().mockResolvedValue([]),
+    });
+    const useCase = new GetStatisticsUseCase(
+      { getAllTickets: vi.fn().mockResolvedValue([]), getAllBoards: vi.fn().mockResolvedValue([]) } as unknown as TicketStorePort,
+      empty() as unknown as CommentStorePort,
+      empty() as unknown as MentionStorePort,
+      empty() as unknown as DeliverableStorePort,
+      {
+        getAllExecutions: vi.fn().mockResolvedValue([
+          // launched by hand
+          exec('skill:sk-review'),
+          // launched by a Factory station, twice
+          exec(workflowSkillMentionId('sk-review', 'e1')),
+          exec(workflowSkillMentionId('sk-review', 'e2'), { status: 'failed', completedAt: null }),
+          // an agent station and a plain mention: no skill
+          exec('workflow:e3'),
+          exec('m1'),
+        ]),
+      } as unknown as AgentEventStorePort,
+      empty() as unknown as PersonaStorePort,
+      empty() as unknown as SessionStorePort,
+      { getAll: vi.fn().mockResolvedValue([{ id: 'sk-review', name: 'peer-review', displayName: 'Peer review' }]) } as never,
+    );
+
+    const result = await useCase.execute(params);
+
+    expect(result.summary.agentsSpawned).toBe(5);
+    expect(result.summary.skillsExecuted).toBe(3);
+    expect(result.timeSeries[0]!.skillsExecuted).toBe(3);
+    expect(result.usageByType[0]).toMatchObject({ agents: 2, skills: 3 });
+    expect(result.skillLeaderboard).toHaveLength(1);
+    expect(result.skillLeaderboard[0]).toMatchObject({ skillId: 'sk-review', skillDisplayName: 'Peer review', executionCount: 3 });
   });
 });
 
@@ -481,5 +535,59 @@ describe('GetStatisticsUseCase — cumulative flow', () => {
     ]);
     expect(flow[0]).toMatchObject({ backlog: 0, doing: 1, done: 0 }); // 06-01
     expect(flow.at(-1)).toMatchObject({ doing: 0, done: 1 });
+  });
+});
+
+// ── Week buckets ────────────────────────────────────────────────────────────
+
+describe('GetStatisticsUseCase — week buckets', () => {
+  it('run Monday to Sunday: a range that starts mid-week opens on a shorter bucket', async () => {
+    // 2026-12-05 is a Saturday, 2026-12-07 and 2026-12-14 are Mondays.
+    const result = await makeUseCase([], []).execute({ from: '2026-12-05', to: '2026-12-16', granularity: 'week' });
+
+    expect(result.timeSeries.map((b) => b.date)).toEqual(['2026-12-05', '2026-12-07', '2026-12-14']);
+  });
+
+  it('a range that starts on a Monday keeps whole weeks', async () => {
+    const result = await makeUseCase([], []).execute({ from: '2026-12-07', to: '2026-12-21', granularity: 'week' });
+
+    expect(result.timeSeries.map((b) => b.date)).toEqual(['2026-12-07', '2026-12-14']);
+  });
+});
+
+// ── PRs linked ──────────────────────────────────────────────────────────────
+
+describe('GetStatisticsUseCase — PRs linked', () => {
+  const params = { from: '2026-06-01', to: '2026-06-04', granularity: 'day' as const };
+  const pr = (n: number, createdAt: string) => ({
+    id: randomUUID(), type: 'github_pr' as const, ref: `org/repo#${n}`, label: `#${n}`,
+    url: `https://github.com/org/repo/pull/${n}`, createdAt,
+  });
+  const ticket = (createdAt: string, links: ReturnType<typeof pr>[]) => {
+    const t = TicketEntity.create({ id: randomUUID(), boardId: 'b', displayId: 1, title: 'T', status: 'doing', links });
+    t.createdAt = new Date(createdAt);
+    return t;
+  };
+
+  it('dates a PR by when it was linked, not by when its ticket was created', async () => {
+    const result = await makeUseCase([
+      // an old ticket whose PR came in the period: counted
+      ticket('2026-01-10T09:00:00Z', [pr(1, '2026-06-02T10:00:00Z')]),
+      // a ticket of the period whose PR was linked after it: not counted
+      ticket('2026-06-01T09:00:00Z', [pr(2, '2026-06-20T10:00:00Z')]),
+    ], []).execute(params);
+
+    expect(result.summary.prsCreated).toBe(1);
+    expect(result.timeSeries.map((b) => b.prsCreated)).toEqual([0, 1, 0]);
+  });
+
+  it('counts a PR linked to several tickets once, at its first link', async () => {
+    const result = await makeUseCase([
+      ticket('2026-06-01T09:00:00Z', [pr(7, '2026-06-03T10:00:00Z')]),
+      ticket('2026-06-01T09:00:00Z', [pr(7, '2026-06-01T10:00:00Z'), pr(8, '2026-06-01T11:00:00Z')]),
+    ], []).execute(params);
+
+    expect(result.summary.prsCreated).toBe(2);
+    expect(result.timeSeries.map((b) => b.prsCreated)).toEqual([2, 0, 0]);
   });
 });

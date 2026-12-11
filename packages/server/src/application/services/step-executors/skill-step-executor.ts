@@ -61,6 +61,7 @@ export class SkillStepExecutor implements StepExecutor {
         onExecutionStarted: input.onExecutionStarted,
         actorName: `workflow:${input.workflowContext.workflowName} → ${input.workflowContext.stepName}`,
         model: input.modelOverride,
+        skillId: skill.id,
       });
       return { output: this.toStepOutput(structuredOutput), executionId };
     }

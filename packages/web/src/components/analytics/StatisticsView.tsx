@@ -10,6 +10,7 @@ import type {
   RoutineLeaderboardEntry,
 } from '@fleex/shared';
 import { useStatisticsStore, type Preset, type Granularity } from '../../stores/statisticsStore';
+import { Tooltip } from '../ui/Tooltip';
 import { cn } from '../../lib/cn';
 import {
   ChartCard,
@@ -18,6 +19,7 @@ import {
   EmptyChart,
   HBarChart,
   Sparkline,
+  bucketLabel,
   TimeAreaChart,
   TimeBarChart,
   colorAt,
@@ -171,7 +173,14 @@ interface KpiDef {
   format: (v: number) => string;
   /** When true, a downward trend is the good outcome (cost, duration). */
   goodWhenDown?: boolean;
+  /** What the figure counts, told behind an "i" next to the label: for a figure whose name alone would mislead. */
+  info?: string;
 }
+
+const PRS_LINKED_INFO =
+  'GitHub pull requests linked to a ticket during the period, dated by when the link was added. A PR linked to several tickets counts once. PRs with no Fleex ticket are not counted. Fleex does not read the PR\'s own creation date from GitHub.';
+const DONE_WITH_PR_INFO =
+  'Tickets moved to Done during the period that carry at least one pull request link. It counts tickets, not PRs, and does not check on GitHub that the PR was merged.';
 
 const KPI_GROUPS: Record<Exclude<Focus, 'catalogue'>, KpiDef[]> = {
   overview: [
@@ -181,16 +190,16 @@ const KPI_GROUPS: Record<Exclude<Focus, 'catalogue'>, KpiDef[]> = {
     { key: 'panelsExecuted', label: 'Panels Run', color: colorAt(4), sparkKey: 'panelsExecuted', format: formatCompact },
     { key: 'workflowsStarted', label: 'Workflows Started', color: colorAt(8), sparkKey: 'workflowsStarted', format: formatCompact },
     // Row 2 — delivery & cost
-    { key: 'prsCreated', label: 'PRs Created', color: colorAt(9), sparkKey: 'prsCreated', format: formatCompact },
-    { key: 'prsMerged', label: 'PRs Merged', color: colorAt(5), sparkKey: 'prsMerged', format: formatCompact },
+    { key: 'prsCreated', label: 'PRs Linked', color: colorAt(9), sparkKey: 'prsCreated', format: formatCompact, info: PRS_LINKED_INFO },
+    { key: 'prsMerged', label: 'Tickets Done with PR', color: colorAt(5), sparkKey: 'prsMerged', format: formatCompact, info: DONE_WITH_PR_INFO },
     { key: 'deliverablesCreated', label: 'Deliverables', color: colorAt(1), sparkKey: 'deliverablesCreated', format: formatCompact },
     { key: 'totalCostUsd', label: 'Total Cost', color: colorAt(2), sparkKey: 'totalCostUsd', format: formatUsd, goodWhenDown: true },
   ],
   delivery: [
     { key: 'ticketsCreated', label: 'Tickets Created', color: colorAt(0), sparkKey: 'ticketsCreated', format: formatCompact },
     { key: 'ticketsCompleted', label: 'Tickets Completed', color: colorAt(1), sparkKey: 'ticketsCompleted', format: formatCompact },
-    { key: 'prsCreated', label: 'PRs Created', color: colorAt(8), sparkKey: 'prsCreated', format: formatCompact },
-    { key: 'prsMerged', label: 'PRs Merged', color: colorAt(5), format: formatCompact },
+    { key: 'prsCreated', label: 'PRs Linked', color: colorAt(8), sparkKey: 'prsCreated', format: formatCompact, info: PRS_LINKED_INFO },
+    { key: 'prsMerged', label: 'Tickets Done with PR', color: colorAt(5), format: formatCompact, info: DONE_WITH_PR_INFO },
     { key: 'deliverablesCreated', label: 'Deliverables', color: colorAt(2), sparkKey: 'deliverablesCreated', format: formatCompact },
     { key: 'commentsCreated', label: 'Comments', color: colorAt(3), sparkKey: 'commentsCreated', format: formatCompact },
     { key: 'worktreesCreated', label: 'Worktrees', color: colorAt(4), sparkKey: 'worktreesCreated', format: formatCompact },
@@ -239,11 +248,14 @@ function KpiCard({
   current,
   previous,
   spark,
+  sparkLabels,
 }: {
   def: KpiDef;
   current: number;
   previous: number | undefined;
   spark: number[];
+  /** The date of each sparkline point, for its hover tooltip. */
+  sparkLabels: string[];
 }) {
   const delta = previous !== undefined ? pctDelta(current, previous) : null;
   return (
@@ -252,12 +264,23 @@ function KpiCard({
         <div className="flex items-center gap-1.5">
           <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: def.color }} />
           <span className="text-[11px] font-medium text-[var(--theme-text-muted)]">{def.label}</span>
+          {def.info && (
+            <Tooltip label={<div className="max-w-[260px] font-normal">{def.info}</div>} placement="top" interactive>
+              <button
+                type="button"
+                aria-label={`What ${def.label} counts`}
+                className="flex h-3.5 w-3.5 cursor-help items-center justify-center rounded-full border border-[var(--theme-border)] text-[9px] font-semibold italic leading-none text-[var(--theme-text-faint)] hover:text-[var(--theme-text-secondary)]"
+              >
+                i
+              </button>
+            </Tooltip>
+          )}
         </div>
         {previous !== undefined && <DeltaBadge delta={delta} goodWhenDown={def.goodWhenDown} />}
       </div>
       <div className="mt-2 text-2xl font-bold tabular-nums text-[var(--theme-text-primary)]">{def.format(current)}</div>
       <div className="mt-1 h-9">
-        {def.sparkKey && <Sparkline data={spark} color={def.color} />}
+        {def.sparkKey && <Sparkline data={spark} color={def.color} labels={sparkLabels} name={def.label} format={def.format} />}
       </div>
     </div>
   );
@@ -469,6 +492,12 @@ function DashboardContent({
   const sparkData = (key: keyof StatisticsTimeBucket): number[] =>
     data.timeSeries.map((b) => Number(b[key] ?? 0));
 
+  // The whole date, year first: `12-08` alone reads as either month-day or day-month.
+  const sparkLabels = useMemo(
+    () => data.timeSeries.map((b) => bucketLabel(b.date, data.granularity, data.to)),
+    [data.timeSeries, data.granularity, data.to],
+  );
+
   const activityRows = useMemo<Record<string, unknown>[]>(
     () => data.timeSeries.map((b) => ({ ...b, label: shortLabel(b.date) })),
     [data.timeSeries],
@@ -508,6 +537,7 @@ function DashboardContent({
             current={def.value ? def.value(data) : Number(data.summary[def.key] ?? 0)}
             previous={previous ? (def.value ? def.value(previous) : Number(previous.summary[def.key] ?? 0)) : undefined}
             spark={def.spark ? def.spark(data) : def.sparkKey ? sparkData(def.sparkKey) : []}
+            sparkLabels={sparkLabels}
           />
         ))}
       </div>
@@ -532,7 +562,7 @@ function DashboardContent({
           </ChartCard>
 
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-            <ChartCard title="Delivery Throughput" subtitle="Tickets created vs completed, with PRs created">
+            <ChartCard title="Delivery Throughput" subtitle="Tickets created vs completed, with PRs linked">
               <DeliveryComposedChart
                 data={activityRows}
                 xKey="label"
@@ -557,7 +587,7 @@ function DashboardContent({
 
       {focus === 'delivery' && (
         <>
-          <ChartCard title="Delivery Throughput" subtitle="Tickets created vs completed, with PRs created over time">
+          <ChartCard title="Delivery Throughput" subtitle="Tickets created vs completed, with PRs linked over time">
             <DeliveryComposedChart
               data={activityRows}
               xKey="label"
