@@ -43,7 +43,7 @@ const CORRECTED: Record<string, { readOnlyHint: boolean; destructiveHint: boolea
  * Groups added to the default surface after the migration: they never had a verb-list
  * annotation, so the fixture has nothing to say about them. Their own test is below.
  */
-const ADDED_SINCE = ['fleex_factory_'];
+const ADDED_SINCE = ['fleex_factory_', 'fleex_deliverable_edit', 'fleex_deliverable_versions', 'fleex_deliverable_diff'];
 
 function runnable(cmd: Command, path: string[] = []): Array<{ cmd: Command; path: string[] }> {
   const subs = cmd.commands.filter((c) => c.name() !== 'help');
@@ -70,6 +70,14 @@ describe('CommandDef.access', () => {
     const expected = { ...(before as typeof now), ...CORRECTED };
     expect(Object.keys(now).sort()).toEqual(Object.keys(expected).sort());
     expect(now).toEqual(expected);
+  });
+
+  it('announces the deliverable version tools (#992): reading the history is read-only, editing writes without destroying', () => {
+    const tools = Object.fromEntries(listTools(generateTools(root)).tools.map((t) => [t.name, t.annotations]));
+    expect(tools['fleex_deliverable_versions']).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+    expect(tools['fleex_deliverable_diff']).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+    // An edit only ever adds a version: nothing is overwritten, so a host need not warn as for a deletion.
+    expect(tools['fleex_deliverable_edit']).toMatchObject({ readOnlyHint: false, destructiveHint: false });
   });
 
   it('announces the Factory tools as what they are: readings read-only, removals destructive', () => {

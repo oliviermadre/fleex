@@ -7,6 +7,8 @@ vi.mock('../../services/api', () => ({
   fetchAgendaExternalLinks: vi.fn(),
   fetchAgenda: vi.fn(),
   saveAgendaPrefs: vi.fn(),
+  // The overlay also lists the deliverable's versions (#992); not what these tests look at.
+  fetchDeliverableVersions: vi.fn(() => new Promise(() => {})),
 }));
 
 import * as api from '../../services/api';

@@ -136,6 +136,25 @@ export class DeliverableVersionsUseCase {
     private readonly eventBus: EventBus | null = null,
   ) {}
 
+  /**
+   * May an agent's output on this ticket (or routine run) be a new version of `id`? Only a deliverable of the
+   * same ticket — or of the same routine run when there is no ticket — that is not a system summary (RG-13, S7).
+   */
+  async checkRevisionTarget(
+    id: string,
+    scope: { ticketId: string | null; workflowRunId?: string | null },
+  ): Promise<{ ok: true; deliverable: TicketDeliverableEntity } | { ok: false; reason: string }> {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return { ok: false, reason: 'not a deliverable id' };
+    const deliverable = await this.deliverableStore.getById(id);
+    if (!deliverable) return { ok: false, reason: 'unknown deliverable' };
+    const sameScope = scope.ticketId
+      ? deliverable.ticketId === scope.ticketId
+      : !!scope.workflowRunId && deliverable.ticketId === null && deliverable.workflowRunId === scope.workflowRunId;
+    if (!sameScope) return { ok: false, reason: scope.ticketId ? 'belongs to another ticket' : 'belongs to another run' };
+    if (isSystemDeliverableType(deliverable.type)) return { ok: false, reason: 'system deliverable' };
+    return { ok: true, deliverable };
+  }
+
   async list(deliverableId: string): Promise<DeliverableVersionList> {
     const deliverable = await this.load(deliverableId);
     const rows = await this.rowsOf(deliverable);

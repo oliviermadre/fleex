@@ -27,6 +27,7 @@ ${SECTION('Examples:')}
   ${DIM('$')} fleex ticket deliverable add 42 --title "PRD X" --type prd --file ./prd.md
   ${DIM('$')} fleex ticket deliverable add 42 --title T --type report --content "..."
   ${DIM('$')} fleex ticket deliverable update 42 ${GREEN('<deliverable-uuid>')} --status final
+  ${DIM('$')} fleex ticket deliverable update 42 ${GREEN('<deliverable-uuid>')} --file ./prd.md --name "Add filters"
   ${DIM('$')} fleex ticket deliverable delete 42 ${GREEN('<deliverable-uuid>')} -f
 `,
   action: (...args: unknown[]) => {

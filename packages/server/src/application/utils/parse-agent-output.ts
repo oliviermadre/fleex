@@ -60,6 +60,12 @@ function tryParseAndValidate(text: string, options: ParseAgentOutputOptions): Ag
   return validateShape(parsed, options);
 }
 
+/** `revises` / `versionName` are optional: kept only when they are non-empty strings. */
+function optionalString(d: Record<string, unknown>, key: 'revises' | 'versionName'): Record<string, string> {
+  const v = d[key];
+  return typeof v === 'string' && v.trim() ? { [key]: v.trim() } : {};
+}
+
 function coerceType(raw: unknown, options: ParseAgentOutputOptions): DeliverableType {
   const fallback = options.fallbackType ?? 'report';
   if (typeof raw !== 'string' || raw.length === 0) return fallback;
@@ -108,6 +114,8 @@ function validateShape(obj: unknown, options: ParseAgentOutputOptions): AgentStr
             markdown: (deliverable as Record<string, unknown>)['markdown'] as string,
             type: coerceType((deliverable as Record<string, unknown>)['type'], options),
             status: ((deliverable as Record<string, unknown>)['status'] as DeliverableStatus) ?? 'draft',
+            ...optionalString(deliverable as Record<string, unknown>, 'revises'),
+            ...optionalString(deliverable as Record<string, unknown>, 'versionName'),
           }
         : null,
     comment: (comment as string) ?? null,

@@ -223,10 +223,42 @@ export function formatActivity(a: TicketActivity): string | null {
     case 'panel_executed':
       return 'Panel concluded';
     default:
-      // commented (already a message), updated, answer, assigned, mention_*, and
-      // deliverable_submitted (rendered as a rich deliverable card) — skip.
+      // commented (already a message), updated, answer, assigned, mention_*,
+      // deliverable_submitted (rendered as a rich deliverable card) and
+      // deliverable_versioned (a revision line, see formatRevision) — skip.
       return null;
   }
+}
+
+/** A new version of a deliverable, as the timeline shows it (#992 §5.5, U15). */
+export interface Revision {
+  deliverableId: string;
+  version: number;
+  name: string | null;
+  authorName: string;
+  authorKind: 'human' | 'cli' | 'agent';
+}
+
+/**
+ * Read a `deliverable_versioned` activity as a revision, or null for any other row (or a malformed one). A
+ * revision never becomes a new deliverable card: it is one compact `↳ v4 · name · by Author` line, and a status
+ * change alone writes no such row (RG-3).
+ */
+export function formatRevision(a: TicketActivity): Revision | null {
+  if (a.action !== 'deliverable_versioned') return null;
+  const deliverableId = a.changes.deliverableId?.to;
+  const version = a.changes.version?.to;
+  if (typeof deliverableId !== 'string' || typeof version !== 'number') return null;
+  const name = a.changes.versionName?.to;
+  const kind = a.changes.authorKind?.to;
+  const authorKind = kind === 'human' || kind === 'cli' || kind === 'agent' ? kind : a.actorType === 'agent' ? 'agent' : 'human';
+  return {
+    deliverableId,
+    version,
+    name: typeof name === 'string' && name ? name : null,
+    authorName: a.actorName ?? (authorKind === 'cli' ? 'cli' : 'user'),
+    authorKind,
+  };
 }
 
 /**
@@ -238,11 +270,12 @@ export type StreamEntry =
   | { kind: 'run'; at: number; execution: AgentExecution }
   | { kind: 'comment'; at: number; comment: TicketComment }
   | { kind: 'deliverable'; at: number; deliverable: TicketDeliverable }
-  | { kind: 'event'; at: number; id: string; text: string };
+  | { kind: 'event'; at: number; id: string; text: string }
+  | { kind: 'revision'; at: number; id: string; revision: Revision };
 
 // Tie-break order for entries sharing a timestamp: a run precedes the comment it
 // produced, which precedes that run's deliverable, and grey event lines come last.
-const STREAM_RANK: Record<StreamEntry['kind'], number> = { run: 0, comment: 1, deliverable: 2, event: 3 };
+const STREAM_RANK: Record<StreamEntry['kind'], number> = { run: 0, comment: 1, deliverable: 2, revision: 3, event: 4 };
 
 /**
  * Merge agent runs, comments, deliverables and activity event lines into one
@@ -274,6 +307,11 @@ export function buildStream(
     entries.push({ kind: 'deliverable', at: Date.parse(deliverable.createdAt), deliverable });
   }
   for (const a of activity) {
+    const revision = formatRevision(a);
+    if (revision) {
+      entries.push({ kind: 'revision', at: Date.parse(a.createdAt), id: a.id, revision });
+      continue;
+    }
     const text = formatActivity(a);
     if (text) entries.push({ kind: 'event', at: Date.parse(a.createdAt), id: a.id, text });
   }

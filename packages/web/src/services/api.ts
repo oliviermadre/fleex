@@ -825,6 +825,88 @@ export async function changeDeliverableType(deliverableId: string, type: string)
   });
 }
 
+// ── Deliverable versions (#992) ──
+// These do NOT toast on their own: the reading overlay says what failed where it matters (a save toast with Retry,
+// a conflict dialog), and a version list that failed to load just leaves the Versions button without a count.
+
+export async function fetchDeliverableVersions(id: string): Promise<import('@fleex/shared').DeliverableVersionList> {
+  return browseRequest(`/deliverables/${encodeURIComponent(id)}/versions`);
+}
+
+export async function fetchDeliverableVersion(id: string, version: number): Promise<import('@fleex/shared').DeliverableVersion> {
+  return browseRequest(`/deliverables/${encodeURIComponent(id)}/versions/${version}`);
+}
+
+export interface SaveDeliverableVersionInput {
+  title: string;
+  content: string;
+  status: 'draft' | 'final';
+  name: string | null;
+  baseVersion: number;
+  restoredFrom?: number | null;
+}
+
+/**
+ * What a save came back with. A network failure or a 5xx is thrown instead (the caller offers Retry); every
+ * answer the server gave on purpose is one of these.
+ */
+export type SaveDeliverableVersionResult =
+  | { kind: 'created'; deliverable: TicketDeliverable; version: import('@fleex/shared').DeliverableVersionMeta }
+  | { kind: 'unchanged'; deliverable: TicketDeliverable }
+  | { kind: 'conflict'; current: import('@fleex/shared').DeliverableVersionMeta; currentVersion: number }
+  | { kind: 'rejected'; status: number; error: string; message: string };
+
+export async function saveDeliverableVersion(id: string, input: SaveDeliverableVersionInput): Promise<SaveDeliverableVersionResult> {
+  const res = await fetch(`${API_URL}/deliverables/${encodeURIComponent(id)}/versions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...input, source: 'web' }),
+  });
+  const text = await res.text().catch(() => '');
+  let body: Record<string, unknown> = {};
+  try {
+    body = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  } catch {
+    // not JSON
+  }
+  if (res.status === 201) {
+    return { kind: 'created', deliverable: body.deliverable as TicketDeliverable, version: body.version as import('@fleex/shared').DeliverableVersionMeta };
+  }
+  if (res.ok) return { kind: 'unchanged', deliverable: body.deliverable as TicketDeliverable };
+  if (res.status === 409 && body.error === 'VERSION_CONFLICT') {
+    return {
+      kind: 'conflict',
+      current: body.current as import('@fleex/shared').DeliverableVersionMeta,
+      currentVersion: Number(body.currentVersion),
+    };
+  }
+  if (res.status >= 500) throw new Error(extractErrorMessage(text, res.statusText) || `Server error (${res.status})`);
+  return {
+    kind: 'rejected',
+    status: res.status,
+    error: typeof body.error === 'string' ? body.error : 'ERROR',
+    message: extractErrorMessage(text, res.statusText),
+  };
+}
+
+/** A name for the version about to be saved (Haiku). Rejects when the server has none to give (503). */
+export async function suggestDeliverableVersionName(
+  id: string,
+  input: { baseVersion: number; title: string; content: string },
+  signal?: AbortSignal,
+): Promise<string> {
+  const res = await fetch(`${API_URL}/deliverables/${encodeURIComponent(id)}/version-name-suggestion`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+    signal,
+  });
+  if (!res.ok) throw new Error(`Suggestion unavailable (${res.status})`);
+  const body = (await res.json()) as { name?: unknown };
+  if (typeof body.name !== 'string' || !body.name.trim()) throw new Error('Suggestion unavailable');
+  return body.name;
+}
+
 // ── Ticket Comments API ──
 
 export async function fetchTicketComments(ticketId: string): Promise<import('@fleex/shared').TicketComment[]> {

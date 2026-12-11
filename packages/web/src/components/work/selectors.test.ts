@@ -5,6 +5,7 @@ import {
   idleActivitySource,
   suggestionsFor,
   formatActivity,
+  formatRevision,
   buildStream,
   personasForTicket,
   type QueueItem,
@@ -397,5 +398,48 @@ describe('idleActivitySource', () => {
 
   it('prefers the last SDK activity whatever the status', () => {
     expect(idleActivitySource({ ...closedLongAgo, status: 'done' }, '2026-05-01T00:00:00.000Z')).toBe('2026-05-01T00:00:00.000Z');
+  });
+});
+
+describe('deliverable_versioned in the stream (#992 §5.5)', () => {
+  const versioned = (over: Partial<TicketActivity> = {}) =>
+    activity({
+      action: 'deliverable_versioned',
+      id: 'act-v4',
+      actorType: 'user',
+      actorName: 'NaS',
+      changes: {
+        deliverableId: { from: null, to: 'd1' },
+        version: { from: 3, to: 4 },
+        versionName: { from: null, to: 'Colonnes de dates' },
+        authorKind: { from: null, to: 'human' },
+      },
+      ...over,
+    });
+
+  it('reads the activity as a revision: which deliverable, which version, its name and who wrote it', () => {
+    expect(formatRevision(versioned())).toEqual({
+      deliverableId: 'd1', version: 4, name: 'Colonnes de dates', authorName: 'NaS', authorKind: 'human',
+    });
+  });
+
+  it('keeps an agent an agent, so its name is tinted purple rather than in the accent colour', () => {
+    const agent = versioned({ actorType: 'agent', actorName: 'Factory → Cadrage', changes: { ...versioned().changes, authorKind: { from: null, to: 'agent' } } });
+    expect(formatRevision(agent)).toMatchObject({ authorKind: 'agent', authorName: 'Factory → Cadrage' });
+  });
+
+  it('shows no name for an unnamed version, rather than "null"', () => {
+    expect(formatRevision(versioned({ changes: { ...versioned().changes, versionName: { from: null, to: null } } }))!.name).toBeNull();
+  });
+
+  it('is no grey event line, and never a second deliverable card (CA-20): one compact revision entry instead', () => {
+    expect(formatActivity(versioned())).toBeNull();
+    const stream = buildStream([], [versioned()], [], []);
+    expect(stream.map((e) => e.kind)).toEqual(['revision']);
+  });
+
+  it('ignores a malformed row instead of drawing a "v undefined" line', () => {
+    expect(formatRevision(versioned({ changes: {} }))).toBeNull();
+    expect(buildStream([], [versioned({ changes: {} })], [], [])).toEqual([]);
   });
 });

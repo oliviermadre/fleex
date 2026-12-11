@@ -17,6 +17,7 @@ import { StreamItem } from './StreamItem';
 import { EventLine } from './EventLine';
 import { RunCard } from './RunCard';
 import { DeliverableCard } from './DeliverableCard';
+import { RevisionLine } from './RevisionLine';
 import { InlineQuestion } from './InlineQuestion';
 import { DescriptionBlock } from './DescriptionBlock';
 import { TicketActionCards } from '../../tickets/TicketActionCards';
@@ -154,6 +155,8 @@ export function TaskStream({
           switch (entry.kind) {
             case 'event':
               return <EventLine key={`e-${entry.id}`} text={entry.text} />;
+            case 'revision':
+              return <RevisionLine key={`v-${entry.id}`} revision={entry.revision} deliverables={deliverables} />;
             case 'run':
               return <RunCard key={`r-${entry.execution.id}`} execution={entry.execution} onOpen={onOpenExecution} />;
             case 'deliverable':

@@ -39,7 +39,16 @@ export interface UpdateAgentPersonaRequest {
 }
 
 export interface AgentStructuredOutput {
-  deliverable: { title: string; markdown: string; type: DeliverableType; status: DeliverableStatus } | null;
+  deliverable: {
+    title: string;
+    markdown: string;
+    type: DeliverableType;
+    status: DeliverableStatus;
+    /** Id of an existing deliverable of the ticket this output is a new version of (#992). */
+    revises?: string | null;
+    /** What changed, in a few words — the name of that new version. */
+    versionName?: string | null;
+  } | null;
   comment: string | null;
   mentionStatus?: 'resolved' | 'waiting_for_info';
   questions?: AgentQuestion[] | null;

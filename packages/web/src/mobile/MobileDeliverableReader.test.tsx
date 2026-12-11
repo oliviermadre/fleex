@@ -41,6 +41,15 @@ describe('MobileDeliverableReader', () => {
   });
 });
 
+describe('MobileDeliverableReader · versions (#992)', () => {
+  it('stays read-only and shows only "vN": editing and comparing are desktop-only (§10)', () => {
+    render(<MobileDeliverableReader ticketId="t1" deliverable={deliverable({ version: 4 })} onClose={() => {}} />);
+    expect(screen.getByText('cli · report · v4')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Versions/ })).toBeNull();
+  });
+});
+
 describe('MobileDeliverableOverlayHost', () => {
   it('opens the reader when a shared deliverable card (Focus thread) asks the uiStore to — the desktop overlay is not mounted on the phone', () => {
     render(<MobileDeliverableOverlayHost />);

@@ -445,6 +445,7 @@ export async function createContainer() {
   const deliverableVersions = new DeliverableVersionsUseCase(
     deliverableStore, deliverableVersionStore, ticketStore_, config, logger, eventBus,
   );
+  executeAgent.setDeliverableVersions(deliverableVersions);
   const timelineAnnotations = new TimelineAnnotationsUseCase(annotationStore, ticketStore_, commentStore, (e) => eventBus.emit(e));
   const ticketTodos = new TicketTodosUseCase(
     todoStore,
@@ -499,7 +500,7 @@ export async function createContainer() {
   // Experimental Factory (src/factory), behind `factoryEnabled`. Null where the storage driver has no factory tables.
   const factory = createFactoryModule({
     store: factoryStore, config, ticketStore: ticketStore_, skillStore, personaStore: personaStore_, agentEventStore: agentEventStore_,
-    executeAgent, runPanel, applyTicketMutation, submitDeliverable, postComment, eventBus, logger, createTicket, ticketGroupStore,
+    executeAgent, runPanel, applyTicketMutation, submitDeliverable, deliverableVersions, postComment, eventBus, logger, createTicket, ticketGroupStore,
     commentStore, deliverableStore,
     jev: { port: typeSafeApi, key: async () => (await jevConnectionStore.get())?.key ?? null, ready: () => jevConnectionStore.peek() !== null },
     /* a Scheduler's repositories: cloned as a run's workspace clones them, but a failure is told instead of skipped */
@@ -788,6 +789,7 @@ export async function createContainer() {
         workflow: new WorkflowStepExecutor(stepRunStore),
       },
       submitDeliverable,
+      deliverableVersions,
       postComment,
       agentEventStore: agentEventStore_,
       logger,

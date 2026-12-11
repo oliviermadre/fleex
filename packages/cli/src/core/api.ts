@@ -111,6 +111,43 @@ export async function apiCall<T = any>(method: string, url: string, body?: unkno
   }
 }
 
+/**
+ * Like `apiCall`, but hands back the HTTP status and the parsed body of an error
+ * instead of throwing. For a command that turns specific error codes (a 409
+ * conflict, a 422 refusal) into its own message and needs the details they carry.
+ * Connection errors and timeouts still exit, as with the api* helpers.
+ */
+export async function apiRequest<T = any>(
+  method: string,
+  url: string,
+  body?: unknown,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+): Promise<{ status: number; ok: boolean; body: T }> {
+  const opts: RequestInit = { method, headers: actorHeaders() };
+  if (body !== undefined) {
+    opts.headers = { ...actorHeaders(), 'Content-Type': 'application/json' };
+    opts.body = JSON.stringify(body);
+  }
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+  opts.signal = ctrl.signal;
+  let res: Response;
+  try {
+    res = await fetch(url, opts);
+  } catch {
+    if (ctrl.signal.aborted) die(`API request timed out after ${Math.round(timeoutMs / 1000)}s: ${method} ${url}`);
+    die(`API request failed: ${method} ${url} (connection error)`);
+  } finally {
+    clearTimeout(tid);
+  }
+  const text = res.status === 204 ? '' : await res.text();
+  let parsed: unknown = undefined;
+  if (text) {
+    try { parsed = JSON.parse(text); } catch { parsed = text; }
+  }
+  return { status: res.status, ok: res.ok, body: parsed as T };
+}
+
 export function apiGet<T = any>(url: string, timeoutMs?: number): Promise<T> {
   return request<T>('GET', url, undefined, timeoutMs);
 }

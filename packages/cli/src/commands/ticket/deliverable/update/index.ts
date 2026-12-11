@@ -10,6 +10,7 @@ interface UpdateOptions {
   status?: string;
   content?: string;
   file?: string;
+  name?: string;
 }
 
 const def: CommandDef = {
@@ -17,7 +18,7 @@ const def: CommandDef = {
   name: 'update',
   access: 'write',
   aliases: ['edit'],
-  description: 'Update a deliverable (partial PATCH — only provided fields change)',
+  description: 'Update a deliverable (partial PATCH — only provided fields change). A title or content change saves a new version; earlier ones are kept',
   setup(cmd) {
     cmd.argument('<ticket-id>', 'Ticket display ID or UUID');
     cmd.argument('<deliverable-id>', 'Deliverable UUID');
@@ -25,6 +26,7 @@ const def: CommandDef = {
     cmd.option('--status <status>', 'draft | final');
     cmd.option('--content <content>', 'New inline content (Markdown or HTML)');
     cmd.option('--file <path>', 'Read new content from file');
+    cmd.option('--name <name>', 'Version name — what changed, in a few words');
     cmd.option('--board <board>', 'Disambiguate by board (name, UUID, or 8-char id prefix)');
   },
   action: async (ticketIdArg: string, delivId: string, opts: UpdateOptions) => {
@@ -36,9 +38,13 @@ const def: CommandDef = {
     }
     const content = resolveContent({ content: opts.content, file: opts.file }, true);
     if (content !== undefined) body.content = content;
+    // The version name only labels a change: on its own it changes nothing.
+    if (opts.name !== undefined && Object.keys(body).length > 0) body.name = opts.name;
 
     if (Object.keys(body).length === 0) {
-      die('Nothing to update: pass at least one of --title, --status, --content, --file.');
+      die(opts.name !== undefined
+        ? '--name labels a change: pass it with --title, --content or --file.'
+        : 'Nothing to update: pass at least one of --title, --status, --content, --file.');
     }
 
     const uuid = await resolveTicketId(ticketIdArg, opts.board);

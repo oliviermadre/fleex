@@ -223,6 +223,9 @@ export interface StepOutput {
     markdown: string;
     type: DeliverableType;
     status: DeliverableStatus;
+    /** Id of an existing deliverable of the ticket this output is a new version of (#992). */
+    revises?: string | null;
+    versionName?: string | null;
   } | null;
   comment?: string | null;
   mentionStatus?: 'resolved' | 'waiting_for_info';
