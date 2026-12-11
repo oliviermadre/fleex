@@ -293,7 +293,7 @@ export class FactoryFloor {
         if (!entity) return null;
         const t = entity.toDTO();
         if (t.archivedAt) return null;
-        return { id: t.id, displayId: t.displayId, title: t.title, type: t.type ?? '', priority: t.priority ?? '', status: t.status, tags: t.tags ?? [], boardId: t.boardId, complexity: t.complexity ?? null, favorite: t.favorite === true, blocked: t.blocked === true,
+        return { id: t.id, displayId: t.displayId, title: t.title, type: t.type ?? '', priority: t.priority ?? '', status: t.status, tags: t.tags ?? [], boardId: t.boardId, complexity: t.complexity ?? null, favorite: t.favorite === true, blocked: t.blocked === true, dueDate: t.dueDate ?? null,
           repos: (t.links ?? []).filter((l) => l.type === 'repository').map((l) => l.ref),
           links: {
             prs: [...new Set((t.links ?? []).filter((l) => l.type === 'github_pr' && l.ref).map((l) => l.ref.toLowerCase()))],

@@ -36,7 +36,7 @@ import { Voyager } from './voyage';
 import { ride, stillOf } from './elevator';
 import { hasDesktop } from '../components/work/panel/browser/webview';
 import { ROOM } from './decor';
-import { FactoryView, FRAME_HALL, type DragState, type Ghost, type ViewState } from './renderer';
+import { FactoryView, FRAME_HALL, type DragState, type Ghost, type Hit, type ViewState } from './renderer';
 import { MAX_STEP_S, frameGap } from './frameRate';
 import { MinimapPings } from './minimapPing';
 import { BuildFx } from './buildFx';
@@ -51,6 +51,7 @@ import { FactoryMainMenu } from './FactoryMainMenu';
 import { FactoryTalk, talkLog, useTalkReplies, useTicketVoices, type TalkTicket } from './FactoryTalk';
 import { FloatingPortal, usePopover } from '../hooks/usePopover';
 import { FactoryTicketTip, type TicketTipHandle } from './FactoryTicketTip';
+import { FactoryZoneInventory, type ZoneInventoryHandle } from './FactoryZoneInventory';
 import { FactoryEdgeArrows, type EdgeArrowsHandle, type ShownArrow } from './FactoryEdgeArrows';
 import { arrowLabel, edgeArrows, type EdgeTarget } from './edgeArrows';
 import { FactoryLampTip, type LampTipHandle } from './FactoryLampTip';
@@ -173,6 +174,20 @@ const HANDLE_CURSOR: Record<Handle, string> = { n: 'ns-resize', s: 'ns-resize', 
 /** What a toast says when an area would cross another. */
 const CROSSING = 'Areas nest or keep apart: this one would cross another';
 
+/** The zone under the pointer: the zone itself, or a token lying in it. */
+function zoneUnder(v: FactoryView, st: ViewState, hit: Hit): MachineSpec | null {
+  const id = hit && 'machineId' in hit ? hit.machineId : hit && 'ticketId' in hit ? st.tickets.find((t) => t.ticketId === hit.ticketId)?.machineId ?? null : null;
+  const m = v.machine(id);
+  return m?.kind === 'zone' ? m : null;
+}
+
+/** Where a zone is on the page: the box round its four corners as the view shows them (seen through a camera too). */
+function zoneRect(v: FactoryView, m: MachineSpec): { x: number; y: number; width: number; height: number } {
+  const c = v.cv.getBoundingClientRect(), pts = [v.toScreen(m.x, m.y), v.toScreen(m.x + m.w, m.y), v.toScreen(m.x, m.y + m.h), v.toScreen(m.x + m.w, m.y + m.h)];
+  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y), x = Math.min(...xs), y = Math.min(...ys);
+  return { x: c.left + x, y: c.top + y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+}
+
 function Disabled() {
   return (
     <div className="flex min-w-0 flex-1 items-center justify-center bg-[var(--theme-bg-base)] p-8">
@@ -268,6 +283,8 @@ function Floor() {
   const [finder, setFinder] = useState<Finder>(NO_FINDER);
   const [hasClip, setHasClip] = useState(clipboard !== null);
   const tipRef = useRef<TicketTipHandle>(null);
+  /* what a zone holds, when the pointer rests on it */
+  const zoneInvRef = useRef<ZoneInventoryHandle>(null);
   /* the arrows at the edge of the view, and how the frame just drawn sets them (given further down, with what it needs) */
   const edgeRef = useRef<EdgeArrowsHandle>(null);
   const edgeNow = useRef<() => void>(() => {});
@@ -503,7 +520,7 @@ function Floor() {
     const v = new FactoryView(cv, skinRef.current()); viewRef.current = v; setView(v);
     /* for whoever measures, from the console: `__factoryView.tally` counts the frames painted each way */
     if (import.meta.env.DEV) (window as unknown as { __factoryView?: FactoryView }).__factoryView = v;
-    let raf = 0, timer = 0, last = performance.now(), miniAt = 0, rang = false;
+    let raf = 0, timer = 0, last = performance.now(), miniAt = 0, rang = false, camWas = '';
     owed.current = true;
     /*
      * The next look at the floor: at the next animation frame when it is due by then (at full rate); otherwise after
@@ -529,6 +546,9 @@ function Floor() {
       if (st) {
         if (!fitted.current) { v.fit(st.layout, false, frameRoom.current); fitted.current = true; }
         v.draw(st, dt);
+        /* the view moved (a drag, the wheel, the keys, the edge, a flight): a zone's inventory no longer sits under its zone */
+        const cam = `${v.cam.x},${v.cam.y},${v.cam.z},${v.cam.yaw},${v.cam.tilt},${v.eye ? 1 : 0}`;
+        if (cam !== camWas) { camWas = cam; zoneInvRef.current?.close(); }
         /* the arrows at the edge follow what was just drawn: no frame of their own */
         edgeNow.current();
         /* a picture kept shows nothing new: the minimap, painted whole each time, is then given a second; but at every
@@ -623,7 +643,7 @@ function Floor() {
       press.current = null; turnInHand(); live.current.ghost = ghostAt(v, w.x, w.y);
       return;
     }
-    moved.current = 0; lastPt.current = p; press.current = null; tipRef.current?.hide(); lampTipRef.current?.hide();
+    moved.current = 0; lastPt.current = p; press.current = null; tipRef.current?.hide(); lampTipRef.current?.hide(); zoneInvRef.current?.close();
     /* seen through a camera, the right button (or Alt with the left) turns the view round the floor */
     if (v.eye && (e.button === 2 || (e.button === 0 && e.altKey && !live.current.building))) { press.current = { kind: 'orbit' }; e.currentTarget.style.cursor = 'grabbing'; return; }
     /* right or middle button, or Space held: move the view, whatever the tool */
@@ -672,6 +692,9 @@ function Floor() {
       /* a ticket says what it is as soon as the pointer is over it, and so does a machine's light */
       /* a pin of several lists its tickets on the floor itself */
       if (hit && 'ticketId' in hit && !hit.pin) tipRef.current?.show(hit.ticketId, p.x, p.y); else tipRef.current?.hide();
+      /* a zone rested on lists what it holds, out of build mode; a token lying in it is still the zone */
+      const zone = live.current.building ? null : zoneUnder(v, st, hit);
+      zoneInvRef.current?.hover(zone?.id ?? null, zone ? () => zoneRect(v, zone) : null);
       /* a token of an exit's shelf says what left by it, and when */
       if (hit && 'lamp' in hit) lampTipRef.current?.show(hit.lamp, p.x, p.y); else if (hit && 'shelf' in hit && hit.shelf) lampTipRef.current?.showShelf(hit.shelf, p.x, p.y); else lampTipRef.current?.hide();
       const grab = live.current.building && live.current.tool === 'select' ? grabArea(v, w.x, w.y) : null;
@@ -826,7 +849,7 @@ function Floor() {
     }
   };
 
-  const onWheel = (e: React.WheelEvent<HTMLCanvasElement>) => { const v = viewRef.current; if (!v) return; const p = local(e); v.wheel(p.x, p.y, e.deltaY, e.ctrlKey, e.deltaMode === 1); };
+  const onWheel = (e: React.WheelEvent<HTMLCanvasElement>) => { const v = viewRef.current; if (!v) return; zoneInvRef.current?.close(); const p = local(e); v.wheel(p.x, p.y, e.deltaY, e.ctrlKey, e.deltaMode === 1); };
   const onDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const v = viewRef.current, st = viewState(); if (!v || !st) return;
     const p = local(e), hit = v.pick(p.x, p.y, st, true), open = openOf(hit);
@@ -887,6 +910,10 @@ function Floor() {
     || floorOpen || limitsOpen || listOpen || planOpen || importing || importReport || confirmGive || stackOpen || floorEdit);
   useToastSkin(windowOpen ? null : talkOpen ? 'quiet' : 'floor', chromeStyle as Record<string, string | number> | undefined);
   const closeMachine = useCallback(() => setOpenMachine(null), []);
+  /* a row of a zone's inventory is its ticket clicked on the floor; its last row (“+N more”) opens the zone */
+  const pickFromZone = useCallback((ticketId: string) => { setSelection({ ticket: ticketId }); setPeekOpen(true); }, []);
+  const openMachineFromZone = useCallback((id: string) => setOpenMachine(id), []);
+  useEffect(() => { if (building) zoneInvRef.current?.close(); }, [building]);
   /* from one machine's popup to another's (a station's arm): the floor's selection follows */
   const openMachineOn = useCallback((id: string) => { setSelection({ machine: id }); setOpenMachine(id); }, []);
   /* select a machine and bring it to the middle of the view */
@@ -1436,6 +1463,8 @@ function Floor() {
       if (e.key === 'Enter' && !live.current.building && (selTicket || !selMachine)) { e.preventDefault(); setTalkOpen(true); return; }
       if (e.key === 'Enter' && selMachine?.kind === 'exit' && !building) { e.preventDefault(); setExitLog({ machineId: selMachine.id }); return; }
       if (e.key === 'Enter' && selMachine && hasPopup(selMachine)) { e.preventDefault(); setOpenMachine(selMachine.id); return; }
+      /* Escape with a zone's inventory open closes it, and only it */
+      if (e.key === 'Escape' && zoneInvRef.current?.escape()) { e.preventDefault(); return; }
       if (e.key === 'Escape' && peekFor.current) { e.preventDefault(); setPeekOpen(false); return; }
       const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
       /* seen through a camera, Shift with the arrows turns round the floor and tilts over it; the arrows alone move the view as it is turned */
@@ -1477,7 +1506,7 @@ function Floor() {
           <canvas
             ref={canvasRef} className={cn('absolute inset-0 h-full w-full touch-none', building && tool !== 'select' && 'cursor-crosshair')}
             aria-label="Factory floor" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
-            onPointerLeave={() => { live.current.hover = null; live.current.hoverPin = null; live.current.hoverLamp = null; live.current.hoverLock = null; live.current.ghost = null; tipRef.current?.hide(); lampTipRef.current?.hide(); }} onWheel={onWheel} onDoubleClick={onDoubleClick} onContextMenu={(e) => e.preventDefault()}
+            onPointerLeave={() => { live.current.hover = null; live.current.hoverPin = null; live.current.hoverLamp = null; live.current.hoverLock = null; live.current.ghost = null; tipRef.current?.hide(); lampTipRef.current?.hide(); zoneInvRef.current?.hover(null, null); }} onWheel={onWheel} onDoubleClick={onDoubleClick} onContextMenu={(e) => e.preventDefault()}
           />
           {/* the console casts a shadow on the floor along its contour; the build tape lies over it */}
           {!hudHidden && <FactoryHudShadow hud={HUD} light={chrome ? chrome.light : undefined} />}
@@ -1496,6 +1525,7 @@ function Floor() {
           }} edge={several && floorHere ? floorHere.color : null} />}
           <FactoryEdgeArrows ref={edgeRef} onGo={goArrow} />
           <FactoryTicketTip ref={tipRef} />
+          <FactoryZoneInventory ref={zoneInvRef} onPick={pickFromZone} onMore={openMachineFromZone} />
           <FactoryLampTip ref={lampTipRef} />
           {several && floorHere && !stackOpen && <FactoryFloorPlate floor={floorHere} count={floorsNow.length} />}
           {!building && needs.length + unset.length > 0 && <FactoryNeeds needs={needs} unset={unset} shownFloor={floorId} selected={selTicket?.ticketId ?? selMachine?.id ?? null} onPick={selectNeed} onFocus={focusNeed} onPickMachine={pickUnset} below={hudHidden ? 40 : HUD.step + NEEDS_ROOM} minimized={needsMin} onToggleMinimized={flipNeeds} />}

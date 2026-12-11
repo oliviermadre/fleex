@@ -485,6 +485,8 @@ export interface FactoryTicketInfo {
   id: string; displayId: number; title: string; type: string; priority: string; status: TicketStatus; tags: string[];
   /** What the page needs to tell tickets apart and to filter them; the engine routes on none of it. */
   boardId: string; complexity: string | null; favorite: boolean; blocked: boolean;
+  /** When it is due (ISO), if it has a due date: for the page to show, the engine routes on none of it. */
+  dueDate?: string | null;
   /** The repositories it links (`org/name`): what a Set gantry adds to and removes from. */
   repos?: string[];
   /** Its other links: pull requests (`org/name#n`, lowercase), and how many GitHub issues and Slack messages. An item has none. */
