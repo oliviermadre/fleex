@@ -18,13 +18,21 @@ export function FactoryFilterEdge({ hud }: { hud: HudShape | null }) {
 }
 
 /**
+ * Whether a press outside the Filters popup should close it: not when it lands on the banner, whose ✕ clears the
+ * filter the popup is showing — the popup stays open, as it does for its own Clear.
+ */
+export function outsideFilterBanner(event: MouseEvent): boolean {
+  return !(event.target instanceof Element && event.target.closest('[data-filter-banner]'));
+}
+
+/**
  * The banner of a filter that is on: what it keeps, how many tickets it fades, and ✕ to show every ticket again. The
  * criteria hold on one line; past it they end in "…", the whole of them in the banner's title. The count and ✕ never
  * shrink.
  */
 export function FactoryFilterBanner({ summary, faded, onClear }: { summary: string; faded: number; onClear: () => void }) {
   return (
-    <div className="pointer-events-auto flex min-w-0 max-w-[560px] items-center gap-2 rounded-lg border border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)] px-2.5 py-1.5 text-[11px] shadow-lg"
+    <div className="pointer-events-auto flex min-w-0 max-w-[min(560px,100%)] items-center gap-2 rounded-lg border border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)] px-2.5 py-1.5 text-[11px] shadow-lg"
       role="status" aria-live="polite" title={`Filter: ${summary}`} data-filter-banner="">
       <b className="flex-none font-mono font-bold tracking-wider text-[var(--theme-accent)]">FILTER</b>
       <span className="flex-none text-[var(--theme-text-secondary)]">·</span>

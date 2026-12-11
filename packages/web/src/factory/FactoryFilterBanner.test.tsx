@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { FactoryFilterBanner, FactoryFilterEdge, FILTER_EDGE } from './FactoryFilterBanner';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { FactoryFilterBanner, FactoryFilterEdge, FILTER_EDGE, outsideFilterBanner } from './FactoryFilterBanner';
+import { usePopover } from '../hooks/usePopover';
 import { tapeShape } from './FactoryBuildFrame';
 import { HUD } from './hudShape';
 
@@ -25,6 +27,40 @@ describe('<FactoryFilterBanner/>', () => {
     render(<FactoryFilterBanner summary="Fix" faded={3} onClear={onClear} />);
     fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
     expect(onClear).toHaveBeenCalledOnce();
+  });
+});
+
+/** The Filters popup as the floor wires it (controlled, dismissed by an outside press), beside the banner. */
+function FiltersBeside({ onClear }: { onClear: () => void }) {
+  const [open, setOpen] = useState(true);
+  const filters = usePopover({ role: 'dialog', open, onOpenChange: setOpen, enableClick: false, outsidePress: outsideFilterBanner });
+  return (
+    <>
+      <button type="button" ref={filters.refs.setReference} {...filters.getReferenceProps()}>Filters</button>
+      {open && <div ref={filters.refs.setFloating} {...filters.getFloatingProps()}>popup</div>}
+      <FactoryFilterBanner summary="Fix" faded={3} onClear={onClear} />
+      <p>floor</p>
+    </>
+  );
+}
+
+const press = async (el: Element) => { await act(async () => { fireEvent.pointerDown(el); fireEvent.mouseDown(el); fireEvent.pointerUp(el); fireEvent.mouseUp(el); fireEvent.click(el); }); };
+
+describe('the banner beside the Filters popup', () => {
+  it('clears the filter from ✕ and leaves the popup open, as its own Clear does', async () => {
+    const onClear = vi.fn();
+    render(<FiltersBeside onClear={onClear} />);
+    await act(async () => {});
+    await press(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(onClear).toHaveBeenCalledOnce();
+    expect(screen.queryByText('popup')).not.toBeNull();
+  });
+
+  it('still lets any other press outside put the popup away', async () => {
+    render(<FiltersBeside onClear={() => {}} />);
+    await act(async () => {});
+    await press(screen.getByText('floor'));
+    expect(screen.queryByText('popup')).toBeNull();
   });
 });
 

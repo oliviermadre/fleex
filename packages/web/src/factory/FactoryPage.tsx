@@ -43,7 +43,7 @@ import { armFacing, canPaste, canPlace, clipAt, copyOf, erase, eraseMany, machin
 import { lockAt, lockHint, toggledRelease } from './zoneLock';
 import { areasOf, fits, handleAt, handleOfAny, laidArea, moved as movedArea, nameAt, resize, shapedArea, spanOf, type Handle } from './areas';
 import { filterMarks, find, finderSummary, NO_FINDER, type Finder } from './finder';
-import { FactoryFilterBanner, FactoryFilterEdge } from './FactoryFilterBanner';
+import { FactoryFilterBanner, FactoryFilterEdge, outsideFilterBanner } from './FactoryFilterBanner';
 import { FactoryFinder, FiltersTab } from './FactoryFinder';
 import { ConsoleStrip, FactoryCounters } from './FactoryHudOverlay';
 import { FactoryMainMenu } from './FactoryMainMenu';
@@ -326,7 +326,7 @@ function Floor() {
   const [hudHidden, setHudHidden] = useState(loadConsoleHidden);
   /* the filters, in a popup out of the Filters tab on the minimap; the floor stays live behind it */
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const filters = usePopover({ placement: 'top-start', gap: 6, role: 'dialog', open: filtersOpen, onOpenChange: setFiltersOpen, enableClick: false });
+  const filters = usePopover({ placement: 'top-start', gap: 6, role: 'dialog', open: filtersOpen, onOpenChange: setFiltersOpen, enableClick: false, outsidePress: outsideFilterBanner });
   /* the main menu: the way to the rest of Fleex, the nav bar being hidden on the Factory */
   const [menuOpen, setMenuOpen] = useState(false);
   const flipHud = useCallback(() => setHudHidden((h) => { saveConsoleHidden(!h); return !h; }), []);

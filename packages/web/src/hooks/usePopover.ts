@@ -78,6 +78,11 @@ interface PopoverOptions {
   /** Close on outside-click / Escape. Default true. */
   enableDismiss?: boolean;
   /**
+   * Which outside presses close the popover: return false to keep it open (e.g. a press on a control elsewhere that
+   * acts on the popover's content). Default: every outside press closes it.
+   */
+  outsidePress?: boolean | ((event: MouseEvent) => boolean);
+  /**
    * Explicit height cap in px. The popover is always bounded by the available
    * viewport space; pass this to additionally clamp it (effective max-height is
    * `min(maxHeight, available space)`), so it never sprawls on tall windows.
@@ -107,6 +112,7 @@ export function usePopover({
   onOpenChange,
   enableClick = true,
   enableDismiss = true,
+  outsidePress = true,
   maxHeight,
 }: PopoverOptions = {}): PopoverReturn {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
@@ -148,7 +154,7 @@ export function usePopover({
   });
 
   const click = useClick(context, { enabled: enableClick });
-  const dismiss = useDismiss(context, { enabled: enableDismiss });
+  const dismiss = useDismiss(context, { enabled: enableDismiss, outsidePress });
   const roleInteraction = useRole(context, { role: role ?? undefined, enabled: role !== null });
 
   const { getReferenceProps, getFloatingProps } = useInteractions([click, dismiss, roleInteraction]);
