@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EDGE, GAP, isTruncated, nameplateWidth, OPEN_MS, openings, openWidth, plateAbove, plateX, unfolding } from './nameplate';
+import { EDGE, fitLabel, GAP, isTruncated, nameplateWidth, OPEN_MS, openings, openWidth, plateAbove, plateX, unfolding } from './nameplate';
 
 describe('nameplate', () => {
   it('opens only a name the card cut: one that fits keeps its look under the pointer', () => {
@@ -65,5 +65,55 @@ describe('nameplate', () => {
     o = openings(o, ['a', 'b'], 1200);
     expect(o.get('a')).toBe(1200);
     expect(o.get('b')).toBe(1100);
+  });
+});
+
+describe('fitLabel: a name shrinks down to 80 % before it is cut', () => {
+  /* every character 0.6 of the size of the letters wide, whatever the font: what the canvas would measure */
+  const measure = (s: string, px: number) => s.length * 0.6 * px;
+
+  it('leaves a name that fits at its own size as it is: nothing on the floor moves', () => {
+    expect(fitLabel('ABC', 100, 10, measure)).toEqual({ px: 10, text: 'ABC' });
+  });
+
+  it('writes a name short of a letter or two whole, smaller, rather than "INBOU…"', () => {
+    /* INBOUND: 42 wide at 10 px, 38 of room */
+    const { px, text } = fitLabel('INBOUND', 38, 10, measure);
+    expect(text).toBe('INBOUND');
+    expect(px).toBeLessThan(10);
+    expect(px).toBeGreaterThanOrEqual(8);
+    expect(measure(text, px)).toBeLessThanOrEqual(38);
+  });
+
+  it('takes the largest size that fits, rounded down to the 0.1 px the font is written at, so it never spills', () => {
+    const { px } = fitLabel('INBOUND', 38, 10, measure);
+    expect(px).toBe(9);
+    expect(Math.round(px * 10) / 10).toBe(px);
+  });
+
+  it('keeps a name that fits just at 80 % whole', () => {
+    /* 60 wide at 10 px: exactly 48 at 8 px */
+    const { px, text } = fitLabel('ABCDEFGHIJ', 48, 10, measure);
+    expect(text).toBe('ABCDEFGHIJ');
+    expect(px).toBeCloseTo(8, 1);
+    expect(measure(text, px)).toBeLessThanOrEqual(48);
+  });
+
+  it('cuts a name too long even at 80 %, at 80 %, and the nameplate is left to write it whole', () => {
+    /* EXTERNAL REVIEW: 90 wide at 10 px, 72 at 8 px, 40 of room */
+    const { px, text } = fitLabel('EXTERNAL REVIEW', 40, 10, measure);
+    expect(px).toBe(8);
+    expect(text.endsWith('…')).toBe(true);
+    expect(text).not.toBe('EXTERNAL REVIEW');
+    expect(measure(text, 8)).toBeLessThanOrEqual(40);
+  });
+
+  it('keeps three letters and the ellipsis in a zone with no room at all', () => {
+    expect(fitLabel('INBOUND', 0, 10, measure)).toEqual({ px: 8, text: 'INB…' });
+    expect(fitLabel('INBOUND', -5, 10, measure)).toEqual({ px: 8, text: 'INB…' });
+  });
+
+  it('only cuts, as before, when shrinking is not allowed (minScale 1: the Neon and 3D skins)', () => {
+    expect(fitLabel('INBOUND', 38, 10, measure, 1)).toEqual({ px: 10, text: 'INBOU…' });
   });
 });

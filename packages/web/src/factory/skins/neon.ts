@@ -63,6 +63,8 @@ export class NeonSkin extends FleexSkin {
   override readonly id: string = 'neon';
   /** Its stations glow their own way: no run sweep nor run clock (`FleexSkin.runMarks`). */
   protected override runMarks = false;
+  /** Its names are cut as they always were, never shrunk first (`FleexSkin.shrinkFloor`): the shrinking is Fleex 2D's. */
+  protected override shrinkFloor = 1;
   /** Nor the end of a run over them (`FleexSkin.finishMarks`). */
   protected override finishMarks = false;
   private bloom: HTMLCanvasElement | null = null;

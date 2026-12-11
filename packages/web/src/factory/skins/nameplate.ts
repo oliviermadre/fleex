@@ -75,3 +75,25 @@ export function openings(was: ReadonlyMap<string, number>, ids: readonly string[
   for (const id of ids) next.set(id, was.get(id) ?? now);
   return next;
 }
+
+/** A size in px rounded down to the 0.1 px a font is written at (`toFixed(1)`), so rounding never makes a name spill. */
+const tenthDown = (px: number) => Math.floor(px * 10 + 1e-6) / 10;
+
+/**
+ * The size and text a name is written at in `room` px, from `basePx`: whole at its own size when it fits; whole at the
+ * largest size down to `minScale` of it when that is enough (a name short of a letter or two: "INBOUND", not
+ * "INBOU…"); cut with "…" at `minScale` otherwise, three letters kept at least, its nameplate writing it whole.
+ * `measure` gives the width of a text at a size (the canvas, in the skin). At most two measures past the first.
+ */
+export function fitLabel(text: string, room: number, basePx: number, measure: (s: string, px: number) => number, minScale = 0.8): { px: number; text: string } {
+  const w = measure(text, basePx);
+  if (!isTruncated(w, room)) return { px: basePx, text };
+  const least = minScale < 1 ? tenthDown(basePx * minScale) : basePx;
+  if (room > 0 && least < basePx) {
+    const px = Math.max(least, Math.min(basePx, tenthDown((basePx * room) / w)));
+    if (measure(text, px) <= room) return { px, text };
+  }
+  let cut = text;
+  while (cut.length > 3 && measure(`${cut}…`, least) > room) cut = cut.slice(0, -1);
+  return { px: least, text: `${cut}…` };
+}
