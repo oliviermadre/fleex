@@ -96,6 +96,8 @@ interface FactoryState {
   release: (ticketId: string, arm?: string) => Promise<void>;
   /** A batch zone's lot: form one now, run its action again, or let it out as it is. */
   lot: (machineId: string, what: 'form' | 'retry' | 'release') => Promise<void>;
+  /** The failed run of one ticket a zone let out: run it again, or let the ticket out without it. */
+  releaseRun: (ticketId: string, what: 'retry' | 'skip') => Promise<void>;
   resolve: (ticketId: string, outcome: string, reason?: string) => Promise<void>;
   setAside: (ticketId: string) => Promise<void>;
   /** With an outcome the ticket leaves its station by that arm; without, the station runs again. */
@@ -366,6 +368,7 @@ export const useFactoryStore = create<FactoryState>((set, get) => {
     move: (ticketId, target) => act(() => factoryApi.move(ticketId, target)),
     release: (ticketId, arm) => act(() => factoryApi.release(ticketId, arm)),
     lot: (machineId, what) => act(() => factoryApi.lot(machineId, what)),
+    releaseRun: (ticketId, what) => act(() => factoryApi.releaseRun(ticketId, what)),
     resolve: (ticketId, outcome, reason) => act(() => factoryApi.resolve(ticketId, outcome, reason)),
     setAside: (ticketId) => act(() => factoryApi.setAside(ticketId)),
     putBack: (ticketId, outcome) => act(() => factoryApi.putBack(ticketId, outcome)),

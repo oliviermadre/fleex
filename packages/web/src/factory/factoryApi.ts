@@ -62,6 +62,8 @@ export const factoryApi = {
   release: (ticketId: string, arm?: string) => post<FactorySnapshot>(`/tickets/${ticketId}/release`, arm ? { arm } : {}),
   /** A batch zone's lot: form one now of what waits, run again the action of one that failed, let one out as it is. */
   lot: (machineId: string, what: 'form' | 'retry' | 'release') => post<FactorySnapshot>(`/zones/${encodeURIComponent(machineId)}/lot/${what}`),
+  /** The run of one ticket a zone let out, failed: run it again, or let the ticket out without it. */
+  releaseRun: (ticketId: string, what: 'retry' | 'skip') => post<FactorySnapshot>(`/tickets/${encodeURIComponent(ticketId)}/release-run/${what}`),
   resolve: (ticketId: string, outcome: string, reason = '') => post<FactorySnapshot>(`/tickets/${ticketId}/resolve`, { outcome, reason }),
   /** Take a ticket off its station's hands (a run in progress is stopped). */
   setAside: (ticketId: string) => post<FactorySnapshot>(`/tickets/${ticketId}/aside`),

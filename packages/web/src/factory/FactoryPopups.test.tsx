@@ -182,6 +182,51 @@ describe('<FactoryMachinePopup/>', () => {
     expect(on.onPatch).toHaveBeenLastCalledWith('parked', { needsYou: true });
   });
 
+  it('ticking Run an agent when tickets leave keeps the card open once the server answers with it half written', () => {
+    seed([], [{ ...zone, release: 'auto' } as MachineSpec]);
+    const onPatch = vi.fn((id: string, patch: Partial<MachineSpec>) => {
+      /* the server keeps a half written agent: the layout comes back with it as it was sent */
+      const layout = useFactoryStore.getState().layout!;
+      const echoed = { ...patch, ...('onRelease' in patch && patch.onRelease ? { onRelease: { persona: '', prompt: '' } } : {}) };
+      useFactoryStore.setState({ layout: { ...layout, machines: layout.machines.map((m) => (m.id === id ? { ...m, ...echoed } as MachineSpec : m)) } });
+    });
+    render(<FactoryMachinePopup machineId="parked" view={view} onClose={vi.fn()} onPatch={onPatch} onRemove={vi.fn()} onOpenTicket={vi.fn()} onOpenMachine={vi.fn()} />);
+    expect(screen.queryByLabelText('Persona')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Run an agent when tickets leave/ }));
+    expect(onPatch).toHaveBeenLastCalledWith('parked', { onRelease: { persona: '', prompt: '' } });
+    expect((screen.getByRole('checkbox', { name: /Run an agent when tickets leave/ }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByLabelText('Persona')).toBeTruthy();
+  });
+
+  it('the agent card says one run per ticket, or per lot, in every mode', () => {
+    for (const release of ['auto', 'manual', 'batch'] as const) {
+      seed([], [{ ...zone, release, ...(release === 'batch' ? { batch: { size: 5 } } : {}) } as MachineSpec]);
+      open('parked');
+      const box = screen.getByRole('checkbox', { name: /Run an agent when tickets leave/ });
+      expect(box.closest('label')!.textContent).toMatch(release === 'batch' ? /one run per lot/i : /one run per ticket/i);
+      expect(!!screen.queryByText('Opening hours')).toBe(release !== 'manual');
+      expect(!!screen.queryByText('A lot forms')).toBe(release === 'batch');
+      cleanup();
+    }
+  });
+
+  it('a ticket whose run on its way out failed can be run again or let out', () => {
+    seed([ticket('t3', 'parked', 'zone', { releaseRun: { status: 'failed', attempts: 3, error: 'persona not found' } }), ticket('t4', 'parked', 'zone', { releaseRun: { status: 'running', attempts: 1, error: null } })], [{ ...zone, release: 'auto', onRelease: { persona: 'p', prompt: 'x' } } as MachineSpec]);
+    const releaseRun = vi.fn(async () => {});
+    useFactoryStore.setState({ releaseRun });
+    open('parked');
+    tab('Inside');
+    const list = screen.getByRole('list');
+    expect(list.textContent).toContain('persona not found');
+    expect(list.textContent).toMatch(/agent running/i);
+    expect(screen.queryByRole('button', { name: 'Release' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Release all/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(releaseRun).toHaveBeenLastCalledWith('t3', 'retry');
+    fireEvent.click(screen.getByRole('button', { name: 'Let it out' }));
+    expect(releaseRun).toHaveBeenLastCalledWith('t3', 'skip');
+  });
+
   it('gives an arm a colour: its own unless one of the sixteen, or any colour of the wheel, is picked', () => {
     seed([]);
     const on = open('a1'), colours = screen.getByRole('radiogroup', { name: 'Arm colour' });
