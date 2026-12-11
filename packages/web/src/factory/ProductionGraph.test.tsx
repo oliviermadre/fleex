@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { ProductionGraph, axisTicks, barGeometry, bucketDate, graphSummary } from './ProductionGraph';
+import { ProductionGraph, axisTicks, barGeometry, bucketDate, graphSummary, lastDays } from './ProductionGraph';
 import { money, span } from './format';
 import type { SeriesPoint } from './types';
 
@@ -106,5 +106,23 @@ describe('<ProductionGraph/>', () => {
     expect(bucketDate('2026-12-03T00:00:00.000Z', 'day')).toBe('Thu 3 Dec');
     expect(bucketDate('2026-11-30T00:00:00.000Z', 'week')).toBe('Week of Mon 30 Nov');
     expect(graphSummary([point(3, { costUsd: 41.2 })], 'cost', 'week', 90, (n) => money(n ?? 0))).toBe('Cost per week, last 90 days, max $41.20 in week of 3 Dec');
+  });
+});
+
+describe('lastDays', () => {
+  it('adds what comes before the last 7 days to the oldest of them, so the 7 add up to the whole series', () => {
+    const eight = [2, 0, 1, 2, 0, 3, 1, 0].map((shipped, i) => point(i + 1, { shipped, costUsd: shipped / 10 }));
+    const { series, carried } = lastDays(eight, 7);
+    expect(series.map((p) => p.shipped)).toEqual([2, 1, 2, 0, 3, 1, 0]);
+    expect(series[0]!.t).toBe(eight[1]!.t);                                // the bar stays the day it shows
+    expect(series[0]!.costUsd).toBeCloseTo(0.2);
+    expect(carried).toBe(eight[0]!.t);
+  });
+
+  it('pads a shorter series with empty days before it, one day apart', () => {
+    const { series, carried } = lastDays([point(4, { shipped: 1 }), point(5)], 4);
+    expect(series.map((p) => p.t.slice(0, 10))).toEqual(['2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05']);
+    expect(series.map((p) => p.shipped)).toEqual([0, 0, 1, 0]);
+    expect(carried).toBeNull();
   });
 });

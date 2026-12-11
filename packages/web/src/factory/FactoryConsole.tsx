@@ -32,7 +32,7 @@ import { money } from './format';
 import { projectLabel } from './githubIntake';
 import { exitStatus, needsHuman, RUNS, type FactoryLayout, type FactorySnapshot, type FactoryTicket, type Lens, type MachineSpec, type MachineStats, type FactoryStats, type Selection } from './types';
 import { refOf } from './items';
-import { PulseLine } from './PulseLine';
+import { ProductionGraph, lastDays } from './ProductionGraph';
 
 /** The layers of the floor, in the order they are listed next to the minimap. */
 const LAYERS: [Lens, string, string, string][] = [
@@ -89,15 +89,15 @@ const Kpi = ({ label, value }: { label: string; value: string | number }) => (
 /**
  * The floor at a glance, when nothing is selected: its name and colour, what it holds and runs now, what it shipped,
  * how fast and at what cost over the last 7 days (always 7, whatever period the stats are read over elsewhere), and
- * its shipments day by day. The help of the floor is behind the « ? ».
+ * its shipments day by day as 7 bars in the room left under the figures. The help of the floor is behind the « ? ».
  */
 export function FloorSheet({ floor, title, hint, tickets, snapshot, week }: {
   floor?: { name: string; color: string } | null; title: string; hint: string; tickets: number;
   snapshot: FactorySnapshot | null; week: FactoryStats | null;
 }) {
-  const t = week?.totals, shipped = week?.series?.slice(-7).map((q) => q.shipped);
+  const t = week?.totals, days = week?.series?.length ? lastDays(week.series, 7) : null;
   return (
-    <div className="flex min-w-0 flex-col gap-1.5" aria-label="The floor">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5" aria-label="The floor">
       <div className="flex min-w-0 items-center gap-1.5">
         {floor && <span aria-hidden className="h-2.5 w-2.5 flex-none rounded-full" style={{ background: floor.color }} />}
         <div className="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--theme-text-primary)]">{floor ? floor.name : title}</div>
@@ -111,8 +111,12 @@ export function FloorSheet({ floor, title, hint, tickets, snapshot, week }: {
         <Kpi label="shipped 7d" value={t ? t.shipped : '–'} />
         <Kpi label="lead time 7d" value={t ? span(t.avgLeadMs) : '–'} />
         <Kpi label="cost 7d" value={t ? money(t.costUsd) : '–'} />
-        {shipped && shipped.length > 0 && <PulseLine values={shipped} color={floor?.color ?? 'var(--theme-accent)'} width={64} height={18} label={`Shipped day by day over 7 days: ${shipped.join(', ')}`} className="mb-1 flex-none" />}
       </div>
+      {/* not drawn until the week is read: grey bars would say nothing shipped */}
+      {week && days && (
+        <ProductionGraph series={days.series} metric="shipped" bucket="day" days={7} since={week.since} fmt={(n) => String(n ?? 0)}
+          animKey={snapshot?.floor.id ?? floor?.name ?? ''} compact={{ color: floor?.color ?? 'var(--theme-accent)', carried: days.carried }} />
+      )}
     </div>
   );
 }
