@@ -1,7 +1,7 @@
 import { scriptSummary } from './script';
 import { opText } from './setOps';
 import { arrivalOf, destinationName, type FarPorts } from './teleport';
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '../components/ui/Button';
 import { tintClasses, type TintHue } from '../lib/tints';
 import { SLOTS, type Command, type Menu, type Tone } from './menu';
@@ -33,7 +33,7 @@ import { money } from './format';
 import { projectLabel } from './githubIntake';
 import { exitStatus, needsHuman, RUNS, type FactoryLayout, type FactorySnapshot, type FactoryTicket, type Lens, type MachineSpec, type MachineStats, type FactoryStats, type Selection } from './types';
 import { refOf } from './items';
-import { PulseLine } from './PulseLine';
+import { ProductionGraph, lastDays } from './ProductionGraph';
 
 /** The layers of the floor, in the order they are listed next to the minimap. */
 const LAYERS: [Lens, string, string, string][] = [
@@ -90,15 +90,15 @@ const Kpi = ({ label, value }: { label: string; value: string | number }) => (
 /**
  * The floor at a glance, when nothing is selected: its name and colour, what it holds and runs now, what it shipped,
  * how fast and at what cost over the last 7 days (always 7, whatever period the stats are read over elsewhere), and
- * its shipments day by day. The help of the floor is behind the « ? ».
+ * its shipments day by day as 7 bars in the room left under the figures. The help of the floor is behind the « ? ».
  */
 export function FloorSheet({ floor, title, hint, tickets, snapshot, week }: {
   floor?: { name: string; color: string } | null; title: string; hint: string; tickets: number;
   snapshot: FactorySnapshot | null; week: FactoryStats | null;
 }) {
-  const t = week?.totals, shipped = week?.series?.slice(-7).map((q) => q.shipped);
+  const t = week?.totals, days = week?.series?.length ? lastDays(week.series, 7) : null;
   return (
-    <div className="flex min-w-0 flex-col gap-1.5" aria-label="The floor">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-1.5" aria-label="The floor">
       <div className="flex min-w-0 items-center gap-1.5">
         {floor && <span aria-hidden className="h-2.5 w-2.5 flex-none rounded-full" style={{ background: floor.color }} />}
         <div className="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--theme-text-primary)]">{floor ? floor.name : title}</div>
@@ -112,8 +112,12 @@ export function FloorSheet({ floor, title, hint, tickets, snapshot, week }: {
         <Kpi label="shipped 7d" value={t ? t.shipped : '–'} />
         <Kpi label="lead time 7d" value={t ? span(t.avgLeadMs) : '–'} />
         <Kpi label="cost 7d" value={t ? money(t.costUsd) : '–'} />
-        {shipped && shipped.length > 0 && <PulseLine values={shipped} color={floor?.color ?? 'var(--theme-accent)'} width={64} height={18} label={`Shipped day by day over 7 days: ${shipped.join(', ')}`} className="mb-1 flex-none" />}
       </div>
+      {/* not drawn until the week is read: grey bars would say nothing shipped */}
+      {week && days && (
+        <ProductionGraph series={days.series} metric="shipped" bucket="day" days={7} since={week.since} fmt={(n) => String(n ?? 0)}
+          animKey={snapshot?.floor.id ?? floor?.name ?? ''} compact={{ color: floor?.color ?? 'var(--theme-accent)', carried: days.carried }} />
+      )}
     </div>
   );
 }
@@ -134,18 +138,43 @@ function Did({ q, gate, period }: { q: MachineStats | null; gate: boolean; perio
   );
 }
 
-/** The tickets a machine holds, as small squares: click one to select it. */
-function Wire({ tickets, onSelect }: { tickets: FactoryTicket[]; onSelect: (s: Selection) => void }) {
+/** A square of the wire and the room between two of them, in px. */
+const TOKEN = 26, TOKEN_GAP = 3;
+/**
+ * How many of `n` tickets the wire draws on one row `width` px wide, and how many it counts as `+N` instead: the
+ * count takes the last square's place, so no ticket goes unsaid. Width unknown (not measured yet): room for 40, as on two rows.
+ */
+export function wireRow(n: number, width: number | null): { shown: number; more: number } {
+  const fit = width === null ? 40 : Math.max(1, Math.floor((width + TOKEN_GAP) / (TOKEN + TOKEN_GAP)));
+  const shown = n <= fit ? n : Math.max(0, fit - 1);
+  return { shown, more: n - shown };
+}
+
+/**
+ * The tickets a machine holds, as small squares: click one to select it. Two rows at most; one under the floor sheet
+ * (`row`), where the week's bars need the room, the tickets it has no room for said as `+N` at its end.
+ */
+function Wire({ tickets, onSelect, row }: { tickets: FactoryTicket[]; onSelect: (s: Selection) => void; row?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState<number | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!row || !el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth || null));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [row, tickets.length > 0]);
   if (tickets.length === 0) return null;
+  const { shown, more } = row ? wireRow(tickets.length, width) : { shown: Math.min(40, tickets.length), more: Math.max(0, tickets.length - 40) };
   return (
-    <div className="flex max-h-[58px] flex-wrap gap-[3px] overflow-hidden">
-      {tickets.slice(0, 40).map((t) => (
+    <div ref={ref} className={cn('flex gap-[3px] overflow-hidden', row ? 'h-[26px] flex-none' : 'max-h-[58px] flex-wrap')} data-testid="wire">
+      {tickets.slice(0, shown).map((t) => (
         <button key={t.ticketId} type="button" onClick={() => onSelect({ ticket: t.ticketId })} title={`${refOf(t.info)} ${t.info?.title ?? ''} · ${PHASE[t.phase]}`}
           aria-label={`Ticket ${t.info?.displayId ?? ''}`} className={cn('grid h-[26px] w-[26px] flex-none place-items-center rounded-md border', needsHuman(t) ? 'border-[var(--theme-warning)]' : 'border-transparent hover:border-[var(--theme-border-input)]')}>
           <TicketToken info={t.info ? { ...t.info, favorite: false } : null} size={18} />
         </button>
       ))}
-      {tickets.length > 40 && <span className="self-center pl-1 font-mono text-[10px] text-[var(--theme-text-muted)]">+{tickets.length - 40}</span>}
+      {more > 0 && <span className="flex-none self-center pl-1 font-mono text-[10px] text-[var(--theme-text-muted)]">+{more}</span>}
     </div>
   );
 }
@@ -414,7 +443,7 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
               !many && !building ? (
               <>
                 <FloorSheet floor={floor} title={title} hint={hint} tickets={tickets.length} snapshot={snapshot} week={week} />
-                <Wire tickets={waiting} onSelect={onSelect} />
+                <Wire tickets={waiting} onSelect={onSelect} row />
               </>
               ) : <>
                 <div className="flex-none truncate text-sm font-semibold text-[var(--theme-text-primary)]">{many ? `${many} machines selected` : title}</div>

@@ -53,13 +53,38 @@ export function barGeometry(width: number, n: number): { slot: number; bar: numb
   return { slot, bar: Math.max(1, slot - gap), gap };
 }
 
+const DAY_MS = 86_400_000;
+/**
+ * The last `n` days of a day series, for the floor sheet: the server cuts its 7-day window into 8 UTC days (the first
+ * one partial), so what comes before the `n` days is added to the oldest of them, and the bars sum to the week's total.
+ * A shorter series is padded on the left with empty days. `carried`: the start of the oldest day added, if any.
+ */
+export function lastDays(series: readonly SeriesPoint[], n: number): { series: SeriesPoint[]; carried: string | null } {
+  if (series.length <= n) {
+    const first = Date.parse(series[0]?.t ?? new Date().toISOString().slice(0, 10));
+    const pad = Array.from({ length: n - series.length }, (_, i): SeriesPoint => ({ t: new Date(first - (n - series.length - i) * DAY_MS).toISOString(), shipped: 0, runs: 0, failed: 0, costUsd: 0, humanMs: 0, avgLeadMs: null }));
+    return { series: [...pad, ...series], carried: null };
+  }
+  const extra = series.slice(0, series.length - n), [oldest, ...rest] = series.slice(-n);
+  /* the lead time of the oldest day stays its own: the sheet never shows it */
+  const folded = extra.reduce((a, p) => ({ ...a, shipped: a.shipped + p.shipped, runs: a.runs + p.runs, failed: a.failed + p.failed, costUsd: a.costUsd + p.costUsd, humanMs: a.humanMs + p.humanMs }), oldest!);
+  return { series: [folded, ...rest], carried: extra[0]!.t };
+}
+
 /**
  * The floor's production over the period, bucket by bucket, as Factorio's production screen shows it: one bar per
  * bucket of the total the tile chosen names, coloured as that tile. An empty bucket is a 1 px line (the gap shows);
  * the bucket in progress is hatched and pulses. Hover or arrow keys show a crosshair and the bucket's figure. The bars
  * rise in a cascade each time `animKey` changes (period, scope, metric, cut), not when the same view is refreshed.
+ *
+ * `compact` (the floor sheet's week): bars in `color`, as tall as the room left to them, the initial of each day under
+ * its bar (today's in bold) instead of the max and the dates, the day's cost in the tooltip. `carried`: the start of a
+ * day added to the first bar (`lastDays`), said in its tooltip. A week where nothing happened is 7 flat grey bars.
  */
-export function ProductionGraph({ series, metric, bucket, days, since, fmt, animKey }: { series: SeriesPoint[]; metric: StatsMetric; bucket: StatsBucket; days: number; since: string; fmt: (n: number | null) => string; animKey: string }) {
+export function ProductionGraph({ series, metric, bucket, days, since, fmt, animKey, compact }: {
+  series: SeriesPoint[]; metric: StatsMetric; bucket: StatsBucket; days: number; since: string; fmt: (n: number | null) => string; animKey: string;
+  compact?: { color: string; carried: string | null };
+}) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 600, h: 96 });
   const [at, setAt] = useState<number | null>(null);
@@ -75,12 +100,13 @@ export function ProductionGraph({ series, metric, bucket, days, since, fmt, anim
   }, []);
   useEffect(() => { setAt((i) => (i !== null && i >= series.length ? null : i)); }, [series.length]);
 
-  const m = METRICS[metric], n = series.length, values = series.map(m.value);
+  const m = METRICS[metric], n = series.length, values = series.map(m.value), color = compact?.color ?? m.color;
   const max = values.reduce<number | null>((a, v) => (v === null ? a : Math.max(a ?? 0, v)), null);
+  const dead = !!compact && !max;   /* nothing at all over the period: flat grey bars, nothing pulses */
   const { slot, bar } = barGeometry(size.w, n);
   const top = 2, base = size.h - 1, room = base - top;
   const stagger = n ? Math.max(0, Math.min(15, 300 / n)) : 0;
-  const tip = at !== null && series[at] ? `${bucketDate(series[at].t, bucket)} · ${m.say(values[at] ?? null)}${at === n - 1 ? ' · so far' : ''}${at === 0 && bucket === 'week' && series[0]!.t < since ? ' · partial' : ''}` : null;
+  const tip = at !== null && series[at] ? `${bucketDate(series[at].t, bucket)} · ${m.say(values[at] ?? null)}${compact ? ` · ${money(series[at].costUsd)}` : ''}${at === n - 1 ? ' · so far' : ''}${at === 0 && bucket === 'week' && series[0]!.t < since ? ' · partial' : ''}${at === 0 && compact?.carried ? ` · incl. end of ${bucketDate(compact.carried, bucket)}` : ''}` : null;
 
   const pick = (x: number) => setAt(Math.max(0, Math.min(n - 1, Math.floor(x / slot))));
   const onKey = (e: React.KeyboardEvent) => {
@@ -91,9 +117,9 @@ export function ProductionGraph({ series, metric, bucket, days, since, fmt, anim
   const ticks = axisTicks(n);
 
   return (
-    <div className="flex min-w-0 flex-col gap-1" data-testid="production-graph">
-      <div className="font-mono text-[10px] leading-none text-[var(--theme-text-muted)]" data-testid="graph-max">{fmt(max)}</div>
-      <div ref={box} className="relative h-[72px] w-full min-w-0 sm:h-24">
+    <div className={compact ? 'flex min-h-0 min-w-0 flex-1 flex-col gap-0.5' : 'flex min-w-0 flex-col gap-1'} data-testid="production-graph">
+      {!compact && <div className="font-mono text-[10px] leading-none text-[var(--theme-text-muted)]" data-testid="graph-max">{fmt(max)}</div>}
+      <div ref={box} className={compact ? 'relative min-h-0 w-full min-w-0 flex-1' : 'relative h-[72px] w-full min-w-0 sm:h-24'}>
         <svg
           role="img" aria-label={graphSummary(series, metric, bucket, days, fmt)} tabIndex={0} width="100%" height="100%"
           className="block overflow-visible rounded-sm outline-none focus-visible:ring-1 focus-visible:ring-[var(--theme-accent)]"
@@ -102,19 +128,19 @@ export function ProductionGraph({ series, metric, bucket, days, since, fmt, anim
         >
           <defs>
             <pattern id={hatch} patternUnits="userSpaceOnUse" width="4" height="4" patternTransform="rotate(45)">
-              <rect width="2" height="4" style={{ fill: m.color }} />
+              <rect width="2" height="4" style={{ fill: color }} />
             </pattern>
           </defs>
           <g key={animKey}>
             {series.map((p, i) => {
-              const v = values[i] ?? null, live = i === n - 1, hatched = live && !!v;   /* an empty live bar is a 1 px line: hatching would hide it */
-              const h = v && max ? Math.max(1, (v / max) * room) : 1;
+              const v = values[i] ?? null, live = i === n - 1 && !dead, hatched = live && !!v;   /* an empty live bar is a 1 px line: hatching would hide it */
+              const h = dead ? 2 : v && max ? Math.max(1, (v / max) * room) : 1;
               const x = i * slot + (slot - bar) / 2;
               return (
                 <g key={p.t} className={live ? 'factory-bar-live' : undefined} data-bar={i} data-empty={!v || undefined}>
                   <rect
-                    className="factory-bar-rise" x={x} y={base - h} width={bar} height={h}
-                    style={{ fill: hatched ? `url(#${hatch})` : m.color, stroke: hatched ? m.color : undefined, strokeWidth: hatched ? 0.5 : undefined, opacity: v ? 1 : 0.45, animationDelay: `${Math.round(i * stagger)}ms` }}
+                    className={dead ? undefined : 'factory-bar-rise'} x={x} y={base - h} width={bar} height={h}
+                    style={dead ? { fill: 'var(--theme-border-input)', opacity: 1 } : { fill: hatched ? `url(#${hatch})` : color, stroke: hatched ? color : undefined, strokeWidth: hatched ? 0.5 : undefined, opacity: v ? 1 : 0.45, animationDelay: `${Math.round(i * stagger)}ms` }}
                   />
                 </g>
               );
@@ -131,6 +157,11 @@ export function ProductionGraph({ series, metric, bucket, days, since, fmt, anim
           >{tip}</div>
         )}
       </div>
+      {compact ? (
+        <div className="flex h-2.5 flex-none text-[10px] leading-none" aria-hidden="true" data-testid="graph-days">
+          {series.map((p, i) => <span key={p.t} className={i === n - 1 ? 'flex-1 text-center font-semibold text-[var(--theme-text-primary)]' : 'flex-1 text-center text-[var(--theme-text-muted)]'}>{utc(p.t, { weekday: 'narrow' })}</span>)}
+        </div>
+      ) : (
       <div className="relative h-3 text-[10px] leading-none text-[var(--theme-text-muted)]" aria-hidden="true">
         {ticks.map((i, j) => (
           <span key={i} className="absolute whitespace-nowrap" style={{ left: `${((i + 0.5) / n) * 100}%`, transform: `translateX(${j === 0 && ticks.length > 1 ? '-0%' : j === ticks.length - 1 && ticks.length > 1 ? '-100%' : '-50%'})` }}>
@@ -138,6 +169,7 @@ export function ProductionGraph({ series, metric, bucket, days, since, fmt, anim
           </span>
         ))}
       </div>
+      )}
     </div>
   );
 }
