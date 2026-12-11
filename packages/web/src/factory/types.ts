@@ -92,7 +92,11 @@ export interface ZoneLotView {
   gap: string | null;
 }
 /** A run of a zone, as its history shows it: a lot, or one ticket let out (`trigger: 'release'`), and what its agent answered. */
-export type ZoneRun = NonNullable<ZoneLotView['lot']> & { machineName: string; finishedAt: string | null; reply: string | null };
+export type ZoneRun = NonNullable<ZoneLotView['lot']> & {
+  machineName: string; finishedAt: string | null; reply: string | null;
+  /** Its tickets' numbers and titles, read by the server: they have usually left the floor since. */
+  tickets?: { id: string; displayId: number; title: string }[];
+};
 /** Whether a zone with opening hours is open now, and when that changes (null when it never does). */
 export interface ZoneHoursView {
   open: boolean; nextChange: string | null;

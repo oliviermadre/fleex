@@ -59,7 +59,7 @@ export function slotClosedDays(slot: ZoneSlot, hours: readonly string[] | undefi
 
 /**
  * When a lot forms: from a number of tickets waiting (none when empty), and at each of a list of slots (a time on some
- * days, every N hours from midnight, or a cron), whichever comes first.
+ * days, every N hours from midnight, or a cron), whichever comes first. With neither, a lot forms only by hand.
  */
 export function ZoneSlotsField({ batch, hours, onChange }: { batch: ZoneBatch; /** The zone's opening hours: an `at` slot in red says so. */ hours?: readonly string[]; onChange: (b: ZoneBatch) => void }) {
   const slots = batch.slots ?? [];

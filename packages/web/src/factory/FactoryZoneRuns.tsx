@@ -5,6 +5,7 @@ import { cn } from '../lib/cn';
 import { factoryApi } from './factoryApi';
 import { useFactoryStore } from './factoryStore';
 import { EmptyState, SectionHead, Skeleton } from './FactoryConsolePopup';
+import { localZone } from './timeRules';
 import type { ZoneRun, ZoneSpec } from './types';
 
 const REFRESH_MS = 4000;
@@ -27,10 +28,10 @@ const whenIn = (iso: string, tz: string) => {
  * on its own with its agent, with what the agent answered. A lot's answer is read here once: each of its tickets only
  * has a note pointing to it.
  */
-export function FactoryZoneRuns({ m }: { m: ZoneSpec }) {
+export function FactoryZoneRuns({ m, onOpenTicket }: { m: ZoneSpec; onOpenTicket?: (ticketId: string) => void }) {
   const [runs, setRuns] = useState<ZoneRun[] | null>(null);
   const snapshot = useFactoryStore((s) => s.snapshot), known = useTicketStore((s) => s.tickets);
-  const tz = m.timezone || 'UTC';
+  const tz = m.timezone || localZone();
   useEffect(() => {
     let live = true;
     const load = () => { factoryApi.zoneRuns(m.id).then((r) => { if (live) setRuns(r); }).catch(() => { if (live) setRuns((cur) => cur ?? []); }); };
@@ -38,14 +39,21 @@ export function FactoryZoneRuns({ m }: { m: ZoneSpec }) {
     const id = window.setInterval(() => { if (!document.hidden) load(); }, REFRESH_MS);
     return () => { live = false; window.clearInterval(id); };
   }, [m.id]);
-  /* a ticket's number and title: from the floor, else from the board; one gone from both is said so */
+  /* a ticket's number and title: as the server read them with the run, else from the floor or the board */
   const tickets = useMemo(() => {
     const out = new Map<string, { n: number; title: string }>();
     for (const t of known) out.set(t.id, { n: t.displayId, title: t.title });
     for (const t of snapshot?.tickets ?? []) if (t.info) out.set(t.ticketId, { n: t.info.displayId, title: t.info.title });
+    for (const r of runs ?? []) for (const t of r.tickets ?? []) out.set(t.id, { n: t.displayId, title: t.title });
     return out;
-  }, [known, snapshot]);
-  const number = (id: string) => { const t = tickets.get(id); return t ? `#${t.n}` : 'gone'; };
+  }, [known, snapshot, runs]);
+  const number = (id: string) => { const t = tickets.get(id); return t ? `#${t.n}` : id.slice(0, 8); };
+  const ticketRef = (id: string) => {
+    const t = tickets.get(id), label = number(id);
+    return onOpenTicket && t
+      ? <button key={id} type="button" title={t.title} onClick={() => onOpenTicket(id)} className="hover:text-[var(--theme-accent)] hover:underline">{label}</button>
+      : <span key={id} title={t?.title}>{label}</span>;
+  };
 
   return (
     <section className="flex flex-col gap-2.5">
@@ -63,7 +71,7 @@ export function FactoryZoneRuns({ m }: { m: ZoneSpec }) {
               <b className="text-[var(--theme-text-primary)]">{one ? `Ticket ${number(r.ticketIds[0]!)}` : `Lot of ${n} ticket${n > 1 ? 's' : ''}`}</b>
               <span className="text-[var(--theme-text-muted)]">{HOW[r.trigger]} {whenIn(r.createdAt, tz)} · {state.word}{r.attempts > 1 ? ` · run ${r.attempts} of 3` : ''}</span>
             </div>
-            {!one && <div className="font-mono text-[11px] text-[var(--theme-text-secondary)]" title={r.ticketIds.map((id) => { const t = tickets.get(id); return t ? `#${t.n} ${t.title}` : 'a ticket gone from the board'; }).join('\n')}>{r.ticketIds.map(number).join(' · ')}</div>}
+            {!one && <div aria-label="Its tickets" className="flex flex-wrap gap-x-1.5 font-mono text-[11px] text-[var(--theme-text-secondary)]">{r.ticketIds.map((id, i) => <span key={id} className="flex gap-x-1.5">{i > 0 && <span aria-hidden>·</span>}{ticketRef(id)}</span>)}</div>}
             {r.error && <div className="text-[var(--theme-danger)]">{r.error}</div>}
             {r.reply ? (
               <div className={cn('min-w-0 overflow-hidden border-t border-[var(--theme-border)] pt-1.5 text-[12.5px] text-[var(--theme-text-primary)] [&_pre]:max-w-full')}><MarkdownRenderer content={r.reply} onToggleCheckbox={noop} /></div>

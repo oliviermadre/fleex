@@ -651,9 +651,20 @@ export class FactoryFloor {
     return { machineId, days: span, since, exits: [...exits.values()], tickets, items };
   }
 
-  /** A batch zone's lots, the latest first: what it let out, and when. */
+  /**
+   * A zone's lots, the latest first: what it let out, when, and what its agent answered (`withRelease`: its per-ticket
+   * runs too). Each with its tickets' numbers and titles: they have usually left the floor since.
+   */
   async lotHistory(machineId: string, limit = 20, withRelease = false): Promise<unknown[]> {
-    return isLotStore(this.store) ? this.store.listLots(machineId, Math.max(1, Math.min(100, Math.floor(limit) || 20)), withRelease) : [];
+    if (!isLotStore(this.store)) return [];
+    const rows = await this.store.listLots(machineId, Math.max(1, Math.min(100, Math.floor(limit) || 20)), withRelease);
+    const ids = [...new Set(rows.flatMap((r) => r.ticketIds))];
+    const read = await Promise.all(ids.map(async (id) => {
+      const t = (await this.deps.ticketStore.getTicketById(id).catch(() => null))?.toDTO();
+      return t ? { id, displayId: t.displayId, title: t.title } : null;
+    }));
+    const known = new Map(read.filter((t) => t !== null).map((t) => [t.id, t]));
+    return rows.map((r) => ({ ...r, tickets: r.ticketIds.flatMap((id) => known.get(id) ?? []) }));
   }
 
   /** Start what serves the floor; the engine's own clock is started by the factory (the home floor's is what loads it). */

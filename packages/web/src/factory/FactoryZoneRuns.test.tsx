@@ -27,7 +27,7 @@ describe('the runs of a zone', () => {
     render(<FactoryZoneRuns m={zone} />);
     expect(await screen.findByText('Lot of 3 tickets')).toBeTruthy();
     expect(screen.getByText(/formed by hand/)).toBeTruthy();
-    expect(screen.getByText('#956 · #973 · #977')).toBeTruthy();
+    expect(screen.getAllByLabelText('Its tickets')[0]!.textContent).toBe('#956·#973·#977');
     expect(screen.getByText('All eight in one.')).toBeTruthy();
     expect(screen.getByText(/by its threshold/)).toBeTruthy();
     expect(screen.getByText('The run failed')).toBeTruthy();
@@ -40,6 +40,15 @@ describe('the runs of a zone', () => {
     render(<FactoryZoneRuns m={{ ...zone, release: 'auto' } as ZoneSpec} />);
     expect(await screen.findByText('Ticket #7')).toBeTruthy();
     expect(screen.getByText('Checked')).toBeTruthy();
+  });
+
+  it('names the tickets of a lot that left the floor as the server read them, and opens one on a click', async () => {
+    vi.spyOn(factoryApi, 'zoneRuns').mockResolvedValue([run('l3', { ticketIds: ['t1', 't2'], tickets: [{ id: 't1', displayId: 12, title: 'Twelve' }, { id: 't2', displayId: 13, title: 'Thirteen' }] })]);
+    const open = vi.fn();
+    render(<FactoryZoneRuns m={zone} onOpenTicket={open} />);
+    (await screen.findByTitle('Thirteen')).click();
+    expect(open).toHaveBeenCalledWith('t2');
+    expect(screen.getByLabelText('Its tickets').textContent).toBe('#12·#13');
   });
 
   it('says so when nothing ran yet', async () => {

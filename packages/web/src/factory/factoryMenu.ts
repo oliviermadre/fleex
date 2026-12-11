@@ -34,7 +34,7 @@ export interface MenuContext {
    * The machine selected. `waiting` is true for a zone that holds a ticket not yet released; `power` says whether a
    * station that runs something is switched on (null for what has no switch); `popup` whether it opens in a popup.
    */
-  machine: { kind: MachineSpec['kind']; waiting: boolean; power?: 'on' | 'off' | null; popup?: boolean; /** A zone: its arms. With two or more, Release asks which and lets out every ticket waiting there by it. */ exits?: ZoneExit[]; /** A Scheduler: why Run now cannot start a run (paused, not set up, halted), or null when it can. */ runNow?: string | null; /** A zone that lets out by lots: whether one is open (none to form then). */ lot?: 'none' | 'open' } | null;
+  machine: { kind: MachineSpec['kind']; waiting: boolean; power?: 'on' | 'off' | null; popup?: boolean; /** A zone: its arms. With two or more, Release asks which and lets out every ticket waiting there by it. */ exits?: ZoneExit[]; /** A Scheduler: why Run now cannot start a run (paused, not set up, halted), or null when it can. */ runNow?: string | null; /** A zone that lets out by lots: none open, one open or running (it leaves first), one that failed (it waits for you), or a zone not set up for its agent. */ lot?: 'none' | 'open' | 'failed' | 'unset' } | null;
   /** In build mode, what the selection's belts and arms can be made: `up` when one of them is plain, `down` when all are fast, null with none selected. */
   speed?: 'up' | 'down' | null;
   /** How many machines are selected together (0 or 1 when it is not a group). */
@@ -109,6 +109,14 @@ export interface MenuContext {
 
 /** Where the commands that never move are: Undo, Redo, Next, and the last slot (`BACK_SLOT`). */
 export const UNDO_SLOT = 11, REDO_SLOT = 12, NEXT_SLOT = 13;
+
+/** What Form lot says, by where the zone's lot stands. */
+const LOT_TITLE: Record<NonNullable<NonNullable<MenuContext['machine']>['lot']>, string> = {
+  none: 'Form a lot now of every ticket waiting here, and let it out (its agent runs on it first)',
+  open: 'A lot is already open here: it leaves first',
+  failed: 'A lot waits for you: its agent failed. Open the zone to run it again or let it out',
+  unset: 'The agent of this zone is not set up: open the zone to finish it',
+};
 
 export function factoryMenu(c: MenuContext): Menu {
   const a = c.act;
@@ -255,7 +263,7 @@ export function factoryMenu(c: MenuContext): Menu {
       return menu('Machine', {
         0: c.machine.kind === 'intake' ? { id: 'new-item', label: 'New item', icon: 'newticket', tone: 'go', title: 'Make an item of this source by hand, as its connector would send it', run: a.newItem }
           : c.machine.kind === 'desk' ? { id: 'new-ticket', label: 'New ticket', icon: 'newticket', tone: 'go', title: 'Create a ticket at this desk: it is born here, with the desk\'s board, type and priority', run: a.newTicket }
-          : c.machine.kind === 'zone' && c.machine.lot ? { id: 'form-lot', label: 'Form lot', icon: 'play', tone: 'go', disabled: !c.machine.waiting || c.machine.lot === 'open', title: c.machine.lot === 'open' ? 'A lot is already open here: it leaves first' : 'Form a lot now of every ticket waiting here, and let it out (its agent runs on it first)', run: a.formLot }
+          : c.machine.kind === 'zone' && c.machine.lot ? { id: 'form-lot', label: 'Form lot', icon: 'play', tone: 'go', disabled: !c.machine.waiting || c.machine.lot !== 'none', title: LOT_TITLE[c.machine.lot], run: a.formLot }
           : c.machine.kind === 'zone' && (c.machine.exits?.length ?? 0) >= 2 ? { ...release('Let out every ticket waiting here', c.machine.exits, 'them', (armId) => (armId ? a.releaseAll(armId) : a.releaseAll())), disabled: !c.machine.waiting }
           : c.machine.kind === 'zone' ? { id: 'release-next', label: 'Release 1', icon: 'play', tone: 'go', disabled: !c.machine.waiting, title: 'Release the ticket that has waited longest', run: a.releaseNext }
           : c.machine.kind === 'scheduler' ? { id: 'run-now', label: 'Run now', icon: 'play', tone: 'go', disabled: !!c.machine.runNow, title: c.machine.runNow ? `Run now: ${c.machine.runNow}` : 'Start a run now, beside those running: its agent proposes one ticket, born on this dock', run: a.runNow }

@@ -462,6 +462,10 @@ describe('release by an arm picked by hand', () => {
     /* a lot already open, or nothing waiting: nothing to form */
     expect(factoryMenu(ctx({ machine: { kind: 'zone', waiting: true, popup: true, lot: 'open' } })).slots[0]!.disabled).toBe(true);
     expect(factoryMenu(ctx({ machine: { kind: 'zone', waiting: false, popup: true, lot: 'none' } })).slots[0]!.disabled).toBe(true);
+    /* one that failed waits for a human; a zone whose agent is half set up is finished first */
+    const failed = factoryMenu(ctx({ machine: { kind: 'zone', waiting: true, popup: true, lot: 'failed' } })).slots[0]!;
+    expect([failed.disabled, failed.title]).toEqual([true, expect.stringContaining('waits for you')]);
+    expect(factoryMenu(ctx({ machine: { kind: 'zone', waiting: true, popup: true, lot: 'unset' } })).slots[0]!.disabled).toBe(true);
   });
 
   it('a zone with one arm keeps Release 1', () => {

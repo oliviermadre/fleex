@@ -464,6 +464,28 @@ describe('a zone that lets out by lots', () => {
     expect([...mem.lots.values()][0]).toMatchObject({ trigger: 'manual', status: 'done', reply: 'Merged' });
   });
 
+  it('keeps the answer of a run that ends after its lot was let out by hand', async () => {
+    await boot([zone('z', 1, 1, { release: 'batch', onRelease: { persona: 'writer', prompt: 'p' } })]);
+    await put('a', 'z');
+    await engine.formLot('z'); await run(1);
+    await engine.releaseLot('z');
+    lotRuns[0]!.resolve({ status: 'completed', executionId: 'e1', error: null, reply: 'Late answer' });
+    await settle();
+    expect([...mem.lots.values()][0]).toMatchObject({ status: 'done', reply: 'Late answer' });
+  });
+
+  it('says in its history that a lot was closed without letting its tickets out', async () => {
+    await boot([zone('z', 1, 1, { release: 'batch', onRelease: { persona: 'writer', prompt: 'p' } })]);
+    await put('a', 'z');
+    await engine.formLot('z');
+    /* the zone stops letting out by lots before its lot ran: the lot is given back, its ticket stays */
+    await engine.setLayout({ w: 40, h: 20, machines: [zone('z', 1, 1, { release: 'manual' })] });
+    await run(1);
+    expect(lotRuns).toHaveLength(0);
+    expect(snap('a')!.released).toBe(false);
+    expect([...mem.lots.values()][0]).toMatchObject({ status: 'done', error: 'Closed without letting its tickets out' });
+  });
+
   describe('with opening hours', () => {
     /** Monday to Thursday, 09:00 to 19:00 (hours 9 to 18 open); no Friday. */
     const office = Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (_, h) => (d < 4 && h >= 9 && h < 19 ? '1' : '0')).join(''));
