@@ -223,7 +223,8 @@ export function factoryRoutes(factory: FactoryModule | null) {
     app.post<{ Params: { machineId: string } }>('/api/factory/zones/:machineId/lot/form', (request, reply) => guard(request, reply, (f) => f.engine.formLot(request.params.machineId)));
     app.post<{ Params: { machineId: string } }>('/api/factory/zones/:machineId/lot/retry', (request, reply) => guard(request, reply, (f) => f.engine.retryLot(request.params.machineId)));
     app.post<{ Params: { machineId: string } }>('/api/factory/zones/:machineId/lot/release', (request, reply) => guard(request, reply, (f) => f.engine.releaseLot(request.params.machineId)));
-    app.get<{ Params: { machineId: string }; Querystring: { limit?: string } }>('/api/factory/zones/:machineId/lots', async (request) => ({ lots: await (await ready(request)).lotHistory(request.params.machineId, Number(request.query.limit) || 20) }));
+    /** A zone's lots, the latest first; with `runs=all`, every run of the zone, the per-ticket ones too (its history). */
+    app.get<{ Params: { machineId: string }; Querystring: { limit?: string; runs?: string } }>('/api/factory/zones/:machineId/lots', async (request) => ({ lots: await (await ready(request)).lotHistory(request.params.machineId, Number(request.query.limit) || 20, request.query.runs === 'all') }));
 
     /**
      * A conversation moved in a source: a new item, or a new message on a known one (see `FactoryEngine.ingest`). What

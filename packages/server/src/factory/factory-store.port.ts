@@ -72,8 +72,11 @@ export interface LotStorePort {
   saveLot(row: FactoryLotRow): Promise<void>;
   /** The lots of a floor that are not done: what the engine takes up again when it starts. */
   listOpenLots(floorId: string): Promise<FactoryLotRow[]>;
-  /** A zone's lots, the latest first: not the runs of the tickets it lets out one by one (`trigger: 'release'`). */
-  listLots(machineId: string, limit: number): Promise<FactoryLotRow[]>;
+  /**
+   * A zone's lots, the latest first: not the runs of the tickets it lets out one by one (`trigger: 'release'`), unless
+   * `withRelease` asks for every run of the zone (its history).
+   */
+  listLots(machineId: string, limit: number, withRelease?: boolean): Promise<FactoryLotRow[]>;
 }
 
 /** Where the Factory's Schedulers keep their state and history (`scheduler.ts`): both factory stores implement it. */

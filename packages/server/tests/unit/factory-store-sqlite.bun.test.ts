@@ -225,6 +225,8 @@ describe('SqliteFactoryStore', () => {
     expect((await store.listOpenLots('default')).map((l) => l.id).sort()).toEqual(['l1', 't-1', 't-2']);
     /* a zone's lot history is its lots: the per-ticket release runs are not lots */
     expect((await store.listLots('z1', 10)).map((l) => l.id)).toEqual(['l1']);
+    /* its runs, as its history shows them: the lots and the per-ticket runs together */
+    expect((await store.listLots('z1', 10, true)).map((l) => l.id).sort()).toEqual(['l1', 't-1', 't-2']);
   });
 
   it('down() removes the eighteen tables and nothing else', async () => {

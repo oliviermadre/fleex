@@ -1695,7 +1695,7 @@ export class FactoryEngine {
   async formLot(machineId: string): Promise<void> {
     const m = this.batchZone(machineId);
     if (this.lots.has(machineId)) throw new FactoryError('This zone already has a lot open');
-    const zs = m.spec as ZoneSpec, gap = zs.onRelease ? zoneGap({ ...zs, batch: { ...zs.batch, size: 1 } }) : null;
+    const zs = m.spec as ZoneSpec, gap = zs.onRelease ? zoneGap(zs) : null;
     if (gap) throw new FactoryError(`The zone is not set up: ${gap}`);
     const waiting = this.waitingIn(m);
     if (!waiting.length) throw new FactoryError('Nothing waits in this zone');

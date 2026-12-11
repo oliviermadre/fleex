@@ -23,7 +23,7 @@ import type { EventBus } from '../application/event-bus.js';
 import type { TicketGroupStorePort } from '../application/ports/ticket-group-store.port.js';
 import { TicketGroupEntity } from '../domain/entities/ticket-group.entity.js';
 import type { SplitWrites } from './split.js';
-import { lotBrief, LOT_SCHEMA, releaseBrief, type LotMember } from './lots.js';
+import { lotBrief, lotComment, LOT_SCHEMA, releaseBrief, type LotMember } from './lots.js';
 import type { LotStorePort } from './factory-store.port.js';
 import { AgentStepExecutor } from '../application/services/step-executors/agent-step-executor.js';
 import { SkillStepExecutor } from '../application/services/step-executors/skill-step-executor.js';
@@ -370,9 +370,8 @@ export class FactoryFloor {
         }, started);
         if (res.status !== 'completed') return { status: 'failed' as const, executionId: res.executionId, error: res.error ?? 'The run failed', reply: null };
         if (res.reply) {
-          const list = members.map((m) => `#${m.displayId}`).join(', ');
+          const body = lotComment({ zone: name, persona: run.persona, members: members.map((m) => m.displayId), reply: res.reply, lot: !one });
           for (const m of members) {
-            const body = one ? `**${heading}**\n\n${res.reply}` : `**${heading}** (${list})\n\n${res.reply}`;
             try {
               const { comment } = await deps.postComment.execute({ ticketId: m.id, authorType: 'agent', authorName: author, body });
               /* no created mentions: the floor routes the tickets, a comment must not start agents */
@@ -653,8 +652,8 @@ export class FactoryFloor {
   }
 
   /** A batch zone's lots, the latest first: what it let out, and when. */
-  async lotHistory(machineId: string, limit = 20): Promise<unknown[]> {
-    return isLotStore(this.store) ? this.store.listLots(machineId, Math.max(1, Math.min(100, Math.floor(limit) || 20))) : [];
+  async lotHistory(machineId: string, limit = 20, withRelease = false): Promise<unknown[]> {
+    return isLotStore(this.store) ? this.store.listLots(machineId, Math.max(1, Math.min(100, Math.floor(limit) || 20)), withRelease) : [];
   }
 
   /** Start what serves the floor; the engine's own clock is started by the factory (the home floor's is what loads it). */
