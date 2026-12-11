@@ -42,7 +42,8 @@ import { MinimapPings } from './minimapPing';
 import { armFacing, canPaste, canPlace, clipAt, copyOf, erase, eraseMany, machineAt, machinesIn, moveMany, newId, paintBelts, pasteAt, place, reshape, resizable, resizedMachine, rotate, setBelt, setSpeed, specFor, update, type Clip, type Tool, gantryAt } from './layoutOps';
 import { lockAt, lockHint, toggledRelease } from './zoneLock';
 import { areasOf, fits, handleAt, handleOfAny, laidArea, moved as movedArea, nameAt, resize, shapedArea, spanOf, type Handle } from './areas';
-import { find, NO_FINDER, type Finder } from './finder';
+import { filterMarks, find, finderSummary, NO_FINDER, type Finder } from './finder';
+import { FactoryFilterBanner, FactoryFilterEdge } from './FactoryFilterBanner';
 import { FactoryFinder, FiltersTab } from './FactoryFinder';
 import { ConsoleStrip, FactoryCounters } from './FactoryHudOverlay';
 import { FactoryMainMenu } from './FactoryMainMenu';
@@ -349,11 +350,13 @@ function Floor() {
   const layer = useMemo<LensLayer | null>(() => (snapshot && layout ? lensLayer(lens, layout, snapshot.tickets, stats, snapshot.serverTime) : null), [lens, layout, snapshot, stats]);
   /* what the filter keeps; the rest is faded on the floor, never hidden */
   const found = useMemo(() => (snapshot ? find(snapshot.tickets, finder, (t) => humanCall(t) !== null) : null), [snapshot, finder]);
-  const marks = useMemo(() => {
-    if (!found || !snapshot) return { dim: null, found: null, named: null };
-    const keep = new Set(found.map((t) => t.ticketId));
-    return { dim: new Set(snapshot.tickets.filter((t) => !keep.has(t.ticketId)).map((t) => t.ticketId)), found: keep, named: keep.size <= NAMED_MAX ? keep : null };
-  }, [found, snapshot]);
+  const marks = useMemo(() => filterMarks(snapshot?.tickets ?? [], snapshot ? found : null, NAMED_MAX), [found, snapshot]);
+  /* the filter said in a line, for its banner: boards and machines by their names */
+  const boardList = useTicketStore((s) => s.boards);
+  const filterSummary = useMemo(() => (found ? finderSummary(finder, {
+    board: (id) => boardList.find((b) => b.id === id)?.name,
+    machine: (id) => layout?.machines.find((m) => m.id === id)?.name,
+  }) : ''), [found, finder, boardList, layout]);
   const live = useRef({ far: null as FarPorts | null, floorColor: null as string | null, storey: null as ViewState['storey'], turned: false, shownDir: 0 as Dir, building, tool, dir, selection, lens: layer, marks, hover: null as string | null, hoverPin: null as string | null, hoverLamp: null as string | null, hoverLock: null as string | null, ghost: null as Ghost | null, areaGhost: null as ViewState['areaGhost'], drag: null as DragState | null, marquee: null as ViewState['marquee'], pick: null as ReadonlySet<string> | null, space: false, show, unset: null as ReadonlySet<string> | null });
   if (live.current.tool !== tool) live.current.turned = false;
   live.current.far = far; live.current.floorColor = several ? floorHere?.color ?? null : null;
@@ -1468,6 +1471,8 @@ function Floor() {
           {/* the floor framed in its colour, a window up to the console; the tape takes its place in build mode */}
           {several && floorHere && !building && !halted && <FactoryFloorFrame color={floorHere.color} hud={hudHidden ? null : HUD} />}
           {(building || halted) && <FactoryBuildFrame halted={halted} building={building} hud={hudHidden ? null : HUD} />}
+          {/* a filter on says so all round the view, unless the tape is there: the banner at the top says it all the same */}
+          {marks.dim && !building && !halted && <FactoryFilterEdge hud={hudHidden ? null : HUD} />}
           {/* the whole factory's figures, not the floor's: going to another floor changes none of them, and a ticket born or
               closed on another floor shows its delta here all the same (its floor is patched live) */}
           {snapshot && <FactoryCounters c={{
@@ -1483,21 +1488,27 @@ function Floor() {
           {peekFor.current && selTicket?.item && <FactoryItemPeek key={peekFor.current} hudHidden={hudHidden} itemId={peekFor.current} onOpen={() => setOpenItem(peekFor.current)} onClose={() => setPeekOpen(false)} />}
           {peekFor.current && !selTicket?.item && <FactoryPeek key={peekFor.current} hudHidden={hudHidden} ticketId={peekFor.current} onOpen={() => setOpenTicket(peekFor.current)} onClose={() => setPeekOpen(false)} onPopOut={(executionId, title) => setRunLog({ executionId, title })} />}
           {runLog && <FloatingExecutionPanel key={runLog.executionId} executionId={runLog.executionId} title={runLog.title} onClose={() => setRunLog(null)} />}
-          {halted && (
-            <div className={cn('absolute inset-x-3 top-3 z-10 mx-auto flex max-w-2xl items-center gap-3 rounded-lg px-3 py-2 text-xs shadow-lg', tint('red'))} role="alert" style={bannerTop}>
-              <span className="min-w-0 flex-1"><b>Emergency stop.</b> Nothing moves and nothing runs. The runs that were cut start again when the floor restarts. You can still move tickets and build.</span>
-              <Button size="sm" variant="primary" onClick={() => void store.halt(false)}>Restart the floor</Button>
-            </div>
-          )}
-          {snapshot?.notice && !halted && (
-            <div className={cn('absolute inset-x-3 top-3 z-10 mx-auto flex max-w-3xl items-start gap-3 rounded-lg px-3 py-2 text-xs shadow-lg', tint('yellow'))} role="status" style={bannerTop}>
-              <span className="min-w-0 flex-1">{snapshot.notice}</span>
-              <Button size="sm" onClick={() => void store.ackNotice()}>Got it</Button>
-            </div>
-          )}
-          {snapshot?.github && !halted && !snapshot.notice && (
-            <div className={cn('absolute inset-x-3 top-3 z-10 mx-auto flex max-w-3xl items-start gap-3 rounded-lg px-3 py-2 text-xs shadow-lg', tint('red'))} role="status" style={bannerTop}>
-              <span className="min-w-0 flex-1">GitHub can't be reached (last try {new Date(snapshot.github.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}). Pull request conditions don't hold until it answers: tickets follow the other arms.</span>
+          {/* the banners of the top, one under the other so none covers another: the stop, a notice, GitHub, then the filter */}
+          {(halted || snapshot?.notice || snapshot?.github || marks.dim) && (
+            <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-col items-center gap-2" style={bannerTop}>
+              {halted && (
+                <div className={cn('pointer-events-auto flex w-full max-w-2xl items-center gap-3 rounded-lg px-3 py-2 text-xs shadow-lg', tint('red'))} role="alert">
+                  <span className="min-w-0 flex-1"><b>Emergency stop.</b> Nothing moves and nothing runs. The runs that were cut start again when the floor restarts. You can still move tickets and build.</span>
+                  <Button size="sm" variant="primary" onClick={() => void store.halt(false)}>Restart the floor</Button>
+                </div>
+              )}
+              {snapshot?.notice && !halted && (
+                <div className={cn('pointer-events-auto flex w-full max-w-3xl items-start gap-3 rounded-lg px-3 py-2 text-xs shadow-lg', tint('yellow'))} role="status">
+                  <span className="min-w-0 flex-1">{snapshot.notice}</span>
+                  <Button size="sm" onClick={() => void store.ackNotice()}>Got it</Button>
+                </div>
+              )}
+              {snapshot?.github && !halted && !snapshot.notice && (
+                <div className={cn('pointer-events-auto flex w-full max-w-3xl items-start gap-3 rounded-lg px-3 py-2 text-xs shadow-lg', tint('red'))} role="status">
+                  <span className="min-w-0 flex-1">GitHub can't be reached (last try {new Date(snapshot.github.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}). Pull request conditions don't hold until it answers: tickets follow the other arms.</span>
+                </div>
+              )}
+              {marks.dim && <FactoryFilterBanner summary={filterSummary} faded={marks.dim.size} onClear={() => setFinder(NO_FINDER)} />}
             </div>
           )}
           {layer && !building && (

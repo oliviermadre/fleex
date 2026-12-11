@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { find, finderActive, finderCount, matches, NO_FINDER, stateOf, type Finder } from './finder';
+import { filterMarks, find, finderActive, finderCount, finderSummary, matches, NO_FINDER, stateOf, type Finder } from './finder';
 import type { FactoryTicket, FactoryTicketInfo } from './types';
 
 const ticket = (displayId: number, title: string, over: Partial<FactoryTicketInfo> = {}, phase: FactoryTicket['phase'] = 'belt'): FactoryTicket => ({
@@ -79,5 +79,55 @@ describe('factory finder', () => {
     const blank = { ...ticket(1, 'x'), info: null };
     expect(matches(blank, NO_FINDER, waits)).toBe(true);
     expect(matches(blank, { ...NO_FINDER, favorite: true }, waits)).toBe(false);
+  });
+});
+
+describe('what the floor shows of a filter', () => {
+  /* ten tickets, three of them fixes: the banner's "N faded" must be the tickets the floor really fades */
+  const ten = Array.from({ length: 10 }, (_, i) => ticket(i + 1, `Ticket ${i + 1}`, { type: i < 3 ? 'fix' : 'build' }));
+  const marksFor = (f: Partial<Finder>, max = 30) => filterMarks(ten, find(ten, { ...NO_FINDER, ...f }, waits), max);
+
+  it('fades every ticket the filter leaves out, and only those', () => {
+    const m = marksFor({ types: ['fix'] });
+    expect(m.dim!.size).toBe(7);
+    expect(m.found!.size).toBe(3);
+    /* a ticket is either kept or faded, never both, and none is forgotten */
+    expect([...m.dim!].some((id) => m.found!.has(id))).toBe(false);
+    expect(m.dim!.size + m.found!.size).toBe(ten.length);
+  });
+
+  it('fades nothing when the filter keeps everything, everything when it keeps nothing, and draws nothing with no filter', () => {
+    expect(marksFor({ types: ['fix', 'build'] }).dim!.size).toBe(0);
+    expect(marksFor({ q: 'zzzz' }).dim!.size).toBe(10);
+    expect(marksFor({})).toEqual({ dim: null, found: null, named: null });
+    expect(marksFor({ q: '   ' }).dim).toBeNull();
+  });
+
+  it('names the tickets kept only while they are few enough', () => {
+    expect(marksFor({ types: ['build'] }, 7).named!.size).toBe(7);
+    expect(marksFor({ types: ['build'] }, 6).named).toBeNull();
+  });
+
+  const names = { board: (id: string) => ({ main: 'Main', ops: 'Ops' } as Record<string, string>)[id], machine: (id: string) => (id === 'm1' ? 'Review desk' : undefined) };
+  const say = (f: Partial<Finder>) => finderSummary({ ...NO_FINDER, ...f }, names);
+
+  it('says the criteria in a fixed order: values of a group by " / ", groups by ", "', () => {
+    expect(say({ q: ' login ', types: ['fix', 'build'], favorite: true })).toBe('"login", Fix / Build, Favourites');
+    expect(say({ blocked: true, waiting: true, boards: ['main', 'ops'], priorities: ['urgent'], states: ['human'] }))
+      .toBe('Main / Ops, Urgent, Waiting for you, Waiting for me, Blocked');
+    expect(say({})).toBe('');
+  });
+
+  it('names what has no name of its own: no type, an unknown board, a machine by its id', () => {
+    expect(say({ types: ['none'] })).toBe('No type');
+    expect(say({ boards: ['gone'] })).toBe('Unknown board');
+    expect(say({ machines: ['m1', 'm9'] })).toBe('Review desk / m9');
+  });
+
+  it('says a complexity range, open on either side, with or without what is not estimated', () => {
+    expect(say({ complexityMin: '2', complexityMax: '8', unestimated: true })).toBe('2–8 + unestimated');
+    expect(say({ complexityMin: '3' })).toBe('≥ 3');
+    expect(say({ complexityMax: '5' })).toBe('≤ 5');
+    expect(say({ unestimated: true })).toBe('Unestimated');
   });
 });
