@@ -4,7 +4,8 @@
  * together, for the command card.
  */
 import type { Hit } from './renderer';
-import { canSetAside, type FactoryTicket, type MachineSpec, type Selection } from './types';
+import { machinesIn } from './layoutOps';
+import { canSetAside, type FactoryLayout, type FactoryTicket, type MachineSpec, type Selection } from './types';
 
 export interface Frame { x0: number; y0: number; x1: number; y1: number }
 
@@ -13,6 +14,21 @@ export function ticketsIn(places: Iterable<[string, { x: number; y: number }]>, 
   const xa = Math.min(f.x0, f.x1), xb = Math.max(f.x0, f.x1), ya = Math.min(f.y0, f.y1), yb = Math.max(f.y0, f.y1), out: string[] = [];
   for (const [id, p] of places) if (p.x >= xa && p.x <= xb && p.y >= ya && p.y <= yb) out.push(id);
   return out;
+}
+
+/** What a frame is dragged over: the floor's machines in build mode, the tickets' places out of it. */
+export interface TallyScene { layout?: FactoryLayout | null; places?: Iterable<[string, { x: number; y: number }]> | null }
+export interface Tally { tickets: string[]; machines: string[]; label: string }
+
+/**
+ * What a frame takes if it is let go now, and how that is said next to the pointer ("3 tickets · 2 machines"). The
+ * same reading as on release, so the count never promises what the selection will not hold.
+ */
+export function marqueeTally(f: Frame, scene: TallyScene): Tally {
+  const tickets = scene.places ? ticketsIn(scene.places, f) : [], machines = scene.layout ? machinesIn(scene.layout, f.x0, f.y0, f.x1, f.y1) : [];
+  const said = (n: number, one: string) => `${n} ${one}${n > 1 ? 's' : ''}`;
+  const parts = [tickets.length ? said(tickets.length, 'ticket') : '', machines.length ? said(machines.length, 'machine') : ''].filter(Boolean);
+  return { tickets, machines, label: parts.length ? parts.join(' · ') : 'Nothing' };
 }
 
 /* a selection as the ids it holds, and back: one thing is not a group of one */

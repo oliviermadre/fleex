@@ -2365,10 +2365,26 @@ export class FleexSkin implements Skin {
     const hov = this.machine(st.hoverMachine), sel = this.machine(st.selMachine);
     if (hov && hov.id !== sel?.id) outline(hov, pal.text3, 0.05);
     for (const id of st.selMany) { const m = this.machine(id); if (m) outline(m, pal.accent, 0.08); }
+    /* what the frame being dragged takes if it is let go now is ringed already */
+    if (st.marquee && st.pickMachines) for (const id of st.pickMachines) { const m = this.machine(id); if (m) outline(m, PICK, 0.08); }
     if (st.marquee) {
-      const q = st.marquee, mx = Math.min(q.x0, q.x1), my = Math.min(q.y0, q.y1);
+      const q = st.marquee, mx = Math.min(q.x0, q.x1), my = Math.min(q.y0, q.y1), mw = Math.abs(q.x1 - q.x0), mh = Math.abs(q.y1 - q.y0), px = 1 / this.cam.z;
+      /* its dashes march clockwise round it (strokeRect goes that way round): on the wall's clock, as the floor's stands
+         still while the floor is stopped; still for whoever asks for less motion */
+      const still = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!still) this.animated = true;
       ctx.fillStyle = 'rgba(96,165,250,0.12)'; ctx.strokeStyle = PICK; ctx.lineWidth = 0.05; ctx.setLineDash([0.2, 0.14]);
-      ctx.fillRect(mx, my, Math.abs(q.x1 - q.x0), Math.abs(q.y1 - q.y0)); ctx.strokeRect(mx, my, Math.abs(q.x1 - q.x0), Math.abs(q.y1 - q.y0)); ctx.setLineDash([]);
+      ctx.lineDashOffset = still ? 0 : -((performance.now() / 1000) * 0.68) % 0.34;
+      ctx.fillRect(mx, my, mw, mh); ctx.strokeRect(mx, my, mw, mh); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+      /* square corners, solid, a steady size on screen (never longer than half a side) */
+      const arm = Math.min(14 * px, mw / 2, mh / 2);
+      ctx.lineWidth = 3 * px; ctx.lineCap = 'square'; ctx.beginPath();
+      for (const [cx, cy, sx, sy] of [[mx, my, 1, 1], [mx + mw, my, -1, 1], [mx + mw, my + mh, -1, -1], [mx, my + mh, 1, -1]] as const) {
+        ctx.moveTo(cx + sx * arm, cy); ctx.lineTo(cx, cy); ctx.lineTo(cx, cy + sy * arm);
+      }
+      ctx.stroke(); ctx.lineCap = 'butt';
+      /* by the pointer, what it takes: "3 tickets · 2 machines" */
+      if (q.tally) this.label(q.tally, q.x1 + 14 * px, q.y1 + 16 * px, 0.3, '#ffffff', { mono: true, weight: 700, plate: 'rgba(37,99,235,0.95)', dark: true, min: 11, max: 11 });
     }
     /* an area selected shows its own frame and handles (build mode, below) */
     if (sel && sel.kind !== 'area') {

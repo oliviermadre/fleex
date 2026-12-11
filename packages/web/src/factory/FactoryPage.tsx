@@ -40,7 +40,7 @@ import { FactoryView, FRAME_HALL, type DragState, type Ghost, type Hit, type Vie
 import { MAX_STEP_S, frameGap } from './frameRate';
 import { MinimapPings } from './minimapPing';
 import { BuildFx } from './buildFx';
-import { armFacing, canPaste, canPlace, clipAt, copyOf, erase, eraseMany, machineAt, machinesIn, moveMany, newId, paintBelts, pasteAt, place, reshape, resizable, resizedMachine, rotate, setBelt, setSpeed, specFor, update, type Clip, type Tool, gantryAt } from './layoutOps';
+import { armFacing, canPaste, canPlace, clipAt, copyOf, erase, eraseMany, machineAt, moveMany, newId, paintBelts, pasteAt, place, reshape, resizable, resizedMachine, rotate, setBelt, setSpeed, specFor, update, type Clip, type Tool, gantryAt } from './layoutOps';
 import { lockAt, lockHint, toggledRelease } from './zoneLock';
 import { areasOf, fits, handleAt, handleOfAny, laidArea, moved as movedArea, nameAt, resize, shapedArea, spanOf, type Handle } from './areas';
 import { filterMarks, find, finderSummary, NO_FINDER, type Finder } from './finder';
@@ -67,7 +67,7 @@ import { FloatingExecutionPanel } from '../components/tickets/ExecutionModal';
 import { needsOf, stepNeed } from './needs';
 import { edgeCursorCss, useEdgeScroll } from './edgeScroll';
 import { isArrow, useKeyPan } from './keyPan';
-import { addTo, areaGrip, groupOf, machineIds, machinesSel, openOf, outOfBuild, sameSelection, ticketIds, ticketsIn, ticketsSel } from './pick';
+import { addTo, areaGrip, groupOf, machineIds, machinesSel, marqueeTally, openOf, outOfBuild, sameSelection, ticketIds, ticketsSel } from './pick';
 import { zoneExits } from './armLetters';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { FactoryWorkbench } from './FactoryWorkbench';
@@ -381,7 +381,7 @@ function Floor() {
     board: (id) => boardList.find((b) => b.id === id)?.name,
     machine: (id) => layout?.machines.find((m) => m.id === id)?.name,
   }) : ''), [found, finder, boardList, layout]);
-  const live = useRef({ far: null as FarPorts | null, floorColor: null as string | null, storey: null as ViewState['storey'], turned: false, shownDir: 0 as Dir, building, tool, dir, selection, lens: layer, marks, hover: null as string | null, hoverPin: null as string | null, hoverLamp: null as string | null, hoverLock: null as string | null, ghost: null as Ghost | null, areaGhost: null as ViewState['areaGhost'], drag: null as DragState | null, marquee: null as ViewState['marquee'], pick: null as ReadonlySet<string> | null, space: false, show, unset: null as ReadonlySet<string> | null });
+  const live = useRef({ far: null as FarPorts | null, floorColor: null as string | null, storey: null as ViewState['storey'], turned: false, shownDir: 0 as Dir, building, tool, dir, selection, lens: layer, marks, hover: null as string | null, hoverPin: null as string | null, hoverLamp: null as string | null, hoverLock: null as string | null, ghost: null as Ghost | null, areaGhost: null as ViewState['areaGhost'], drag: null as DragState | null, marquee: null as ViewState['marquee'], pick: null as ReadonlySet<string> | null, pickMachines: null as ReadonlySet<string> | null, space: false, show, unset: null as ReadonlySet<string> | null });
   if (live.current.tool !== tool) live.current.turned = false;
   live.current.far = far; live.current.floorColor = several ? floorHere?.color ?? null : null;
   /* the building: where this floor stands in it, and the envelope of every floor's hall (what is built and the room round it) */
@@ -500,7 +500,7 @@ function Floor() {
       /* stopped, an arm stays where the server last had it */
       halted: s.snapshot.floor.settings.halted === true, armAge: s.snapshot.floor.settings.halted ? 0 : (performance.now() - s.receivedAt) / 1000, pace: paceOf(s.snapshot), boardName, modelOf,
       selMachine: l.selection && 'machine' in l.selection ? l.selection.machine : null, selMany: l.selection && 'machines' in l.selection ? l.selection.machines : NONE, marquee: l.marquee, selTicket: l.selection && 'ticket' in l.selection ? l.selection.ticket : null,
-      selTickets: l.selection && 'tickets' in l.selection ? pickedSet(l.selection.tickets) : null, pickTickets: l.pick,
+      selTickets: l.selection && 'tickets' in l.selection ? pickedSet(l.selection.tickets) : null, pickTickets: l.pick, pickMachines: l.pickMachines,
       hoverMachine: l.hover, hoverPin: l.hoverPin, hoverLamp: l.hoverLamp, edit: l.building, ghost: l.ghost, drag: l.drag, lens: l.building ? null : l.lens,
       /* an area selected shows its handles, in build mode only (out of it, it is decor) */
       areaSel: l.building && l.selection && 'machine' in l.selection && s.layout.machines.some((m) => m.id === (l.selection as { machine: string }).machine && m.kind === 'area') ? l.selection.machine : null,
@@ -542,7 +542,7 @@ function Floor() {
     hurry.current = () => { if (!timer) return; window.clearTimeout(timer); timer = 0; raf = requestAnimationFrame(frame); };
     const frame = (ts: number) => {
       /* drawn only as often as what is going on calls for (frameRate.ts): never more than 60 a second */
-      const gap = () => { const snap = useFactoryStore.getState().snapshot; return frameGap({ sinceWake: performance.now() - wokeAt.current, focused: focused.current, running: !!snap && snap.floor.settings.halted !== true, moving: v.moving, pinging: rang || pings.current.busy(performance.now(), lessMotion()) }); };
+      const gap = () => { const snap = useFactoryStore.getState().snapshot; return frameGap({ sinceWake: performance.now() - wokeAt.current, focused: focused.current, running: !!snap && snap.floor.settings.halted !== true, moving: v.moving || !!live.current.marquee, pinging: rang || pings.current.busy(performance.now(), lessMotion()) }); };
       const wait = gap() - (ts - last);
       /* a hair early is due: the next refresh of the screen would be later than asked */
       if (wait > EARLY_MS / 2 && !owed.current) { again(wait); return; }
@@ -733,12 +733,15 @@ function Floor() {
       const m = st.layout.machines.find((q) => q.id === pr.id), r = m ? resizedMachine(m, pr.h, w.x, w.y) : null;
       live.current.areaGhost = r ? { ...r, ok: canPlace(st.layout, r, pr.id) } : null;
     } else if (pr?.kind === 'marquee') {
-      live.current.marquee = { x0: pr.x0, y0: pr.y0, x1: w.x, y1: w.y };
+      /* the machines it would take are ringed at once, and the pointer says how many */
+      const frame = { x0: pr.x0, y0: pr.y0, x1: w.x, y1: w.y }, t = marqueeTally(frame, { layout: st.layout });
+      live.current.marquee = { ...frame, tally: t.label }; live.current.pickMachines = new Set(t.machines);
     } else if (pr?.kind === 'pick') {
       /* the frame, and the tickets it would take if it were let go now: they show it at once */
       if (moved.current > 5) {
         const frame = { x0: pr.x0, y0: pr.y0, x1: w.x, y1: w.y };
-        live.current.marquee = frame; live.current.pick = new Set(ticketsIn(v.ticketPlaces(), frame));
+        const t = marqueeTally(frame, { places: v.ticketPlaces() });
+        live.current.marquee = { ...frame, tally: t.label }; live.current.pick = new Set(t.tickets);
       }
     } else if (pr?.kind === 'ticket') {
       if (moved.current > 5) {
@@ -791,9 +794,9 @@ function Floor() {
       const next = reshape(st.layout, pr.id, g);
       if (next) commit(next); else toast.warning('No room to resize here');
     } else if (pr?.kind === 'marquee') {
-      const q = live.current.marquee; live.current.marquee = null;
+      const q = live.current.marquee; live.current.marquee = null; live.current.pickMachines = null;
       /* a click on the floor clears the selection, inside an area as outside (an area is taken by its name or a handle); a frame takes the areas whose name it touches */
-      const ids = q && !click ? machinesIn(st.layout, q.x0, q.y0, q.x1, q.y1) : [];
+      const ids = q && !click ? marqueeTally(q, { layout: st.layout }).machines : [];
       /* with Shift a frame adds to the selection, and a click on bare floor leaves it as it is */
       setSelection(machinesSel(e.shiftKey ? addTo(machineIds(live.current.selection), ids, true) : ids));
     } else if (pr?.kind === 'place') {
@@ -842,7 +845,7 @@ function Floor() {
       else if (!pr.dragging && e.shiftKey) { setSelection(ticketsSel(addTo(ticketIds(live.current.selection), [pr.id], true, true))); setPeekOpen(false); }
       else { setSelection({ ticket: pr.id }); setPeekOpen(!pr.dragging); }
     } else if (pr?.kind === 'pick' && !click) {
-      const ids = ticketsIn(v.ticketPlaces(), { x0: pr.x0, y0: pr.y0, x1: w.x, y1: w.y });
+      const ids = marqueeTally({ x0: pr.x0, y0: pr.y0, x1: w.x, y1: w.y }, { places: v.ticketPlaces() }).tickets;
       setSelection(ticketsSel(e.shiftKey ? addTo(ticketIds(live.current.selection), ids, true) : ids));
       setPeekOpen(false);
     } else if (click) {

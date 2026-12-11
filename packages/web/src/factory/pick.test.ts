@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { addTo, areaGrip, outOfBuild, sameSelection } from './pick';
-import { groupOf, ticketsIn } from './pick';
+import { groupOf, marqueeTally, ticketsIn } from './pick';
 import { openOf } from './pick';
-import type { FactoryTicket, MachineSpec, TicketPhase } from './types';
+import type { FactoryLayout, FactoryTicket, MachineSpec, TicketPhase } from './types';
 
 const station: MachineSpec = { id: 'dev', kind: 'station', x: 0, y: 0, w: 5, h: 4, name: 'Dev', exec: 'agent', outcomes: ['ok'], cap: 2 };
 const gate: MachineSpec = { id: 'qa', kind: 'station', x: 8, y: 0, w: 5, h: 4, name: 'QA', exec: 'human_gate', outcomes: ['approve'], cap: 8 };
@@ -22,6 +22,26 @@ describe('a frame dragged over the floor', () => {
   it('takes none when none is in it, and one on its edge', () => {
     expect(ticketsIn(places, { x0: 6, y0: 0, x1: 8, y1: 5 })).toEqual([]);
     expect(ticketsIn(places, { x0: 1, y0: 1, x1: 1, y1: 1 })).toEqual(['a']);
+  });
+});
+
+describe('the tally a frame shows by the pointer', () => {
+  const places: [string, { x: number; y: number }][] = [['a', { x: 1, y: 1 }], ['b', { x: 4.5, y: 2 }], ['c', { x: 9, y: 9 }]];
+  const layout = { machines: [station, gate, zone] } as unknown as FactoryLayout;
+
+  it('says nothing is taken when the frame is empty', () => {
+    expect(marqueeTally({ x0: 20, y0: 20, x1: 30, y1: 30 }, { places, layout })).toEqual({ tickets: [], machines: [], label: 'Nothing' });
+  });
+
+  it('counts the tickets alone, one or several', () => {
+    expect(marqueeTally({ x0: 0, y0: 0, x1: 5, y1: 3 }, { places }).label).toBe('2 tickets');
+    expect(marqueeTally({ x0: 0, y0: 0, x1: 2, y1: 2 }, { places }).label).toBe('1 ticket');
+  });
+
+  it('counts tickets and machines together, and takes what release takes', () => {
+    const t = marqueeTally({ x0: 0, y0: 0, x1: 10, y1: 3 }, { places, layout });
+    expect(t).toEqual({ tickets: ['a', 'b'], machines: ['dev', 'qa'], label: '2 tickets · 2 machines' });
+    expect(marqueeTally({ x0: 0, y0: 5, x1: 1, y1: 7 }, { layout }).label).toBe('1 machine');
   });
 });
 

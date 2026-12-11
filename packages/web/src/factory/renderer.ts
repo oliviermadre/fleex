@@ -44,8 +44,10 @@ export interface ViewState {
   selMachine: string | null;
   /** Build mode: several machines selected at once. */
   selMany: string[];
-  /** Build mode: the rectangle being dragged to select, in world units. */
-  marquee: { x0: number; y0: number; x1: number; y1: number } | null;
+  /** The rectangle being dragged to select, in world units; `tally` says, by the pointer, what it takes if let go now. */
+  marquee: { x0: number; y0: number; x1: number; y1: number; tally?: string } | null;
+  /** Build mode: the machines inside the frame being dragged, ringed before it is let go. */
+  pickMachines?: ReadonlySet<string> | null;
   selTicket: string | null;
   /** Several tickets selected together. */
   selTickets?: ReadonlySet<string> | null;
@@ -498,8 +500,8 @@ export class FactoryView {
     this.flight?.settled(this.cam);
     let trailing = false;
     for (const t of this.trails.values()) if (t.length > 1) { trailing = true; break; }
-    /* an effect of building runs: painted anew at every frame, as what moves */
-    const moving = S.moving || trailing || !this.resting || this.steering || !!this.skin.unfolding || !!st.fx?.length, same = this.unchanged(st);
+    /* an effect of building runs, or a frame being dragged (its dashes march): painted anew at every frame, as what moves */
+    const moving = S.moving || trailing || !this.resting || this.steering || !!this.skin.unfolding || !!st.fx?.length || !!st.marquee, same = this.unchanged(st);
     if (moving || !same || !this.skin.layered || !this.skin.aim) { this.layers = null; this.straight(S, st); this.painted = 'straight'; }
     else if (!fresh) { this.layered(S, st, now); this.painted = 'layers'; }
     else { this.compose(S, false); this.painted = 'kept'; }
