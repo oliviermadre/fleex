@@ -835,11 +835,11 @@ function Floor() {
       if (pr.dragging && dr && pr.group.length > 1) {
         /* several tickets in hand go together, one after the other, where there is room for many */
         const d = dropTarget(v, dr.x, dr.y), ids = pr.group;
-        if (groupTarget(v, d.target)) void (async () => { for (const id of ids) { handOver(v, id, d.target); await store.move(id, d.target); } })();
+        if (groupTarget(v, d.target)) { for (const id of ids) v.park(id, dr.x, dr.y); void (async () => { for (const id of ids) { handOver(v, id, d.target); await store.move(id, d.target); v.unpark(id); } })(); }
         else toast.warning('Several tickets go together into a zone, a station or an exit');
         return;
       }
-      if (pr.dragging && dr) { const d = dropTarget(v, dr.x, dr.y); if (d.can) { handOver(v, pr.id, d.target); void store.move(pr.id, d.target); } else toast.warning(d.text); }
+      if (pr.dragging && dr) { const d = dropTarget(v, dr.x, dr.y); if (d.can) { v.park(pr.id, dr.x, dr.y); handOver(v, pr.id, d.target); void store.move(pr.id, d.target).then(() => v.unpark(pr.id)); } else toast.warning(d.text); }
       /* a pin of several clicked: its tickets are selected together, and spread round it to be taken one by one */
       if (!pr.dragging && pr.pin) { setSelection(ticketsSel(e.shiftKey ? addTo(ticketIds(live.current.selection), pr.group, true) : pr.group)); setPeekOpen(false); }
       else if (!pr.dragging && e.shiftKey) { setSelection(ticketsSel(addTo(ticketIds(live.current.selection), [pr.id], true, true))); setPeekOpen(false); }

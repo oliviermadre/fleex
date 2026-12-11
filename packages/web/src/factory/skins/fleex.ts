@@ -37,6 +37,7 @@ import { Crowd, workerState, type PeopleOptions, type Person } from '../people';
 import { flatPerson, flatWorker, zees } from './peoplePaint';
 import { flatProps, flatWalls, flatYard, type DecorStyle, type FlatDecorPaint } from './flatDecor';
 import { dropPose, inboundDrops, type InboundMemo } from '../inboundDrop';
+import { bounce, BOUNCE_MS, DUST_MS, easeVx, landingDust, LIFT, tilt } from '../liftedTicket';
 import { dustLook, warpLook, type ActiveFx } from '../buildFx';
 import { EDGE, isTruncated, nameplateWidth, OPEN_MS, openings, openWidth, PAD, plateAbove, unfolding } from './nameplate';
 
@@ -77,6 +78,23 @@ function seeded(seed: number): () => number {
   let a = Math.floor(seed * 0x7fffffff) | 0;
   return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
+/** A token's shape in black, for its shadow: made once for each token drawn. */
+const silhouettes = new WeakMap<HTMLCanvasElement, HTMLCanvasElement | null>();
+function silhouette(sprite: HTMLCanvasElement): HTMLCanvasElement | null {
+  if (silhouettes.has(sprite)) return silhouettes.get(sprite)!;
+  const cv = typeof document === 'undefined' ? null : document.createElement('canvas'), c = cv?.getContext('2d');
+  if (cv && c) {
+    cv.width = sprite.width; cv.height = sprite.height;
+    c.drawImage(sprite, 0, 0); c.globalCompositeOperation = 'source-in'; c.fillStyle = '#000000'; c.fillRect(0, 0, cv.width, cv.height);
+  }
+  const out = cv && c ? cv : null;
+  silhouettes.set(sprite, out);
+  return out;
+}
+/** How long a ticket let go waits for the server to put it down before it no longer bounces when it is. */
+const PUT_DOWN_WAIT_MS = 5000;
+/** The size of a ticket in hand whose place was not drawn (in a pile, out of sight). */
+const HELD_SIZE = 0.46;
 const stillMotion = (): boolean => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /**
@@ -184,6 +202,53 @@ export class FleexSkin implements Skin {
     this.unfold = unfolding(st.hoverMachine, st.selMachine);
     this.opened = openings(this.opened, this.unfold, performance.now());
     this.unfolding = false;
+    this.carry(st);
+  }
+  /** The ticket in hand: where it was at the last frame (screen pixels), and the pointer's speed read, eased. */
+  private held: { id: string; sx: number; at: number; vx: number } | null = null;
+  /** The size of the ticket in hand on the floor, as its place last drew it. */
+  private heldSize = 0;
+  /** Tickets let go and not settled yet: when; where they were last drawn; when they came down. */
+  private putDown = new Map<string, { since: number; x?: number; y?: number; landed?: number }>();
+  /** How fast the ticket in hand goes, and what was just let go: a ticket put down settles once it is at its new place. */
+  private carry(st: ViewState): void {
+    const now = performance.now(), dr = st.drag;
+    if (this.held && this.held.id !== dr?.ticketId) {
+      const t = st.tickets.find((q) => q.ticketId === this.held!.id);
+      if (t && !stillMotion()) this.putDown.set(t.ticketId, { since: now });
+      this.held = null; this.heldSize = 0;
+    }
+    if (dr) {
+      const sx = dr.x * this.cam.z, h = this.held, dt = h ? now - h.at : 0;
+      this.held = { id: dr.ticketId, sx, at: now, vx: h && dt > 0 ? easeVx(h.vx, ((sx - h.sx) / dt) * 1000, dt) : 0 };
+    }
+    /* the server never answered, or it has settled */
+    for (const [id, d] of this.putDown) if (d.landed === undefined ? now - d.since > PUT_DOWN_WAIT_MS : now - d.landed > Math.max(BOUNCE_MS, DUST_MS)) this.putDown.delete(id);
+  }
+  /**
+   * The size of a ticket let go, as a share of its own. It waits where it was let go while the server moves it (be it
+   * one tile further, in the same box), then glides to its place, and comes down with a small bounce once it stands still.
+   */
+  private settling(P: Placed): { k: number; age: number | null } {
+    const { t, x, y } = P, d = this.putDown.get(t.ticketId);
+    if (!d) return { k: 1, age: null };
+    if (d.landed === undefined) {
+      if (P.parked) { d.x = undefined; void this.clock; return { k: 1, age: null }; }
+      const still = d.x !== undefined && Math.abs(x - d.x) + Math.abs(y - d.y!) < 0.004;
+      d.x = x; d.y = y; void this.clock;
+      if (!still) return { k: 1, age: null };
+      d.landed = performance.now();
+    }
+    void this.clock;
+    const age = performance.now() - d.landed;
+    return { k: bounce(age), age };
+  }
+  /** The dust a ticket raises as it comes down, under it: blown out along the ground, swelling and fading. */
+  private dust(x: number, y: number, size: number, age: number, pal: Palette): void {
+    const ctx = this.ctx;
+    ctx.fillStyle = pal.light ? '#a1a1aa' : '#d4d4d8';
+    for (const q of landingDust(age, size)) { ctx.globalAlpha = q.alpha; ctx.beginPath(); ctx.arc(x + q.dx, y + q.dy, q.r, 0, 6.3); ctx.fill(); }
+    ctx.globalAlpha = 1;
   }
   /** When the plate of this machine's name began to open. */
   protected openedAt(id: string, now: number): number { return this.opened.get(id) ?? now; }
@@ -559,7 +624,7 @@ export class FleexSkin implements Skin {
   }
 
   protected ticket(P: Placed, st: ViewState): void {
-    const ctx = this.ctx, pal = this.palette(), { t, x: px, y: py, s, mark, dragging, picked, selected, dim, call } = P;
+    const ctx = this.ctx, pal = this.palette(), { t, x: px, y: py, mark, dragging, picked, selected, dim, call } = P, down = this.settling(P), s = P.s * down.k;
     const z = this.cam.z, info = t.info, type = info?.type ?? '', color = TYPE_COLORS[type] ?? NO_TYPE;
     /*
      * A ticket is a token in the shape of its type (see `ticketToken.ts`), a little larger than the square it replaces
@@ -572,7 +637,16 @@ export class FleexSkin implements Skin {
       if (!stamp('ghost', GHOST, 0.32)) { ctx.globalAlpha = 0.28; rr(ctx, px - s / 2, py - s / 2, s, s, s * 0.22); ctx.fillStyle = pal.text3; ctx.fill(); ctx.globalAlpha = 1; }
       return;
     }
-    const alpha = dragging ? 0.25 : mark === 'wait' ? 0.5 : 1;
+    if (dragging) {
+      /* in hand: its place keeps a dotted outline, and the size it is to be lifted from */
+      this.heldSize = T;
+      ctx.strokeStyle = pal.text3; ctx.lineWidth = 0.04; ctx.setLineDash([0.08, 0.06]);
+      rr(ctx, px - T / 2, py - T / 2, T, T, T * 0.22); ctx.stroke(); ctx.setLineDash([]);
+      return;
+    }
+    /* just put down: the dust it raised, under it */
+    if (down.age !== null) this.dust(px, py, P.s * 1.16, down.age, pal);
+    const alpha = mark === 'wait' ? 0.5 : 1;
     const token = stamp('solid', color, alpha);
     if (!token) {
       ctx.globalAlpha = alpha;
@@ -2442,10 +2516,21 @@ export class FleexSkin implements Skin {
       ctx.strokeStyle = dr.ok ? pal.ok : pal.warn; ctx.lineWidth = 0.09; ctx.setLineDash(dr.ok ? [] : [0.16, 0.12]);
       rr(ctx, box.x + 0.03, box.y + 0.03, box.w - 0.06, box.h - 0.06, 0.2); ctx.stroke(); ctx.setLineDash([]);
       const t = st.tickets.find((q) => q.ticketId === dr.ticketId);
-      /* what is being carried: the ticket's own token, a little larger than on the floor */
-      const held = t?.info?.type ?? '', sprite = tokenSprite(held, TYPE_COLORS[held] ?? NO_TYPE, 0.7 * this.cam.z * this.dpr);
-      if (sprite) { const w = sprite.width / (this.cam.z * this.dpr); ctx.drawImage(sprite, dr.x - w / 2, dr.y - w / 2, w, w); }
-      else { rr(ctx, dr.x - 0.3, dr.y - 0.3, 0.6, 0.6, 0.13); ctx.fillStyle = TYPE_COLORS[held] ?? NO_TYPE; ctx.fill(); }
+      /* what is being carried: the ticket's own token, lifted (larger, its shadow cast below it) and leaning the way
+         it goes; for less motion, its shadow only */
+      const still = stillMotion(), size = (this.heldSize || HELD_SIZE) * (still ? 1 : LIFT), lean = still ? 0 : tilt(this.held?.vx ?? 0);
+      const held = t?.info?.type ?? '', sprite = tokenSprite(held, TYPE_COLORS[held] ?? NO_TYPE, size * this.cam.z * this.dpr);
+      ctx.save(); ctx.translate(dr.x, dr.y); ctx.rotate(lean);
+      /* its shadow has its shape (a hammer casts a hammer), cast down and to the right */
+      const ox = size * 0.14, oy = size * 0.2, shade = sprite && silhouette(sprite);
+      if (sprite) {
+        const w = sprite.width / (this.cam.z * this.dpr);
+        if (shade) { ctx.globalAlpha = 0.3; ctx.drawImage(shade, -w / 2 + ox, -w / 2 + oy, w, w); ctx.globalAlpha = 1; }
+        ctx.drawImage(sprite, -w / 2, -w / 2, w, w);
+      }
+      if (!sprite || !shade) { ctx.fillStyle = 'rgba(0,0,0,0.28)'; rr(ctx, -size / 2 + ox, -size / 2 + oy, size, size, size * 0.22); ctx.fill(); }
+      if (!sprite) { rr(ctx, -size / 2, -size / 2, size, size, size * 0.22); ctx.fillStyle = TYPE_COLORS[held] ?? NO_TYPE; ctx.fill(); }
+      ctx.restore();
       this.label(dr.text, dr.x, dr.y - 0.75, 0.3, pal.text, { align: 'center', plate: dr.ok ? 'rgba(20,83,45,0.95)' : 'rgba(120,53,15,0.95)', min: 10, max: 13 });
     }
   }

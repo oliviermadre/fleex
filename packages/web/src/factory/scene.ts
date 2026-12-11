@@ -32,6 +32,10 @@ import { liveEntry, mergeShelf, shelfGrid, shelfView, SHELF_S, type ShelfEntry, 
 
 /** What is left of a ticket's way after a second: when it is moved (it must not jump), and when it slides to its quay (it must be seen going). */
 const SNAP = 0.0005, SLIDE = 0.03;
+/** How long a ticket let go by hand waits where it was let go for the server to move it. */
+const PARK_MS = 5000;
+/** Where a ticket stands: once that changes, the server has moved it. */
+const whereOf = (t: FactoryTicket): string => `${t.machineId}|${t.phase}`;
 /** Seconds a ticket takes to fade once it is past an exit's frame. */
 const FADE_S = 0.75;
 /** A ticket seen leaving is in the stats computed this long after it: its run is written just after the snapshot. */
@@ -83,6 +87,8 @@ export type Mark = 'run' | 'human' | 'fail' | 'out' | 'wait' | '';
 export interface Placed {
   t: FactoryTicket; x: number; y: number; s: number; mark: Mark;
   dragging: boolean; picked: boolean; selected: boolean; found: boolean;
+  /** Let go by hand, it waits where it was let go for the server to move it (`Scene.park`). */
+  parked?: boolean;
   /** Left out by a filter: drawn faded, without its marks. */
   dim: boolean;
   call: HumanCall | null;
@@ -385,13 +391,17 @@ export class FloorScene {
   // ---------- tickets ----------
   /** A ticket drawn at (x, y): eased from where it was drawn, so a poll does not make it jump. */
   private place(t: FactoryTicket, x: number, y: number, s: number, mark: Mark, rate = SNAP): Placed {
+    /* let go by hand: it waits where it was let go until the server has put it somewhere else, then goes there from it */
+    const park = this.parked.get(t.ticketId);
+    let parked = false;
+    if (park) { if (whereOf(t) === park.from && Date.now() - park.at < PARK_MS) { x = park.x; y = park.y; parked = true; } else this.parked.delete(t.ticketId); }
     const st = this.st, cur = this.shown.get(t.ticketId), k = cur ? 1 - Math.pow(rate, this.dt) : 1;
     const px = cur ? cur.x + (x - cur.x) * k : x, py = cur ? cur.y + (y - cur.y) * k : y;
     this.shown.set(t.ticketId, { x: px, y: py });
     if (cur && Math.abs(px - cur.x) + Math.abs(py - cur.y) > STIR) this.stirred = true;
     const dragging = st.drag?.ticketId === t.ticketId, picked = !!st.pickTickets?.has(t.ticketId), selected = st.selTicket === t.ticketId || !!st.selTickets?.has(t.ticketId);
     /* an agent launched by hand runs on it: it turns as a station's run does, wherever it is */
-    return { t, x: px, y: py, s, mark: t.agentRun ? 'run' : mark, dragging, picked, selected, found: !!st.found?.has(t.ticketId), dim: !!st.dim?.has(t.ticketId) && !selected && !picked && !dragging, call: dragging ? null : humanCall(t) };
+    return { t, x: px, y: py, s, mark: t.agentRun ? 'run' : mark, dragging, parked, picked, selected, found: !!st.found?.has(t.ticketId), dim: !!st.dim?.has(t.ticketId) && !selected && !picked && !dragging, call: dragging ? null : humanCall(t) };
   }
   /** Which arm takes each ticket that is ready to leave a box; a ticket keeps the quay it was sent to. */
   private leavers(m: MachineSpec, takers: ArmSpec[], tickets: FactoryTicket[]): Dispatch {
@@ -839,6 +849,19 @@ export class FloorScene {
   }
   /** A ticket put down on an exit by hand: when it leaves the floor, it left by that exit. */
   handOver(ticketId: string, exitId: string): void { this.handed.set(ticketId, { exit: exitId, t: Date.now() }); }
+  /**
+   * A ticket let go by hand at (x, y): it stays there, not back at its place, while the server moves it (or for
+   * `PARK_MS`, if it never does), so it goes to where it was put from where it was let go.
+   */
+  park(ticketId: string, x: number, y: number): void {
+    const t = this.st?.tickets.find((q) => q.ticketId === ticketId);
+    if (!t) return;
+    this.parked.set(ticketId, { x, y, from: whereOf(t), at: Date.now() });
+    this.shown.set(ticketId, { x, y });
+  }
+  /** The server has answered: moved, it goes there from where it was let go; refused, back to its place. */
+  unpark(ticketId: string): void { this.parked.delete(ticketId); }
+  private parked = new Map<string, { x: number; y: number; from: string; at: number }>();
   /**
    * A ticket that was on its way into an exit when it left the floor, or that was put down on one by hand: it is seen
    * crossing the frame, and counted. Anything else that goes was taken back.

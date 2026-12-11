@@ -401,6 +401,9 @@ export class FactoryView {
   use(layout: FactoryLayout): void { this.scene.index(layout); }
   /** A ticket put down on an exit by hand: counted there, and seen going in, when it leaves the floor. */
   handOver(ticketId: string, exitId: string): void { this.scene.handOver(ticketId, exitId); }
+  /** A ticket let go by hand at (x, y), in world units: it waits there while the server moves it. */
+  park(ticketId: string, x: number, y: number): void { this.scene.park(ticketId, x, y); }
+  unpark(ticketId: string): void { this.scene.unpark(ticketId); }
   at(x: number, y: number): MachineSpec | null { return this.scene.at(x, y); }
   machine(id: string | null): MachineSpec | null { return this.scene.machine(id); }
   takersOf(m: MachineSpec): ArmSpec[] { return this.scene.takersOf(m); }
@@ -500,8 +503,8 @@ export class FactoryView {
     this.flight?.settled(this.cam);
     let trailing = false;
     for (const t of this.trails.values()) if (t.length > 1) { trailing = true; break; }
-    /* an effect of building runs, or a frame being dragged (its dashes march): painted anew at every frame, as what moves */
-    const moving = S.moving || trailing || !this.resting || this.steering || !!this.skin.unfolding || !!st.fx?.length || !!st.marquee, same = this.unchanged(st);
+    /* an effect of building runs, a frame being dragged (its dashes march), a ticket in hand (it leans): painted anew at every frame, as what moves */
+    const moving = S.moving || trailing || !this.resting || this.steering || !!this.skin.unfolding || !!st.fx?.length || !!st.marquee || !!st.drag, same = this.unchanged(st);
     if (moving || !same || !this.skin.layered || !this.skin.aim) { this.layers = null; this.straight(S, st); this.painted = 'straight'; }
     else if (!fresh) { this.layered(S, st, now); this.painted = 'layers'; }
     else { this.compose(S, false); this.painted = 'kept'; }
