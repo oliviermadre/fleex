@@ -2,6 +2,8 @@
  * Finding tickets on the floor. A filter never hides a ticket: the ones it
  * leaves out are drawn faded, the ones it keeps stand out and carry their name.
  */
+import { TICKET_STATUS_LABELS, TICKET_TYPE_LABELS, type TicketPriority } from '@fleex/shared';
+import { PRIORITY_LABELS } from '../components/tickets/PriorityIndicator';
 import type { FactoryTicket } from './types';
 
 /** Where a ticket stands, in the few words a person filters on: several phases of the engine make one state. */
@@ -98,4 +100,37 @@ export function find(tickets: FactoryTicket[], f: Finder, waitsForHuman: (t: Fac
   if (!finderActive(f)) return null;
   return tickets.filter((t) => matches(t, f, waitsForHuman))
     .sort((a, b) => Number(b.info?.favorite ?? false) - Number(a.info?.favorite ?? false) || (a.info?.displayId ?? 0) - (b.info?.displayId ?? 0));
+}
+
+/**
+ * What the floor draws of a filter: the tickets it fades, the ones it keeps, and those it names (not past `namedMax`:
+ * the floor would be covered in text). All null when no filter is on. `dim` is what the filter banner counts.
+ */
+export interface FilterMarks { dim: Set<string> | null; found: Set<string> | null; named: Set<string> | null }
+export function filterMarks(tickets: FactoryTicket[], found: FactoryTicket[] | null, namedMax: number): FilterMarks {
+  if (!found) return { dim: null, found: null, named: null };
+  const keep = new Set(found.map((t) => t.ticketId));
+  return { dim: new Set(tickets.filter((t) => !keep.has(t.ticketId)).map((t) => t.ticketId)), found: keep, named: keep.size <= namedMax ? keep : null };
+}
+
+/**
+ * The criteria of a filter in a line, for the banner that says it is on: the search in quotes, then boards, types,
+ * priorities, statuses, machines, states, complexity and the switches. The values of a group are joined by " / ",
+ * the groups by ", ". Boards and machines are named by the page, which knows them.
+ */
+export function finderSummary(f: Finder, names: { board: (id: string) => string | undefined; machine: (id: string) => string | undefined }): string {
+  const q = f.q.trim(), join = (xs: string[]) => xs.join(' / ');
+  const lo = f.complexityMin, hi = f.complexityMax, range = lo && hi ? `${lo}–${hi}` : lo ? `≥ ${lo}` : hi ? `≤ ${hi}` : '';
+  const complexity = range ? (f.unestimated ? `${range} + unestimated` : range) : f.unestimated ? 'Unestimated' : '';
+  return [
+    q ? `"${q}"` : '',
+    join(f.boards.map((id) => names.board(id) ?? 'Unknown board')),
+    join(f.types.map((t) => (t === 'none' ? 'No type' : TICKET_TYPE_LABELS[t] ?? t))),
+    join(f.priorities.map((p) => PRIORITY_LABELS[p as TicketPriority] ?? p)),
+    join(f.statuses.map((s) => TICKET_STATUS_LABELS[s] ?? s)),
+    join(f.machines.map((id) => names.machine(id) || id)),
+    join(f.states.map((s) => STATE_LABEL[s])),
+    complexity,
+    f.favorite ? 'Favourites' : '', f.waiting ? 'Waiting for me' : '', f.blocked ? 'Blocked' : '',
+  ].filter(Boolean).join(', ');
 }
