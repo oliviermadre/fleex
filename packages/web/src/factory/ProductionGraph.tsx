@@ -130,6 +130,10 @@ export function ProductionGraph({ series, metric, bucket, days, since, fmt, anim
             <pattern id={hatch} patternUnits="userSpaceOnUse" width="4" height="4" patternTransform="rotate(45)">
               <rect width="2" height="4" style={{ fill: color }} />
             </pattern>
+            {/* the light a bar catches from above, on the floor sheet's screen */}
+            <linearGradient id={`${hatch}-gloss`} x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0" stopColor="white" stopOpacity="0.24" /><stop offset="0.5" stopColor="white" stopOpacity="0.04" /><stop offset="1" stopColor="black" stopOpacity="0.08" />
+            </linearGradient>
           </defs>
           <g key={animKey}>
             {series.map((p, i) => {
@@ -142,6 +146,9 @@ export function ProductionGraph({ series, metric, bucket, days, since, fmt, anim
                     className={dead ? undefined : 'factory-bar-rise'} x={x} y={base - h} width={bar} height={h}
                     style={dead ? { fill: 'var(--theme-border-input)', opacity: 1 } : { fill: hatched ? `url(#${hatch})` : color, stroke: hatched ? color : undefined, strokeWidth: hatched ? 0.5 : undefined, opacity: v ? 1 : 0.45, animationDelay: `${Math.round(i * stagger)}ms` }}
                   />
+                  {compact && !dead && !!v && !hatched && (
+                    <rect aria-hidden="true" data-bar-gloss="" className="factory-bar-rise pointer-events-none" x={x} y={base - h} width={bar} height={h} style={{ fill: `url(#${hatch}-gloss)`, animationDelay: `${Math.round(i * stagger)}ms` }} />
+                  )}
                 </g>
               );
             })}

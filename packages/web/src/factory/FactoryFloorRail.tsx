@@ -117,10 +117,10 @@ export function FactoryFloorRail({ floors, lit, away, skin = 'fleex', onGo, onEd
     if (to !== null) onMove(p.id, to);
   };
 
-  const foot = 'h-[18px] min-w-0 flex-1 rounded-[5px] border border-dashed border-[var(--theme-border-input)] text-[10.5px] leading-none text-[var(--theme-text-muted)] hover:border-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]';
+  const foot = 'fx-key fx-key-sm mb-[3px] h-[18px] min-w-0 flex-1 rounded-[5px] border border-[var(--theme-border-input)] bg-[var(--theme-bg-overlay)] text-[10.5px] leading-none text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]';
   return (
     <div className="flex h-full flex-none flex-col gap-1" style={{ width: RAIL_W }} aria-label="Floors">
-      <div ref={list} onScroll={shut} className={cn('relative flex min-h-0 flex-1 flex-col gap-[3px] overflow-y-auto overflow-x-hidden [scrollbar-width:thin]', drag && 'cursor-grabbing')} role="radiogroup" aria-label="Floor shown">
+      <div ref={list} onScroll={shut} className={cn('relative flex min-h-0 flex-1 flex-col gap-[4px] overflow-y-auto overflow-x-hidden px-px pb-[4px] pt-px [scrollbar-width:thin]', drag && 'cursor-grabbing')} role="radiogroup" aria-label="Floor shown">
         {rows.map((f) => {
           const held = drag?.id === f.id, there = away?.floorId === f.id && !f.shown, hint = (lit === f.id || there) && !f.shown, on = f.tickets + f.items, run = f.running > 0;
           const way = there && shown ? (f.n > shown.n ? '↑' : '↓') : null;
@@ -131,10 +131,10 @@ export function FactoryFloorRail({ floors, lit, away, skin = 'fleex', onGo, onEd
               onFocus={(e) => { if (!pointerFocus.current) aim(f.id, e.currentTarget); }} onBlur={() => { pointerFocus.current = false; shut(); }}
               onPointerDown={(e) => { pointerFocus.current = true; shut(); if (e.button !== 0) return; press.current = { id: f.id, y: e.clientY }; moved.current = false; e.currentTarget.setPointerCapture(e.pointerId); }}
               onPointerMove={onMovePointer} onPointerUp={drop} onPointerCancel={() => { press.current = null; setDrag(null); }}
-              className={cn('relative flex h-[22px] overflow-hidden min-h-[17px] w-full flex-shrink touch-none select-none items-center gap-[5px] rounded-[5px] border px-[5px] text-left text-[11px] first:mt-auto',
-                f.shown ? 'font-semibold text-[var(--theme-text-primary)]' : 'bg-[var(--theme-bg-base)] text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]',
-                !f.shown && !hint && 'border-transparent hover:border-[var(--theme-border-input)]', hint && 'border-dashed', held && 'opacity-45')}
-              style={{ ...({ '--fx-run': f.color } as React.CSSProperties), ...(f.shown ? { borderColor: f.color, background: `color-mix(in srgb, ${f.color} 22%, var(--theme-bg-base))` } : hint ? { borderColor: f.color } : {}) }}>
+              className={cn('fx-key fx-key-sm relative flex h-[22px] overflow-hidden min-h-[17px] w-full flex-shrink touch-none select-none items-center gap-[5px] rounded-[5px] border px-[5px] text-left text-[11px] first:mt-auto',
+                f.shown ? 'fx-lit font-semibold text-[var(--theme-text-primary)]' : 'bg-[var(--theme-bg-overlay)] text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]',
+                !f.shown && !hint && 'border-[var(--theme-border-input)]', hint && 'border-dashed', held && 'opacity-45')}
+              style={{ ...({ '--fx-run': f.color, '--lit': f.color, '--key-halo': f.color } as React.CSSProperties), ...(f.shown ? { borderColor: f.color, backgroundColor: `color-mix(in srgb, ${f.color} 22%, var(--theme-bg-base))`, ['--key-edge' as string]: `color-mix(in srgb, ${f.color} 65%, var(--theme-text-primary))` } : hint ? { borderColor: f.color } : {}) }}>
               <span aria-hidden className="fx-floor-run-halo h-[7px] w-[7px] flex-none rounded-[2px]" style={{ background: f.color }} />
               <span aria-hidden className="flex-none font-mono text-[9.5px] font-normal tabular-nums text-[var(--theme-text-muted)]">{f.n}</span>
               <span className="min-w-0 flex-1 truncate">{f.name}</span>
@@ -142,7 +142,7 @@ export function FactoryFloorRail({ floors, lit, away, skin = 'fleex', onGo, onEd
               {run && <span className="flex-none font-mono text-[9.5px] font-normal tabular-nums" style={{ color: f.color }} aria-label={`${f.running} running`}>▸{f.running}</span>}
               {f.needs > 0
                 ? <span className={cn('min-w-[14px] flex-none rounded-full px-[4px] tabular-nums text-center font-mono text-[9.5px] font-bold leading-[13px] text-[var(--theme-bg-base)]', f.bad ? 'bg-[var(--theme-danger)]' : 'bg-[var(--theme-warning)]')} aria-label={f.needs >= on ? `${f.needs} need you` : `${f.needs} need you, of ${on} on it`}>{f.needs >= on ? f.needs : `${f.needs}/${on}`}</span>
-                : <span className="flex-none font-mono text-[9.5px] font-normal tabular-nums text-[var(--theme-text-muted)]" aria-label={`${on} on it`}>{on}</span>}
+                : <span className="fx-readout min-w-[14px] flex-none rounded-[3px] bg-[var(--theme-bg-base)] px-[3px] text-center font-mono text-[9.5px] font-normal leading-[13px] tabular-nums text-[var(--theme-text-muted)]" aria-label={`${on} on it`}>{on}</span>}
               {/* the belt at its foot: always there, faded out when nothing runs, so it stops without a jump */}
               <span aria-hidden className="fx-floor-run-bar" />
             </button>

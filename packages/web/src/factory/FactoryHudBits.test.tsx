@@ -108,7 +108,7 @@ describe('<Groups/>: an empty place', () => {
     const tab = screen.getByRole('button', { name: 'Group 1: #5 Ticket 5' });
     expect(tab.textContent).toBe('15');
     expect(tab.className).not.toContain('opacity-55');
-    expect(tab.className).toContain('border-[var(--theme-text-primary)]');          // the selection it holds is the one on
+    expect(tab.className).toContain('fx-lit'); // the selection it holds is the one on
   });
 });
 

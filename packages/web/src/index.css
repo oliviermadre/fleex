@@ -772,43 +772,153 @@ html, body {
 .fx-edge-arrow[data-leaving] { animation: fx-edge-arrow-out 120ms ease-in both; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .fx-edge-arrow, .fx-edge-arrow[data-leaving] { animation: none; } }
 
-/* A key of the action card, as on a stream deck: a cap standing on its skirt (`--key-edge`, the darker side of its own
-   family's colour, set by `Tile` in `factory/FactoryConsole.tsx`), a fine dot pattern under glass, a light along its top
-   edge. Every family, at every depth of the card, rises under the pointer the same way and sinks when pressed. */
+/* The Factory's console is one machined desk made of three parts and nothing else: keys (what is pressed), lit keys
+   (what is on) and screens (what is read). All of them take their colours from the theme.
+
+   A key, as on a stream deck: a cap standing on its skirt (`--key-edge`, the darker side of its own colour), a fine
+   grain under glass, a light along its top edge. Every key rises under the pointer the same way and sinks when
+   pressed. `--key-h` is how tall it stands (`.fx-key-sm`: a small one); `.fx-lit` backlights it in `--lit`. */
 .fx-key {
-  --key-lift: 3px;
+  --key-h: 3px;
+  --key-lift: var(--key-h);
+  --key-glow: 0 0 0 transparent;
+  --key-skirt: var(--key-edge, color-mix(in srgb, var(--theme-text-primary) 30%, var(--theme-bg-surface)));
   background-image:
     linear-gradient(to bottom, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.08) 46%, rgba(255, 255, 255, 0) 47%, rgba(0, 0, 0, 0.05)),
     radial-gradient(circle, color-mix(in srgb, currentColor 6%, transparent) 0.6px, transparent 1px);
   background-size: 100% 100%, 5px 5px;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.4),
-    0 var(--key-lift) 0 var(--key-edge),
-    0 calc(var(--key-lift) + 1px) 5px rgba(0, 0, 0, 0.22);
+    0 var(--key-lift) 0 var(--key-skirt),
+    0 calc(var(--key-lift) + 1px) 5px rgba(0, 0, 0, 0.22),
+    var(--key-glow);
   transition: transform 90ms ease-out, box-shadow 90ms ease-out, filter 90ms ease-out;
 }
+.fx-key-sm { --key-h: 2px; }
 .fx-key:hover:not(:disabled) {
-  --key-lift: 4px;
+  --key-lift: calc(var(--key-h) + 1px);
   transform: translateY(-1px);
   filter: brightness(1.07) saturate(1.05);
 }
 /* Held under the pointer, the key stays down (the first frame of its press); let go, the click plays the press from there
    back up, so the key sinks on mousedown and not after the click. */
 .fx-key:active:not(:disabled) {
-  transform: translateY(3px);
+  transform: translateY(var(--key-h));
   box-shadow:
     inset 0 2px 4px rgba(0, 0, 0, 0.35),
-    0 0 0 var(--key-edge),
-    0 0 0 3px color-mix(in srgb, var(--theme-accent) 45%, transparent);
-  border-color: var(--theme-accent);
+    0 0 0 var(--key-skirt),
+    0 0 0 3px color-mix(in srgb, var(--key-halo, var(--theme-accent)) 45%, transparent);
+  border-color: var(--key-halo, var(--theme-accent));
   transition: none;
+}
+/* Backlit: what is on glows in its own colour, on a key, a tab or a segment. */
+.fx-lit { --key-glow: 0 0 9px color-mix(in srgb, var(--lit, var(--theme-accent)) 60%, transparent), 0 0 2px color-mix(in srgb, var(--lit, var(--theme-accent)) 80%, transparent); }
+
+/* A tab standing on the top edge of a block: no skirt (the block is its foot), the same glass; it slides up out of the
+   block under the pointer (`--tab-bg` fills what it leaves behind) and back into it when pressed. */
+.fx-tab {
+  --key-glow: 0 0 0 transparent;
+  background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.05) 55%, rgba(255, 255, 255, 0));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 -1px 3px rgba(0, 0, 0, 0.12), var(--key-glow);
+  transition: transform 90ms ease-out, box-shadow 90ms ease-out, filter 90ms ease-out;
+}
+.fx-tab:hover:not(:disabled) {
+  transform: translateY(-2px);
+  filter: brightness(1.06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 -2px 5px rgba(0, 0, 0, 0.16), 0 2px 0 var(--tab-bg, var(--theme-bg-surface)), var(--key-glow);
+}
+.fx-tab:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.32), var(--key-glow);
+  transition: none;
+}
+
+/* A rocker: several segments under one cap (zoom, camera, light, layers). The cap stands in relief; a segment dips
+   under the pointer's press, and the one that is on is lit from inside. */
+.fx-rocker {
+  background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.04) 60%, rgba(0, 0, 0, 0.04));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 2px 0 color-mix(in srgb, var(--theme-text-primary) 30%, var(--theme-bg-surface)),
+    0 3px 5px rgba(0, 0, 0, 0.25);
+}
+/* flush in a frame it shares with something else: the glass, no skirt */
+.fx-rocker.fx-flush { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4); }
+.fx-seg { transition: background-color 90ms ease-out, box-shadow 90ms ease-out; }
+.fx-seg:hover:not(:disabled) { background-color: color-mix(in srgb, var(--theme-text-primary) 9%, transparent); }
+.fx-seg:active:not(:disabled) { box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.38); transition: none; }
+.fx-seg.fx-lit { box-shadow: inset 0 0 9px rgba(255, 255, 255, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.5); }
+
+/* A screen let into the desk: a bevel, the dark of its depth along the top, and a pane of glass catching the light
+   across one corner. What it shows stays under the glass; the pane takes no click. */
+.fx-screen {
+  position: relative;
+  box-shadow: inset 0 2px 7px rgba(0, 0, 0, 0.32), inset 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+.fx-screen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(112deg, rgba(255, 255, 255, var(--glass, 0.1)) 0%, rgba(255, 255, 255, calc(var(--glass, 0.1) * 0.3)) 24%, rgba(255, 255, 255, 0) 24.4%);
+}
+/* A small read-out let into the desk the same way: the clock, a count. */
+.fx-readout { box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.32), 0 1px 0 rgba(255, 255, 255, 0.35); }
+
+/* The Factory's tooltip (`TooltipSkin` in components/ui/Tooltip.tsx): a plate of the console's own material (its
+   surface, its glass, the light along its top edge), told from what is under it by its relief: a clean border and a
+   deep shadow. A touch of the accent comes in from its top left corner, in the gradient and nowhere as a line. It fades in on its own opacity only: its place is a transform the
+   tooltip already owns. */
+.fx-tooltip {
+  background-color: var(--theme-bg-surface);
+  background-image:
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 60%),
+    radial-gradient(130% 160% at 0% 0%, color-mix(in srgb, var(--theme-accent) 13%, transparent), transparent 62%);
+  border: 1px solid var(--theme-border-input);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 10px 22px rgba(0, 0, 0, 0.28),
+    0 3px 6px rgba(0, 0, 0, 0.14);
+  animation: fx-tooltip-in 110ms ease-out;
+}
+@keyframes fx-tooltip-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .fx-tooltip { animation: none; } }
+
+/* A token: a round cap in relief carrying a counter's icon, tinted in its own ink (`--token`) under glass. */
+.fx-token {
+  background-color: color-mix(in srgb, var(--token) 14%, var(--theme-bg-surface));
+  background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0) 55%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    inset 0 0 0 1px color-mix(in srgb, var(--token) 35%, transparent),
+    0 1.5px 0 color-mix(in srgb, var(--token) 45%, var(--theme-bg-surface)),
+    0 2px 4px rgba(0, 0, 0, 0.18);
+}
+/* Things set in a row on a plate, a line engraved between each two: a dark stroke and the light it catches beside it. */
+.fx-engraved-row > * + *::before {
+  content: '';
+  position: absolute;
+  left: -11px;
+  top: 50%;
+  height: 16px;
+  width: 1px;
+  transform: translateY(-50%);
+  background: color-mix(in srgb, var(--theme-text-primary) 16%, transparent);
+  box-shadow: 1px 0 0 rgba(255, 255, 255, 0.45);
+}
+
+/* A pilot light: the floor is alive, so it breathes. */
+.fx-led { box-shadow: 0 0 4px 1px color-mix(in srgb, var(--led, var(--theme-success)) 70%, transparent); animation: fx-led-breathe 2.6s ease-in-out infinite; }
+@keyframes fx-led-breathe {
+  50% { box-shadow: 0 0 7px 2px color-mix(in srgb, var(--led, var(--theme-success)) 85%, transparent); filter: brightness(1.25); }
 }
 
 /* A command of the card sinks when it runs, from its key or a click (`factory/cardPress.ts`): down at once, back up in
    120ms. The accent halo outside the border keeps the flash seen on a key already filled with the accent. */
 @keyframes fx-card-press {
   from {
-    transform: translateY(3px);
+    transform: translateY(var(--key-h, 3px));
     border-color: var(--theme-accent);
     box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35), 0 0 0 var(--key-edge), 0 0 0 3px color-mix(in srgb, var(--theme-accent) 45%, transparent);
   }
@@ -822,5 +932,6 @@ html, body {
 .fx-card-press { animation: fx-card-press 120ms ease-out; }
 @media (prefers-reduced-motion: reduce) {
   .fx-card-press { animation-name: fx-card-flash; }
-  .fx-key, .fx-key:hover:not(:disabled), .fx-key:active:not(:disabled) { transform: none; transition: none; }
+  .fx-key, .fx-key:hover:not(:disabled), .fx-key:active:not(:disabled), .fx-tab, .fx-tab:hover:not(:disabled), .fx-tab:active:not(:disabled) { transform: none; transition: none; }
+  .fx-led { animation: none; }
 }

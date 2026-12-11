@@ -26,12 +26,12 @@ const ICON = {
   bulb: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z',
 };
 
-const group = 'flex overflow-hidden rounded-md border border-[var(--theme-border)] bg-[var(--theme-bg-surface)]';
+const group = 'fx-rocker z-[1] flex overflow-hidden rounded-md border border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)]';
 function Key({ label, onClick, n, pressed, col, children }: { label: string; onClick: () => void; n: number; pressed?: boolean; col?: boolean; children: ReactNode }) {
   return (
     <Tooltip placement={col ? 'right' : 'top'} label={label}>
       <button type="button" aria-label={label} aria-pressed={pressed} onClick={onClick}
-        className={cn('grid h-[22px] min-w-6 place-items-center px-1 text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]', n > 0 && (col ? 'border-t' : 'border-l') + ' border-[var(--theme-border)]', pressed === false && 'text-[var(--theme-text-faint)]')}>
+        className={cn('fx-seg grid h-[22px] min-w-6 place-items-center px-1 text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]', n > 0 && (col ? 'border-t' : 'border-l') + ' border-[var(--theme-border)]', pressed === false && 'text-[var(--theme-text-faint)]')}>
         {children}
       </button>
     </Tooltip>
@@ -48,7 +48,7 @@ export function CameraPad({ view }: { view: FactoryView }) {
     ['Straighten the view', 'straight', () => view.straighten()],
   ];
   return (
-    <div className={cn(group, 'absolute bottom-1.5 left-1.5 flex-col')} role="group" aria-label="Camera">
+    <div className={cn(group, 'absolute bottom-2 left-1.5 flex-col')} role="group" aria-label="Camera">
       {keys.map(([label, k, run], n) => <Key key={k} label={label} onClick={run} n={n} col><Svg d={ICON[k as keyof typeof ICON]} /></Key>)}
     </div>
   );

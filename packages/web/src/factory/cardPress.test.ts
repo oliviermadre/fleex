@@ -82,7 +82,7 @@ describe('the press as drawn (index.css)', () => {
   it('lasts 120ms and sinks the key onto its skirt with an inner shadow and the accent on its border', () => {
     expect(css).toMatch(/\.fx-card-press \{ animation: fx-card-press 120ms ease-out; \}/);
     const press = block('fx-card-press');
-    expect(press).toContain('translateY(3px)');
+    expect(press).toContain('translateY(var(--key-h, 3px))');
     expect(press).toContain('0 0 0 var(--key-edge)');
     expect(press).toContain('inset 0 2px 4px');
     expect(press).toContain('border-color: var(--theme-accent)');

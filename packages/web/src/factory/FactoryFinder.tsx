@@ -26,9 +26,9 @@ export function FiltersTab({ finder, found, total, open, onToggle, tabRef, tabPr
   return (
     <div className="flex items-end gap-2">
       <button ref={tabRef} type="button" {...tabProps} onClick={onToggle} aria-expanded={open} title="Find a ticket and filter the floor ( / )"
-        className={cn('flex h-[26px] items-center gap-1.5 rounded-t-lg border border-b-0 border-[var(--theme-border)] bg-[var(--theme-bg-surface)] px-2.5 text-[11px] font-semibold text-[var(--theme-text-primary)] hover:text-[var(--theme-accent)]', open && 'text-[var(--theme-accent)]')}>
+        className={cn('fx-tab flex h-[26px] items-center gap-1.5 rounded-t-lg border border-b-0 border-[var(--theme-border)] bg-[var(--theme-bg-surface)] px-2.5 text-[11px] font-semibold text-[var(--theme-text-primary)] hover:text-[var(--theme-accent)]', open && 'fx-lit text-[var(--theme-accent)]')}>
         <FunnelIcon />Filters
-        {n > 0 && <span className="rounded-full bg-[var(--theme-accent)] px-1.5 font-mono text-[10px] leading-4 text-[var(--theme-bg-base)]">{n}</span>}
+        {n > 0 && <span className="fx-led rounded-full bg-[var(--theme-accent)] px-1.5 font-mono text-[10px] leading-4 text-[var(--theme-bg-base)]" style={{ '--led': 'var(--theme-accent)' } as React.CSSProperties}>{n}</span>}
       </button>
       {active && found && <span className="mb-1 font-mono text-[10.5px] text-[var(--theme-text-secondary)] [text-shadow:0_1px_2px_var(--theme-bg-base)]" aria-live="polite">{found.length} of {total} shown</span>}
     </div>

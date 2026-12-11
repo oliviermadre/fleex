@@ -1,10 +1,16 @@
-import { cloneElement, type ReactElement, type ReactNode, type Ref } from 'react';
+import { cloneElement, createContext, useContext, type ReactElement, type ReactNode, type Ref } from 'react';
 import { FloatingArrow, useMergeRefs, type Placement } from '@floating-ui/react';
 import { useTooltip, FloatingPortal } from '../../hooks/usePopover';
 import { cn } from '../../lib/cn';
 
 /** Room for the arrow (5px tall) plus a hair of air between it and the trigger. */
 const GAP_PX = 8;
+
+/**
+ * How the tooltips under it look. `plain` (the default): the app's quiet label. `hud`: the Factory's, a plate of the
+ * console's own material, in relief (`.fx-tooltip` in index.css). A page chooses once, around itself; no call site changes.
+ */
+export const TooltipSkin = createContext<'plain' | 'hud'>('plain');
 
 interface TooltipProps {
   /** Short text naming the trigger (kept to one line), or rich content when `interactive`. */
@@ -42,6 +48,7 @@ export function Tooltip({ label, placement = 'bottom', interactive = false, chil
     interactive,
   });
   const ref = useMergeRefs([refs.setReference, children.props.ref]);
+  const hud = useContext(TooltipSkin) === 'hud';
 
   return (
     <>
@@ -52,9 +59,11 @@ export function Tooltip({ label, placement = 'bottom', interactive = false, chil
             ref={refs.setFloating}
             style={floatingStyles}
             {...getFloatingProps()}
+            data-tooltip-skin={hud ? 'hud' : undefined}
             className={cn(
-              'z-[9999] rounded-md border border-[var(--theme-border)] bg-[var(--theme-bg-overlay)] text-[11px] font-medium text-[var(--theme-text-primary)] shadow-lg',
-              interactive ? 'px-2.5 py-2 leading-snug' : 'pointer-events-none whitespace-nowrap px-2 py-1 leading-none',
+              'z-[9999] text-[11px] font-medium text-[var(--theme-text-primary)]',
+              hud ? 'fx-tooltip rounded-[7px]' : 'rounded-md border border-[var(--theme-border)] bg-[var(--theme-bg-overlay)] shadow-lg',
+              interactive ? (hud ? 'px-3 py-2.5 leading-snug' : 'px-2.5 py-2 leading-snug') : cn('pointer-events-none whitespace-nowrap leading-none', hud ? 'px-2.5 py-[7px]' : 'px-2 py-1'),
             )}
           >
             {label}
@@ -63,8 +72,8 @@ export function Tooltip({ label, placement = 'bottom', interactive = false, chil
               context={context}
               width={10}
               height={5}
-              fill="var(--theme-bg-overlay)"
-              stroke="var(--theme-border)"
+              fill={hud ? 'var(--theme-bg-surface)' : 'var(--theme-bg-overlay)'}
+              stroke={hud ? 'var(--theme-border-input)' : 'var(--theme-border)'}
               strokeWidth={1}
             />
           </div>

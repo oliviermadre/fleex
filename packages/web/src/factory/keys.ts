@@ -26,6 +26,8 @@ export const FLOOR_CODES = {
   floors: 'KeyO',
   /** Puts the console away and brings it back. */
   hud: 'KeyU',
+  /** Puts the Needs you list down to chips and back to cards (Y, as in "needs You"). */
+  needs: 'KeyY',
   /** The next ticket that waits for someone (Shift: the one before). */
   next: 'KeyN',
 } as const;

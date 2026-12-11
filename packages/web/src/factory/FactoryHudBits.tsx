@@ -52,7 +52,8 @@ export function Units({ units, onPick }: { units: Unit[]; onPick: (id: string, s
         {units.slice(at * UNITS_PAGE, (at + 1) * UNITS_PAGE).map((u) => (
           <Tooltip key={u.id} placement="top" label={<Tip name={u.name} lines={[u.sub]} foot="Click: only it · Shift+click: take it out" />}>
             <button type="button" aria-label={u.name} onClick={(e) => onPick(u.id, e.shiftKey)}
-              className={cn('relative grid aspect-square w-full max-w-[36px] place-items-center rounded-md border bg-[var(--theme-bg-surface)] text-[var(--theme-text-secondary)]', u.warn ? 'border-[var(--theme-warning)]' : 'border-[var(--theme-border-input)] hover:border-[var(--theme-text-primary)]')}>
+              style={u.warn ? ({ '--key-edge': 'color-mix(in srgb, var(--theme-warning) 62%, black)', '--lit': 'var(--theme-warning)' } as React.CSSProperties) : undefined}
+              className={cn('fx-key fx-key-sm relative grid aspect-square w-full max-w-[36px] place-items-center rounded-md border bg-[var(--theme-bg-overlay)] text-[var(--theme-text-secondary)]', u.warn ? 'fx-lit border-[var(--theme-warning)]' : 'border-[var(--theme-border-input)]')}>
               {u.face}
               {u.mark && <span className="absolute bottom-px right-0.5 font-mono text-[8px] leading-none text-[var(--theme-text-muted)]">{u.mark}</span>}
             </button>
@@ -63,7 +64,7 @@ export function Units({ units, onPick }: { units: Unit[]; onPick: (id: string, s
         <div className="flex flex-none flex-col gap-1" role="group" aria-label="Pages">
           {Array.from({ length: pages }, (_, i) => (
             <button key={i} type="button" aria-pressed={i === at} aria-label={`Page ${i + 1} of ${pages}`} onClick={() => setPage(i)}
-              className={cn('h-5 w-6 rounded border font-mono text-[10px]', i === at ? 'border-transparent bg-[var(--theme-text-primary)] text-[var(--theme-bg-base)]' : 'border-[var(--theme-border-input)] text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)]')}>{i + 1}</button>
+              className={cn('fx-key fx-key-sm h-5 w-6 rounded border font-mono text-[10px]', i === at ? 'border-transparent bg-[var(--theme-text-primary)] text-[var(--theme-bg-base)]' : 'border-[var(--theme-border-input)] text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)]')}>{i + 1}</button>
           ))}
         </div>
       )}
@@ -116,8 +117,8 @@ export function Groups({ groups, selection, tickets, machines, onGroup, mac = IS
         return (
           <Tooltip key={i} placement="top" label={tip}>
             <button type="button" onClick={(e) => onGroup(i, e.shiftKey)} aria-label={`Group ${key}: ${n === 1 ? names[0] : `${n} ${of}`}`}
-              className={cn('relative flex h-7 min-w-0 items-center gap-[3px] overflow-hidden rounded-t-md border border-b-0 bg-[var(--theme-bg-surface)] pl-[9px] pr-1 text-[var(--theme-text-secondary)]',
-                JSON.stringify(g) === JSON.stringify(selection) ? 'border-[var(--theme-text-primary)]' : 'border-[var(--theme-border)] hover:border-[var(--theme-border-input)]')}>
+              className={cn('fx-tab relative flex h-7 min-w-0 items-center gap-[3px] overflow-hidden rounded-t-md border border-b-0 bg-[var(--theme-bg-surface)] pl-[9px] pr-1 text-[var(--theme-text-secondary)]',
+                JSON.stringify(g) === JSON.stringify(selection) ? 'fx-lit border-[var(--theme-accent)]' : 'border-[var(--theme-border-input)]')}>
               <kbd className="absolute left-[2px] top-[2px] font-mono text-[8px] font-bold leading-none text-[var(--theme-text-muted)]">{key}</kbd>
               <span className="grid flex-none place-items-center">{ts[0] ? <TicketToken info={ts[0].info ? { ...ts[0].info, favorite: false } : null} size={16} /> : ms[0] ? <FIcon name={machineIcon(ms[0])} size={15} /> : <FIcon name="stack" size={15} />}</span>
               <b className="min-w-0 overflow-hidden whitespace-nowrap font-mono text-[9.5px] font-bold text-[var(--theme-text-primary)]">{n > 1 ? `×${n}` : ts[0] ? (ts[0].item ? refOf(ts[0].info) : `${ts[0].info?.displayId ?? '?'}`) : n === 0 ? '–' : ''}</b>

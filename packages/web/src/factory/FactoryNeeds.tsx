@@ -45,7 +45,13 @@ function needTitle(n: Need): string {
 const unsetTitle = (u: Unset) => `${u.name} — not set up · ${u.gap}${u.floor ? ` · floor ${u.floor.n} ${u.floor.name}` : ''}`;
 
 /* 72 px: border 2 + padding 8 + token 20 + gap 4 leave ~38 px, so `#9999` (~32 px in 10.5 px mono) is never cut. */
-const CHIP = 'flex h-[30px] w-[72px] flex-none items-center gap-1 rounded-lg border px-1 text-left bg-[color-mix(in_srgb,var(--theme-bg-base)_94%,transparent)]';
+const CHIP = 'fx-key fx-key-sm flex h-[30px] w-[72px] flex-none items-center gap-1 rounded-lg border px-1 text-left bg-[color-mix(in_srgb,var(--theme-bg-base)_94%,transparent)]';
+/** A card is a key: its skirt, its pressed halo and its light when selected are in the colour of what it waits for. */
+const HUE: Record<Need['kind'], string> = {
+  decision: 'var(--theme-warning)', question: 'var(--theme-warning)', failed: 'var(--theme-danger)',
+  aside: 'var(--theme-accent)', floor: 'var(--theme-text-muted)', zone: 'var(--theme-warning)',
+};
+const keyOf = (hue: string) => ({ '--key-edge': `color-mix(in srgb, ${hue} 28%, var(--theme-border-input))`, '--key-halo': hue, '--lit': hue } as React.CSSProperties);
 
 /*
  * The cards are nearly opaque, and blur nothing of what is behind them. They lie over the floor, which is painted
@@ -84,22 +90,24 @@ export function FactoryNeeds({ needs, unset = [], selected, shownFloor, onPick, 
   return (
     <div className={cn('pointer-events-none absolute left-2.5 top-2.5 z-[5] flex flex-col gap-1', minimized ? 'w-max' : 'w-[272px]')} style={{ maxHeight: `calc(100% - ${20 + below}px)` }} aria-label="Needs you">
       <h2 className="flex items-center gap-2 pl-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--theme-text-secondary)] [text-shadow:0_1px_2px_var(--theme-bg-base)]">
+        {/* something waits: its pilot light is on */}
+        {count > 0 && <span aria-hidden="true" className="fx-led h-1.5 w-1.5 flex-none rounded-full bg-[var(--theme-warning)]" style={{ '--led': 'var(--theme-warning)' } as React.CSSProperties} />}
         {/* put down, the title keeps its button and its count alone: no wider than the chips */}
         {!minimized && <>Needs you · {count}</>}
         {onToggleMinimized && <NeedsToggle minimized={minimized} onToggle={() => { setFade(true); onToggleMinimized(); }} />}
         {minimized && count}
-        {!minimized && <span className="font-normal normal-case tracking-normal text-[var(--theme-text-muted)]" title="N goes to the next one, Shift+N to the one before"><kbd className="rounded border border-[var(--theme-border-input)] bg-[var(--theme-bg-base)] px-1 font-mono">N</kbd> next</span>}
+        {!minimized && <span className="font-normal normal-case tracking-normal text-[var(--theme-text-muted)]" title="N goes to the next one, Shift+N to the one before"><kbd className="fx-readout rounded border border-[var(--theme-border-input)] bg-[var(--theme-bg-base)] px-1 font-mono">N</kbd> next</span>}
       </h2>
       {/* a window on the cards, 400px at most and never past the room the page leaves it: the cards keep their size and
           scroll in it (the wheel over them scrolls them, it does not zoom the floor). Built anew at each switch, it then
           fades in: its opacity only, never its width, which would lay the page out again at every frame */}
-      <div key={minimized ? 'chips' : 'cards'} className={cn('pointer-events-auto flex max-h-[400px] min-h-0 flex-col gap-1 overflow-y-auto overscroll-contain pr-0.5 [scrollbar-width:thin]',
+      <div key={minimized ? 'chips' : 'cards'} className={cn('pointer-events-auto flex max-h-[400px] min-h-0 flex-col gap-[7px] overflow-y-auto overscroll-contain pb-[6px] pl-px pr-0.5 pt-[2px] [scrollbar-width:thin]',
         fade && 'animate-[factory-needs-in_150ms_ease-out] motion-reduce:animate-none')} data-testid="needs-list">
         {minimized && needs.map((n) => {
           const t = n.ticket, info = t.info, label = needTitle(n);
           return (
-            <button key={t.ticketId} type="button" onClick={(e) => click(n, e.detail)} onDoubleClick={() => doubleClick(n)} title={label} aria-label={label}
-              className={cn(CHIP, selected === t.ticketId ? 'border-[var(--theme-text-primary)]' : 'border-[var(--theme-border)] hover:border-[var(--theme-border-input)]')}>
+            <button key={t.ticketId} type="button" onClick={(e) => click(n, e.detail)} onDoubleClick={() => doubleClick(n)} title={label} aria-label={label} style={keyOf(HUE[n.kind])}
+              className={cn(CHIP, selected === t.ticketId ? 'fx-lit border-[var(--theme-text-primary)]' : 'border-[var(--theme-border-input)]')}>
               <TicketToken info={info ? { ...info, favorite: false } : null} size={20} />
               {/* a ticket keeps its number; an item, which is not a ticket, has none */}
               {info && !t.item && <span className="min-w-0 truncate font-mono text-[10.5px] text-[var(--theme-text-primary)]">#{info.displayId}</span>}
@@ -107,8 +115,8 @@ export function FactoryNeeds({ needs, unset = [], selected, shownFloor, onPick, 
           );
         })}
         {minimized && unset.map((u) => (
-          <button key={u.id} type="button" onClick={() => onPickMachine?.(u.id)} title={unsetTitle(u)} aria-label={unsetTitle(u)}
-            className={cn(CHIP, 'border-dashed border-[var(--theme-warning)]', selected === u.id && 'border-solid')}>
+          <button key={u.id} type="button" onClick={() => onPickMachine?.(u.id)} title={unsetTitle(u)} aria-label={unsetTitle(u)} style={keyOf('var(--theme-warning)')}
+            className={cn(CHIP, 'border-dashed border-[var(--theme-warning)]', selected === u.id && 'fx-lit border-solid')}>
             <span className="flex h-5 w-5 flex-none items-center justify-center rounded-full bg-[var(--theme-warning)] text-xs font-bold text-[var(--theme-bg-base)]" aria-hidden>!</span>
           </button>
         ))}
@@ -116,9 +124,9 @@ export function FactoryNeeds({ needs, unset = [], selected, shownFloor, onPick, 
           const t = n.ticket, info = t.info, on = selected === t.ticketId;
           return (
             <button
-              key={t.ticketId} type="button" onClick={(e) => click(n, e.detail)} onDoubleClick={() => doubleClick(n)} title="Click to select, double-click to fly there"
-              className={cn('relative grid flex-none grid-cols-[30px_minmax(0,1fr)] items-center gap-x-2 overflow-hidden rounded-lg border px-2 pb-[7px] pt-1.5 text-left',
-                'bg-[color-mix(in_srgb,var(--theme-bg-base)_94%,transparent)]', on ? 'border-[var(--theme-text-primary)]' : 'border-[var(--theme-border)] hover:border-[var(--theme-border-input)]')}>
+              key={t.ticketId} type="button" onClick={(e) => click(n, e.detail)} onDoubleClick={() => doubleClick(n)} title="Click to select, double-click to fly there" style={keyOf(HUE[n.kind])}
+              className={cn('fx-key relative grid flex-none grid-cols-[30px_minmax(0,1fr)] items-center gap-x-2 overflow-hidden rounded-lg border px-2 pb-[7px] pt-1.5 text-left',
+                'bg-[color-mix(in_srgb,var(--theme-bg-base)_94%,transparent)]', on ? 'fx-lit border-[var(--theme-text-primary)]' : 'border-[var(--theme-border-input)]')}>
               <span className="row-span-2"><TicketToken info={info ? { ...info, favorite: false } : null} size={26} /></span>
               <span className="flex min-w-0 items-center gap-1.5">
                 <b className="min-w-0 flex-1 truncate text-xs font-semibold text-[var(--theme-text-primary)]">{info?.title ?? t.ticketId}</b>
@@ -136,9 +144,9 @@ export function FactoryNeeds({ needs, unset = [], selected, shownFloor, onPick, 
           );
         })}
         {!minimized && unset.map((u) => (
-          <button key={u.id} type="button" onClick={() => onPickMachine?.(u.id)} title="Choose what it runs: until then it takes tickets in and starts nothing"
-            className={cn('grid flex-none grid-cols-[30px_minmax(0,1fr)] items-center gap-x-2 rounded-lg border border-dashed px-2 py-1.5 text-left',
-              'border-[var(--theme-warning)] bg-[color-mix(in_srgb,var(--theme-bg-base)_94%,transparent)]', selected === u.id && 'border-solid')}>
+          <button key={u.id} type="button" onClick={() => onPickMachine?.(u.id)} title="Choose what it runs: until then it takes tickets in and starts nothing" style={keyOf('var(--theme-warning)')}
+            className={cn('fx-key grid flex-none grid-cols-[30px_minmax(0,1fr)] items-center gap-x-2 rounded-lg border border-dashed px-2 py-1.5 text-left',
+              'border-[var(--theme-warning)] bg-[color-mix(in_srgb,var(--theme-bg-base)_94%,transparent)]', selected === u.id && 'fx-lit border-solid')}>
             <span className="row-span-2 flex h-[26px] w-[26px] items-center justify-center rounded-full bg-[var(--theme-warning)] text-sm font-bold text-[var(--theme-bg-base)]" aria-hidden>!</span>
             <b className="min-w-0 truncate text-xs font-semibold text-[var(--theme-text-primary)]">{u.name}</b>
             <span className="flex min-w-0 items-center gap-1 whitespace-nowrap text-[11px] text-[var(--theme-text-secondary)]">
@@ -156,8 +164,8 @@ export function FactoryNeeds({ needs, unset = [], selected, shownFloor, onPick, 
 function NeedsToggle({ minimized, onToggle }: { minimized: boolean; onToggle: () => void }) {
   const label = minimized ? 'Expand Needs you' : 'Minimise Needs you';
   return (
-    <button type="button" onClick={onToggle} aria-label={label} title={label} aria-expanded={!minimized}
-      className="pointer-events-auto grid h-[18px] w-[18px] flex-none place-items-center rounded border border-[var(--theme-border)] bg-[var(--theme-bg-base)] text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]">
+    <button type="button" onClick={onToggle} aria-label={label} title={`${label} (Y)`} aria-expanded={!minimized}
+      className="fx-key fx-key-sm pointer-events-auto grid h-[18px] w-[18px] flex-none place-items-center rounded border border-[var(--theme-border-input)] bg-[var(--theme-bg-overlay)] text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]">
       <FIcon name="back" size={12} className={minimized ? 'rotate-180' : undefined} />
     </button>
   );

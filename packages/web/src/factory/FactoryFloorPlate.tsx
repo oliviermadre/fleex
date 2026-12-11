@@ -39,7 +39,12 @@ export function FactoryFloorPlate({ floor, count }: {
           {/* the stamp: the floor's place, far too big for the tab, so the tab's edges cut it */}
           <span aria-hidden="true" data-floor-stamp="" className="pointer-events-none absolute left-1/2 top-1/2 select-none font-sans text-[48px] font-black italic leading-none tracking-tighter"
             style={{ color: floor.color, WebkitTextStroke: `2px ${floor.color}`, opacity: light ? 0.22 : 0.27, transform: 'translate(-50%, -50%) rotate(-8deg)' }}>{floor.n}</span>
-          <b className="relative min-w-0 truncate text-center text-[14px] font-semibold text-[var(--theme-text-primary)]">{floor.name}</b>
+          {/* lit from its foot in the floor's colour, a pilot light before its name: the plate of a machine that is on */}
+          <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-[14px]" style={{ background: `linear-gradient(to top, color-mix(in srgb, ${floor.color} 26%, transparent), transparent)` }} />
+          <span className="relative flex min-w-0 items-center gap-2">
+            <span aria-hidden="true" className="fx-led h-[7px] w-[7px] flex-none" style={{ borderRadius: '50%', background: floor.color, ['--led' as string]: floor.color }} />
+            <b className="relative min-w-0 truncate text-center text-[14px] font-semibold text-[var(--theme-text-primary)] [text-shadow:0_1px_0_var(--theme-bg-base)]">{floor.name}</b>
+          </span>
         </span>
       </div>
     </div>

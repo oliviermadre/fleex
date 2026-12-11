@@ -20,6 +20,7 @@ import { FocusView } from '../focus/FocusView';
 import { ExecutionLogPage } from '../execution-log/ExecutionLogPage';
 import { RoutinesPage } from '../routines/RoutinesPage';
 import { FactoryPage } from '../../factory/FactoryPage';
+import { TooltipSkin } from '../ui/Tooltip';
 import { AgendaPage } from '../agenda/AgendaPage';
 import { DocumentsPage } from '../documents/DocumentsPage';
 import { AssistantConversation } from '../assistant/AssistantConversation';
@@ -65,7 +66,8 @@ export function MainPanel() {
   }
 
   if (activePanel === 'factory') {
-    return <FactoryPage />;
+    /* the Factory is a console, and its tooltips are plates of it: the rest of the app keeps the quiet ones */
+    return <TooltipSkin.Provider value="hud"><FactoryPage /></TooltipSkin.Provider>;
   }
 
   if (activePanel === 'agenda') {

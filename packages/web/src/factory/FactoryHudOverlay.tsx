@@ -28,7 +28,6 @@ const ICON = {
  * own colour rather than a black shadow (which smears on a light floor).
  */
 const INK: Record<keyof typeof ICON, string> = { ticket: 'var(--tint-purple-text)', item: 'var(--tint-blue-text)', running: 'var(--tint-green-text)', runs: 'var(--tint-orange-text)', waiting: 'var(--theme-warning)' };
-const HALO = 'drop-shadow(0 0 2px var(--theme-bg-base)) drop-shadow(0 0 1px var(--theme-bg-base))';
 
 /**
  * What a counter's change shows, as a resource gained in a game: the real gap ("+3" when three tickets come at once),
@@ -56,12 +55,26 @@ function useCounterDelta(value: number) {
   return [delta, () => setDelta(null)] as const;
 }
 
+/** How full a counter with a ceiling is, 0 to 1, and the colour that says it: its own ink, the warning from 70%, the danger when full. */
+export function gaugeOf(value: number, of: number, ink: string): { fill: number; color: string } {
+  const fill = of > 0 ? Math.max(0, Math.min(1, value / of)) : 0;
+  return { fill, color: fill >= 1 ? 'var(--theme-danger)' : fill >= 0.7 ? 'var(--theme-warning)' : ink };
+}
+
+/**
+ * One counter, as a resource in a game: its icon on a small token in its own ink (a cap in relief, the only raised
+ * thing here), its figure bare on the tab. One with a ceiling draws how near it is in a thin line under its figure;
+ * the one that waits for someone lights its token.
+ */
 function Counter({ icon, name, label, value, of, hot }: { icon: keyof typeof ICON; name: string; label: string; value: number; of?: number; hot?: boolean }) {
   const shown = useCountUp(value) ?? value, [delta, clear] = useCounterDelta(value);
+  const gauge = of !== undefined ? gaugeOf(value, of, INK[icon]) : null;
   return (
     <Tooltip placement="bottom" label={<span className="flex flex-col gap-1"><span className="font-bold text-[var(--theme-text-primary)]">{name}</span><span className="text-[var(--theme-text-secondary)]">{label}</span></span>}>
-      <span tabIndex={0} aria-label={label} style={{ filter: HALO }} className={cn('flex items-center gap-1.5 font-mono text-sm font-bold tabular-nums', hot ? 'text-[var(--theme-warning)]' : 'text-[var(--theme-text-primary)]')}>
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={INK[icon]} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: INK[icon] }} aria-hidden="true">{ICON[icon]}</svg>
+      <span tabIndex={0} aria-label={label} className={cn('relative flex items-center gap-1.5 font-mono text-sm font-bold tabular-nums', hot ? 'text-[var(--theme-warning)]' : 'text-[var(--theme-text-primary)]')}>
+        <span aria-hidden="true" data-counter-token="" className={cn('fx-token grid h-[22px] w-[22px] flex-none place-items-center rounded-full', hot && 'fx-led')} style={{ '--token': INK[icon], '--led': INK[icon] } as React.CSSProperties}>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={INK[icon]} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" style={{ color: INK[icon] }}>{ICON[icon]}</svg>
+        </span>
         <span className="relative">
           {Math.round(shown)}
           {delta && (
@@ -70,13 +83,22 @@ function Counter({ icon, name, label, value, of, hot }: { icon: keyof typeof ICO
           )}
         </span>
         {of !== undefined && <small className="text-[11px] font-medium text-[var(--theme-text-secondary)]">/{of}</small>}
+        {gauge && (
+          <span aria-hidden="true" data-counter-gauge="" className="absolute -bottom-[3px] left-[28px] right-0 h-[2px] overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--theme-text-primary)_10%,transparent)]">
+            <span className="block h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none" style={{ width: `${gauge.fill * 100}%`, background: gauge.color }} />
+          </span>
+        )}
       </span>
     </Tooltip>
   );
 }
 
-/** The counters' tab: as tall as the floor's, and a narrow column down the right edge of the view, deeper by `drop`. */
-export const COUNTERS_NOTCH = { height: 38, cut: 14, column: 28, drop: 18 } as const;
+/**
+ * The counters' tab: as tall as the floor's, and a narrow column down the right edge of the view, deeper by `drop`.
+ * `drop` is the cut's own height: the column's corner is cut from the very foot of the tab, with no upright stretch of
+ * line between the two.
+ */
+export const COUNTERS_NOTCH = { height: 38, cut: 14, column: 28, drop: 14 } as const;
 
 /**
  * The counters' tab as a shape: flush with the top and the right of the view, its lower left corner cut; along the
@@ -102,7 +124,7 @@ export function FactoryCounters({ c, edge }: { c: Counts; edge?: string | null }
       </div>
       <div className="relative h-full" data-edge={edge ?? 'none'} style={{ clipPath: clip, background: edge ?? HUD_EDGE }}>
         <div className="h-full bg-[var(--theme-bg-surface)]" style={{ margin: `0 0 ${FRAME}px ${FRAME}px`, height: `calc(100% - ${FRAME}px)`, clipPath: countersNotchShape(N.height - FRAME, N.column - FRAME, N.cut - 1), backgroundImage: SHEEN }}>
-          <div className="flex items-center gap-4" style={{ height: N.height - FRAME, paddingLeft: N.cut + 14, paddingRight: 16 }} aria-label="Factory counters">
+          <div className="fx-engraved-row flex items-center gap-[22px]" style={{ height: N.height - FRAME, paddingLeft: N.cut + 12, paddingRight: 16 }} aria-label="Factory counters">
             <Counter icon="ticket" name="Tickets in the factory" value={c.tickets} label={`${c.tickets} ticket${c.tickets === 1 ? '' : 's'} in the factory`} />
             <Counter icon="item" name="Items" value={c.items} label={`${c.items} item${c.items === 1 ? '' : 's'} in the factory (mail, messages, notifications)`} />
             <Counter icon="running" name="Runs in progress / max" value={c.running} of={c.maxRunning} label={`${c.running} run${c.running === 1 ? '' : 's'} in progress, ${c.maxRunning} at most at once`} />
@@ -118,8 +140,10 @@ export function FactoryCounters({ c, edge }: { c: Counts; edge?: string | null }
 /** How long the stop is held before the floor stops: a stray click does nothing. */
 export const HOLD_MS = 1000;
 
-const chip = 'relative flex h-[26px] items-center gap-1.5 overflow-hidden rounded-md border px-2.5 font-mono text-[11px] font-semibold';
-const plainChip = 'border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)] text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]';
+const chip = 'fx-key fx-key-sm relative flex h-[26px] items-center gap-1.5 overflow-hidden rounded-md border px-2.5 font-mono text-[11px] font-semibold';
+const plainChip = 'border-[var(--theme-border-input)] bg-[var(--theme-bg-overlay)] text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]';
+/* the stop is a red cap on a red skirt, and its press is haloed in red: an emergency button, not one key among others */
+const STOP_KEY = { '--key-edge': 'color-mix(in srgb, var(--theme-danger) 62%, black)', '--key-halo': 'var(--theme-danger)', '--lit': 'var(--theme-danger)' } as React.CSSProperties;
 
 /**
  * The emergency stop, as a button of the strip: a red power sign and a hazard edge. Held for a second, it stops the
@@ -144,7 +168,7 @@ export function StopChip({ halted, onHalt }: { halted: boolean; onHalt: (on: boo
   };
   if (halted) {
     return (
-      <button type="button" className={cn(chip, 'border-[var(--theme-danger)] bg-[color-mix(in_srgb,var(--theme-danger)_22%,var(--theme-bg-surface))] text-[var(--theme-text-primary)]')}
+      <button type="button" style={STOP_KEY} className={cn(chip, 'fx-lit border-[var(--theme-danger)] bg-[color-mix(in_srgb,var(--theme-danger)_22%,var(--theme-bg-surface))] text-[var(--theme-text-primary)]')}
         onClick={() => onHalt(false)} title="The floor is stopped. Restart it: belts, arms and stations carry on from where they stood; the runs that were cut start again">
         Stopped
         <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l12-7z" fill="var(--theme-success)" /></svg>
@@ -153,7 +177,7 @@ export function StopChip({ halted, onHalt }: { halted: boolean; onHalt: (on: boo
     );
   }
   return (
-    <button type="button" className={cn(chip, plainChip, 'pl-3.5')} aria-label="Emergency stop: hold to stop the floor"
+    <button type="button" style={STOP_KEY} className={cn(chip, 'border-[color-mix(in_srgb,var(--theme-danger)_55%,var(--theme-border-input))] bg-[color-mix(in_srgb,var(--theme-danger)_12%,var(--theme-bg-overlay))] pl-3.5')} aria-label="Emergency stop: hold to stop the floor"
       title="Emergency stop: hold for a second. Every belt, arm and station stops at once, and the runs in progress are cut; they start again when the floor is restarted"
       onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); start(); }} onPointerUp={stop} onPointerCancel={stop} onLostPointerCapture={stop}
       onKeyDown={(e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); start(); } }} onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Enter') stop(); }}
@@ -170,7 +194,7 @@ export function StopChip({ halted, onHalt }: { halted: boolean; onHalt: (on: boo
 /** The strip over the command card: the stop, the switch that puts the console away (U), and the main menu (Esc), last. */
 export function ConsoleStrip({ halted, onHalt, hidden, onHide, onMenu, className }: { halted: boolean; onHalt: (on: boolean) => void; hidden: boolean; onHide: () => void; onMenu: () => void; className?: string }) {
   return (
-    <div className={cn('flex items-center gap-1.5 rounded-t-lg border border-b-0 border-[var(--theme-border)] bg-[var(--theme-bg-surface)] px-2 py-1.5', className)} role="toolbar" aria-label="Floor controls">
+    <div className={cn('flex items-center gap-2 rounded-t-lg border border-b-0 border-[var(--theme-border)] bg-[var(--theme-bg-surface)] px-2 pb-2 pt-1.5', className)} role="toolbar" aria-label="Floor controls">
       <StopChip halted={halted} onHalt={onHalt} />
       <button type="button" onClick={onHide} aria-expanded={!hidden} aria-label={hidden ? 'Show the console' : 'Hide the console'} className={cn(chip, plainChip)}
         title={hidden ? 'Bring the console back (U)' : 'Hide the console and give the floor the whole page (U). The keys of the command card still work.'}>

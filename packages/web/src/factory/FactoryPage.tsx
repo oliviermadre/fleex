@@ -1483,6 +1483,8 @@ function Floor() {
       /* N goes to the next ticket that waits for someone, Shift+N to the one before: the arrows only ever move the view */
       /* U puts the console away and brings it back, in any mode */
       if (e.code === FLOOR_CODES.hud) { e.preventDefault(); flipHud(); return; }
+      /* Y puts the Needs you list down to chips and back: the same switch as the button beside its title */
+      if (e.code === FLOOR_CODES.needs && !e.shiftKey && !live.current.building) { e.preventDefault(); flipNeeds(); return; }
       if (e.code === FLOOR_CODES.next && !live.current.building) { e.preventDefault(); stepWaiting(e.shiftKey ? -1 : 1); return; }
       /* Enter talks: to the ticket selected, or, with nothing selected, to whoever was talked to last; an item opens */
       if (e.key === 'Enter' && selTicket?.item && !live.current.building) { e.preventDefault(); setOpenTicket(selTicket.ticketId); return; }
@@ -1514,7 +1516,7 @@ function Floor() {
     const onBlur = () => { live.current.space = false; keyPan.stop(); };
     window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKeyUp); window.addEventListener('blur', onBlur);
     return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', onBlur); };
-  }, [card, runCommand, fit, selection, transferOpen, deskForm, openItem, newItemAt, openTicket, openMachine, exitLog, archived, archivedItem, building, floorOpen, limitsOpen, flipHud, onGroup, copy, paste, selTicket, selMachine, stepWaiting, talkOpen, stackOpen, floorEdit, stepFloors, several, floorByKey, keyPan]);
+  }, [card, runCommand, fit, selection, transferOpen, deskForm, openItem, newItemAt, openTicket, openMachine, exitLog, archived, archivedItem, building, floorOpen, limitsOpen, flipHud, flipNeeds, onGroup, copy, paste, selTicket, selMachine, stepWaiting, talkOpen, stackOpen, floorEdit, stepFloors, several, floorByKey, keyPan]);
 
   /* another skin chosen while the page is open, or its decor switched: the floor is painted with it from the next frame */
   const skinShown = useRef(skinKey);

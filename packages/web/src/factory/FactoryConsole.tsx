@@ -103,7 +103,7 @@ export function FloorSheet({ floor, title, hint, tickets, snapshot, week }: {
         {floor && <span aria-hidden className="h-2.5 w-2.5 flex-none rounded-full" style={{ background: floor.color }} />}
         <div className="min-w-0 flex-1 truncate text-sm font-semibold text-[var(--theme-text-primary)]">{floor ? floor.name : title}</div>
         <Tooltip label={<span className="block max-w-72 whitespace-normal text-xs">{hint}</span>} interactive placement="top">
-          <button type="button" aria-label="Floor help" className="flex h-4 w-4 flex-none items-center justify-center rounded-full border border-[var(--theme-border-input)] text-[10px] font-semibold text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--theme-accent)]">?</button>
+          <button type="button" aria-label="Floor help" className="fx-key fx-key-sm flex h-4 w-4 flex-none items-center justify-center rounded-full border border-[var(--theme-border-input)] bg-[var(--theme-bg-overlay)] text-[10px] font-semibold text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--theme-accent)]">?</button>
         </Tooltip>
       </div>
       <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
@@ -303,7 +303,7 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
   const many = selection && 'machines' in selection ? selection.machines.length : 0;
   /* several tickets selected together: those of them still on the floor, longest there first */
   const picked = selection && 'tickets' in selection ? ((ids) => tickets.filter((t) => ids.has(t.ticketId)).sort((a, b) => a.since.localeCompare(b.since)))(new Set(selection.tickets)) : null;
-  const box = 'rounded-lg border border-[var(--theme-border-input)] bg-[var(--theme-bg-base)]';
+  const box = 'fx-screen rounded-lg border border-[var(--theme-border-input)] bg-[var(--theme-bg-base)] [--glass:0.07]';
 
   const pickedMachines = selection && 'machines' in selection && layout ? selection.machines.map((id) => layout.machines.find((m) => m.id === id)).filter((m): m is MachineSpec => !!m) : [];
   const ticketUnit = (t: FactoryTicket): Unit => ({ id: t.ticketId, face: <TicketToken info={t.info ? { ...t.info, favorite: false } : null} size={22} />, name: `${refOf(t.info)} ${t.info?.title ?? ''}`.trim(), sub: `${view?.machine(t.machineId)?.name ?? ''} ${PHASE[t.phase]}`.trim(), mark: t.item ? '' : String(t.info?.displayId ?? ''), warn: !!needsHuman(t) });
@@ -333,15 +333,16 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
         {rail}
         <div className="flex h-full min-w-0 flex-1 flex-col">
           <div className="flex h-[22px] flex-none items-center gap-2" style={{ paddingRight: HUD.cut - 6 }}>
-            <span className="h-1.5 w-1.5 flex-none rounded-full bg-[var(--theme-success)]" aria-hidden="true" /><Clock />
+            {/* its pilot light breathes while the page is live */}
+            <span className="fx-led h-1.5 w-1.5 flex-none rounded-full bg-[var(--theme-success)]" aria-hidden="true" /><Clock />
           </div>
           <div className="mt-1.5 flex h-[26px] flex-none items-end gap-[3px]">
             <div className="flex items-end gap-[3px]" role="group" aria-label="Show on the floor">
               {TOGGLES.map((t) => (
                 <Tooltip key={t.key} placement="top" label={`${t.title}: ${show[t.key] ? 'shown' : 'hidden'}`}>
                   <button type="button" aria-pressed={show[t.key]} aria-label={t.label} onClick={() => onShow(t.key)}
-                    className={cn('relative z-[1] -mb-px grid h-[25px] w-8 place-items-center rounded-t-md border border-b-0', show[t.key] ? 'border-transparent' : 'bg-[var(--theme-bg-surface)] text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)]')}
-                    style={show[t.key] ? { background: HAZARD, color: HAZARD_INK, borderColor: SCREEN_EDGE } : { borderColor: SCREEN_EDGE }}>
+                    className={cn('fx-tab relative grid h-[25px] w-8 place-items-center rounded-t-md border border-b-0', show[t.key] ? 'fx-lit border-transparent' : 'bg-[var(--theme-bg-overlay)] text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)]')}
+                    style={show[t.key] ? ({ backgroundColor: HAZARD, color: HAZARD_INK, borderColor: SCREEN_EDGE, '--lit': HAZARD, '--tab-bg': HAZARD } as CSSProperties) : ({ borderColor: SCREEN_EDGE, '--tab-bg': 'var(--theme-bg-overlay)' } as CSSProperties)}>
                     <FIcon name={t.icon} size={15} />
                   </button>
                 </Tooltip>
@@ -351,7 +352,7 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
             <span className="ml-auto w-9 self-center text-center font-mono text-[8.5px] font-bold tracking-[0.18em] text-[var(--theme-text-faint)]">LAYER</span>
           </div>
           <div className="flex min-h-0 flex-1">
-            <div className="relative min-w-0 flex-1 overflow-hidden rounded-md rounded-tl-none border" style={{ borderColor: floor?.color ?? SCREEN_EDGE, background: 'var(--theme-bg-base)', boxShadow: 'inset 0 2px 6px rgba(0,0,0,0.35)' }}>
+            <div className="fx-screen relative min-w-0 flex-1 overflow-hidden rounded-l-md rounded-tl-none border-2" style={{ borderColor: floor?.color ?? SCREEN_EDGE, background: 'var(--theme-bg-base)' }}>
               <canvas ref={miniRef} className="absolute inset-0 h-full w-full cursor-crosshair touch-none" aria-label="Minimap: click to go there"
                 onPointerDown={(e) => { down.current = true; e.currentTarget.setPointerCapture(e.pointerId); go(e); }} onPointerMove={(e) => { if (down.current) go(e); }} onPointerUp={() => { down.current = false; }} />
               {/* written on the screen: the floor it shows, in a factory of several, and the layer in use */}
@@ -365,22 +366,23 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
               </div>
               {eye && view && <CameraPad view={view} />}
               {eye && <SkyPad />}
-              <div className="absolute bottom-1.5 right-1.5 flex overflow-hidden rounded-md border border-[var(--theme-border)] bg-[var(--theme-bg-surface)]" role="group" aria-label="Zoom">
+              <div className="fx-rocker absolute bottom-2 right-1.5 z-[1] flex overflow-hidden rounded-md border border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)]" role="group" aria-label="Zoom">
                 {([['Zoom out', 'zoomout', () => zoom(1 / 1.4)], ['Fit the floor (H)', 'fit', onFit], ['Zoom in', 'zoomin', () => zoom(1.4)]] as const).map(([label, k, run], n) => (
                   <Tooltip key={k} placement="top" label={label}>
-                    <button type="button" aria-label={label} onClick={run} className={cn('grid h-[22px] w-6 place-items-center text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]', n > 0 && 'border-l border-[var(--theme-border)]')}>
+                    <button type="button" aria-label={label} onClick={run} className={cn('fx-seg grid h-[22px] w-6 place-items-center text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]', n > 0 && 'border-l border-[var(--theme-border)]')}>
                       {k === 'fit' ? <FIcon name="fit" size={13} /> : <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"><path d={k === 'zoomin' ? 'M5 12h14M12 5v14' : 'M5 12h14'} /></svg>}
                     </button>
                   </Tooltip>
                 ))}
               </div>
             </div>
-            <div className="flex w-9 flex-none flex-col overflow-hidden rounded-r-md border border-l-0 bg-[var(--theme-bg-surface)]" style={{ borderColor: SCREEN_EDGE }} role="radiogroup" aria-label="Layer">
+            {/* the layers hang on the screen's right edge inside the same frame: one instrument, one border, in the floor's colour */}
+            <div className="fx-rocker fx-flush flex w-9 flex-none flex-col overflow-hidden rounded-r-md border-2 border-l-0 bg-[var(--theme-bg-surface)]" style={{ borderColor: floor?.color ?? SCREEN_EDGE }} role="radiogroup" aria-label="Layer">
               {LAYERS.map(([l, label, what, ic], n) => (
                 <Tooltip key={l} placement="left" label={`${label}: ${what}`}>
                   <button type="button" role="radio" aria-checked={lens === l} aria-label={label} onClick={() => onLens(l)}
-                    className={cn('grid min-h-0 flex-1 place-items-center', n > 0 && 'border-t border-[var(--theme-border)]', lens === l ? '' : 'text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)]')}
-                    style={lens === l ? { background: HAZARD, color: HAZARD_INK } : undefined}>
+                    className={cn('fx-seg grid min-h-0 flex-1 place-items-center', n > 0 && 'border-t border-[var(--theme-border)]', lens === l ? 'fx-lit' : 'text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)]')}
+                    style={lens === l ? { backgroundColor: HAZARD, color: HAZARD_INK } : undefined}>
                     <FIcon name={ic} size={19} />
                   </button>
                 </Tooltip>
@@ -480,9 +482,9 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
         {onFocus && (avatar.kind === 'ticket' || avatar.kind === 'machine' || avatar.kind === 'many') ? (
           <button type="button" onClick={onFocus} title="Fly to it" aria-label="Fly the camera to the selection"
             className="hidden w-[132px] flex-none cursor-zoom-in rounded-lg transition-transform hover:brightness-110 active:scale-[0.98] @[430px]:block">
-            <FactoryAvatar of={avatar} className="h-full w-full" />
+            <FactoryAvatar of={avatar} className="fx-screen h-full w-full" />
           </button>
-        ) : <FactoryAvatar of={avatar} className="hidden w-[132px] flex-none @[430px]:block" />}
+        ) : <FactoryAvatar of={avatar} className="fx-screen hidden w-[132px] flex-none @[430px]:block" />}
       </div>
 
       <Side side="right" edge={floor?.color}>
