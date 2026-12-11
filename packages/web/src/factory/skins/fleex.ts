@@ -1706,7 +1706,7 @@ export class FleexSkin implements Skin {
     const now = Date.now(), sec = Math.floor(now / 1000), memo = this.said.get(v.m.id);
     if (memo && memo.sec === sec && memo.m === v.m && memo.hours === v.hoursView && memo.lot === v.lotView) return memo.out;
     const m = v.m, look = v.look, out: ZoneSaid = {
-      rule: look?.rule && m.batch ? ruleText(m.batch, look.rule === 'short') : null,
+      rule: look?.rule ? ruleText(m.batch ?? {}, look.rule === 'short') : null,
       hours: m.hours?.length ? zoneHours(m, v.hoursView, now) : null,
       departure: look?.departure ? departureText(v.lotView, m.timezone, now) : null,
     };

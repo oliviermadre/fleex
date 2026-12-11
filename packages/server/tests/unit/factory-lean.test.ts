@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { FactoryEngine, normaliseLayout } from '../../src/factory/engine.js';
 import { evaluate, inClockWindow, normaliseList, durationMs, waitedUntil } from '../../src/factory/conditions.js';
 import { applySplit, readPlan, normaliseSplit, bornOfSplit, type SplitOrigin, type SplitWrites } from '../../src/factory/split.js';
-import { dueLot, lotBrief, normaliseBatch, normaliseHours, releaseBrief, zoneGap } from '../../src/factory/lots.js';
+import { dueLot, lotBrief, lotComment, normaliseBatch, normaliseHours, releaseBrief, zoneGap } from '../../src/factory/lots.js';
 import { slotCron } from '../../src/factory/zoneHours.js';
 import { normaliseRules } from '../../src/factory/dispatch.js';
 import type { FactoryStorePort, LotStorePort } from '../../src/factory/factory-store.port.js';
@@ -172,7 +172,7 @@ class Memory implements LotStorePort {
     this.lots.set(l.id, kept ? { ...structuredClone(l), ticketIds: kept.ticketIds } : structuredClone(l));
   }
   async listOpenLots() { return [...this.lots.values()].filter((l) => l.status !== 'done').map((l) => structuredClone(l)); }
-  async listLots(machineId: string) { return [...this.lots.values()].filter((l) => l.machineId === machineId && l.trigger !== 'release'); }
+  async listLots(machineId: string, _limit: number, withRelease = false) { return [...this.lots.values()].filter((l) => l.machineId === machineId && (withRelease || l.trigger !== 'release')); }
 }
 /** Everything the engine reads that these tests do not write answers "nothing". */
 const asStore = (m: Memory): FactoryStorePort & LotStorePort => new Proxy(m, {
@@ -261,7 +261,8 @@ describe('a zone that lets out by lots', () => {
     expect(normaliseBatch({ size: 10.7, schedule: { mode: 'daily', time: '09:00' }, timezone: 'Paris', run: { persona: ' writer ', prompt: 'Sum up' } }))
       .toEqual({ batch: { size: 10, slots: [{ kind: 'at', time: '09:00' }] }, legacy: { timezone: 'Paris', run: { persona: 'writer', prompt: 'Sum up' } } });
     const set = (spec: Partial<ZoneSpec>) => zoneGap({ release: 'batch', ...spec });
-    expect(set({})).toBe('no threshold and no slot');
+    /* no threshold and no slot: a lot forms by hand only, which is a setting of its own, not a gap */
+    expect(set({})).toBeNull();
     expect(set({ batch: { size: 3 } })).toBeNull();
     expect(set({ batch: { size: 3 }, onRelease: { persona: '', prompt: 'x' } })).toBe('no persona for its action');
     expect(set({ batch: { slots: [{ kind: 'cron', cron: 'not a cron' }] }, timezone: 'UTC' })).not.toBeNull();
@@ -320,6 +321,18 @@ describe('a zone that lets out by lots', () => {
     expect(dueLot({ slots: [{ kind: 'at', time: '08:00' }] }, w, false, at('2026-03-02T08:00:00Z'))).toBeNull();
     expect(dueLot({ slots: [{ kind: 'at', time: '08:00' }] }, w, true, at('2026-03-02T08:00:00Z'))).toMatchObject({ trigger: 'schedule', ticketIds: ['a', 'b'] });
     expect(dueLot({ slots: [{ kind: 'at', time: '06:00' }] }, w, true, at('2026-03-02T06:00:00Z'))).toBeNull();
+  });
+
+  it('writes the whole answer on a ticket run alone, and only a note on each ticket of a lot', () => {
+    const one = lotComment({ zone: 'Review', persona: 'jarvis', members: [7], reply: 'All good', lot: false });
+    expect(one).toBe('**Review: ticket #7**\n\nAll good');
+    const many = lotComment({ zone: 'Merger', persona: 'jarvis', members: [7, 8, 9], reply: 'A long merged document', lot: true });
+    expect(many).toContain('**Merger: lot of 3 tickets** (#7, #8, #9)');
+    expect(many).toContain('jarvis');
+    expect(many).toContain('Activity');
+    expect(many).not.toContain('A long merged document');
+    /* a lot of one ticket: nothing to repeat, its answer is written in full */
+    expect(lotComment({ zone: 'Merger', persona: 'jarvis', members: [7], reply: 'Done', lot: true })).toBe('**Merger: lot of 1 ticket** (#7)\n\nDone');
   });
 
   it('tells its run which tickets, and not to look for others', () => {
@@ -434,6 +447,43 @@ describe('a zone that lets out by lots', () => {
     await engine.formLot('z'); await run(1);
     expect(snap('a')!.released).toBe(true);
     expect([...mem.lots.values()][0]).toMatchObject({ trigger: 'manual', status: 'done' });
+  });
+
+  it('with no threshold and no slot, forms a lot by hand only, and runs its agent on it', async () => {
+    await boot([zone('z', 1, 1, { release: 'batch', onRelease: { persona: 'writer', prompt: 'Merge them' } })]);
+    await put('a', 'z'); clock += 1000; await put('b', 'z'); clock += 1000; await put('c', 'z');
+    await run(3);
+    expect(lotRuns).toHaveLength(0);
+    expect(engine.snapshot().lots!['z']).toMatchObject({ lot: null, gap: null });
+    await engine.formLot('z'); await run(1);
+    expect(lotRuns).toHaveLength(1);
+    expect(lotRuns[0]!.ticketIds).toEqual(['a', 'b', 'c']);
+    lotRuns[0]!.resolve({ status: 'completed', executionId: 'e1', error: null, reply: 'Merged' });
+    await settle();
+    expect(['a', 'b', 'c'].map((id) => snap(id)!.released)).toEqual([true, true, true]);
+    expect([...mem.lots.values()][0]).toMatchObject({ trigger: 'manual', status: 'done', reply: 'Merged' });
+  });
+
+  it('keeps the answer of a run that ends after its lot was let out by hand', async () => {
+    await boot([zone('z', 1, 1, { release: 'batch', onRelease: { persona: 'writer', prompt: 'p' } })]);
+    await put('a', 'z');
+    await engine.formLot('z'); await run(1);
+    await engine.releaseLot('z');
+    lotRuns[0]!.resolve({ status: 'completed', executionId: 'e1', error: null, reply: 'Late answer' });
+    await settle();
+    expect([...mem.lots.values()][0]).toMatchObject({ status: 'done', reply: 'Late answer' });
+  });
+
+  it('says in its history that a lot was closed without letting its tickets out', async () => {
+    await boot([zone('z', 1, 1, { release: 'batch', onRelease: { persona: 'writer', prompt: 'p' } })]);
+    await put('a', 'z');
+    await engine.formLot('z');
+    /* the zone stops letting out by lots before its lot ran: the lot is given back, its ticket stays */
+    await engine.setLayout({ w: 40, h: 20, machines: [zone('z', 1, 1, { release: 'manual' })] });
+    await run(1);
+    expect(lotRuns).toHaveLength(0);
+    expect(snap('a')!.released).toBe(false);
+    expect([...mem.lots.values()][0]).toMatchObject({ status: 'done', error: 'Closed without letting its tickets out' });
   });
 
   describe('with opening hours', () => {

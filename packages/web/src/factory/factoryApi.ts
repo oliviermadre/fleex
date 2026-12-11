@@ -3,7 +3,7 @@ import { toast } from '../lib/toast';
 import type { ItemSource } from './items';
 import type { ItemFields } from './types';
 import type { GithubIntakeView, GithubLogRow, GithubProject, SchedulerRun, SchedulerSchedule, WebhookCalls } from './types';
-import type { ArchivedItem, ExitLog, FactoryFloorInfo, FactoryFloorSummary, FactoryLayout, FactoryRun, FactorySettings, FactorySnapshot, FactoryStats, StatsBucket, Target } from './types';
+import type { ArchivedItem, ExitLog, FactoryFloorInfo, FactoryFloorSummary, FactoryLayout, FactoryRun, FactorySettings, FactorySnapshot, FactoryStats, StatsBucket, Target, ZoneRun } from './types';
 
 /** What the server answered when it refused: its message, and what else it said (`code`, `command`, `login`…). */
 export class FactoryApiError extends Error {
@@ -76,6 +76,8 @@ export const factoryApi = {
   giveBack: (ticketId: string) => call<FactorySnapshot>(`/tickets/${ticketId}`, { method: 'DELETE' }),
   runs: (ticketId: string) => call<FactoryRun[]>(`/tickets/${ticketId}/runs`, undefined, true),
   machineRuns: (machineId: string, limit = 60) => call<FactoryRun[]>(`/runs?machineId=${encodeURIComponent(machineId)}&limit=${limit}`, undefined, true),
+  /** A zone's runs, the latest first: its lots and the tickets it let out one by one with its agent. */
+  zoneRuns: (machineId: string, limit = 30) => call<{ lots: ZoneRun[] }>(`/zones/${encodeURIComponent(machineId)}/lots?runs=all&limit=${limit}`, undefined, true).then((r) => r.lots),
   /** A conversation moved in a source (made by hand until the sources are connected): a new item, or an update. */
   ingest: (item: { source: ItemSource; key: string; title: string; author?: string; excerpt?: string; url?: string | null; tags?: string[]; fields?: ItemFields }) =>
     post<{ itemId: string | null; status: 'new' | 'updated' | 'back' | 'dropped' | 'moved' | 'seen'; snapshot: FactorySnapshot }>('/items', item),

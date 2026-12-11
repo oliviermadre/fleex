@@ -82,10 +82,8 @@ export function normaliseBatch(raw: unknown): { batch: ZoneBatch; legacy: { time
 export function zoneGap(spec: Pick<ZoneSpec, 'release' | 'batch' | 'timezone' | 'onRelease'> & Partial<Pick<ZoneSpec, 'hours'>>): string | null {
   /* a grid read in a time zone the runtime does not know is read as always open (`isOpen`): say so */
   if (spec.hours?.length && spec.timezone && !knownTimeZone(spec.timezone)) return `unknown time zone ${spec.timezone}`;
-  if (spec.release === 'batch') {
-    if (!spec.batch?.size && !spec.batch?.slots?.length) return 'no threshold and no slot';
-    for (const slot of spec.batch.slots ?? []) { const err = slotError(slot, spec.timezone); if (err) return err; }
-  }
+  /* a batch zone with no threshold and no slot forms its lots by hand only: a setting of its own, not a gap */
+  if (spec.release === 'batch') for (const slot of spec.batch?.slots ?? []) { const err = slotError(slot, spec.timezone); if (err) return err; }
   if (spec.onRelease && !spec.onRelease.persona) return 'no persona for its action';
   if (spec.onRelease && !spec.onRelease.prompt.trim()) return 'no prompt for its action';
   return null;
@@ -117,6 +115,17 @@ export const LOT_SCHEMA: JsonSchema = {
 /** A ticket of a lot, as its run is told of it. */
 export interface LotMember { displayId: number; title: string; description: string; type: string; priority: string; status: string; tags: string[]; repos: string[] }
 
+/**
+ * What a zone's run writes in the thread of the tickets it ran on. A ticket run alone, or a lot of one, gets the
+ * whole answer; each ticket of a bigger lot only a note: the answer, the same for all, is read once, with the lot.
+ */
+export function lotComment(o: { zone: string; persona: string; members: readonly number[]; reply: string; lot: boolean }): string {
+  const n = o.members.length, list = o.members.map((d) => `#${d}`).join(', ');
+  const heading = o.lot ? `**${o.zone}: lot of ${n} ticket${n > 1 ? 's' : ''}** (${list})` : `**${o.zone}: ticket ${list}**`;
+  if (n <= 1) return `${heading}\n\n${o.reply}`;
+  return `${heading}\n\nWorked on by ${o.persona}, together with the other tickets of this lot. Its answer is kept with the lot: open the zone "${o.zone}" on the factory floor, tab Activity.`;
+}
+
 /** The brief of a lot's run: which lot, and its tickets in full. The agent is told not to look for others. */
 export function lotBrief(zone: Pick<ZoneSpec, 'name'>, lot: Pick<FactoryLotRow, 'trigger' | 'createdAt' | 'attempts'>, members: readonly LotMember[], timezone = 'UTC'): string {
   const name = zone.name || 'Zone';
@@ -128,7 +137,7 @@ export function lotBrief(zone: Pick<ZoneSpec, 'name'>, lot: Pick<FactoryLotRow, 
     '',
     `The lot is made of exactly these ${members.length} ticket${members.length > 1 ? 's' : ''}. The list is closed:`,
     '- Work on these tickets only. Do not list the zone, the floor or the board to find others: what arrived since belongs to the next lot.',
-    '- What you answer is written in the thread of each of them, then they leave the zone together.',
+    `- What you answer is kept with the lot, in the zone's history${members.length > 1 ? ', and each ticket gets a note pointing to it' : ', and written in its thread'}; then they leave the zone together.`,
     '',
     ...members.flatMap((m, i) => [
       `## ${i + 1}. Ticket #${m.displayId} — ${m.title}`,

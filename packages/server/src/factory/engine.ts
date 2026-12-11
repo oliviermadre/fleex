@@ -1581,6 +1581,8 @@ export class FactoryEngine {
       for (const t of members) { t.s.released = true; this.dirty.add(t.ticketId); }
       if (lot.trigger !== 'release') this.lastLots.set(lot.machineId, { at: new Date(this.now()).toISOString(), tickets: members.length });
     }
+    /* its history must not say it let them out: it was dropped (a ticket moved, the zone changed mode or was removed) */
+    else lot.error ??= 'Closed without letting its tickets out';
     lot.status = 'done'; lot.finishedAt = new Date(this.now()).toISOString();
     this.saveLot(lot);
     if (lot.trigger === 'release') { const id = lot.ticketIds[0] ?? ''; if (this.releaseRuns.get(id) === lot) this.releaseRuns.delete(id); }
@@ -1629,7 +1631,7 @@ export class FactoryEngine {
       .then((res) => {
         lot.executionId = res.executionId ?? lot.executionId;
         /* closed meanwhile (a human let it out, the zone was removed): what the run said is kept, nothing else moves */
-        if (!this.held(lot)) return;
+        if (!this.held(lot)) { if (res.status === 'completed' && res.reply) { lot.reply = res.reply; this.saveLot(lot); } return; }
         if (res.status === 'completed') { lot.reply = res.reply; lot.error = null; this.closeLot(lot, true); }
         else fail(res.error ?? 'The run failed');
       }, (err) => { if (this.held(lot)) fail(err instanceof Error ? err.message : String(err)); })
@@ -1695,7 +1697,7 @@ export class FactoryEngine {
   async formLot(machineId: string): Promise<void> {
     const m = this.batchZone(machineId);
     if (this.lots.has(machineId)) throw new FactoryError('This zone already has a lot open');
-    const zs = m.spec as ZoneSpec, gap = zs.onRelease ? zoneGap({ ...zs, batch: { ...zs.batch, size: 1 } }) : null;
+    const zs = m.spec as ZoneSpec, gap = zs.onRelease ? zoneGap(zs) : null;
     if (gap) throw new FactoryError(`The zone is not set up: ${gap}`);
     const waiting = this.waitingIn(m);
     if (!waiting.length) throw new FactoryError('Nothing waits in this zone');

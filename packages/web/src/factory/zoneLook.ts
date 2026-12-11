@@ -32,7 +32,8 @@ type Rules = Pick<ZoneSpec, 'release' | 'status' | 'needsYou' | 'onRelease' | 'b
 export function zoneLook(w: number, h: number, z: Rules): ZoneLook {
   const marks = w >= 4, line2 = h >= 3 ? (w >= 5 ? 'full' : 'compact') : null;
   const batch = z.release === 'batch' ? z.batch : undefined, slots = batch?.slots?.length ?? 0, sized = !!batch?.size;
-  const rule = line2 && (sized || slots) ? (w >= 5 ? 'full' : 'short') : null;
+  /* a batch zone always says how its lots form: a threshold, slots, or by hand when it has neither */
+  const rule = line2 && z.release === 'batch' ? (w >= 5 ? 'full' : 'short') : null;
   const departure = slots > 0 && h >= 3 && w >= 5;
   const grid = !!z.hours?.length && z.release !== 'manual';
   const week = !grid ? null : w >= 4 && h >= 3 ? (w >= 6 || (w >= 5 && !departure) ? 'grid' : 'gridCompact') : 'dot';
@@ -62,6 +63,7 @@ export function slotText(s: ZoneSlot): string {
 /** The rule of a lot: its head, in amber, and its slots on a line under it (none when short). */
 export function ruleText(batch: ZoneBatch, short: boolean): { head: string; slots: string | null } {
   const n = batch.slots?.length ?? 0, size = batch.size, plural = (k: number) => `${k} SLOT${k === 1 ? '' : 'S'}`;
+  if (!size && !n) return { head: short ? 'BY HAND' : 'LOT BY HAND', slots: null };
   if (short) return { head: size ? `≥${size}${n ? ` +${plural(n)}` : ''}` : plural(n), slots: null };
   const slots = n ? batch.slots!.map(slotText).join(' · ') : null;
   return { head: size ? `LOT ≥ ${size}` : 'LOT ON SLOTS', slots: slots && size ? `OR ${slots}` : slots };

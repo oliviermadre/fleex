@@ -310,8 +310,10 @@ export class SupabaseFactoryStore implements FactoryStorePort, LotStorePort, Sch
     return (data as LotDbRow[]).map(lotFromRow);
   }
 
-  async listLots(machineId: string, limit: number): Promise<FactoryLotRow[]> {
-    const { data, error } = await this.conn.client.from('factory_lots').select('*').eq('machine_id', machineId).neq('trigger', 'release').order('created_at', { ascending: false }).limit(limit);
+  async listLots(machineId: string, limit: number, withRelease = false): Promise<FactoryLotRow[]> {
+    let q = this.conn.client.from('factory_lots').select('*').eq('machine_id', machineId);
+    if (!withRelease) q = q.neq('trigger', 'release');
+    const { data, error } = await q.order('created_at', { ascending: false }).limit(limit);
     if (error) this.fail('listLots', error.message);
     return (data as LotDbRow[]).map(lotFromRow);
   }

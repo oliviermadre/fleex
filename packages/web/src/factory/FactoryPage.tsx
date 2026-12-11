@@ -83,7 +83,7 @@ import { FactoryExitLog } from './FactoryExitLog';
 import { FactoryArchivedItemPopup, FactoryArchivedItems } from './FactoryArchivedItems';
 import { loadConsoleHidden, loadNeedsMinimized, loadShow, saveConsoleHidden, saveNeedsMinimized, saveShow, type Show } from './viewToggles';
 import { LENS_LABEL, lensLayer, type LensLayer } from './lens';
-import { canSetAside, hasPopup, humanCall, needsHuman, RUNS, type AreaSpec, type DeskSpec, type Dir, type FactoryLayout, type FactoryTicket, type Lens, type MachineSpec, type Selection, type StationSpec, type Target } from './types';
+import { canSetAside, hasPopup, humanCall, needsHuman, RUNS, type AreaSpec, type DeskSpec, type Dir, type FactoryLayout, type FactoryTicket, type Lens, type MachineSpec, type Selection, type StationSpec, type Target, type ZoneLotView } from './types';
 
 const MINIMAP_EVERY_MS = 150, MINIMAP_KEPT_MS = 1000;
 /** No machine selected: the same list at every frame, for the view to see that nothing changed. */
@@ -250,6 +250,12 @@ async function deleteFromFloor(chosen: readonly FactoryTicket[]): Promise<void> 
   const done = [deleted && `${deleted} ticket${deleted === 1 ? '' : 's'} deleted`, archived && `${archived} item${archived === 1 ? '' : 's'} archived`].filter(Boolean).join(', ');
   if (failed) toast.error(`${failed} could not be deleted`, done ? { detail: done } : undefined);
   else if (done) toast.success(done.charAt(0).toUpperCase() + done.slice(1));
+}
+
+/** Where a batch zone's lot stands, for Form lot: a gap matters only when an agent is to run on the lot. */
+function lotState(view: ZoneLotView | undefined, agent: boolean): 'none' | 'open' | 'failed' | 'unset' {
+  if (view?.lot) return view.lot.status === 'failed' ? 'failed' : 'open';
+  return agent && view?.gap ? 'unset' : 'none';
 }
 
 export function FactoryPage() {
@@ -1300,7 +1306,7 @@ function Floor() {
     ticket: selTicket ? { phase: selTicket.phase, released: selTicket.released, favorite: selTicket.info ? selTicket.info.favorite : null, outcomes: gate?.kind === 'station' ? gate.outcomes : [], canAside: canSetAside(selTicket, gate), ...(selTicket.releaseRun ? { releaseRun: selTicket.releaseRun.status } : {}), ...(selTicket.item ? { item: { url: selTicket.item.url } } : {}), ...(gate?.kind === 'zone' && !selAway && layout ? (() => { const exits = zoneExits(layout.machines, gate.id), picked = selTicket.released && selTicket.releasedTo ? exits.find((e) => e.id === selTicket.releasedTo)?.letter : undefined; return { exits, ...(picked ? { picked } : {}) }; })() : {}) } : null,
     waiting: needs.length, speed: beltSpeed, group,
     floors: { count: Math.max(1, floorsNow.length), up: !!stepFloor(floorsNow, 1), down: !!stepFloor(floorsNow, -1), others: floorsNow.filter((f) => !f.shown).map((f) => ({ id: f.id, label: f.name.length <= 18 ? f.name : `${f.name.slice(0, 17).trimEnd()}…`, name: f.name })) },
-    machine: selMachine ? { kind: selMachine.kind, waiting: !!zoneNext, popup: hasPopup(selMachine), ...(selMachine.kind === 'zone' && layout ? { exits: zoneExits(layout.machines, selMachine.id) } : {}), power: selMachine.kind === 'station' && RUNS.includes(selMachine.exec) ? (selMachine.off ? 'off' : 'on') : null, ...(selMachine.kind === 'scheduler' ? { runNow: schedRefusal } : {}) } : null,
+    machine: selMachine ? { kind: selMachine.kind, waiting: !!zoneNext, popup: hasPopup(selMachine), ...(selMachine.kind === 'zone' && layout ? { exits: zoneExits(layout.machines, selMachine.id) } : {}), power: selMachine.kind === 'station' && RUNS.includes(selMachine.exec) ? (selMachine.off ? 'off' : 'on') : null, ...(selMachine.kind === 'scheduler' ? { runNow: schedRefusal } : {}), ...(selMachine.kind === 'zone' && selMachine.release === 'batch' ? { lot: lotState(snapshot?.lots?.[selMachine.id], !!selMachine.onRelease) } : {}) } : null,
     act: {
       build: () => { setBuilding(true); setSelection(null); },
       done: () => setBuilding(false),
@@ -1396,6 +1402,7 @@ function Floor() {
       next: () => stepWaiting(1),
       speed: () => { const l = useFactoryStore.getState().layout; if (l && beltSpeed) commit(setSpeed(l, new Set(selMany.length > 1 ? selMany : selMachine ? [selMachine.id] : []), beltSpeed === 'up')); },
       releaseNext: () => { if (zoneNext) void store.release(zoneNext.ticketId); },
+      formLot: () => { if (selMachine?.kind === 'zone') void store.lot(selMachine.id, 'form'); },
       releaseAll: (arm) => { if (selMachine?.kind === 'zone') for (const t of useFactoryStore.getState().snapshot?.tickets ?? []) if (t.machineId === selMachine.id && t.phase === 'zone' && !t.released) void store.release(t.ticketId, arm); },
     },
   }), [building, tool, dir, selMany, selTicket, selAway, selMachine, gate, zoneNext, hasClip, store, paste, copy, commit, removeMachine, needs.length, stepWaiting, beltSpeed, group, selTickets, layout, downloadFloor, schedRefusal, floorsNow, floorId, stepFloors, newFloor]);

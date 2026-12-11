@@ -766,7 +766,7 @@ export class FloorScene {
     if (view?.gap) return { text: 'LOT · NOT SET UP', k: 0, tone: 'bad' };
     const at = view?.nextAt ? new Date(view.nextAt) : null;
     const slot = at && !Number.isNaN(at.getTime()) ? at.toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).toUpperCase() : '';
-    return { text: size ? `LOT ${Math.min(stock, size)}/${size}${slot ? ` · ${slot}` : ''}` : `LOT · ${slot || 'ON SCHEDULE'}`, k: size ? Math.min(1, stock / size) : 0, tone: 'idle' };
+    return { text: size ? `LOT ${Math.min(stock, size)}/${size}${slot ? ` · ${slot}` : ''}` : `LOT · ${slot || (m.batch?.slots?.length ? 'ON SCHEDULE' : 'BY HAND')}`, k: size ? Math.min(1, stock / size) : 0, tone: 'idle' };
   }
 
   private dock(m: DeskSpec | IntakeSpec | SchedulerSpec | WebhookSpec | GithubIntakeSpec, tickets: FactoryTicket[]): DockView {
