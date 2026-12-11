@@ -23,7 +23,7 @@ import type { EventBus } from '../application/event-bus.js';
 import type { TicketGroupStorePort } from '../application/ports/ticket-group-store.port.js';
 import { TicketGroupEntity } from '../domain/entities/ticket-group.entity.js';
 import type { SplitWrites } from './split.js';
-import { lotBrief, LOT_SCHEMA, type LotMember } from './lots.js';
+import { lotBrief, LOT_SCHEMA, releaseBrief, type LotMember } from './lots.js';
 import type { LotStorePort } from './factory-store.port.js';
 import { AgentStepExecutor } from '../application/services/step-executors/agent-step-executor.js';
 import { SkillStepExecutor } from '../application/services/step-executors/skill-step-executor.js';
@@ -349,7 +349,7 @@ export class FactoryFloor {
        * asked to find them: what it works on is what the engine froze. Its answer goes to each of them, then they leave.
        */
       runLot: async (zone, lot, ticketIds, started) => {
-        const run = zone.batch?.run, name = zone.name || 'Zone', author = `Factory → ${name}`;
+        const run = zone.onRelease, name = zone.name || 'Zone', author = `Factory → ${name}`;
         if (!run) return { status: 'failed' as const, executionId: null, error: 'The zone has no action', reply: null };
         const members: (LotMember & { id: string; boardId: string })[] = [];
         for (const id of ticketIds) {
@@ -359,17 +359,20 @@ export class FactoryFloor {
             repos: (t.links ?? []).filter((l) => l.type === 'repository').map((l) => l.ref) });
         }
         if (!members.length) return { status: 'completed' as const, executionId: null, error: null, reply: null };
+        /* a ticket let out on its own (trigger `release`) is told as itself; a lot as a lot */
+        const one = lot.trigger === 'release', tz = zone.timezone || 'UTC';
+        const heading = one ? `${name}: ticket #${members[0]!.displayId}` : `${name}: lot of ${members.length} ticket${members.length > 1 ? 's' : ''}`;
         const res = await runner.runAgent({
           runId: `${lot.id}:${lot.attempts}`, name, persona: run.persona, model: run.model || null, prompt: run.prompt,
-          heading: `${name}: lot of ${members.length} ticket${members.length > 1 ? 's' : ''}`,
-          brief: lotBrief(zone, lot, members, zone.batch?.timezone || 'UTC'),
+          heading,
+          brief: one ? releaseBrief(zone, members[0]!, tz, lot.createdAt) : lotBrief(zone, lot, members, tz),
           repos: [...new Set(members.flatMap((m) => m.repos))], boardId: members[0]!.boardId, outputSchema: LOT_SCHEMA,
         }, started);
         if (res.status !== 'completed') return { status: 'failed' as const, executionId: res.executionId, error: res.error ?? 'The run failed', reply: null };
         if (res.reply) {
           const list = members.map((m) => `#${m.displayId}`).join(', ');
           for (const m of members) {
-            const body = `**${name}: lot of ${members.length} ticket${members.length > 1 ? 's' : ''}** (${list})\n\n${res.reply}`;
+            const body = one ? `**${heading}**\n\n${res.reply}` : `**${heading}** (${list})\n\n${res.reply}`;
             try {
               const { comment } = await deps.postComment.execute({ ticketId: m.id, authorType: 'agent', authorName: author, body });
               /* no created mentions: the floor routes the tickets, a comment must not start agents */

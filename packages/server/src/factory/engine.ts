@@ -10,14 +10,15 @@ import { LAYOUT_VERSION, upgradeLayout } from './layout-versions.js';
 import { PULLED_SOURCES, SOURCE_FIELDS } from './item-sources.js';
 import { htmlToText, looksLikeHtml, type TicketStatus } from '@fleex/shared';
 import type { FactoryStorePort, LotStorePort } from './factory-store.port.js';
-import { batchGap, batchSlots, dueLot, LOT_MAX_ATTEMPTS, LOT_RETRY_MS, normaliseBatch } from './lots.js';
+import { isOpen, lastGreenSlot, lastRedSlot, nextChange, nextGreenSlot } from './zoneHours.js';
+import { dueLot, LOT_MAX_ATTEMPTS, LOT_RETRY_MS, normaliseBatch, normaliseHours, normaliseOnRelease, zoneGap } from './lots.js';
 import type { StationRunnerPort } from './station-runner.js';
 import { normaliseSplit, SPLIT_OUTCOMES } from './split.js';
 import { acceptsOutcome, conditionsOf, evaluateAll, evaluateAny, isConditional, needsGithub, needsMergeState, normaliseConditions, normaliseList, QUESTION_OUTCOME, takesQuestions, type Verdict } from './conditions.js';
 import {
   AREA_LABELS, DEFAULT_FLOOR_ID, DEFAULT_SETTINGS, DX, DY, GROUP_SLOTS, ITEM_SOURCES, RUNS, SET_ASIDE,
   type AreaLabel, type ArmSpec, type BeltSpec, type ItemFields, type ItemRule, type FactoryFloorRow, type FactoryGroup, type FactoryItemInfo, type FactoryItemRow, type FactoryLayout, type FactoryRunRow, type FactorySettings,
-  type FactoryTicketInfo, type FactoryTicketState, type GithubSnapshot, type PrSnapshot, type ArmCondition, type IntakeSpec, type IntakePullRow, type ItemBody, type ItemInput, type ItemReading, type MachineSpec, type SchedulerSpec, type TeleporterSpec, type WebhookSpec, type WebhookState, type GithubIntakeSpec, type GithubIntakeView, GITHUB_EVERY, type StationSpec, type ZoneSpec, type FactoryLotRow, type ZoneLotView,
+  type FactoryTicketInfo, type FactoryTicketState, type GithubSnapshot, type PrSnapshot, type ArmCondition, type IntakeSpec, type IntakePullRow, type ItemBody, type ItemInput, type ItemReading, type MachineSpec, type SchedulerSpec, type TeleporterSpec, type WebhookSpec, type WebhookState, type GithubIntakeSpec, type GithubIntakeView, GITHUB_EVERY, type StationSpec, type ZoneSpec, type FactoryLotRow, type ZoneLotView, type ZoneHoursView,
 } from './types.js';
 
 /** Tiles per second on a belt. */
@@ -143,6 +144,8 @@ function cleanFields(input: unknown): ItemFields {
 
 /** An agent execution running on a ticket that no station of the floor started: someone launched it by hand. */
 export interface FactoryAgentRun { executionId: string; startedAt: string }
+/** The run a zone makes on a ticket it lets out, while it is ahead or failed (`open`: not started, or to start again). */
+export interface FactoryReleaseRun { status: 'open' | 'running' | 'failed'; attempts: number; error: string | null }
 /** How a station's run ended: how long it took (ms), and what its execution cost (null when not known: a script, a read that failed or was too slow). */
 export interface FactoryLastRun { ok: boolean; ms: number; costUsd: number | null }
 /** How long the end of a run waits for what its execution cost before the ticket is let out without it. */
@@ -150,7 +153,7 @@ export const RUN_COST_WAIT_MS = 500;
 
 export interface FactorySnapshot {
   floor: { id: string; name: string; layout: FactoryLayout; settings: FactorySettings };
-  tickets: (FactoryTicketState & { ticketId: string; machineId: string | null; info: FactoryTicketInfo | null; /** When it was handed over to the Factory (ISO). */ handedAt: string; /** Set on an item, which is not a ticket. */ item?: FactoryItemInfo; /** While it runs: when its run started (ISO). `since` is when it came into the station, a wait for a free place included. */ runStartedAt?: string; /** An agent launched by hand runs on it: it waits for no one meanwhile. Not counted in the floor's limits. */ agentRun?: FactoryAgentRun; /** Done or failed in a station: how its run there ended, from the patch where it ended and while it stays there. */ lastRun?: FactoryLastRun; /** Sent on by a dispatch station and still on it: the rule that held (-1: none, the fallback). */ dispatchRule?: number })[];
+  tickets: (FactoryTicketState & { ticketId: string; machineId: string | null; info: FactoryTicketInfo | null; /** When it was handed over to the Factory (ISO). */ handedAt: string; /** Set on an item, which is not a ticket. */ item?: FactoryItemInfo; /** While it runs: when its run started (ISO). `since` is when it came into the station, a wait for a free place included. */ runStartedAt?: string; /** An agent launched by hand runs on it: it waits for no one meanwhile. Not counted in the floor's limits. */ agentRun?: FactoryAgentRun; /** Done or failed in a station: how its run there ended, from the patch where it ended and while it stays there. */ lastRun?: FactoryLastRun; /** Sent on by a dispatch station and still on it: the rule that held (-1: none, the fallback). */ dispatchRule?: number; /** Let out by a zone that runs its agent on each ticket, and not gone yet: where that run stands. */ releaseRun?: FactoryReleaseRun })[];
   /** What each intake dropped over the last 24 hours, by its id. */
   /** Each webhook, by its id: whether it has a key, and the calls it received and refused over the last 24 hours. */
   webhooks?: Record<string, WebhookState>;
@@ -172,6 +175,8 @@ export interface FactorySnapshot {
   schedulers?: Record<string, unknown>;
   /** Where each batch zone stands: its open lot and its next slot, by the zone's id (`lots.ts`). */
   lots?: Record<string, ZoneLotView>;
+  /** Whether each zone that has opening hours is open now, and when that changes, by the zone's id. */
+  zones?: Record<string, ZoneHoursView>;
   serverTime: string;
   /** Something to tell the human once (the floor was started over for a new layout version), or null. */
   notice: string | null;
@@ -501,7 +506,12 @@ export function normaliseLayout(input: FactoryLayout, among?: { floorId: string;
       m.w = Math.max(2, Math.min(30, Math.floor(m.w || 4))); m.h = Math.max(2, Math.min(30, Math.floor(m.h || 4)));
       m.release = m.release === 'auto' ? 'auto' : m.release === 'batch' ? 'batch' : 'manual';
       /* what forms its lots is kept only while it lets out by lots */
-      if (m.release === 'batch') m.batch = normaliseBatch(m.batch); else delete m.batch;
+      const { batch, legacy } = normaliseBatch(m.batch);
+      if (m.release === 'batch') m.batch = batch; else delete m.batch;
+      m.hours = normaliseHours(m.hours); if (!m.hours) delete m.hours;
+      m.timezone = (typeof m.timezone === 'string' ? m.timezone.trim().slice(0, 120) : '') || legacy.timezone || (m.hours || batch.slots?.length ? 'UTC' : undefined);
+      if (!m.timezone) delete m.timezone;
+      m.onRelease = normaliseOnRelease(m.onRelease ?? legacy.run); if (!m.onRelease) delete m.onRelease;
       m.inbound = m.inbound === true && !machines.some((o) => o.kind === 'zone' && o.inbound);
       if (m.needsYou === true) m.needsYou = true; else delete m.needsYou;
     } else if (m.kind === 'exit') {
@@ -640,12 +650,16 @@ export class FactoryEngine {
   private readonly portMs: number;
   /** The open lot of each batch zone, by the zone's id: one at most (`lots.ts`). */
   private lots = new Map<string, FactoryLotRow>();
+  /** The open run of each ticket released by a zone, keyed by ticket id (trigger `release` rows). */
+  private releaseRuns = new Map<string, FactoryLotRow>();
   /** Lots formed and not written yet: nothing is done on one until it is. */
   private lotsUnsaved = new Set<string>();
   /** When a lot whose run failed may be tried again, by its id. */
   private lotRetryAt = new Map<string, number>();
   /** The slots of each batch zone's schedule, kept until the next one comes or the schedule changes. */
-  private lotSlots = new Map<string, { key: string; last: number | null; next: number | null; readAt: number }>();
+  private lotSlots = new Map<string, { key: string; lastGreen: number | null; lastRed: number | null; nextGreen: number | null; readAt: number }>();
+  /** The latest lot let out of each zone since this process started. */
+  private lastLots = new Map<string, { at: string; tickets: number }>();
   /** A read of pull requests in flight: never two at once. */
   private ghReading = false;
   /** GitHub could not be asked the last time: what went wrong, and when. */
@@ -707,7 +721,7 @@ export class FactoryEngine {
     /* a lot left open by the previous process is taken up again with the same tickets; its run, if one was in flight, starts over */
     for (const lot of await (this.deps.lots?.listOpenLots(this.floor.id) ?? Promise.resolve([]))) {
       if (lot.status === 'running') { lot.status = 'open'; lot.error = 'Run interrupted by a server restart'; this.saveLot(lot); }
-      this.lots.set(lot.machineId, lot);
+      if (lot.trigger === 'release') { const ticketId = lot.ticketIds[0]; if (ticketId) this.releaseRuns.set(ticketId, lot); } else this.lots.set(lot.machineId, lot);
     }
     await this.refreshInfos();
     this.ready = true;
@@ -1463,13 +1477,34 @@ export class FactoryEngine {
     const spec = m.spec as ZoneSpec;
     if (spec.release === 'batch' || this.lots.has(spec.id)) { this.updateBatch(m); return; }
     if (spec.release !== 'auto') return;
+    /* an agent half written would fail every ticket in turn: nothing is let out until it is set up (a human's Release still fails at once, saying why) */
+    if (spec.onRelease && zoneGap(spec)) return;
+    if (spec.hours && !isOpen(spec.hours, spec.timezone || 'UTC', this.now())) return;   // closed: its tickets stay (a human's release() is not held by the grid)
     const inside = this.inside(m);
     /* what an arm of this zone would take: a ticket none of them wants is not let out, and holds no one back */
     const taken = (t: Ticket) => !m.takers.length || m.takers.some((a) => this.wants(a, t));
     if (inside.some((t) => t.s.released && taken(t))) return;       // one at a time: the arm takes it, then the next one is let out
-    const next = inside.find((t) => !t.s.released && taken(t));
+    /* with an agent, a ticket whose run is ahead is still on its way out; one whose run failed is set aside and holds no one back */
+    if (inside.some((t) => { const r = this.releaseRuns.get(t.ticketId); return !!r && r.status !== 'failed'; })) return;
+    const next = inside.find((t) => !t.s.released && !this.releaseRuns.has(t.ticketId) && taken(t));
     if (!next) return;
-    next.s.released = true; this.dirty.add(next.ticketId);
+    this.letOut(m, next);
+  }
+
+  /**
+   * A zone lets a ticket out: at once, or, when the zone runs its agent on each ticket it lets out (any release but
+   * `batch`), once that run is done (`updateReleaseRuns`). The arm picked by hand, if any, is kept on the ticket meanwhile.
+   */
+  private letOut(m: Machine, t: Ticket): void {
+    const spec = m.spec as ZoneSpec;
+    if (spec.kind !== 'zone' || spec.release === 'batch' || !spec.onRelease) { t.s.released = true; this.dirty.add(t.ticketId); return; }
+    const kept = this.releaseRuns.get(t.ticketId);
+    /* a run asked for in the zone it was moved from is over; one failed here is run again from its first try (a human's Release is a Retry) */
+    if (kept && kept.machineId !== spec.id) this.dropLot(kept);
+    else if (kept) { if (kept.status === 'failed') this.reopenRun(kept); return; }
+    const row = this.newLotRow(spec, 'release', [t.ticketId], null);
+    this.releaseRuns.set(t.ticketId, row);
+    this.writeNewLot(row, () => { if (this.releaseRuns.get(t.ticketId) === row) this.releaseRuns.delete(t.ticketId); });
   }
 
   // ---------- lots ----------
@@ -1478,12 +1513,15 @@ export class FactoryEngine {
     void this.deps.lots?.saveLot({ ...lot }).catch((err) => this.deps.logger.warn('Factory: could not save a lot', { lotId: lot.id, error: String(err) }));
   }
 
-  /** The slots of a batch zone's schedule around now: read again when the next one came, or the schedule changed. */
-  private slotsOf(spec: ZoneSpec): { last: number | null; next: number | null } {
-    const b = spec.batch, key = JSON.stringify([b?.schedule ?? null, b?.timezone ?? null]), now = this.now();
+  /** The slots of a batch zone around now: read again when the next green one came, a minute went by, or its slots or hours changed. */
+  private slotsOf(spec: ZoneSpec): { lastGreen: number | null; lastRed: number | null; nextGreen: number | null } {
+    const slots = spec.batch?.slots, tz = spec.timezone || 'UTC', key = JSON.stringify([slots ?? null, spec.hours ?? null, tz]), now = this.now();
     const kept = this.lotSlots.get(spec.id);
-    if (kept && kept.key === key && now >= kept.readAt && (kept.next === null ? now - kept.readAt < 60_000 : now < kept.next)) return kept;
-    const read = { key, ...(b?.schedule ? batchSlots(b.schedule, b.timezone, now) : { last: null, next: null }), readAt: now };
+    if (kept && kept.key === key && now >= kept.readAt && now - kept.readAt < 60_000 && (kept.nextGreen === null || now < kept.nextGreen)) return kept;
+    const lastGreen = slots?.length ? lastGreenSlot(slots, spec.hours, tz, now) : null;
+    const lastRed = slots?.length ? lastRedSlot(slots, spec.hours, tz, now) : null;
+    const nextGreen = slots?.length ? nextGreenSlot(slots, spec.hours, tz, now) : null;
+    const read = { key, lastGreen, lastRed, nextGreen, readAt: now };
     this.lotSlots.set(spec.id, read);
     return read;
   }
@@ -1497,20 +1535,33 @@ export class FactoryEngine {
    */
   private openLot(m: Machine, due: { trigger: FactoryLotRow['trigger']; ticketIds: string[]; dueAt: string | null }): FactoryLotRow {
     const spec = m.spec as ZoneSpec;
-    const lot: FactoryLotRow = {
-      id: randomUUID(), floorId: this.floor.id, machineId: spec.id, machineName: spec.name ?? '', trigger: due.trigger, status: 'open',
-      ticketIds: [...due.ticketIds], dueAt: due.dueAt, attempts: 0, createdAt: new Date(this.now()).toISOString(), startedAt: null, finishedAt: null, executionId: null, error: null, reply: null,
-    };
+    const lot = this.newLotRow(spec, due.trigger, due.ticketIds, due.dueAt);
     this.lots.set(spec.id, lot);
-    if (this.deps.lots) {
-      this.lotsUnsaved.add(lot.id);
-      void this.deps.lots.saveLot({ ...lot }).then(() => { this.lotsUnsaved.delete(lot.id); }, (err) => {
-        this.lotsUnsaved.delete(lot.id);
-        if (this.lots.get(spec.id) === lot) this.lots.delete(spec.id);
-        this.deps.logger.warn('Factory: could not write a lot, it is let go', { machineId: spec.id, error: String(err) });
-      });
-    }
+    this.writeNewLot(lot, () => { if (this.lots.get(spec.id) === lot) this.lots.delete(spec.id); });
     return lot;
+  }
+
+  private newLotRow(spec: ZoneSpec, trigger: FactoryLotRow['trigger'], ticketIds: string[], dueAt: string | null): FactoryLotRow {
+    return {
+      id: randomUUID(), floorId: this.floor.id, machineId: spec.id, machineName: spec.name ?? '', trigger, status: 'open',
+      ticketIds: [...ticketIds], dueAt, attempts: 0, createdAt: new Date(this.now()).toISOString(), startedAt: null, finishedAt: null, executionId: null, error: null, reply: null,
+    };
+  }
+
+  /** Write a new lot (or a ticket's run); nothing is done on it until the storage holds it, and it is let go if refused. */
+  private writeNewLot(lot: FactoryLotRow, letGo: () => void): void {
+    if (!this.deps.lots) return;
+    this.lotsUnsaved.add(lot.id);
+    void this.deps.lots.saveLot({ ...lot }).then(() => { this.lotsUnsaved.delete(lot.id); }, (err) => {
+      this.lotsUnsaved.delete(lot.id);
+      letGo();
+      this.deps.logger.warn('Factory: could not write a lot, it is let go', { machineId: lot.machineId, trigger: lot.trigger, error: String(err) });
+    });
+  }
+
+  /** Whether a lot (or a ticket's run) is still the one the engine holds: once closed, what its run says moves nothing. */
+  private held(lot: FactoryLotRow): boolean {
+    return lot.trigger === 'release' ? this.releaseRuns.get(lot.ticketIds[0] ?? '') === lot : this.lots.get(lot.machineId) === lot;
   }
 
   /** The tickets of a lot that still stand in its zone, not let out: what its run is given, and what leaves with it. */
@@ -1520,13 +1571,27 @@ export class FactoryEngine {
     return out;
   }
 
-  /** A lot is over: its tickets, and only they, are let out (unless it is closed without), and the zone may form the next. */
+  /**
+   * A lot is over: its tickets, and only they, are let out (unless it is closed without), and the zone may form the next.
+   * The same for a ticket's run: the ticket leaves (by the arm picked by hand, if any), or stays where it is.
+   */
   private closeLot(lot: FactoryLotRow, release: boolean): void {
-    if (release) for (const t of this.membersOf(lot)) { t.s.released = true; this.dirty.add(t.ticketId); }
+    if (release) {
+      const members = this.membersOf(lot);
+      for (const t of members) { t.s.released = true; this.dirty.add(t.ticketId); }
+      if (lot.trigger !== 'release') this.lastLots.set(lot.machineId, { at: new Date(this.now()).toISOString(), tickets: members.length });
+    }
     lot.status = 'done'; lot.finishedAt = new Date(this.now()).toISOString();
     this.saveLot(lot);
-    if (this.lots.get(lot.machineId) === lot) this.lots.delete(lot.machineId);
+    if (lot.trigger === 'release') { const id = lot.ticketIds[0] ?? ''; if (this.releaseRuns.get(id) === lot) this.releaseRuns.delete(id); }
+    else if (this.lots.get(lot.machineId) === lot) this.lots.delete(lot.machineId);
     this.lotRetryAt.delete(lot.id);
+  }
+
+  /** Closed without letting anything out; its run, if one is in flight, is stopped. */
+  private dropLot(lot: FactoryLotRow): void {
+    if (lot.status === 'running' && lot.executionId && this.deps.cancelExecution) void this.deps.cancelExecution(lot.executionId).catch(() => undefined);
+    this.closeLot(lot, false);
   }
 
   private updateBatch(m: Machine): void {
@@ -1535,17 +1600,17 @@ export class FactoryEngine {
     /* the zone no longer lets out by lots: what was frozen is given back to it as it was */
     if (spec.release !== 'batch') { if (lot && lot.status !== 'running') this.closeLot(lot, false); return; }
     if (!lot) {
-      if (batchGap(spec.batch)) return;
-      const due = dueLot(spec.batch, this.waitingIn(m).map((t) => ({ ticketId: t.ticketId, since: t.s.since })), this.slotsOf(spec).last);
+      if (zoneGap(spec)) return;
+      const due = dueLot(spec.batch, this.waitingIn(m).map((t) => ({ ticketId: t.ticketId, since: t.s.since })), isOpen(spec.hours, spec.timezone || 'UTC', this.now()), this.slotsOf(spec).lastGreen);
       if (!due) return;
       lot = this.openLot(m, due);
     }
     if (this.lotsUnsaved.has(lot.id) || lot.status !== 'open') return;
-    const members = this.membersOf(lot), run = spec.batch?.run;
+    const members = this.membersOf(lot), run = spec.onRelease;
     /* nothing to run, or no one left to run it on (they were taken out by hand): it leaves as it is */
     if (!run || !members.length) { this.closeLot(lot, true); return; }
     if (this.now() < (this.lotRetryAt.get(lot.id) ?? 0)) return;
-    const gap = batchGap(spec.batch);
+    const gap = zoneGap(spec);
     if (gap || !this.deps.runLot) { lot.status = 'failed'; lot.error = gap ? `The zone is not set up: ${gap}` : 'Lots cannot run here'; this.saveLot(lot); return; }
     if (this.roomForRun()) return;
     this.startLot(spec, lot, members.map((t) => t.ticketId));
@@ -1564,10 +1629,10 @@ export class FactoryEngine {
       .then((res) => {
         lot.executionId = res.executionId ?? lot.executionId;
         /* closed meanwhile (a human let it out, the zone was removed): what the run said is kept, nothing else moves */
-        if (this.lots.get(spec.id) !== lot) return;
+        if (!this.held(lot)) return;
         if (res.status === 'completed') { lot.reply = res.reply; lot.error = null; this.closeLot(lot, true); }
         else fail(res.error ?? 'The run failed');
-      }, (err) => { if (this.lots.get(spec.id) === lot) fail(err instanceof Error ? err.message : String(err)); })
+      }, (err) => { if (this.held(lot)) fail(err instanceof Error ? err.message : String(err)); })
       .finally(() => this.outsideRunEnded());
   }
 
@@ -1577,6 +1642,47 @@ export class FactoryEngine {
       const m = this.byId.get(lot.machineId);
       if ((!m || m.spec.kind !== 'zone') && lot.status !== 'running') this.closeLot(lot, false);
     }
+  }
+
+  /**
+   * The runs of the tickets zones let out one by one: started in the order they were asked for, as the floor's limits
+   * allow; tried again as a lot's are. The grid is not read: what was let out leaves, open or closed. A ticket that is
+   * no longer in its zone, or a zone that no longer runs an agent on each ticket, closes its row and lets nothing out.
+   */
+  private updateReleaseRuns(): void {
+    for (const [ticketId, row] of [...this.releaseRuns]) {
+      const t = this.tickets.get(ticketId), m = this.byId.get(row.machineId), spec = m?.spec.kind === 'zone' ? m.spec : null;
+      if (!t || !spec || t.machineId !== row.machineId || t.s.phase !== 'zone' || t.s.released || spec.release === 'batch' || !spec.onRelease) { this.dropLot(row); continue; }
+      if (this.lotsUnsaved.has(row.id) || row.status !== 'open') continue;
+      if (this.now() < (this.lotRetryAt.get(row.id) ?? 0)) continue;
+      const gap = zoneGap(spec);
+      if (gap || !this.deps.runLot) { row.status = 'failed'; row.error = gap ? `The zone is not set up: ${gap}` : 'Lots cannot run here'; this.saveLot(row); continue; }
+      if (this.roomForRun()) continue;                              // no room: the rows behind are still looked at, to drop the stale ones
+      this.startLot(spec, row, [ticketId]);
+    }
+  }
+
+  private releaseRunOf(ticketId: string): FactoryLotRow {
+    const row = this.releaseRuns.get(ticketId);
+    if (!row) throw new FactoryError('This ticket has no run on its way out');
+    return row;
+  }
+
+  /** A human runs again, from its first try, the run of a ticket that failed too often. */
+  async retryReleaseRun(ticketId: string): Promise<void> {
+    const row = this.releaseRunOf(ticketId);
+    if (row.status !== 'failed') throw new FactoryError('This ticket\'s run is not waiting for you');
+    this.reopenRun(row);
+  }
+
+  private reopenRun(row: FactoryLotRow): void { row.status = 'open'; row.attempts = 0; row.error = null; this.lotRetryAt.delete(row.id); this.saveLot(row); }
+
+  /** A human lets a ticket out as it is, without its run, whatever that run's state: it failed, or is not wanted this time (one in flight is stopped). */
+  async skipReleaseRun(ticketId: string): Promise<void> {
+    const row = this.releaseRunOf(ticketId);
+    if (row.status === 'running' && row.executionId && this.deps.cancelExecution) void this.deps.cancelExecution(row.executionId).catch(() => undefined);
+    this.closeLot(row, true);
+    await this.flush();
   }
 
   private batchZone(machineId: string): Machine {
@@ -1589,7 +1695,7 @@ export class FactoryEngine {
   async formLot(machineId: string): Promise<void> {
     const m = this.batchZone(machineId);
     if (this.lots.has(machineId)) throw new FactoryError('This zone already has a lot open');
-    const gap = (m.spec as ZoneSpec).batch?.run ? batchGap({ ...(m.spec as ZoneSpec).batch, size: 1 }) : null;
+    const zs = m.spec as ZoneSpec, gap = zs.onRelease ? zoneGap({ ...zs, batch: { ...zs.batch, size: 1 } }) : null;
     if (gap) throw new FactoryError(`The zone is not set up: ${gap}`);
     const waiting = this.waitingIn(m);
     if (!waiting.length) throw new FactoryError('Nothing waits in this zone');
@@ -1618,11 +1724,26 @@ export class FactoryEngine {
     const out: Record<string, ZoneLotView> = {};
     for (const m of this.machines) {
       if (m.spec.kind !== 'zone' || m.spec.release !== 'batch') continue;
-      const lot = this.lots.get(m.spec.id), next = this.slotsOf(m.spec).next;
+      const lot = this.lots.get(m.spec.id), { nextGreen: next, lastRed, lastGreen } = this.slotsOf(m.spec), skipped = lastRed !== null && (lastGreen === null || lastRed > lastGreen) ? lastRed : null;
       out[m.spec.id] = {
         lot: lot ? { id: lot.id, status: lot.status, trigger: lot.trigger, ticketIds: lot.ticketIds, attempts: lot.attempts, createdAt: lot.createdAt, startedAt: lot.startedAt, error: lot.error, executionId: lot.executionId } : null,
-        nextAt: next === null ? null : new Date(next).toISOString(), gap: batchGap(m.spec.batch),
+        nextAt: next === null ? null : new Date(next).toISOString(),
+        skippedAt: skipped === null ? null : new Date(skipped).toISOString(), last: this.lastLots.get(m.spec.id) ?? null, gap: zoneGap(m.spec),
       };
+    }
+    return out;
+  }
+
+  /** Whether each zone that has opening hours is open now, and when that changes; and, for any zone but a batch one, what it lacks to let out by itself. */
+  private zoneViews(): Record<string, ZoneHoursView> {
+    const out: Record<string, ZoneHoursView> = {}, now = this.now();
+    for (const m of this.machines) {
+      if (m.spec.kind !== 'zone') continue;
+      /* a batch zone says what it lacks in its lot view; any other one here, even without hours */
+      const gap = m.spec.release === 'batch' ? null : zoneGap(m.spec);
+      if (!m.spec.hours && !gap) continue;
+      const tz = m.spec.timezone || 'UTC', change = nextChange(m.spec.hours, tz, now);
+      out[m.spec.id] = { open: isOpen(m.spec.hours, tz, now), nextChange: change === null ? null : new Date(change).toISOString(), ...(gap ? { gap } : {}) };
     }
     return out;
   }
@@ -1741,6 +1862,7 @@ export class FactoryEngine {
     this.updateTeleporters();
     this.pumpGithub();
     if (this.lots.size) this.sweepLots();
+    if (this.releaseRuns.size) this.updateReleaseRuns();
   }
 
   /** Write what moved since the last time. One write at a time: a slow database never gets two in flight. */
@@ -2109,7 +2231,10 @@ export class FactoryEngine {
       if (!id) throw new FactoryError(`No arm "${arm}" takes out of this zone`);
       t.s.releasedTo = id;
     } else delete t.s.releasedTo;
-    t.s.released = true; this.dirty.add(ticketId);
+    const z = t.machineId ? this.byId.get(t.machineId) : null;
+    /* a zone that runs its agent on each ticket lets it out once that run is done; the arm picked waits on the ticket till then */
+    if (z) this.letOut(z, t); else t.s.released = true;
+    this.dirty.add(ticketId);
     await this.flush();
   }
 
@@ -2262,13 +2387,17 @@ export class FactoryEngine {
     return d && d.machineId === t.machineId && t.s.phase === 'out' ? { dispatchRule: d.rule } : {};
   }
   private agentRunField(t: Ticket): { agentRun?: FactoryAgentRun } { const r = this.agentRunOf(t); return r ? { agentRun: r } : {}; }
+  private releaseRunField(t: Ticket): { releaseRun?: FactoryReleaseRun } {
+    const r = this.releaseRuns.get(t.ticketId);
+    return r && r.status !== 'done' ? { releaseRun: { status: r.status, attempts: r.attempts, error: r.error } } : {};
+  }
 
   snapshot(): FactorySnapshot {
     return {
       notice: this.notice,
       github: this.ghError,
       floor: { id: this.floor.id, name: this.floor.name, layout: this.floor.layout, settings: this.floor.settings },
-      tickets: [...this.tickets.values()].map((t) => ({ ticketId: t.ticketId, machineId: t.machineId, info: this.shown(t), handedAt: t.createdAt, ...t.s, ...(t.item ? { item: itemOf(t.item) } : {}), ...(t.s.phase === 'running' && t.runStartedAt ? { runStartedAt: t.runStartedAt } : {}), ...this.agentRunField(t), ...this.lastRunField(t), ...this.dispatchField(t) })),
+      tickets: [...this.tickets.values()].map((t) => ({ ticketId: t.ticketId, machineId: t.machineId, info: this.shown(t), handedAt: t.createdAt, ...t.s, ...(t.item ? { item: itemOf(t.item) } : {}), ...(t.s.phase === 'running' && t.runStartedAt ? { runStartedAt: t.runStartedAt } : {}), ...this.agentRunField(t), ...this.releaseRunField(t), ...this.lastRunField(t), ...this.dispatchField(t) })),
       intakes: Object.fromEntries(this.machines.filter((m) => m.spec.kind === 'intake').map((m) => {
         const pull = PULLED_SOURCES[(m.spec as IntakeSpec).source] ? this.pulls.get(m.spec.id) : undefined;
         return [m.spec.id, { dropped: this.dropped.get(m.spec.id) ?? 0, ...(PULLED_SOURCES[(m.spec as IntakeSpec).source] ? { pulledAt: pull?.lastPulledAt ?? null, pullError: pull?.error ?? null } : {}) }];
@@ -2281,6 +2410,7 @@ export class FactoryEngine {
       armSwing: this.armSwing, beltSpeed: BELT_SPEED, fastBelt: FAST_BELT, pace: this.pace(),
       ...(this.schedulerViews ? { schedulers: this.schedulerViews() } : {}),
       lots: this.lotViews(),
+      zones: this.zoneViews(),
       runsLastHour: this.allRunsLastHour(), running: this.allRunning(), serverTime: new Date(this.now()).toISOString(),
     };
   }

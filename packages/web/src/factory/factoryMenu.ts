@@ -29,7 +29,7 @@ export interface MenuContext {
   tool: Tool;
   dir: Dir;
   /** The ticket selected, with the outcomes of the station it is in (empty elsewhere), and whether it can be set aside there. */
-  ticket: { phase: TicketPhase; released: boolean; favorite: boolean | null; outcomes: string[]; canAside?: boolean; /** The arms out of its zone, when it waits in one: with two or more, Release asks which. */ exits?: ZoneExit[]; /** Released by an arm picked by hand: its letter. It can then be released again. */ picked?: string; /** An item, not a ticket: it has a source to open and is archived, not given back. */ item?: { url: string | null } } | null;
+  ticket: { phase: TicketPhase; released: boolean; favorite: boolean | null; outcomes: string[]; canAside?: boolean; /** The arms out of its zone, when it waits in one: with two or more, Release asks which. */ exits?: ZoneExit[]; /** Released by an arm picked by hand: its letter. It can then be released again. */ picked?: string; /** Let out by a zone that runs its agent on it: where that run stands. */ releaseRun?: 'open' | 'running' | 'failed'; /** An item, not a ticket: it has a source to open and is archived, not given back. */ item?: { url: string | null } } | null;
   /**
    * The machine selected. `waiting` is true for a zone that holds a ticket not yet released; `power` says whether a
    * station that runs something is switched on (null for what has no switch); `popup` whether it opens in a popup.
@@ -72,6 +72,8 @@ export interface MenuContext {
     openSource(): void; archive(): void;
     /** Make an item by hand at the intake selected. */
     newItem(): void; resolve(outcome: string): void; /** With an arm's id: by that arm only, whatever its conditions. */ release(armId?: string): void; retry(): void;
+    /** A ticket whose zone's agent failed on it: run that agent again from its first try, or let it out without it. */
+    releaseRun(what: 'retry' | 'skip'): void;
     /** Take the ticket off its station's hands; and put it back as one of the station's outcomes (`retry` puts it back for another run). */
     setAside(): void; putBack(outcome: string): void;
     /** Open the popup of the machine selected: its settings, what it holds, what it did. */
@@ -215,6 +217,11 @@ export function factoryMenu(c: MenuContext): Menu {
   if (c.ticket && !c.building) {
     const t = c.ticket, first: Record<number, Command> = {};
     if (t.phase === 'review') t.outcomes.slice(0, 4).forEach((o, i) => { first[i] = { id: `decide-${i}`, label: o, icon: i ? 'loop' : 'check', tone: i ? 'ticket' : 'go', title: `Decide: ${o}`, run: () => a.resolve(o) }; });
+    else if (t.phase === 'zone' && t.releaseRun === 'failed') {
+      /* its zone's agent failed on it: the zone keeps it aside, and a human says what becomes of it */
+      first[0] = { id: 'retry-run', label: 'Retry', icon: 'loop', tone: 'go', title: "Run the zone's agent on it again, from its first try", run: () => a.releaseRun('retry') };
+      first[1] = { id: 'let-out', label: 'Let it out', icon: 'play', tone: 'ticket', title: "Let it out now, without the zone's agent", run: () => a.releaseRun('skip') };
+    }
     else if (t.phase === 'zone' && (!t.released || t.picked)) first[0] = release(t.picked ? `Released by arm ${t.picked}: pick another arm, or let the conditions decide` : 'Let an arm take this ticket out of its zone', t.exits);
     else if (SET_ASIDE.includes(t.phase)) {
       /* set aside in its station: back for another run, or out by the arm of an outcome, as done by hand */

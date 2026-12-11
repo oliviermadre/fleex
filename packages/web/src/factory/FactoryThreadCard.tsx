@@ -31,11 +31,15 @@ export function FactoryThreadCard({ ticketId }: { ticketId: string }) {
   const name = station?.name || (station?.exec === 'human_gate' ? 'The gate' : 'The station');
   const run = (fn: () => Promise<void>) => { setBusy(true); void fn().catch(() => { /* the store already raised a toast */ }).finally(() => setBusy(false)); };
 
+  /* its zone's agent failed on it as it let it out: the zone keeps it aside, and goes on with the others */
+  const zoneRun = ticket.releaseRun?.status === 'failed' && machine?.kind === 'zone' ? machine : null;
   const title = kind === 'decision' ? `${name} waits for your decision`
+    : zoneRun ? `${zoneRun.name || 'The zone'}: its agent failed`
     : kind === 'failed' ? `${name}: the run failed`
     : kind === 'aside' ? `Set aside in ${name}`
     : inStation && ticket.phase === 'question' ? `${name} asked you a question` : 'An agent asked you a question';
   const detail = kind === 'decision' ? ''
+    : zoneRun ? ticket.releaseRun?.error || 'It stays in the zone until you retry it or let it out.'
     : kind === 'failed' ? ticket.note || 'See the execution log.'
     : kind === 'aside' ? 'Nothing runs on it there. Put it back from Context when you are done.'
     : inStation && ticket.phase === 'question' ? 'Your reply gives the ticket back to it.'
@@ -58,6 +62,8 @@ export function FactoryThreadCard({ ticketId }: { ticketId: string }) {
         </div>
       )}
       {kind === 'failed' && inStation && <Button size="sm" variant="primary" disabled={busy} onClick={() => run(() => store.putBack(ticketId))}>Run again</Button>}
+      {zoneRun && <Button size="sm" variant="primary" disabled={busy} onClick={() => run(() => store.releaseRun(ticketId, 'retry'))} title="Runs the zone's agent on it again, from its first try">Retry</Button>}
+      {zoneRun && <Button size="sm" disabled={busy} onClick={() => run(() => store.releaseRun(ticketId, 'skip'))} title="Lets it out now, without the zone's agent">Let it out</Button>}
     </div>
   );
 }

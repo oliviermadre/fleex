@@ -23,6 +23,29 @@ describe('the commands of the talk line', () => {
     expect(names(tk({ phase: 'zone', released: true, exits })).filter((n) => n.startsWith('release'))).toEqual([]);
   });
 
+  it('out of a zone that runs its agent on each ticket, says the agent runs first, never that it was released', async () => {
+    const run = (t: object, name = 'release') => { const a = acts(); return { a, said: commandsFor(tk({ phase: 'zone', released: false, ...t })).find((c) => c.name === name)!.run(a) }; };
+    let r = run({ agent: true });
+    expect(await r.said).toBe("#788: its zone's agent runs on it first; it leaves once the agent is done");
+    expect(r.a.release).toHaveBeenCalledWith('t1');
+    const exits = [{ id: 'r', letter: 'A', label: 'A' }, { id: 'u', letter: 'B', label: 'B' }];
+    r = run({ agent: true, exits }, 'release-b');
+    expect(await r.said).toBe("#788: its zone's agent runs on it first; arm B takes it once the agent is done");
+    expect(r.a.release).toHaveBeenCalledWith('t1', 'u');
+    /* queued or running: nothing to do but say so */
+    for (const s of ['open', 'running']) {
+      r = run({ agent: true, releaseRun: s });
+      expect(await r.said).toBe('#788: its agent is already running; it leaves once the agent is done');
+      expect(r.a.release).not.toHaveBeenCalled();
+    }
+    /* failed: a Release is a Retry */
+    r = run({ agent: true, releaseRun: 'failed' });
+    expect(await r.said).toBe("#788: its zone's agent runs on it again, from its first try");
+    expect(r.a.release).toHaveBeenCalledWith('t1');
+    /* no agent: as before */
+    expect(await run({}).said).toBe('#788: released');
+  });
+
   it('offers what makes sense where the ticket stands', () => {
     expect(names(tk({ phase: 'question' }))).toEqual(['run', 'open', 'star', 'giveback']);
     expect(names(tk({ phase: 'running', canAside: true }))).toEqual(['stop', 'open', 'star', 'giveback']);

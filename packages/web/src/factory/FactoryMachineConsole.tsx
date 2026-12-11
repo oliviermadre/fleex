@@ -31,8 +31,10 @@ import { scriptOutcomes, whatRuns, scriptOf } from './script';
 import {
   armFor, badgesOf, familyOf, lampOf, machineColour, normalizeOutcome, openingTab, outcomeSuggestions, rememberTab, runBars, TABS, waitingOnYou, type TabId,
 } from './stationConsole';
-import { canSetAside, humanCall, QUESTION_OUTCOME, RUNS, SET_ASIDE, type ArmSpec, type FactoryRun, type FactoryTicket, type MachineSpec, type MachineStats, type StationExec, type StationSpec, type ZoneSpec, type DispatchRule, type SchedulerSchedule, type ZoneBatch } from './types';
+import { canSetAside, humanCall, QUESTION_OUTCOME, RUNS, SET_ASIDE, type ArmSpec, type FactoryRun, type FactoryTicket, type MachineSpec, type MachineStats, type StationExec, type StationSpec, type ZoneSpec, type DispatchRule, type ZoneBatch } from './types';
 import { localZone } from './timeRules';
+import { ZoneHoursField } from './ZoneHoursField';
+import { ZoneSlotsField } from './ZoneSlotsField';
 
 const REFRESH_MS = 4000;
 const TAB_LABEL: Record<TabId, { label: string; icon: string }> = {
@@ -94,6 +96,15 @@ function PhasePill({ t }: { t: FactoryTicket }) {
   );
 }
 
+/** Where the run of a ticket on its way out of a zone stands: running, about to run (again), or failed and set aside. */
+function ReleaseRunPill({ run }: { run: NonNullable<FactoryTicket['releaseRun']> }) {
+  const text = run.status === 'running' ? 'agent running' : run.status === 'failed' ? 'agent failed' : run.attempts ? `agent retries · ${run.attempts} of 3` : 'agent about to run';
+  const tone = run.status === 'running' ? 'var(--theme-success)' : run.status === 'failed' ? 'var(--theme-danger)' : 'var(--theme-warning)';
+  return (
+    <span className="fx-display flex-none rounded-full border px-1.5 py-px text-[10px] font-semibold uppercase tracking-wider" style={{ color: legible(tone), borderColor: `color-mix(in srgb, ${tone} 50%, transparent)` }}>{text}</span>
+  );
+}
+
 /** One cell per place, full for the places taken. */
 const PlaceCells = ({ cap, used }: { cap: number; used: number }) => (
   <span className="flex flex-wrap gap-0.5" role="img" aria-label={`${Math.min(used, cap)} of ${cap} places taken`}>
@@ -109,7 +120,8 @@ function InsideTab({ m, tickets, now, onOpenTicket }: { m: Box; tickets: Factory
   const [q, setQ] = useState('');
   const needle = q.trim().toLowerCase();
   const shown = needle ? tickets.filter((t) => (t.info?.title ?? '').toLowerCase().includes(needle) || String(t.info?.displayId ?? '').includes(needle)) : tickets;
-  const held = tickets.filter((t) => t.phase === 'zone' && !t.released);
+  /* a ticket whose run on its way out is ahead or failed is already let out: Retry and Let it out are its actions */
+  const held = tickets.filter((t) => t.phase === 'zone' && !t.released && !t.releaseRun);
   return (
     <div className="flex flex-col gap-3">
       <SectionHead icon="stack" right={held.length > 1 ? <Button size="sm" variant="primary" onClick={() => { for (const t of held) void store.release(t.ticketId); }}>Release all {held.length}</Button> : undefined}>
@@ -131,14 +143,17 @@ function InsideTab({ m, tickets, now, onOpenTicket }: { m: Box; tickets: Factory
                 {(t.note || t.outcome) && (
                   <div className={cn('truncate text-[11px]', you ? 'text-[var(--theme-warning)]' : 'text-[var(--theme-text-muted)]')}>{[t.outcome, t.note].filter(Boolean).join(' · ')}</div>
                 )}
+                {t.releaseRun?.error && <div className="truncate text-[11px] text-[var(--theme-danger)]" title={t.releaseRun.error}>{t.releaseRun.error}</div>}
               </button>
-              <PhasePill t={t} />
+              {t.releaseRun ? <ReleaseRunPill run={t.releaseRun} /> : <PhasePill t={t} />}
               <TicketGlyphs info={t.info ? { ...t.info, favorite: false } : null} />
               <span className="flex flex-none items-center gap-1 font-mono text-[11px] text-[var(--theme-text-secondary)]" title={`Here since ${when(t.since)}`}><FIcon name="clock" size={12} />{span(since(t.since, now))}</span>
               <span className="flex flex-none flex-wrap items-center gap-1">
                 {t.phase === 'review' && m.kind === 'station' && <span className="text-[11px] text-[var(--theme-text-muted)]">Leave by</span>}
                 {t.phase === 'review' && m.kind === 'station' && m.outcomes.map((o, i) => <Button key={o} size="sm" variant={i === 0 ? 'primary' : 'secondary'} onClick={() => store.resolve(t.ticketId, o)}>{o}</Button>)}
-                {t.phase === 'zone' && !t.released && <Button size="sm" variant="primary" onClick={() => store.release(t.ticketId)}>Release</Button>}
+                {t.phase === 'zone' && !t.released && !t.releaseRun && <Button size="sm" variant="primary" onClick={() => store.release(t.ticketId)}>Release</Button>}
+                {t.releaseRun?.status === 'failed' && <Button size="sm" variant="primary" onClick={() => store.releaseRun(t.ticketId, 'retry')} title="Runs the zone's agent on it again, from its first try">Retry</Button>}
+                {t.releaseRun && <Button size="sm" onClick={() => store.releaseRun(t.ticketId, 'skip')} title={t.releaseRun.status === 'running' ? "Stops the zone's agent and lets it out now, without it" : "Lets it out now, without the zone's agent"}>Let it out</Button>}
                 {t.phase === 'question' && <Button size="sm" variant="primary" onClick={() => onOpenTicket(t.ticketId)}>Answer</Button>}
                 {SET_ASIDE.includes(t.phase) && t.phase !== 'question' && <Button size="sm" variant="primary" onClick={() => store.putBack(t.ticketId)}>Run again</Button>}
                 {canSetAside(t, m) && <Button size="sm" onClick={() => store.setAside(t.ticketId)} title={t.phase === 'running' ? 'Stops the run and keeps the ticket here until you put it back' : 'Keeps the ticket here until you put it back'}>Set aside</Button>}
@@ -548,43 +563,50 @@ function SetupGate({ m, tickets, takers, view, onPatch, onOpenMachine }: { m: St
   );
 }
 
-const TIME_ZONES = (() => { try { return (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf?.('timeZone') ?? []; } catch { return []; } })();
-const lotWhen = (iso: string, tz: string) => { try { return new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso)); } catch { return when(iso); } };
+const zoneWhen = (iso: string, tz: string) => { try { return new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso)); } catch { return when(iso); } };
+/** The time zone a zone reads its hours and slots in: its own, or the browser's until one is saved. */
+const zoneTz = (m: ZoneSpec) => m.timezone || localZone();
 
 /**
- * A zone that lets out by lots: when a lot forms (a threshold, a schedule, whichever comes first), where its open lot
+ * When a zone lets its tickets out by itself: a week of hours, green or red, read in its time zone. Not for a zone
+ * released by hand, which no grid holds back.
+ */
+function ZoneOpening({ m, onPatch }: { m: ZoneSpec; onPatch: Patch }) {
+  const view = useFactoryStore((s) => s.snapshot?.zones?.[m.id]) ?? null, tz = zoneTz(m);
+  return (
+    <Card>
+      <SectionHead icon="clock">Opening hours</SectionHead>
+      {m.hours && view && (
+        <div className="flex items-center gap-2 text-xs font-semibold" role="status" aria-label="Open now">
+          <span aria-hidden className="inline-block h-2 w-2 rounded-full" style={{ background: view.open ? 'var(--theme-success)' : 'var(--theme-danger)' }} />
+          {view.open ? 'Open' : 'Closed'}{view.nextChange ? ` · ${view.open ? 'closes' : 'opens'} ${zoneWhen(view.nextChange, tz)}` : ''}
+        </div>
+      )}
+      <ZoneHoursField hours={m.hours} timezone={tz} onChange={(next) => onPatch({ hours: next.hours, timezone: next.timezone } as Partial<ZoneSpec>)} />
+      <Hint>In red, nothing leaves by itself; a slot in red is skipped. What you release by hand leaves anyway.</Hint>
+    </Card>
+  );
+}
+
+/**
+ * A zone that lets out by lots: when a lot forms (a threshold, slots, whichever comes first), where its open lot
  * stands, and what a human can do about it.
  */
 function ZoneLots({ m, onPatch }: { m: ZoneSpec; onPatch: Patch }) {
   const view = useFactoryStore((s) => s.snapshot?.lots?.[m.id]) ?? null, tickets = useFactoryStore((s) => s.snapshot?.tickets) ?? [], act = useFactoryStore((s) => s.lot);
-  const batch: ZoneBatch = m.batch ?? {}, tz = batch.timezone || localZone(), sc = batch.schedule;
-  const save = (next: ZoneBatch) => onPatch({ batch: next } as Partial<ZoneSpec>);
-  const [cron, setCron] = useState(sc?.mode === 'cron' ? sc.cron : '0 9 * * 1');
-  useEffect(() => { if (sc?.mode === 'cron') setCron(sc.cron); }, [sc]);
-  const setSchedule = (schedule: SchedulerSchedule | undefined) => { const { schedule: _s, timezone: _t, ...rest } = batch; save(schedule ? { ...rest, schedule, timezone: tz } : rest); };
+  const batch: ZoneBatch = m.batch ?? {}, tz = zoneTz(m), slots = batch.slots ?? [];
+  /* a slot is read in the zone's time zone: the browser's is written down with the first one */
+  const save = (next: ZoneBatch) => onPatch({ batch: next, ...(!m.timezone && next.slots?.length ? { timezone: tz } : {}) } as Partial<ZoneSpec>);
   const lot = view?.lot ?? null, waiting = tickets.filter((t) => t.machineId === m.id && !t.released).length;
   const number = (id: string) => { const t = tickets.find((x) => x.ticketId === id); return t?.info ? `#${t.info.displayId}` : 'gone'; };
   const tone = lot?.status === 'failed' ? 'var(--theme-danger)' : lot?.status === 'running' ? 'var(--theme-success)' : 'var(--theme-warning)';
   return (
     <Card>
       <SectionHead icon="list">A lot forms</SectionHead>
-      <CommitInput id="f-lot-size" label="When this many tickets wait (empty: no threshold)" value={batch.size ? String(batch.size) : ''} onCommit={(v) => { const n = Math.floor(Number(v)); const { size: _n, ...rest } = batch; save(n >= 1 ? { ...rest, size: Math.min(200, n) } : rest); }} />
-      <label className="flex cursor-pointer items-center gap-2 text-xs">
-        <input type="checkbox" checked={!!sc} onChange={(e) => setSchedule(e.target.checked ? { mode: 'daily', time: '09:00' } : undefined)} className="accent-[var(--theme-accent)]" />
-        On a schedule, of what was already waiting
-      </label>
-      {sc && (
-        <>
-          <CardChoice label="Schedule" cols={2} value={sc.mode} onChange={(v) => setSchedule(v === 'cron' ? { mode: 'cron', cron } : { mode: 'daily', time: '09:00' })}
-            options={[{ value: 'daily', label: 'Every day at', sub: 'one time a day', icon: 'clock' }, { value: 'cron', label: 'Cron', sub: 'five fields, any rhythm', icon: 'script' }]} />
-          {sc.mode === 'daily'
-            ? <Input id="f-lot-time" type="time" label="Time" value={sc.time} onChange={(e) => { if (/^\d\d:\d\d$/.test(e.target.value)) setSchedule({ mode: 'daily', time: e.target.value }); }} />
-            : <Input id="f-lot-cron" label="Cron (minute hour day month weekday)" value={cron} className="font-mono" onChange={(e) => setCron(e.target.value)} onBlur={() => setSchedule({ mode: 'cron', cron: cron.trim() })} onKeyDown={(e) => { if (e.key === 'Enter') setSchedule({ mode: 'cron', cron: cron.trim() }); }} />}
-          <Select id="f-lot-tz" label="Time zone" value={tz} onChange={(e) => save({ ...batch, timezone: e.target.value })} options={[...new Set([tz, ...TIME_ZONES])].map((z) => ({ value: z, label: z }))} />
-        </>
-      )}
+      <ZoneSlotsField batch={batch} hours={m.hours} onChange={save} />
+      {slots.length > 0 && <Hint>Read in {tz}.</Hint>}
       {view?.gap && <Hint tone="warning">Not set up yet ({view.gap}): no lot forms until it is.</Hint>}
-      <Hint>{batch.size && sc ? 'Whichever comes first. ' : ''}The tickets of a lot are written down the instant it forms: one that arrives afterwards waits for the next lot, and no second lot forms while one is open.{sc ? ' A slot missed while the server was down is caught up when it is back.' : ''}</Hint>
+      <Hint>{batch.size && slots.length ? 'Whichever comes first. ' : ''}A lot takes every ticket that waits when it forms: one that arrives afterwards waits for the next lot, and no second lot forms while one is open.{slots.length ? ' A slot missed while the server was down is caught up when it is back.' : ''}</Hint>
       <div className="flex flex-col gap-1.5 rounded-lg border border-[var(--theme-border)] bg-[var(--theme-bg-base)] p-2.5 text-xs" role="status" aria-label="Lot">
         {lot ? (
           <>
@@ -592,18 +614,20 @@ function ZoneLots({ m, onPatch }: { m: ZoneSpec; onPatch: Patch }) {
               {lot.status === 'running' ? 'A lot is being worked on' : lot.status === 'failed' ? 'A lot waits for you' : 'A lot is open'} · {lot.ticketIds.length} ticket{lot.ticketIds.length > 1 ? 's' : ''}
             </div>
             <div className="font-mono text-[11px] text-[var(--theme-text-secondary)]">{lot.ticketIds.map(number).join(' · ')}</div>
-            <div className="text-[var(--theme-text-muted)]">Formed {lotWhen(lot.createdAt, tz)} {lot.trigger === 'size' ? 'by its threshold' : lot.trigger === 'schedule' ? 'by its schedule' : 'by hand'}{lot.attempts ? ` · run ${lot.attempts} of 3` : ''}</div>
+            <div className="text-[var(--theme-text-muted)]">Formed {zoneWhen(lot.createdAt, tz)} {lot.trigger === 'size' ? 'by its threshold' : lot.trigger === 'schedule' ? 'by a slot' : 'by hand'}{lot.attempts ? ` · run ${lot.attempts} of 3` : ''}</div>
             {lot.error && <div className="text-[var(--theme-danger)]">{lot.error}</div>}
             <div className="flex flex-wrap gap-1.5 pt-0.5">
-              {lot.status === 'failed' && <Button size="sm" variant="primary" onClick={() => act(m.id, 'retry')}>Run its action again</Button>}
-              <Button size="sm" onClick={() => act(m.id, 'release')} title="Lets the tickets of this lot out now, without its action">Let it out as it is</Button>
+              {lot.status === 'failed' && <Button size="sm" variant="primary" onClick={() => act(m.id, 'retry')}>Run its agent again</Button>}
+              <Button size="sm" onClick={() => act(m.id, 'release')} title="Lets the tickets of this lot out now, without its agent">Let it out as it is</Button>
             </div>
           </>
         ) : (
           <>
             <div className="font-semibold">No lot open · {waiting} waiting{batch.size ? ` of ${batch.size}` : ''}</div>
-            {view?.nextAt && <div className="text-[var(--theme-text-muted)]">Next slot: {lotWhen(view.nextAt, tz)} ({tz})</div>}
-            <div><Button size="sm" disabled={!waiting} onClick={() => act(m.id, 'form')} title="Forms a lot now of everything that waits here, whatever its threshold and schedule say">Form a lot now</Button></div>
+            {view?.nextAt && <div className="text-[var(--theme-text-muted)]">Next departure: {zoneWhen(view.nextAt, tz)} ({tz})</div>}
+            {view?.skippedAt && <div className="text-[var(--theme-text-muted)]">Skipped, closed: {zoneWhen(view.skippedAt, tz)}</div>}
+            {view?.last && <div className="text-[var(--theme-text-muted)]">Last lot: {view.last.tickets} ticket{view.last.tickets === 1 ? '' : 's'}, {zoneWhen(view.last.at, tz)}</div>}
+            <div><Button size="sm" disabled={!waiting} onClick={() => act(m.id, 'form')} title="Forms a lot now of everything that waits here, whatever its threshold, slots and hours say">Form a lot now</Button></div>
           </>
         )}
       </div>
@@ -611,33 +635,40 @@ function ZoneLots({ m, onPatch }: { m: ZoneSpec; onPatch: Patch }) {
   );
 }
 
-/** What runs once on a whole lot before it leaves: a persona, given the tickets of the lot and nothing else. */
-function ZoneLotAction({ m, onPatch }: { m: ZoneSpec; onPatch: Patch }) {
+/**
+ * What a persona does on what leaves the zone: once on a whole lot (given its tickets and nothing else), or on each
+ * ticket as it is let out. Shown for as long as the zone has one, even half written: the zone says what it lacks.
+ */
+function ZoneReleaseAgent({ m, onPatch }: { m: ZoneSpec; onPatch: Patch }) {
   const personas = useAgentPersonaStore((s) => s.personas);
-  const batch: ZoneBatch = m.batch ?? {}, run = batch.run;
+  const run = m.onRelease, lot = m.release === 'batch';
   const persona = personas.find((p) => p.name === run?.persona) ?? null;
   const refs = [...new Set([run?.persona ?? '', ...personas.map((p) => p.name)])].filter(Boolean);
-  const save = (next: ZoneBatch['run']) => { const { run: _r, ...rest } = batch; onPatch({ batch: next ? { ...rest, run: next } : rest } as Partial<ZoneSpec>); };
+  const save = (next: ZoneSpec['onRelease']) => onPatch({ onRelease: next } as Partial<ZoneSpec>);
   return (
     <Card>
-      <SectionHead icon="agent">On each lot</SectionHead>
+      <SectionHead icon="agent">Agent on the way out</SectionHead>
       <label className="flex cursor-pointer items-start gap-2 text-xs">
         <input type="checkbox" checked={!!run} onChange={(e) => save(e.target.checked ? { persona: '', prompt: '' } : undefined)} className="mt-0.5 accent-[var(--theme-accent)]" />
-        <span>Run an agent on the lot before it leaves<span className="block text-[var(--theme-text-muted)]">Off: the lot leaves as soon as it forms.</span></span>
+        <span>Run an agent when tickets leave<span className="block text-[var(--theme-text-muted)]">{lot ? 'One run per lot, before the lot leaves.' : 'One run per ticket, as it is let out, before an arm can take it.'}{run ? '' : ' Off: they leave as soon as they are let out.'}</span></span>
       </label>
       {run && (
         <>
           <div className={cn('flex flex-col gap-1', !run.persona && '[&_select]:border-[var(--theme-warning)]')}>
-            <Select id="f-lot-persona" label="Persona" value={run.persona} onChange={(e) => save({ ...run, persona: e.target.value })} options={[{ value: '', label: 'choose' }, ...refs.map((r) => ({ value: r, label: r }))]} />
+            <Select id="f-release-persona" label="Persona" value={run.persona} onChange={(e) => save({ ...run, persona: e.target.value })} options={[{ value: '', label: 'choose' }, ...refs.map((r) => ({ value: r, label: r }))]} />
           </div>
           <div className="flex flex-col gap-1">
             <FieldLabel>Model</FieldLabel>
-            <ModelSelect id="f-lot-model" ariaLabel="Model the lot's run uses" value={run.model ?? ''} onChange={(v) => { const { model: _m, ...rest } = run; save(v ? { ...rest, model: v } : rest); }}
+            <ModelSelect id="f-release-model" ariaLabel="Model the zone's agent uses" value={run.model ?? ''} onChange={(v) => { const { model: _m, ...rest } = run; save(v ? { ...rest, model: v } : rest); }}
               leadingOption={{ value: '', label: persona?.model ? `The persona's own (${persona.model})` : "The persona's own" }} />
           </div>
-          <FieldLabel>What to do with the lot</FieldLabel>
-          <PromptField title={`${m.name || 'Zone'} · on each lot`} value={run.prompt} placeholder="What the agent does with the tickets of the lot: a weekly note, a release summary, a check before they ship…" colour={machineColour(m)} onSave={(v) => save({ ...run, prompt: v })} />
-          <Hint>One run for the whole lot. The Factory gives the agent the tickets of the lot, in full, in its brief: it is told not to list the zone, which may hold more by then. What it answers is written in the thread of each of those tickets, then they leave together, and only they. A run that fails keeps the lot shut: three tries, then it waits for you.</Hint>
+          <FieldLabel>{lot ? 'What to do with the lot' : 'What to do with each ticket'}</FieldLabel>
+          <PromptField title={`${m.name || 'Zone'} · when tickets leave`} value={run.prompt} colour={machineColour(m)} onSave={(v) => save({ ...run, prompt: v })}
+            placeholder={lot ? 'What the agent does with the tickets of the lot: a weekly note, a release summary, a check before they ship…' : 'What the agent does with the ticket on its way out: tell someone, write a note, check it is ready…'} />
+          {(!run.persona || !run.prompt.trim()) && <Hint tone="warning">{!run.persona ? 'No persona chosen' : 'No prompt'}: {lot ? 'no lot forms' : m.release === 'auto' ? 'nothing is let out by itself, and a release fails' : 'a release fails'} until it is set.</Hint>}
+          <Hint>{lot
+            ? 'The Factory gives the agent the tickets of the lot, in full, in its brief: it is told not to list the zone, which may hold more by then. What it answers is written in the thread of each of those tickets, then they leave together, and only they. A run that fails keeps the lot shut: three tries, then it waits for you.'
+            : 'The Factory gives the agent the ticket, in full, in its brief. What it answers is written in the ticket\'s thread, then the ticket leaves. A run that fails is tried three times, then the ticket is set aside here for you, and the next one goes on. Release by hand runs it too.'}</Hint>
         </>
       )}
     </Card>
@@ -666,15 +697,16 @@ function SetupZone({ m, takers, onPatch, onOpenMachine }: { m: ZoneSpec; takers:
         <Select id="f-status" label="Sets the ticket status to" value={m.status ?? ''} onChange={(e) => onPatch({ status: e.target.value as TicketStatus | '' })} options={STATUS_OPTIONS} />
         <Select id="f-release" label="Tickets leave" value={m.release} onChange={(e) => { const release = e.target.value as ZoneSpec['release']; onPatch({ release, ...(release === 'batch' && !m.batch ? { batch: { size: 5 } } : {}) } as Partial<ZoneSpec>); }}
           options={[{ value: 'manual', label: 'when you release them' }, { value: 'auto', label: 'automatically, one at a time' }, { value: 'batch', label: 'together, as a lot' }]} />
-        {m.release === 'batch' && <Hint>A lot is a closed list of tickets: it forms at a threshold or on a schedule, and its tickets leave together.</Hint>}
+        {m.release === 'batch' && <Hint>A lot is a closed list of tickets: it forms at a threshold or at a slot, and its tickets leave together.</Hint>}
         <div className="grid grid-cols-2 gap-2">
           <CommitInput id="f-w" label="Width" value={String(m.w)} onCommit={(v) => onPatch({ w: Math.max(1, Math.min(30, Number(v) || m.w)) })} />
           <CommitInput id="f-h" label="Height" value={String(m.h)} onCommit={(v) => onPatch({ h: Math.max(1, Math.min(30, Number(v) || m.h)) })} />
         </div>
         <Takers m={m} takers={takers} onOpenMachine={onOpenMachine} />
       </Card>
+      {m.release !== 'manual' && <ZoneOpening m={m} onPatch={onPatch} />}
       {m.release === 'batch' && <ZoneLots m={m} onPatch={onPatch} />}
-      {m.release === 'batch' && <ZoneLotAction m={m} onPatch={onPatch} />}
+      <ZoneReleaseAgent m={m} onPatch={onPatch} />
     </Columns>
   );
 }

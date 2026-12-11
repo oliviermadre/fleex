@@ -584,7 +584,7 @@ function Inside({ m, onOpenTicket }: { m: MachineSpec; onOpenTicket: (ticketId: 
               <span className="flex-none font-mono text-[11px] text-[var(--theme-text-secondary)]" title={`Here since ${when(t.since)}`}>{span(since(t.since, now))}</span>
               <span className="flex flex-none flex-wrap gap-1">
                 {t.phase === 'review' && m.kind === 'station' && m.outcomes.map((o, i) => <Button key={o} size="sm" variant={i === 0 ? 'primary' : 'secondary'} onClick={() => store.resolve(t.ticketId, o)}>{o}</Button>)}
-                {t.phase === 'zone' && !t.released && <Button size="sm" variant="primary" onClick={() => store.release(t.ticketId)}>Release</Button>}
+                {t.phase === 'zone' && !t.released && <Button size="sm" variant="primary" onClick={() => (t.releaseRun && t.releaseRun.status !== 'failed' ? toast.info('Its agent is already running', { detail: 'It leaves the zone once the agent is done' }) : void store.release(t.ticketId))}>Release</Button>}
                 {t.phase === 'question' && <Button size="sm" onClick={() => onOpenTicket(t.ticketId)}>Answer</Button>}
                 {SET_ASIDE.includes(t.phase) && t.phase !== 'question' && <Button size="sm" variant="primary" onClick={() => store.putBack(t.ticketId)}>Run again</Button>}
                 {canSetAside(t, m) && <Button size="sm" onClick={() => store.setAside(t.ticketId)} title={t.phase === 'running' ? 'Stops the run and keeps the ticket here until you put it back' : 'Keeps the ticket here until you put it back'}>Set aside</Button>}

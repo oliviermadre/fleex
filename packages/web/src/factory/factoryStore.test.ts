@@ -134,3 +134,13 @@ describe('a poll that brings the same floor back', () => {
     expect(ids()).toBe('ab');
   });
 });
+
+describe('a patch of the live feed', () => {
+  it('brings where each zone with opening hours stands, and leaves it when it says nothing of it', async () => {
+    const { patched } = await import('./factoryStore');
+    const s: FactorySnapshot = { ...snap(floor('a')), zones: { z: { open: true, nextChange: '2026-11-15T18:00:00.000Z' } } };
+    const p = { epoch: 'e', seq: 2, tickets: [], removed: [], arms: [], runsLastHour: 0, running: 0, serverTime: '2026-11-15T18:00:01.000Z' };
+    expect(patched(s, { ...p, zones: { z: { open: false, nextChange: '2026-11-16T09:00:00.000Z' } } }).zones).toEqual({ z: { open: false, nextChange: '2026-11-16T09:00:00.000Z' } });
+    expect(patched(s, p).zones).toEqual(s.zones);
+  });
+});

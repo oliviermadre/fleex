@@ -5,6 +5,7 @@
  *   node scripts/factory-shots/run.mjs shoot <dir>             paint the made-up floor (src/factory/shots) into <dir>/*.png
  *   node scripts/factory-shots/run.mjs compare <a> <b> [diff]  compare two such folders pixel by pixel; differences in red in [diff]
  *   node scripts/factory-shots/run.mjs shoot3d <dir> [prefix]  only the pictures of the 3D skin (those whose name starts with `prefix`)
+ *   node scripts/factory-shots/run.mjs zones <dir>             zones and their rules, as the canvas "La zone, repensée" draws them
  *   node scripts/factory-shots/run.mjs looks <dir>             each skin on a dark and a light theme, as WebP, for a mock-up
  *   node scripts/factory-shots/run.mjs playground <file.js>    the made-up floor, live (src/factory/shots/playground.ts), as one script a mock-up embeds
  *
@@ -88,6 +89,7 @@ async function playground(file) {
 
 if (cmd === 'playground' && args[0]) await playground(path.resolve(args[0]));
 else if (cmd === 'shoot' && args[0]) await shoot(path.resolve(args[0]));
+else if (cmd === 'zones' && args[0]) await shoot(path.resolve(args[0]), 'zones');
 else if (cmd === 'looks' && args[0]) await shoot(path.resolve(args[0]), 'looks');
 else if (cmd === 'shoot3d' && args[0]) await shoot(path.resolve(args[0]), args[1] ? `3d:${args[1]}` : '3d');
 else if (cmd === 'compare' && args[0] && args[1]) await compare(path.resolve(args[0]), path.resolve(args[1]), args[2] && path.resolve(args[2]));

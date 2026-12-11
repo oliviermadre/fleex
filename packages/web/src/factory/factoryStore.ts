@@ -96,6 +96,8 @@ interface FactoryState {
   release: (ticketId: string, arm?: string) => Promise<void>;
   /** A batch zone's lot: form one now, run its action again, or let it out as it is. */
   lot: (machineId: string, what: 'form' | 'retry' | 'release') => Promise<void>;
+  /** The failed run of one ticket a zone let out: run it again, or let the ticket out without it. */
+  releaseRun: (ticketId: string, what: 'retry' | 'skip') => Promise<void>;
   resolve: (ticketId: string, outcome: string, reason?: string) => Promise<void>;
   setAside: (ticketId: string) => Promise<void>;
   /** With an outcome the ticket leaves its station by that arm; without, the station runs again. */
@@ -172,7 +174,7 @@ export function patched(s: FactorySnapshot, p: FactoryPatch): FactorySnapshot {
   return {
     ...s, tickets, arms: p.arms, armSwing: p.armSwing, beltSpeed: p.beltSpeed, fastBelt: p.fastBelt, ...(p.pace ? { pace: p.pace } : {}),
     runsLastHour: p.runsLastHour, running: p.running, serverTime: p.serverTime, epoch: p.epoch, seq: p.seq,
-    ...(p.floor ? { floor: p.floor } : {}), ...(p.notice !== undefined ? { notice: p.notice } : {}), ...(p.github !== undefined ? { github: p.github } : {}), ...(p.intakes ? { intakes: p.intakes } : {}), ...(p.schedulers ? { schedulers: p.schedulers } : {}), ...(p.webhooks ? { webhooks: p.webhooks } : {}), ...(p.githubIntakes ? { githubIntakes: p.githubIntakes } : {}), ...(p.lots ? { lots: p.lots } : {}),
+    ...(p.floor ? { floor: p.floor } : {}), ...(p.notice !== undefined ? { notice: p.notice } : {}), ...(p.github !== undefined ? { github: p.github } : {}), ...(p.intakes ? { intakes: p.intakes } : {}), ...(p.schedulers ? { schedulers: p.schedulers } : {}), ...(p.webhooks ? { webhooks: p.webhooks } : {}), ...(p.githubIntakes ? { githubIntakes: p.githubIntakes } : {}), ...(p.lots ? { lots: p.lots } : {}), ...(p.zones ? { zones: p.zones } : {}),
   };
 }
 /** Every ticket and item the factory holds, over all its floors: the one shown as it is now, the others as last known. */
@@ -366,6 +368,7 @@ export const useFactoryStore = create<FactoryState>((set, get) => {
     move: (ticketId, target) => act(() => factoryApi.move(ticketId, target)),
     release: (ticketId, arm) => act(() => factoryApi.release(ticketId, arm)),
     lot: (machineId, what) => act(() => factoryApi.lot(machineId, what)),
+    releaseRun: (ticketId, what) => act(() => factoryApi.releaseRun(ticketId, what)),
     resolve: (ticketId, outcome, reason) => act(() => factoryApi.resolve(ticketId, outcome, reason)),
     setAside: (ticketId) => act(() => factoryApi.setAside(ticketId)),
     putBack: (ticketId, outcome) => act(() => factoryApi.putBack(ticketId, outcome)),

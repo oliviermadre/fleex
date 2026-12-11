@@ -1,21 +1,22 @@
 import type { JsonSchema } from '@fleex/shared';
-import type { FactoryLotRow, LotTrigger, SchedulerSchedule, ZoneBatch, ZoneSpec } from './types.js';
-import { CronExpressionParser } from 'cron-parser';
-import type { RoutineTrigger } from '@fleex/shared';
-import { assertTriggerValid, nextRunTimes } from '../domain/services/routine-schedule.js';
+import type { FactoryLotRow, LotTrigger, Weekday, ZoneBatch, ZoneSlot, ZoneSpec } from './types.js';
+import { knownTimeZone, slotError } from './zoneHours.js';
 
 /**
  * A zone that lets its tickets out together (`release: 'batch'`): a lot.
  *
- * A lot forms when enough tickets wait (`size`), or at a slot of the zone's schedule for what was already waiting
+ * A lot forms when enough tickets wait (`size`), or at a slot of the zone for what was already waiting
  * then. At that instant the engine writes down which tickets it is made of, and that list never changes: a ticket
  * that comes into the zone afterwards belongs to the next lot, and no second lot forms while one is open.
  *
- * With an action (`run`), a persona runs once on the lot before it leaves. It is given the tickets by the Factory, in
+ * With an action (`onRelease`), a persona runs once on the lot before it leaves. It is given the tickets by the Factory, in
  * its brief: it never lists the zone itself, which could hold more by the time it looks. What it answers is written
  * in the thread of each ticket of the lot, then those tickets, and only those, are let out. A run that fails keeps
  * the lot shut: it is tried again (3 times in all), then waits for a human, who runs it again or lets the lot out as
  * it is. A server that restarts takes the lot up again with the same tickets.
+ *
+ * A zone that lets out one ticket at a time (any other release) runs its action on each ticket instead, as it lets it
+ * out (`releaseBrief`): a row of trigger `release`, with that ticket alone, under the same tries. Several may be open.
  */
 
 export const LOT_MAX_ATTEMPTS = 3;
@@ -26,70 +27,84 @@ export const LOT_SIZE_MAX = 200;
 
 const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
-/** Keep what can be used of a zone's lot settings; a schedule or an action half written is kept, and said as a gap. */
-export function normaliseBatch(raw: unknown): ZoneBatch {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>, out: ZoneBatch = {};
-  const size = Math.floor(Number(r['size']));
-  if (Number.isFinite(size) && size >= 1) out.size = Math.min(LOT_SIZE_MAX, size);
-  const sc = r['schedule'] as { mode?: unknown; time?: unknown; cron?: unknown } | undefined;
-  if (sc?.mode === 'cron' && typeof sc.cron === 'string' && sc.cron.trim()) out.schedule = { mode: 'cron', cron: sc.cron.trim().slice(0, 120) };
-  else if (sc?.mode === 'daily' && typeof sc.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(sc.time.trim())) out.schedule = { mode: 'daily', time: sc.time.trim() };
-  const tz = str(r['timezone'], 120);
-  if (tz) out.timezone = tz; else if (out.schedule) out.timezone = 'UTC';
-  const run = r['run'] as Record<string, unknown> | undefined;
-  if (run && typeof run === 'object') {
-    const persona = str(run['persona'], 120), model = str(run['model'], 120), prompt = typeof run['prompt'] === 'string' ? run['prompt'].slice(0, 60_000) : '';
-    if (persona || prompt.trim()) out.run = { persona, prompt, ...(model ? { model } : {}) };
+const WEEKDAYS: readonly Weekday[] = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+
+/** Keep the slots that can be used: an `at` needs HH:MM, an `every` a whole number of hours from 1 to 12, a `cron` some text. */
+function normaliseSlots(raw: unknown): ZoneSlot[] {
+  const out: ZoneSlot[] = [];
+  for (const s of Array.isArray(raw) ? raw : []) {
+    if (!s || typeof s !== 'object') continue;
+    const r = s as Record<string, unknown>;
+    if (r['kind'] === 'at' && typeof r['time'] === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(r['time'].trim())) {
+      const days = [...new Set((Array.isArray(r['days']) ? r['days'] : []).filter((d): d is Weekday => WEEKDAYS.includes(d as Weekday)))];
+      out.push({ kind: 'at', time: r['time'].trim(), ...(days.length ? { days } : {}) });
+    } else if (r['kind'] === 'every' && Number.isInteger(r['hours']) && (r['hours'] as number) >= 1 && (r['hours'] as number) <= 12) out.push({ kind: 'every', hours: r['hours'] as number });
+    else if (r['kind'] === 'cron' && str(r['cron'], 120)) out.push({ kind: 'cron', cron: str(r['cron'], 120) });
   }
   return out;
 }
 
-/** What a batch zone lacks to form lots, in a few words; null when it is set up. */
-export function batchGap(batch: ZoneBatch | undefined): string | null {
-  if (!batch?.size && !batch?.schedule) return 'no threshold and no schedule';
-  if (batch.schedule) { const err = batchScheduleError(batch.schedule, batch.timezone); if (err) return err; }
-  if (batch.run && !batch.run.persona) return 'no persona for its action';
-  if (batch.run && !batch.run.prompt.trim()) return 'no prompt for its action';
+/** An agent as the zone keeps it: kept as soon as it is an object, even half written (the gap says what it lacks). */
+export function normaliseOnRelease(raw: unknown): ZoneSpec['onRelease'] | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  const persona = str(r['persona'], 120), model = str(r['model'], 120), prompt = typeof r['prompt'] === 'string' ? r['prompt'].slice(0, 60_000) : '';
+  return { persona, prompt, ...(model ? { model } : {}) };
+}
+
+/** Opening hours: seven strings of 24 `0`/`1`; none when malformed or when every hour is open. */
+export function normaliseHours(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw) || raw.length !== 7 || !raw.every((d) => typeof d === 'string' && /^[01]{24}$/.test(d))) return undefined;
+  return raw.every((d) => !d.includes('0')) ? undefined : [...raw];
+}
+
+/**
+ * Keep what can be used of a zone's lot settings. The old shape (a `schedule`, a `timezone` and a `run` inside the lot
+ * settings) is read as the new one: the schedule becomes a slot, and the time zone and the run, which now belong to
+ * the zone, are given back apart as `legacy`.
+ */
+export function normaliseBatch(raw: unknown): { batch: ZoneBatch; legacy: { timezone?: string; run?: ZoneSpec['onRelease'] } } {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>, batch: ZoneBatch = {}, legacy: { timezone?: string; run?: ZoneSpec['onRelease'] } = {};
+  const size = Math.floor(Number(r['size']));
+  if (Number.isFinite(size) && size >= 1) batch.size = Math.min(LOT_SIZE_MAX, size);
+  let slots = normaliseSlots(r['slots']);
+  const sc = r['schedule'] as { mode?: unknown; time?: unknown; cron?: unknown } | undefined;
+  if (!slots.length && sc && typeof sc === 'object') slots = normaliseSlots([sc.mode === 'cron' ? { kind: 'cron', cron: sc.cron } : sc.mode === 'daily' ? { kind: 'at', time: sc.time } : null]);
+  if (slots.length) batch.slots = slots;
+  const tz = str(r['timezone'], 120);
+  if (tz) legacy.timezone = tz;
+  const run = normaliseOnRelease(r['run']);
+  if (run && (run.persona || run.prompt.trim())) legacy.run = run;
+  return { batch, legacy };
+}
+
+/** What a zone lacks to do what it is set to do, in a few words; null when it is set up. */
+export function zoneGap(spec: Pick<ZoneSpec, 'release' | 'batch' | 'timezone' | 'onRelease'> & Partial<Pick<ZoneSpec, 'hours'>>): string | null {
+  /* a grid read in a time zone the runtime does not know is read as always open (`isOpen`): say so */
+  if (spec.hours?.length && spec.timezone && !knownTimeZone(spec.timezone)) return `unknown time zone ${spec.timezone}`;
+  if (spec.release === 'batch') {
+    if (!spec.batch?.size && !spec.batch?.slots?.length) return 'no threshold and no slot';
+    for (const slot of spec.batch.slots ?? []) { const err = slotError(slot, spec.timezone); if (err) return err; }
+  }
+  if (spec.onRelease && !spec.onRelease.persona) return 'no persona for its action';
+  if (spec.onRelease && !spec.onRelease.prompt.trim()) return 'no prompt for its action';
   return null;
-}
-
-/** A zone's schedule as a routine trigger (as a Scheduler's is read), or null when it has none. */
-function triggerOf(schedule: SchedulerSchedule | undefined, timezone: string | undefined): RoutineTrigger | null {
-  if (!schedule || !timezone) return null;
-  if (schedule.mode === 'daily') { const [h, m] = schedule.time.split(':').map(Number); return { kind: 'cron', cron: `${m} ${h} * * *`, timezone }; }
-  return { kind: 'cron', cron: schedule.cron, timezone };
-}
-/** Why a schedule cannot be used, in words; null when it can. */
-export function batchScheduleError(schedule: SchedulerSchedule | undefined, timezone: string | undefined): string | null {
-  const trigger = triggerOf(schedule, timezone);
-  if (!trigger) return schedule ? 'no time zone' : 'no schedule';
-  try { assertTriggerValid(trigger); return null; } catch (err) { return err instanceof Error ? err.message : String(err); }
-}
-
-/** The latest slot of a zone's schedule at or before `now` (ms), and the next one after it; nulls with no usable schedule. */
-export function batchSlots(schedule: SchedulerSchedule | undefined, timezone: string | undefined, now: number): { last: number | null; next: number | null } {
-  const trigger = triggerOf(schedule, timezone);
-  if (!trigger || trigger.kind !== 'cron' || batchScheduleError(schedule, timezone)) return { last: null, next: null };
-  try {
-    const last = CronExpressionParser.parse(trigger.cron.trim(), { currentDate: new Date(now + 1000), tz: trigger.timezone }).prev().toDate().getTime();
-    const next = nextRunTimes(trigger, new Date(now), 1)[0]?.getTime() ?? null;
-    return { last, next };
-  } catch { return { last: null, next: null }; }
 }
 
 /**
  * Which tickets make a lot now, or null when none is due. `waiting` is what stands in the zone and was not let out,
- * oldest first. By size: the oldest `size` of them, once that many wait. By schedule: all that were already waiting at
- * the latest slot (`lastSlot`); what came after it is for the next one. Nothing else is read: a slot missed while the
- * server was down is caught up, since what waited then still waits.
+ * oldest first. Nothing forms while the zone is closed (`open` false): a lot forms in open hours only. By size: once
+ * that many wait, a lot takes every ticket that waits (not only the first `size`). By slot: all that were already
+ * waiting at the latest slot that fell in open hours (`lastGreen`); what came after it is for the next one. A slot
+ * missed while the server was down or the zone closed is caught up, since what waited then still waits.
  */
-export function dueLot(batch: ZoneBatch | undefined, waiting: readonly { ticketId: string; since: string }[], lastSlot: number | null): { trigger: LotTrigger; ticketIds: string[]; dueAt: string | null } | null {
-  if (!batch || !waiting.length) return null;
-  if (lastSlot !== null && batch.schedule) {
-    const ids = waiting.filter((t) => Date.parse(t.since) < lastSlot).map((t) => t.ticketId);
-    if (ids.length) return { trigger: 'schedule', ticketIds: ids, dueAt: new Date(lastSlot).toISOString() };
+export function dueLot(batch: ZoneBatch | undefined, waiting: readonly { ticketId: string; since: string }[], open: boolean, lastGreen: number | null): { trigger: LotTrigger; ticketIds: string[]; dueAt: string | null } | null {
+  if (!batch || !open || !waiting.length) return null;
+  if (lastGreen !== null && batch.slots?.length) {
+    const ids = waiting.filter((t) => Date.parse(t.since) < lastGreen).map((t) => t.ticketId);
+    if (ids.length) return { trigger: 'schedule', ticketIds: ids, dueAt: new Date(lastGreen).toISOString() };
   }
-  if (batch.size && waiting.length >= batch.size) return { trigger: 'size', ticketIds: waiting.slice(0, batch.size).map((t) => t.ticketId), dueAt: null };
+  if (batch.size && waiting.length >= batch.size) return { trigger: 'size', ticketIds: waiting.map((t) => t.ticketId), dueAt: null };
   return null;
 }
 
@@ -122,5 +137,26 @@ export function lotBrief(zone: Pick<ZoneSpec, 'name'>, lot: Pick<FactoryLotRow, 
       clip(m.description.trim()) || '(no description)',
       '',
     ]),
+  ].join('\n');
+}
+
+/**
+ * The brief of the run a zone makes on one ticket as it lets it out (any release but `batch`): this ticket in full,
+ * and nothing else. What it answers is written in the ticket's thread, then the ticket may leave.
+ */
+export function releaseBrief(zone: Pick<ZoneSpec, 'name'>, member: LotMember, timezone = 'UTC', at: string | number = Date.now()): string {
+  const name = zone.name || 'Zone';
+  const when = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(at));
+  const description = member.description.trim();
+  return [
+    `You are the agent of the Factory zone "${name}". This ticket is being let out of the zone: it was let out on ${when} (${timezone}), and it leaves once you are done.`,
+    '',
+    '- Work on this ticket only. Do not list the zone, the floor or the board to find others: each ticket the zone lets out has a run of its own.',
+    '- What you answer is written in its thread, then it leaves the zone.',
+    '',
+    `## Ticket #${member.displayId} — ${member.title}`,
+    [member.type && `type: ${member.type}`, member.priority && `priority: ${member.priority}`, `status: ${member.status}`, member.tags.length && `tags: ${member.tags.join(', ')}`, member.repos.length && `repositories: ${member.repos.join(', ')}`].filter(Boolean).join(' · '),
+    '',
+    (description.length > 6000 ? `${description.slice(0, 6000)}\n[…cut]` : description) || '(no description)',
   ].join('\n');
 }

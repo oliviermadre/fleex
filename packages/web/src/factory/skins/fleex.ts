@@ -20,6 +20,7 @@ import { BORN_MS, deskBirth, deskForm, type DeskMemo } from '../deskDock';
 import { BAR, bodyOf, CUT, DESK_COLOR, DISPATCH_COLOR, SCHEDULER_COLOR, KIND_LOOK, kindOf, MACHINE_ICONS, ROUND, SHOULDER, STACK, type Lamp, type Rect, type RunKind } from '../machineArt';
 import { portColor } from '../teleport';
 import { LOCK_K, lockAnchor } from '../zoneLock';
+import { departureText, PX, ruleText, zoneBand, zoneHours, zoneWords, type ZoneLook } from '../zoneLook';
 import { WEBHOOK_COLOR } from '../webhook';
 import { GITHUB_COLOR, githubDock } from '../githubIntake';
 import { modelTag, modelTagLook } from '../stationModel';
@@ -45,9 +46,8 @@ export const STAR = '#facc15';
 /** A ticket with no type, and the ghost of one a filter leaves out. */
 export const NO_TYPE = '#8b949e', GHOST = '#71717a';
 export const PRIORITY_PIP: Record<string, string> = { urgent: '#ef4444', high: '#fb923c' };
-/** The paint of a zone: the colour of the status it sets, lifted where that one is too dark to read on the floor; and the paint of a zone that sets none. */
+/** The dot of the status a zone sets: its colour, lifted where that one is too dark to read on the floor. */
 export const ZONE_PAINT: Record<string, string> = { backlog: '#a1a1aa', todo: '#fb923c', doing: '#60a5fa', reviewing: '#c084fc', done: '#22c55e' };
-export const PAINT = '#60a5fa';
 /* the plates things are written on: near black on a dark floor; on a light one they turn light (`write`) */
 const DARK_PLATE = /^rgba\(9,9,11,/, LIGHT_PLATE = 'rgba(255,255,255,0.95)';
 /** Hazard yellow, as paint: the same on any theme. */
@@ -96,6 +96,17 @@ const linesPath = lazyPath('M-38 -6.5L-6 25.5M-19 -6.5L-4 25.5M19 -6.5L4 25.5M38
 /** A landing ticket's own canopy, in the pixels of a ticket of 16 about its middle. */
 const chutePath = lazyPath('M-14 -24A14 12 0 0 1 14 -24Q7 -28 0 -24Q-7 -28 -14 -24Z');
 const chuteLinesPath = lazyPath('M-14 -24L-5 -8M14 -24L5 -8');
+/* the marks in a zone's top right corner (the canvas "Piste A"), in its pixels (40 to the tile) from their top left */
+const bellPath = lazyPath('M6 1a4.5 4.5 0 0 1 4.5 4.5v3.5l1.5 2.5h-12l1.5-2.5v-3.5a4.5 4.5 0 0 1 4.5-4.5zM4.3 13a1.8 1.8 0 0 0 3.4 0');
+const robotHeadPath = lazyPath('M2.5 3h7a2.5 2.5 0 0 1 2.5 2.5v4a2.5 2.5 0 0 1 -2.5 2.5h-7a2.5 2.5 0 0 1 -2.5 -2.5v-4a2.5 2.5 0 0 1 2.5 -2.5z');
+const robotEyesPath = lazyPath('M5.3 7.5a1.3 1.3 0 1 1 -2.6 0a1.3 1.3 0 1 1 2.6 0zM9.3 7.5a1.3 1.3 0 1 1 -2.6 0a1.3 1.3 0 1 1 2.6 0z');
+const lotPath = lazyPath('M1.5 6h9a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1 -1.5 1.5h-9a1.5 1.5 0 0 1 -1.5 -1.5v-5a1.5 1.5 0 0 1 1.5 -1.5zM2 4h8M4 1.5h4');
+/** The robot of a zone's agent, in its own amber (the canvas's flap colour). */
+const ROBOT = { dark: '#fbbf24', light: '#d97706' };
+/** What a zone says in words: the rule of its lot, its hours, its departure. */
+interface ZoneSaid { rule: { head: string; slots: string | null } | null; hours: { open: boolean; caption: string } | null; departure: { cap: string; value: string; tone: 'next' | 'left' | 'skipped' } | null }
+/** Seconds the robot of an agent at work takes to swing to and fro. */
+const AGITATE_S = 0.48;
 
 /** Seconds the light round a station at work takes to sweep once round its edge. */
 export const SWEEP_S = 2;
@@ -1530,16 +1541,17 @@ export class FleexSkin implements Skin {
   }
 
   /**
-   * A zone is paint on the floor: a faint fill, a dashed line round it, three corners. Everything it says is
+   * The Inbound is paint on the floor (any other zone shows its rules: `ruledZone`): a faint fill, a dashed line round it, three corners. Everything it says is
    * stencilled: its name, a padlock (shut, nothing leaves without you; open with chevrons, it lets tickets out by
    * itself), how many tickets it holds as a large figure on the ground, and, where it stops releasing above a number
    * of tickets in work, that number as a line that fills.
    */
   protected zone(v: ZoneView, S: Scene, st: ViewState, pal: Palette): void {
-    const ctx = this.ctx, { m, stock } = v, { x, y, w, h } = m, auto = m.release === 'auto', c = m.inbound ? pal.accent : ZONE_PAINT[m.status ?? ''] ?? PAINT;
+    if (!v.m.inbound) { if (v.look) this.ruledZone(v, v.look, st, pal); return; }
+    const ctx = this.ctx, { m, stock } = v, { x, y, w, h } = m, auto = m.release === 'auto', c = pal.accent;
     ctx.fillStyle = c; ctx.globalAlpha = pal.light ? 0.1 : 0.055; ctx.fillRect(x, y, w, h); ctx.globalAlpha = 1;
-    const chute = m.inbound ? parachuteAt(m) : null;
-    if (chute) this.parachuteMark(chute, c, pal);
+    const chute = parachuteAt(m);
+    this.parachuteMark(chute, c, pal);
     ctx.strokeStyle = c; ctx.globalAlpha = pal.light ? 0.8 : 0.45; ctx.lineWidth = 0.045; ctx.setLineDash([0.2, 0.16]); ctx.strokeRect(x + 0.035, y + 0.035, w - 0.07, h - 0.07); ctx.setLineDash([]);
     /* three corners: the fourth is the padlock's */
     ctx.globalAlpha = 1; ctx.lineWidth = 0.11; ctx.lineCap = 'square'; ctx.beginPath();
@@ -1568,10 +1580,138 @@ export class FleexSkin implements Skin {
       ctx.lineCap = 'butt';
       if (w >= 3) this.label(g.text, x1 + 0.04, y + h - 0.42, 0.19, cc, { mono: true, weight: 700, align: 'right', min: 8, max: 11, fit: w - 1.5 });
     }
-    if (chute) this.landings(v, chute, c, st, pal);
-    else for (const p of v.held) this.ticket(p, st);
-    if (v.more > 0) this.label(`+${v.more}`, x + w - 0.28, chute ? y + 0.95 : y + h - 0.72, 0.26, pal.text2, { align: 'right', mono: true, plate: 'rgba(9,9,11,0.84)' });
+    this.landings(v, chute, c, st, pal);
+    if (v.more > 0) this.label(`+${v.more}`, x + w - 0.28, y + 0.95, 0.26, pal.text2, { align: 'right', mono: true, plate: 'rgba(9,9,11,0.84)' });
     this.quays(v.quays, st, pal, true);
+  }
+
+  /**
+   * Any zone but the Inbound (the canvas "La zone, repensée", piste A, drawn at 40 px a tile; the numbers below are its
+   * pixels): neutral paint, its rules stencilled. Its name; in its top right corner, always in the same places, its
+   * agent, needs you and how it lets tickets out (pale when not set); a second line, the status it sets and the rule
+   * of its lot; its stock; at the bottom its count, its next departure and its week. What a size keeps: `zoneLook.ts`.
+   */
+  private ruledZone(v: ZoneView, look: ZoneLook, st: ViewState, pal: Palette): void {
+    const ctx = this.ctx, { m, stock } = v, { x, y, w, h } = m, P = PX, ink = pal.text3, still = stillMotion(), band = zoneBand(w, h, look);
+    const auto = m.release === 'auto', batch = m.release === 'batch', status = m.status || '';
+    /* the paint: a faint fill, a dashed line round it, four corners */
+    ctx.fillStyle = ink; ctx.globalAlpha = pal.light ? 0.06 : 0.05; ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = ink; ctx.globalAlpha = pal.light ? 0.7 : 0.5; ctx.lineWidth = 1.8 * P; ctx.setLineDash([8 * P, 6.4 * P]); ctx.strokeRect(x + 1.4 * P, y + 1.4 * P, w - 2.8 * P, h - 2.8 * P); ctx.setLineDash([]);
+    ctx.globalAlpha = 1; ctx.lineWidth = 4.4 * P; ctx.lineCap = 'square'; ctx.beginPath();
+    for (const [cx, cy, sx, sy] of [[x, y, 1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1], [x + w, y, -1, 1]] as const) { ctx.moveTo(cx + sx * 16 * P, cy + sy * 2.2 * P); ctx.lineTo(cx + sx * 2.2 * P, cy + sy * 2.2 * P); ctx.lineTo(cx + sx * 2.2 * P, cy + sy * 16 * P); }
+    ctx.stroke(); ctx.lineCap = 'butt';
+    /* the top right corner: how it lets tickets out; before it, needs you and its agent */
+    const lock = lockAnchor(m), ty = y + 8 * P, mx = lock.x;
+    if (batch) this.cornerMark(lotPath(), mx, ty + P, pal.amber, 1, 'stroke', 1.6);
+    else if (st.edit && st.hoverLock === m.id) {
+      /* build mode, the pointer on it: the shackle going to and fro towards what a click makes of it, in its colour */
+      const t = (1 - Math.cos(this.clock * 5)) / 2, col = auto ? pal.ok : pal.danger, to = auto ? pal.danger : pal.ok;
+      this.padlock(lock.x, lock.y, auto ? 1 - t : t, mix(col, to, t * 0.85), auto);
+    } else this.padlock(lock.x, lock.y, auto ? 1 : 0, auto ? pal.ok : pal.danger, auto);
+    let left = mx;
+    if (look.marks.needs) this.cornerMark(bellPath(), mx - 19 * P, ty, m.needsYou ? pal.amber : pal.text3, m.needsYou ? 1 : 0.2, 'fill');
+    if (look.marks.agent) {
+      /* on once it can run; an agent that lacks something (a persona, a prompt, a time zone…) picks nothing: in the danger tone, as a failed run */
+      const gap = !!v.agentGap, on = !!m.onRelease?.persona && !gap, rx = mx - 37 * P, ry = ty + P, col = gap ? pal.danger : on ? (pal.light ? ROBOT.light : ROBOT.dark) : pal.text3;
+      /* at work: it swings to and fro about its middle */
+      const turn = on && v.agentRuns && !still ? (12 * Math.PI / 180) * Math.sin((this.clock * 2 * Math.PI) / AGITATE_S) : 0;
+      ctx.save(); ctx.globalAlpha = on || gap ? 1 : 0.2; ctx.translate(rx + 6 * P, ry + 7 * P); ctx.rotate(turn); ctx.scale(P, P); ctx.translate(-6, -7);
+      ctx.fillStyle = col; ctx.fill(robotHeadPath()); ctx.strokeStyle = col; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(6, 3); ctx.lineTo(6, 0); ctx.stroke();
+      ctx.fillStyle = pal.body; ctx.fill(robotEyesPath());
+      ctx.restore();
+      left = rx;
+    }
+    /* the name; on a zone too low for a second line, the status it sets as a dot before it */
+    const paint = ZONE_PAINT[status] ?? ink;
+    if (look.statusDot) { ctx.beginPath(); ctx.arc(x + 13 * P, y + 17.5 * P, 3.4 * P, 0, Math.PI * 2); ctx.fillStyle = paint; ctx.fill(); }
+    const nx = x + (look.statusDot ? 20 : 10) * P;
+    this.label((m.name || 'Zone').toUpperCase(), nx, y + 0.42, 0.26, pal.text, { mono: true, weight: 700, min: 9, max: 15, fit: Math.max(0.3, left - nx - 6 * P), name: { m, edge: ink } });
+    /* the second line: the status it sets on the left, the rule of its lot on the right; its words only where they read (`zoneWords`) */
+    const l2 = y + 35.5 * P, word = { mono: true, weight: 700 } as const, words = zoneWords(this.cam.z), said = this.zoneSaid(v);
+    if (!words) { if (look.line2 && status) { ctx.beginPath(); ctx.arc(x + 14 * P, l2, 3.4 * P, 0, Math.PI * 2); ctx.fillStyle = paint; ctx.fill(); } }
+    else if (look.line2 === 'full' && status) {
+      rr(ctx, x + 9 * P, y + 28 * P, (36 + status.length * 6.2) * P, 15 * P, 7.5 * P); ctx.fillStyle = veil(pal.text, pal.light ? 0.05 : 0.07); ctx.fill();
+      ctx.beginPath(); ctx.arc(x + 18 * P, l2, 3.4 * P, 0, Math.PI * 2); ctx.fillStyle = paint; ctx.fill();
+      this.stencil(`SET ${status.toUpperCase()}`, x + 25 * P, l2, 8.5 * P, pal.text, 1, word);
+    } else if (look.line2 === 'compact' && status) {
+      ctx.beginPath(); ctx.arc(x + 14 * P, l2, 3.4 * P, 0, Math.PI * 2); ctx.fillStyle = paint; ctx.fill();
+      this.stencil(status.toUpperCase(), x + 21 * P, l2, 8 * P, pal.text, 1, word);
+    } else if (look.line2) this.stencil(look.line2 === 'full' ? 'STATUS UNCHANGED' : 'UNCHANGED', x + 10 * P, l2, 8 * P, pal.text3, 1, word);
+    if (words && said.rule) {
+      const r = said.rule, rx = x + w - 10 * P;
+      this.stencil(r.head, rx, l2, (look.rule === 'short' ? 8 : 8.5) * P, pal.amber, 1, { ...word, align: 'right' });
+      if (r.slots) this.stencil(r.slots, rx, y + 47 * P, 7.5 * P, pal.text2, 1, { ...word, align: 'right', fit: w - 20 * P });
+    }
+    /* a lot forming: a dashed frame round its tickets, marching; one that failed, in red and still */
+    const lot = v.lotView?.lot, framed = lot && (lot.status === 'failed' || ((lot.status === 'open' || lot.status === 'running') && !still));
+    if (framed && v.held.length) {
+      /* the lot's tickets shown: those folded into `+N` are outside the frame */
+      const ids = new Set(lot.ticketIds), mine = v.held.filter((p) => ids.has(p.t.ticketId)), of = mine.length ? mine : v.held, half = 0.25;
+      const x0 = Math.min(...of.map((p) => p.x)) - half, y0 = Math.min(...of.map((p) => p.y)) - half, x1 = Math.max(...of.map((p) => p.x)) + half, y1 = Math.max(...of.map((p) => p.y)) + half;
+      rr(ctx, x0, y0, x1 - x0, y1 - y0, 6 * P); ctx.strokeStyle = lot.status === 'failed' ? pal.danger : pal.amber; ctx.lineWidth = 1.6 * P; ctx.setLineDash([4 * P, 3 * P]);
+      if (lot.status !== 'failed') ctx.lineDashOffset = -this.clock * 0.25;
+      ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+    }
+    /* the count, on the ground: tickets stand on it; a change counts from the old figure to the new one and swells once */
+    const t = still ? undefined : v.tally, n = t ? Math.round(t.from + (stock - t.from) * (1 - (1 - t.k) ** 3)) : stock, swell = t?.pulse != null ? Math.sin(Math.PI * t.pulse) : 0;
+    const figure = String(n).padStart(2, '0'), base = y + band.base, countEnd = x + 9 * P + figure.length * band.count * MONO_EM;
+    if (w >= 2 && h >= 2) this.stencil(figure, x + 9 * P, base - band.count * 0.35, band.count, ink, zoneCountAlpha(n, pal.light), { ...word, ...(swell > 0 ? { scale: 1 + 0.15 * swell } : {}) });
+    /* its week: open (green) or closed (red), the cursor on the hour now; or a dot by the count */
+    const open = said.hours?.open ?? true, stateCol = open ? pal.ok : pal.danger;
+    if (band.grid && m.hours) {
+      const g = band.grid, gx = x + g.x, gy = y + g.y, u = g.w / 24;
+      for (let d = 0; d < 7; d++) {
+        const yy = gy + d * (g.row + g.gap), row = m.hours[d] ?? '';
+        ctx.fillStyle = pal.danger; ctx.globalAlpha = 0.38; rr(ctx, gx, yy, g.w, g.row, P); ctx.fill();
+        ctx.fillStyle = pal.ok; ctx.globalAlpha = 0.85;
+        for (let a = 0; a < 24; a++) {
+          if (row[a] !== '1') continue;
+          let b = a; while (b < 24 && row[b] === '1') b++;
+          rr(ctx, gx + a * u, yy, (b - a) * u, g.row, P); ctx.fill(); a = b;
+        }
+      }
+      ctx.globalAlpha = 1;
+      if (v.nowCell) {
+        const cx = gx + v.nowCell.hour * u, cy = gy + v.nowCell.day * (g.row + g.gap);
+        ctx.strokeStyle = pal.text; ctx.lineWidth = 1.6 * P; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(cx, cy - 2.2 * P); ctx.lineTo(cx, cy + g.row + 2.2 * P); ctx.stroke(); ctx.lineCap = 'butt';
+      }
+      if (!words) { /* nothing written */ } else if (look.weekCaption) this.stencil(said.hours?.caption ?? '', x + w - 10 * P, gy - 7.5 * P, 7 * P, stateCol, 1, { ...word, align: 'right' });
+      else if (look.weekWord) this.stencil(open ? 'OPEN' : 'CLOSED', x + w - 10 * P, gy - 6.5 * P, 7 * P, stateCol, 1, { ...word, align: 'right' });
+    } else if (look.week === 'dot') {
+      ctx.beginPath(); ctx.arc(countEnd + 8 * P, base - 5 * P, 4 * P, 0, Math.PI * 2); ctx.fillStyle = stateCol; ctx.fill();
+      if (w >= 3 && words) this.stencil(open ? 'OPEN' : 'CLOSED', countEnd + 15 * P, base - 4 * P, 7 * P, stateCol, 1, word);
+    }
+    /* a lot on slots: when it next leaves, between the count and the week, where it fits */
+    if (words && said.departure && look.departure && countEnd + (8 + 14 * 7 * MONO_EM + 6) * P <= (band.grid ? x + band.grid.x : x + w)) {
+      const d = said.departure, dx = countEnd + 8 * P;
+      this.stencil(d.cap, dx, base - 13.5 * P, 7 * P, pal.text2, 1, word);
+      this.stencil(d.value, dx, base - 3.2 * P, 9 * P, d.tone === 'skipped' ? pal.danger : d.tone === 'left' ? pal.ok : pal.amber, 1, word);
+    }
+    for (const p of v.held) this.ticket(p, st);
+    if (v.more > 0 && v.moreAt) this.label(`+${v.more}`, v.moreAt.x, v.moreAt.y, 9 * P, pal.text2, { align: 'center', mono: true, weight: 700, min: 7 });
+    this.quays(v.quays, st, pal, true);
+  }
+
+  /** A glyph of a zone's corner, in the canvas's pixels from its top left, filled or stroked. */
+  private cornerMark(path: Path2D, x: number, y: number, col: string, alpha: number, how: 'fill' | 'stroke', width = 1): void {
+    const ctx = this.ctx;
+    ctx.save(); ctx.translate(x, y); ctx.scale(PX, PX); ctx.globalAlpha = alpha;
+    if (how === 'fill') { ctx.fillStyle = col; ctx.fill(path); } else { ctx.strokeStyle = col; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke(path); }
+    ctx.restore();
+  }
+
+  /** What each zone says in words, worked out once a second, or when its spec, hours or lot change (`zoneLook.ts`). */
+  private said = new Map<string, { sec: number; m: ZoneSpec; hours: ZoneView['hoursView']; lot: ZoneView['lotView']; out: ZoneSaid }>();
+  private zoneSaid(v: ZoneView): ZoneSaid {
+    const now = Date.now(), sec = Math.floor(now / 1000), memo = this.said.get(v.m.id);
+    if (memo && memo.sec === sec && memo.m === v.m && memo.hours === v.hoursView && memo.lot === v.lotView) return memo.out;
+    const m = v.m, look = v.look, out: ZoneSaid = {
+      rule: look?.rule && m.batch ? ruleText(m.batch, look.rule === 'short') : null,
+      hours: m.hours?.length ? zoneHours(m, v.hoursView, now) : null,
+      departure: look?.departure ? departureText(v.lotView, m.timezone, now) : null,
+    };
+    this.said.set(m.id, { sec, m, hours: v.hoursView, lot: v.lotView, out });
+    return out;
   }
 
   /**

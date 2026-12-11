@@ -25,7 +25,8 @@ import { scriptPlate, scriptSummary } from './script';
 import { PULLED_SOURCES } from './itemSources';
 import { isLocalOrigin } from './webhook';
 import { money, span } from './format';
-import { DX, DY, exitStatus, humanCall, type AreaSpec, type ArmSpec, type BeltSpec, type DeskSpec, type FactoryLayout, type IntakeSpec, type SchedulerSpec, type SchedulerState, type WebhookSpec, type GithubIntakeSpec, type GithubIntakeView, type FactoryTicket, type HumanCall, type MachineSpec, type StationSpec, type TeleporterSpec, type ZoneSpec } from './types';
+import { DX, DY, exitStatus, humanCall, type AreaSpec, type ArmSpec, type BeltSpec, type DeskSpec, type FactoryLayout, type IntakeSpec, type SchedulerSpec, type SchedulerState, type WebhookSpec, type GithubIntakeSpec, type GithubIntakeView, type FactoryTicket, type HumanCall, type MachineSpec, type StationSpec, type TeleporterSpec, type ZoneHoursView, type ZoneLotView, type ZoneSpec } from './types';
+import { zoneBand, zoneClock, zoneLook, type ZoneLook } from './zoneLook';
 import type { DragState, ViewState } from './renderer';
 import { liveEntry, mergeShelf, shelfGrid, shelfView, SHELF_S, type ShelfEntry, type ShelfView } from './exitShelf';
 
@@ -123,6 +124,19 @@ export interface ZoneView {
   tally?: { from: number; k: number; pulse: number | null };
   /** A zone that lets out by lots: what its gauge says (how full the next lot is, or where its open lot stands). */
   lot?: { text: string; k: number; tone: 'idle' | 'run' | 'bad' };
+  /** Any zone but the Inbound: what it shows at its size (`zoneLook.ts`), and where its `+N` stands when its stock overflows. */
+  look?: ZoneLook;
+  moreAt?: { x: number; y: number };
+  /** Whether it is open now, and when that changes (the snapshot's `zones`; a zone with opening hours). */
+  hoursView?: ZoneHoursView;
+  /** Where its lot stands (the snapshot's `lots`; a batch zone). */
+  lotView?: ZoneLotView;
+  /** The day (Monday 0) and hour (minutes as a fraction) now, in its time zone: the cursor of its week. A zone with opening hours. */
+  nowCell?: { day: number; hour: number };
+  /** Its agent runs now: on its lot, or on a ticket it let out. */
+  agentRuns?: boolean;
+  /** It has an agent, and lacks something to run it (the snapshot's `gap`, of its lot or of its hours view): it picks nothing. */
+  agentGap?: boolean;
 }
 export interface StationView {
   kind: 'station'; m: StationSpec; run: RunKind | null; gate: boolean; parts: MachineParts; sorted: Sorted; lamp: Lamp;
@@ -693,17 +707,43 @@ export class FloorScene {
     const takers = this.takersOf(m), D = this.leavers(m, takers, tickets), held = tickets.filter((t) => !D.quay.has(t.ticketId)), stock = tickets.filter((t) => !t.released).length;
     /*
      * The Inbound keeps its stock from the bottom up, right of its count, under the parachute on its ground (the canvas
-     * "Inbound — parachute"); any other zone fills from the top, over its whole width.
+     * "Inbound — parachute"); any other zone shows its rules (`ruledZone`).
      */
-    const inbound = m.inbound === true, pitch = 0.5, cols = Math.max(1, Math.floor((w - (inbound ? 1.75 : 0.5)) / pitch)), rows = Math.max(1, Math.floor((h - 1.05) / pitch)), n = cols * rows;
-    const ox = inbound ? x + w - 0.25 - cols * pitch + pitch / 2 : x + (w - cols * pitch) / 2 + pitch / 2, oy = y + 0.85 + pitch / 2, by = y + h - 0.3 - pitch / 2, placed: Placed[] = [];
+    if (m.inbound !== true) return this.ruledZone(m, tickets, takers, D, held, stock);
+    const pitch = 0.5, cols = Math.max(1, Math.floor((w - 1.75) / pitch)), rows = Math.max(1, Math.floor((h - 1.05) / pitch)), n = cols * rows;
+    const ox = x + w - 0.25 - cols * pitch + pitch / 2, by = y + h - 0.3 - pitch / 2, placed: Placed[] = [];
     held.forEach((t, i) => {
-      const r = Math.floor(i / cols);
       /* released and no arm takes it: it is marked as on its way out, and stays */
-      if (i < n) placed.push(this.place(t, ox + (i % cols) * pitch, inbound ? by - r * pitch : oy + r * pitch, 0.38, t.released ? 'out' : ''));
+      if (i < n) placed.push(this.place(t, ox + (i % cols) * pitch, by - Math.floor(i / cols) * pitch, 0.38, t.released ? 'out' : ''));
       else this.shown.set(t.ticketId, { x: x + w - 0.5, y: y + h - 0.4 });
     });
-    return { kind: 'zone', m, held: placed, more: held.length - n, stock, ...(inbound ? { ids: tickets.map((t) => t.ticketId) } : {}), quays: this.quays(takers, D), ...this.tally(m.id, stock), ...(m.release === 'batch' ? { lot: this.lotGauge(m, stock) } : {}) };
+    return { kind: 'zone', m, held: placed, more: held.length - n, stock, ids: tickets.map((t) => t.ticketId), quays: this.quays(takers, D), ...this.tally(m.id, stock), ...(m.release === 'batch' ? { lot: this.lotGauge(m, stock) } : {}) };
+  }
+
+  /**
+   * Any zone but the Inbound (the canvas "Piste A"): its stock fills it from the top left, row after row as an exit's
+   * shelf, from under its second line down to the top of its bottom band (its count, its week); `+N` in the last place
+   * when it overflows.
+   */
+  private ruledZone(m: ZoneSpec, tickets: FactoryTicket[], takers: ArmSpec[], D: Dispatch, held: FactoryTicket[], stock: number): ZoneView {
+    const { x, y, w, h } = m, look = zoneLook(w, h, m), band = zoneBand(w, h, look), pitch = 0.5;
+    const cols = Math.max(1, Math.floor((w - 0.45) / pitch)), rows = Math.max(1, Math.floor((band.top - 0.1 - (look.stockTop - pitch / 2)) / pitch)), room = cols * rows;
+    const shown = held.length > room ? room - 1 : held.length, ox = x + 0.225 + pitch / 2, oy = y + look.stockTop, placed: Placed[] = [];
+    const spot = (i: number) => ({ x: ox + (i % cols) * pitch, y: oy + Math.floor(i / cols) * pitch });
+    held.forEach((t, i) => {
+      const at = spot(i);
+      if (i < shown) placed.push(this.place(t, at.x, at.y, 0.38, t.released ? 'out' : ''));
+      else this.shown.set(t.ticketId, spot(shown));
+    });
+    const hoursView = this.st.zones?.[m.id], lotView = this.st.lots?.[m.id], clock = m.hours?.length ? zoneClock(Date.now(), m.timezone) : null;
+    const agentRuns = lotView?.lot?.status === 'running' || tickets.some((t) => t.releaseRun?.status === 'running');
+    const agentGap = !!m.onRelease && !!(lotView?.gap ?? hoursView?.gap);
+    return {
+      kind: 'zone', m, held: placed, more: held.length - shown, stock, quays: this.quays(takers, D), ...this.tally(m.id, stock),
+      ...(m.release === 'batch' ? { lot: this.lotGauge(m, stock) } : {}),
+      look, ...(held.length > shown ? { moreAt: spot(shown) } : {}), ...(hoursView ? { hoursView } : {}), ...(lotView ? { lotView } : {}),
+      ...(clock ? { nowCell: { day: clock.day, hour: clock.hour } } : {}), ...(agentRuns ? { agentRuns } : {}), ...(agentGap ? { agentGap } : {}),
+    };
   }
 
   /** A zone's count, running from what it showed to its new stock when that changed since the last snapshot of this floor. */

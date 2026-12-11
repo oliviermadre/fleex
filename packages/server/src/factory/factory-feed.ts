@@ -42,6 +42,8 @@ export interface FactoryPatch {
   githubIntakes?: FactorySnapshot['githubIntakes'];
   /** Each batch zone: its open lot, its next slot. Every one's. */
   lots?: FactorySnapshot['lots'];
+  /** Each zone that has opening hours: whether it is open now, and when that changes. Every one's. */
+  zones?: FactorySnapshot['zones'];
   serverTime: string;
 }
 
@@ -65,7 +67,7 @@ export class FactoryFeed {
     }
     const removed = [...this.sent.keys()].filter((id) => !live.has(id));
     const floorKey = JSON.stringify(snap.floor);
-    const rest = { arms: snap.arms, armSwing: snap.armSwing, beltSpeed: snap.beltSpeed, fastBelt: snap.fastBelt, pace: snap.pace, runsLastHour: snap.runsLastHour, running: snap.running, notice: snap.notice ?? null, github: snap.github ?? null, intakes: snap.intakes ?? {}, schedulers: snap.schedulers ?? {}, webhooks: snap.webhooks ?? {}, githubIntakes: snap.githubIntakes ?? {}, lots: snap.lots ?? {} };
+    const rest = { arms: snap.arms, armSwing: snap.armSwing, beltSpeed: snap.beltSpeed, fastBelt: snap.fastBelt, pace: snap.pace, runsLastHour: snap.runsLastHour, running: snap.running, notice: snap.notice ?? null, github: snap.github ?? null, intakes: snap.intakes ?? {}, schedulers: snap.schedulers ?? {}, webhooks: snap.webhooks ?? {}, githubIntakes: snap.githubIntakes ?? {}, lots: snap.lots ?? {}, zones: snap.zones ?? {} };
     const restKey = JSON.stringify(rest);
     if (!tickets.length && !removed.length && floorKey === this.floorKey && restKey === this.restKey) return null;
 

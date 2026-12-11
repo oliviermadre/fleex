@@ -39,6 +39,13 @@ describe('FactoryFeed', () => {
     expect(p.pace).toEqual({ beltSpeed: 1, fastBelt: 2, armSwing: 1.1, fastArm: 2, tollSwing: 0.6, stationRestMs: 1000, teleportRestMs: 800 });
   });
 
+  it('sends where each zone with opening hours stands when one opens or closes', () => {
+    const f = new FactoryFeed();
+    expect(f.diff(snap([ticket('a')], { zones: { z: { open: true, nextChange: '2026-11-15T18:00:00.000Z' } } }))).toMatchObject({ zones: { z: { open: true } } });
+    expect(f.diff(snap([ticket('a')], { zones: { z: { open: true, nextChange: '2026-11-15T18:00:00.000Z' } } }))).toBeNull();
+    expect(f.diff(snap([ticket('a')], { zones: { z: { open: false, nextChange: '2026-11-16T09:00:00.000Z' } } }))).toMatchObject({ tickets: [], zones: { z: { open: false, nextChange: '2026-11-16T09:00:00.000Z' } } });
+  });
+
   it('makes no patch when only the clock moved', () => {
     const f = new FactoryFeed();
     f.diff(snap([ticket('a')]));

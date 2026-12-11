@@ -116,24 +116,31 @@ export interface ZoneSpec extends MachineBase {
   kind: 'zone'; status?: TicketStatus | ''; release: 'manual' | 'auto' | 'batch';
   /** A zone that lets its tickets out together, as a lot (`release: 'batch'`, see `lots.ts`). */
   batch?: ZoneBatch;
+  /** The time zone its opening hours and slots are read in. */
+  timezone?: string;
+  /** When it lets tickets out: seven days (Monday first) of 24 hours, `1` for an open hour. None when always open. */
+  hours?: string[];
+  /** What a persona does on what leaves, whatever the release: once per lot, or on each ticket. */
+  onRelease?: { persona: string; model?: string; prompt: string };
   /** Where a ticket lands when it is handed over without saying where. One per floor. */
   inbound?: boolean;
   /** Its tickets wait for someone (a zone of work done by hand): the page lists them under Needs you while they are in it. */
   needsYou?: boolean;
 }
-/** Sets the ticket to its `status` (done by default) and hands it back to plain Fleex. Items are archived either way. */
+export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
+/** A moment of the zone's day: at a time (on some weekdays, every day unless said), every N hours, or a cron. */
+export type ZoneSlot = { kind: 'at'; time: string; days?: Weekday[] } | { kind: 'every'; hours: number } | { kind: 'cron'; cron: string };
 /**
- * When a zone forms a lot, and what is done on it before it leaves. A lot forms when `size` tickets wait, or at each
- * slot of `schedule` (read in `timezone`) for what was already waiting then; with both, whichever comes first. With
- * `run`, a persona runs once on the whole lot (the tickets are given to it by the Factory, never read by it), what it
- * answers is written in the thread of each, and only then do they leave.
+ * When a zone forms a lot. A lot forms when `size` tickets wait, or at each of `slots` (read in the zone's `timezone`)
+ * for what was already waiting then; with both, whichever comes first. With the zone's `onRelease`, a persona runs once
+ * on the whole lot (the tickets are given to it by the Factory, never read by it), what it answers is written in the
+ * thread of each, and only then do they leave.
  */
 export interface ZoneBatch {
   size?: number;
-  schedule?: SchedulerSchedule;
-  timezone?: string;
-  run?: { persona: string; model?: string; prompt: string };
+  slots?: ZoneSlot[];
 }
+/** Sets the ticket to its `status` (done by default) and hands it back to plain Fleex. Items are archived either way. */
 export interface ExitSpec extends MachineBase { kind: 'exit'; status?: 'done' | 'cancelled' }
 export interface LabelSpec extends MachineBase { kind: 'label'; text: string; color?: string }
 /**
@@ -428,13 +435,14 @@ export interface ItemReading { body: ItemBody; conversation: ConversationEntry[]
 /** Where a pulled intake stands: its last pull, and what went wrong with it if anything did. */
 export interface IntakePullRow { intakeId: string; floorId: string; lastPulledAt: string | null; error: string | null; updatedAt: string }
 
-/** What formed a lot: enough tickets waited, a slot of the zone's schedule came, or a human asked. */
-export type LotTrigger = 'size' | 'schedule' | 'manual';
+/** What formed a lot: enough tickets waited, a slot of the zone's schedule came, or a human asked. `release`: not a lot but the run of one ticket (`ticketIds: [id]`); a zone may hold several open. */
+export type LotTrigger = 'size' | 'schedule' | 'manual' | 'release';
 /** `open`: formed, its run not started (or to start again); `running`; `failed`: its run failed too often, a human decides; `done`. */
 export type LotStatus = 'open' | 'running' | 'failed' | 'done';
 /**
  * A lot: the tickets a zone froze together at one instant (`lots.ts`). Its members never change once it is written:
- * what arrives in the zone afterwards belongs to the next lot. One lot at most is open per zone.
+ * what arrives in the zone afterwards belongs to the next lot. One lot at most is open per zone, the runs of
+ * single tickets (trigger `release`, one row per ticket let out) aside: a zone may hold many of those.
  */
 export interface FactoryLotRow {
   id: string; floorId: string; machineId: string; machineName: string;
@@ -447,10 +455,20 @@ export interface FactoryLotRow {
   /** What the run answered: written in each member's thread. */
   reply: string | null;
 }
+/** Whether a zone with opening hours is open now, and when that changes (null when it never does). */
+export interface ZoneHoursView {
+  open: boolean; nextChange: string | null;
+  /** What the zone lacks to let out by itself (`zoneGap`), any zone but a batch one: it is then listed even without hours. */
+  gap?: string;
+}
 /** Where a batch zone stands, as the page is told: its open lot if any, and when its next slot is. */
 export interface ZoneLotView {
   lot: Pick<FactoryLotRow, 'id' | 'status' | 'trigger' | 'ticketIds' | 'attempts' | 'createdAt' | 'startedAt' | 'error' | 'executionId'> | null;
   nextAt: string | null;
+  /** The latest slot that fell in closed hours, when it is newer than the latest one in open hours; null otherwise. */
+  skippedAt: string | null;
+  /** The latest lot let out of the zone since the server started; null before one, and after a restart. */
+  last: { at: string; tickets: number } | null;
   /** What it lacks to form lots, in a few words; null when it is set up. */
   gap: string | null;
 }

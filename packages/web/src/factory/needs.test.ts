@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { needKind, needsOf, standing, stepNeed } from './needs';
-import type { FactoryTicket, MachineSpec } from './types';
+import { humanCall, needsHuman, type FactoryTicket, type MachineSpec } from './types';
 
 const now = '2026-01-01T12:00:00.000Z';
 const t = (id: string, phase: FactoryTicket['phase'], minutesAgo: number, over: Partial<FactoryTicket> = {}): FactoryTicket =>
@@ -64,6 +64,30 @@ describe('a zone whose tickets wait for someone', () => {
       t('a', 'zone', 30, { machineId: 'doing' }), t('b', 'zone', 90, { machineId: 'doing', released: true }), t('c', 'zone', 200, { machineId: 'todo' }),
     ], zones, now);
     expect(list.map((n) => [n.ticket.ticketId, n.kind, n.where, n.waitMs / 60_000])).toEqual([['b', 'zone', 'Doing', 90], ['a', 'zone', 'Doing', 30]]);
+  });
+});
+
+describe('a ticket whose run on its way out of a zone failed', () => {
+  // WHY: set aside after three tries, it was only visible inside its zone's console: held without the floor saying why.
+  const zones: MachineSpec[] = [{ id: 'z', kind: 'zone', x: 0, y: 6, w: 4, h: 4, name: 'Ship', release: 'auto', onRelease: { persona: 'writer', prompt: 'p' } } as MachineSpec];
+  const run = (status: 'open' | 'running' | 'failed') => ({ status, attempts: status === 'failed' ? 3 : 1, error: status === 'failed' ? 'boom' : null });
+  it('waits for you as a failed run does, on the floor, in Needs you and in its context', () => {
+    const f = t('f', 'zone', 10, { machineId: 'z', releaseRun: run('failed') });
+    expect(humanCall(f)).toBe('failed');
+    expect(needsHuman(f)).toBe("Its zone's agent failed: retry it or let it out");
+    expect(needKind(f)).toBe('failed');
+    expect(needsOf([f], zones, now).map((n) => [n.ticket.ticketId, n.kind, n.where])).toEqual([['f', 'failed', 'Ship']]);
+    expect(standing(f, zones[0]).state).toBe("Its zone's agent failed: retry it or let it out");
+  });
+  it('waits for no one while its run is queued or running', () => {
+    for (const s of ['open', 'running'] as const) {
+      const r = t('r', 'zone', 10, { machineId: 'z', releaseRun: run(s) });
+      expect(humanCall(r)).toBeNull();
+      expect(needKind(r)).toBeNull();
+      expect(needsOf([r], zones, now)).toEqual([]);
+    }
+    expect(standing(t('r', 'zone', 1, { releaseRun: run('open') }), zones[0]).state).toBe("Waiting for its zone's agent");
+    expect(standing(t('r', 'zone', 1, { releaseRun: run('running') }), zones[0]).state).toBe("Its zone's agent is running on it");
   });
 });
 

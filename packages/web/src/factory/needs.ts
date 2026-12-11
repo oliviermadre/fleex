@@ -1,10 +1,10 @@
 /**
  * The tickets that wait for someone, and what each waits for: a decision at a gate, an answer to an agent, a look at
- * a failed run, a ticket a human set aside and has to put back, one lying on the floor. Longest wait first.
+ * a failed run (a station's, or its zone's agent's), a ticket a human set aside and has to put back, one lying on the floor. Longest wait first.
  * This is the list shown top-left on the floor, and what the left and right arrows walk.
  */
 import { portName } from './teleport';
-import { QUESTION_OUTCOME, type FactoryTicket, type MachineSpec } from './types';
+import { QUESTION_OUTCOME, RELEASE_RUN_FAILED, type FactoryTicket, type MachineSpec } from './types';
 
 export type NeedKind = 'decision' | 'question' | 'failed' | 'aside' | 'floor' | 'zone';
 export interface Need { ticket: FactoryTicket; kind: NeedKind; where: string; waitMs: number; /** The floor it is on, in a factory that has several (`floors.ts`). */ floor?: { id: string; name: string; color: string; n: number } }
@@ -15,6 +15,8 @@ export function needKind(t: FactoryTicket): NeedKind | null {
   if (t.agentRun) return null;
   if (t.phase === 'review') return 'decision';
   if (t.phase === 'failed') return 'failed';
+  /* its zone's agent failed on it: kept in the zone until someone retries it or lets it out */
+  if (t.releaseRun?.status === 'failed') return 'failed';
   if (t.phase === 'aside') return 'aside';
   /* an unanswered question travels with its ticket (an arm that takes questions) until a station takes it again */
   if (t.phase === 'question' || t.outcome === QUESTION_OUTCOME) return 'question';
@@ -39,6 +41,9 @@ export function standing(t: FactoryTicket, m: MachineSpec | null | undefined): {
     : t.phase === 'loose' ? 'Lying there until it is put on a machine'
     : t.outcome === QUESTION_OUTCOME ? 'Carries a question for you'
     : t.phase === 'port' ? 'In a teleporter'
+    : t.releaseRun?.status === 'failed' ? RELEASE_RUN_FAILED
+    : t.releaseRun?.status === 'running' ? "Its zone's agent is running on it"
+    : t.releaseRun ? "Waiting for its zone's agent"
     : t.phase === 'zone' ? 'Kept there' : 'On its way';
   return { where: placeOf(m ?? undefined), state };
 }
