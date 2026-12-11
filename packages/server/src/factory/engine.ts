@@ -1734,13 +1734,16 @@ export class FactoryEngine {
     return out;
   }
 
-  /** Whether each zone that has opening hours is open now, and when that changes. */
+  /** Whether each zone that has opening hours is open now, and when that changes; and, for any zone but a batch one, what it lacks to let out by itself. */
   private zoneViews(): Record<string, ZoneHoursView> {
     const out: Record<string, ZoneHoursView> = {}, now = this.now();
     for (const m of this.machines) {
-      if (m.spec.kind !== 'zone' || !m.spec.hours) continue;
+      if (m.spec.kind !== 'zone') continue;
+      /* a batch zone says what it lacks in its lot view; any other one here, even without hours */
+      const gap = m.spec.release === 'batch' ? null : zoneGap(m.spec);
+      if (!m.spec.hours && !gap) continue;
       const tz = m.spec.timezone || 'UTC', change = nextChange(m.spec.hours, tz, now);
-      out[m.spec.id] = { open: isOpen(m.spec.hours, tz, now), nextChange: change === null ? null : new Date(change).toISOString() };
+      out[m.spec.id] = { open: isOpen(m.spec.hours, tz, now), nextChange: change === null ? null : new Date(change).toISOString(), ...(gap ? { gap } : {}) };
     }
     return out;
   }

@@ -27,6 +27,8 @@ function formatterOf(tz: string): Intl.DateTimeFormat | null {
   }
   return f;
 }
+/** Whether this runtime knows the time zone `tz`. */
+export const knownTimeZone = (tz: string): boolean => formatterOf(tz) !== null;
 /** The weekday (Monday = 0), hour and minute at instant `at`, on the wall clock of a known formatter. */
 function localParts(f: Intl.DateTimeFormat, at: number): { day: number; hour: number; minute: number } {
   const parts = Object.fromEntries(f.formatToParts(at).map((p) => [p.type, p.value]));

@@ -20,6 +20,7 @@ const everyMenu = (): [string, Menu][] => {
     ['gate ticket', factoryMenu(ctx({ ticket: { phase: 'review', released: false, favorite: false, outcomes: ['approve', 'rework', 'reject', 'park'] } }))],
     ['zone ticket', factoryMenu(ctx({ ticket: { phase: 'zone', released: false, favorite: true, outcomes: [] } }))],
     ['failed ticket', factoryMenu(ctx({ ticket: { phase: 'failed', released: false, favorite: null, outcomes: [] } }))],
+    ['zone ticket whose agent failed', factoryMenu(ctx({ ticket: { phase: 'zone', released: false, favorite: false, outcomes: [], releaseRun: 'failed' } }))],
     ['ticket set aside', factoryMenu(ctx({ ticket: { phase: 'aside', released: false, favorite: false, outcomes: ['ok', 'redo', 'drop', 'later'] } }))],
     ['running ticket', factoryMenu(ctx({ ticket: { phase: 'running', released: false, favorite: false, outcomes: ['ok'], canAside: true } }))],
     ['zone', factoryMenu(ctx({ machine: { kind: 'zone', waiting: true, popup: true } }))],
@@ -212,6 +213,16 @@ describe('the command card', () => {
     expect(c.act.done).toHaveBeenCalled();
     expect(byKey(build, 'Delete')).toBeNull();     // nothing to remove in this menu
     expect(byKey(build, '')).toBeNull();           // most commands answer to no named key
+  });
+
+  it('a ticket whose zone\'s agent failed on it offers Retry and Let it out where Release was', () => {
+    const a = act(), m = factoryMenu(ctx({ act: a, ticket: { phase: 'zone', released: false, favorite: false, outcomes: [], releaseRun: 'failed' } }));
+    expect([at(m, 0), at(m, 1), at(m, 5)]).toEqual(['Retry', 'Let it out', 'Open']);
+    m.slots[0]!.run!(); m.slots[1]!.run!();
+    expect(a.releaseRun).toHaveBeenNthCalledWith(1, 'retry');
+    expect(a.releaseRun).toHaveBeenNthCalledWith(2, 'skip');
+    /* queued or running: Release stays, and says the agent already runs (FactoryPage) */
+    for (const r of ['open', 'running'] as const) expect(at(factoryMenu(ctx({ ticket: { phase: 'zone', released: false, favorite: false, outcomes: [], releaseRun: r } })), 0)).toBe('Release');
   });
 
   it('a ticket shows what it waits for on the first row, then the same commands on the second', () => {

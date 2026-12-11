@@ -387,7 +387,7 @@ export class SqliteFactoryStore implements FactoryStorePort, LotStorePort, Sched
   }
 
   async listLots(machineId: string, limit: number): Promise<FactoryLotRow[]> {
-    return (this.conn.db.prepare('SELECT * FROM factory_lots WHERE machine_id = ? ORDER BY created_at DESC LIMIT ?').all(machineId, limit) as LotDbRow[]).map(lotFromRow);
+    return (this.conn.db.prepare("SELECT * FROM factory_lots WHERE machine_id = ? AND trigger <> 'release' ORDER BY created_at DESC LIMIT ?").all(machineId, limit) as LotDbRow[]).map(lotFromRow);
   }
 
   async saveSchedulerRun(r: SchedulerRunRow): Promise<void> {

@@ -172,7 +172,7 @@ class Memory implements LotStorePort {
     this.lots.set(l.id, kept ? { ...structuredClone(l), ticketIds: kept.ticketIds } : structuredClone(l));
   }
   async listOpenLots() { return [...this.lots.values()].filter((l) => l.status !== 'done').map((l) => structuredClone(l)); }
-  async listLots(machineId: string) { return [...this.lots.values()].filter((l) => l.machineId === machineId); }
+  async listLots(machineId: string) { return [...this.lots.values()].filter((l) => l.machineId === machineId && l.trigger !== 'release'); }
 }
 /** Everything the engine reads that these tests do not write answers "nothing". */
 const asStore = (m: Memory): FactoryStorePort & LotStorePort => new Proxy(m, {
@@ -265,6 +265,12 @@ describe('a zone that lets out by lots', () => {
     expect(set({ batch: { size: 3 } })).toBeNull();
     expect(set({ batch: { size: 3 }, onRelease: { persona: '', prompt: 'x' } })).toBe('no persona for its action');
     expect(set({ batch: { slots: [{ kind: 'cron', cron: 'not a cron' }] }, timezone: 'UTC' })).not.toBeNull();
+    /* opening hours read in a time zone the runtime does not know would never close: a gap, slots or not */
+    const grid = ['0'.repeat(24), ...Array(6).fill('1'.repeat(24))];
+    expect(zoneGap({ release: 'auto', hours: grid, timezone: 'Mars/Olympus' })).toBe('unknown time zone Mars/Olympus');
+    expect(zoneGap({ release: 'auto', hours: grid, timezone: 'Europe/Paris' })).toBeNull();
+    expect(zoneGap({ release: 'auto', hours: grid })).toBeNull();
+    expect(zoneGap({ release: 'auto', timezone: 'Mars/Olympus' })).toBeNull();
     const layout = normaliseLayout({ w: 20, h: 20, machines: [zone('z', 1, 1, { release: 'batch', batch: { size: 3 } }), zone('y', 5, 1, { release: 'auto', batch: { size: 3 } })] });
     expect(layout.machines.map((m) => [(m as ZoneSpec).release, (m as ZoneSpec).batch])).toEqual([['batch', { size: 3 }], ['auto', undefined]]);
   });
@@ -499,6 +505,17 @@ describe('a zone that runs its agent on each ticket it lets out', () => {
     expect(brief).toContain('Ticket #7 — Seven');
     expect(brief).toContain('Text of seven');
     expect(brief).toContain('being let out of the zone');
+  });
+
+  it('tells the page why a zone that is not a batch one picks nothing: its agent half written, or its hours in an unknown time zone', async () => {
+    const office = ['1'.repeat(24), ...Array(6).fill('0'.repeat(24))];
+    await boot([zone('half', 1, 1, { release: 'auto', onRelease: { persona: '', prompt: 'p' } }), zone('ok', 5, 1, { release: 'auto', onRelease: agent }),
+      zone('mars', 9, 1, { release: 'auto', hours: office, timezone: 'Mars/Olympus' }), zone('plain', 13, 1, { release: 'auto' })]);
+    const zones = engine.snapshot().zones!;
+    expect(zones['half']).toMatchObject({ gap: 'no persona for its action' });
+    expect(zones['ok']).toBeUndefined();
+    expect(zones['plain']).toBeUndefined();
+    expect(zones['mars']).toMatchObject({ gap: 'unknown time zone Mars/Olympus' });
   });
 
   it('in auto, the arm takes the ticket only once its run is done, and the run is given that ticket alone', async () => {

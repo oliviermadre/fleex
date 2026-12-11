@@ -5,7 +5,7 @@ import { Select } from '../components/ui/Select';
 import { cn } from '../lib/cn';
 import { CommitInput } from './FactoryMachinePopup';
 import { FIcon } from './icons';
-import { DAY_LABEL, WEEK_DAYS } from './timeRules';
+import { DAY_LABEL, daysWords, WEEK_DAYS } from './timeRules';
 import type { Weekday, ZoneBatch, ZoneSlot } from './types';
 
 const LOT_SIZE_MAX = 200;
@@ -48,10 +48,20 @@ function Days({ days, onChange }: { days: Weekday[] | undefined; onChange: (days
 }
 
 /**
+ * The days an `at` slot falls in a red hour of the zone's grid (seven days of 24 `0`/`1`, Monday first), in week order:
+ * the engine skips it then. None without a grid, and for the other kinds of slot, whose times the page does not unfold.
+ */
+export function slotClosedDays(slot: ZoneSlot, hours: readonly string[] | undefined): Weekday[] {
+  if (!hours || slot.kind !== 'at') return [];
+  const hour = Number(slot.time.slice(0, 2)), on = slot.days?.length ? new Set(slot.days) : null;
+  return WEEK_DAYS.filter((d, i) => (!on || on.has(d)) && hours[i]?.[hour] === '0');
+}
+
+/**
  * When a lot forms: from a number of tickets waiting (none when empty), and at each of a list of slots (a time on some
  * days, every N hours from midnight, or a cron), whichever comes first.
  */
-export function ZoneSlotsField({ batch, onChange }: { batch: ZoneBatch; onChange: (b: ZoneBatch) => void }) {
+export function ZoneSlotsField({ batch, hours, onChange }: { batch: ZoneBatch; /** The zone's opening hours: an `at` slot in red says so. */ hours?: readonly string[]; onChange: (b: ZoneBatch) => void }) {
   const slots = batch.slots ?? [];
   /* each row keeps its own key, the page's only, so that a field being typed in stays on its slot when another is removed */
   const keys = useRef<number[]>([]), nextKey = useRef(0);
@@ -87,6 +97,7 @@ export function ZoneSlotsField({ batch, onChange }: { batch: ZoneBatch; onChange
               </>
             )}
             <button type="button" aria-label="Remove this slot" title="Remove this slot" onClick={() => save(slots.filter((_, j) => j !== i), keys.current.filter((_, j) => j !== i))} className="ml-auto text-[var(--theme-text-muted)] hover:text-[var(--theme-danger)]"><FIcon name="trash" size={14} /></button>
+            {(() => { const red = slotClosedDays(s, hours); return red.length ? <span className="basis-full text-[11px] text-[var(--theme-warning)]">Falls in closed hours {red.length === 7 ? "every day: it never forms a lot" : `on ${daysWords(red)}: skipped then`}.</span> : null; })()}
           </li>
         ))}
       </ul>

@@ -1567,10 +1567,11 @@ export class FleexSkin implements Skin {
     let left = mx;
     if (look.marks.needs) this.cornerMark(bellPath(), mx - 19 * P, ty, m.needsYou ? pal.amber : pal.text3, m.needsYou ? 1 : 0.2, 'fill');
     if (look.marks.agent) {
-      const on = !!m.onRelease?.persona, rx = mx - 37 * P, ry = ty + P, col = on ? (pal.light ? ROBOT.light : ROBOT.dark) : pal.text3;
+      /* on once it can run; an agent that lacks something (a persona, a prompt, a time zone…) picks nothing: in the danger tone, as a failed run */
+      const gap = !!v.agentGap, on = !!m.onRelease?.persona && !gap, rx = mx - 37 * P, ry = ty + P, col = gap ? pal.danger : on ? (pal.light ? ROBOT.light : ROBOT.dark) : pal.text3;
       /* at work: it swings to and fro about its middle */
       const turn = on && v.agentRuns && !still ? (12 * Math.PI / 180) * Math.sin((this.clock * 2 * Math.PI) / AGITATE_S) : 0;
-      ctx.save(); ctx.globalAlpha = on ? 1 : 0.2; ctx.translate(rx + 6 * P, ry + 7 * P); ctx.rotate(turn); ctx.scale(P, P); ctx.translate(-6, -7);
+      ctx.save(); ctx.globalAlpha = on || gap ? 1 : 0.2; ctx.translate(rx + 6 * P, ry + 7 * P); ctx.rotate(turn); ctx.scale(P, P); ctx.translate(-6, -7);
       ctx.fillStyle = col; ctx.fill(robotHeadPath()); ctx.strokeStyle = col; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(6, 3); ctx.lineTo(6, 0); ctx.stroke();
       ctx.fillStyle = pal.body; ctx.fill(robotEyesPath());
       ctx.restore();

@@ -92,7 +92,11 @@ export interface ZoneLotView {
   gap: string | null;
 }
 /** Whether a zone with opening hours is open now, and when that changes (null when it never does). */
-export interface ZoneHoursView { open: boolean; nextChange: string | null }
+export interface ZoneHoursView {
+  open: boolean; nextChange: string | null;
+  /** What the zone lacks to let out by itself, any zone but a batch one (whose lot view says it): it is then listed even without hours. */
+  gap?: string;
+}
 export interface ZoneSpec extends MachineBase {
   kind: 'zone'; status?: TicketStatus | ''; release: 'manual' | 'auto' | 'batch'; inbound?: boolean;
   /** What forms its lots (`release: 'batch'`). */
@@ -360,7 +364,7 @@ export interface FactorySnapshot {
   schedulers?: Record<string, SchedulerState>;
   /** Each batch zone, by its id: its open lot and its next slot. */
   lots?: Record<string, ZoneLotView>;
-  /** Each zone that has opening hours, by its id: whether it is open now, and when that changes. */
+  /** Each zone that has opening hours, by its id: whether it is open now, and when that changes; and any zone but a batch one that lacks something to let out by itself (`gap`). */
   zones?: Record<string, ZoneHoursView>;
   /** Each webhook, by its id: whether it has a key, and its 24-hour counters. */
   webhooks?: Record<string, WebhookState>;
@@ -397,7 +401,7 @@ export interface FactoryPatch {
   schedulers?: Record<string, SchedulerState>;
   /** Each batch zone, by its id: its open lot and its next slot. */
   lots?: Record<string, ZoneLotView>;
-  /** Each zone that has opening hours, by its id: whether it is open now, and when that changes. */
+  /** Each zone that has opening hours, by its id: whether it is open now, and when that changes; and any zone but a batch one that lacks something to let out by itself (`gap`). */
   zones?: Record<string, ZoneHoursView>;
   webhooks?: Record<string, WebhookState>;
   /** Each GitHub Intake, by its id: whether it was started, its last pull, its 24-hour counters, an import in progress. */
@@ -461,6 +465,8 @@ export function humanCall(t: FactoryTicket): HumanCall | null {
   if (t.agentRun) return null;
   if (t.phase === 'review') return 'decision';
   if (t.phase === 'failed') return 'failed';
+  /* its zone's agent failed on it three times: set aside in the zone until someone retries it or lets it out */
+  if (t.releaseRun?.status === 'failed') return 'failed';
   /* a question stays unanswered while the ticket travels (an arm filtered on "question"), until a station takes it again */
   if (t.phase === 'question' || t.outcome === QUESTION_OUTCOME) return 'question';
   return null;
@@ -471,13 +477,16 @@ export function exitStatus(m: ExitSpec): 'done' | 'cancelled' {
   return m.status === 'cancelled' ? 'cancelled' : 'done';
 }
 
+/** What is said of a ticket whose zone's agent failed on it, wherever it is said. */
+export const RELEASE_RUN_FAILED = "Its zone's agent failed: retry it or let it out";
+
 /** A ticket that waits for a human, and why. */
 export function needsHuman(t: FactoryTicket): string | null {
   if (t.agentRun) return null;
   const call = humanCall(t);
   if (call === 'decision') return 'Waiting for your decision';
   if (call === 'question') return 'The agent asked a question';
-  if (call === 'failed') return 'The run failed';
+  if (call === 'failed') return t.releaseRun?.status === 'failed' ? RELEASE_RUN_FAILED : 'The run failed';
   if (t.phase === 'aside') return 'Set aside: waiting to be put back';
   if (t.phase === 'loose') return 'Lying on the floor';
   return null;

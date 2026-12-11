@@ -456,7 +456,11 @@ export interface FactoryLotRow {
   reply: string | null;
 }
 /** Whether a zone with opening hours is open now, and when that changes (null when it never does). */
-export interface ZoneHoursView { open: boolean; nextChange: string | null }
+export interface ZoneHoursView {
+  open: boolean; nextChange: string | null;
+  /** What the zone lacks to let out by itself (`zoneGap`), any zone but a batch one: it is then listed even without hours. */
+  gap?: string;
+}
 /** Where a batch zone stands, as the page is told: its open lot if any, and when its next slot is. */
 export interface ZoneLotView {
   lot: Pick<FactoryLotRow, 'id' | 'status' | 'trigger' | 'ticketIds' | 'attempts' | 'createdAt' | 'startedAt' | 'error' | 'executionId'> | null;

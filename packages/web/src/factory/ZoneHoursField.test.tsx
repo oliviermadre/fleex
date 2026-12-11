@@ -5,7 +5,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { ZoneHoursField } from './ZoneHoursField';
-import { ZoneSlotsField } from './ZoneSlotsField';
+import { slotClosedDays, ZoneSlotsField } from './ZoneSlotsField';
 
 afterEach(cleanup);
 const cell = (label: string) => screen.getByRole('button', { name: label });
@@ -108,6 +108,28 @@ describe('ZoneSlotsField', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Remove this slot' })[0]!);
     rerender(<ZoneSlotsField batch={{ slots: [both.slots[1]] }} onChange={onChange} />);
     expect((screen.getByLabelText(/Cron/) as HTMLInputElement).value).toBe('0 10 * * 2');
+  });
+
+  /* open 09:00–18:00 on weekdays, closed at the weekend */
+  const office = [...Array(5).fill('0'.repeat(9) + '1'.repeat(9) + '0'.repeat(6)), '0'.repeat(24), '0'.repeat(24)];
+  it('finds the days an `at` slot falls in red hours', () => {
+    expect(slotClosedDays({ kind: 'at', time: '19:00' }, office)).toEqual(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']);
+    expect(slotClosedDays({ kind: 'at', time: '10:30' }, office)).toEqual(['sat', 'sun']);
+    expect(slotClosedDays({ kind: 'at', time: '10:30', days: ['mon', 'sat'] }, office)).toEqual(['sat']);
+    expect(slotClosedDays({ kind: 'at', time: '17:59', days: ['mon', 'tue'] }, office)).toEqual([]);
+    expect(slotClosedDays({ kind: 'at', time: '19:00' }, undefined)).toEqual([]);
+    expect(slotClosedDays({ kind: 'every', hours: 2 }, office)).toEqual([]);
+  });
+
+  it('says under a slot when it falls in closed hours, and on which days', () => {
+    render(<ZoneSlotsField batch={{ slots: [{ kind: 'at', time: '08:00', days: ['mon', 'tue', 'wed', 'thu', 'fri'] }, { kind: 'at', time: '12:00' }, { kind: 'at', time: '12:00', days: ['tue'] }] }} hours={office} onChange={vi.fn()} />);
+    const rows = screen.getAllByRole('listitem');
+    expect(rows[0]!.textContent).toContain('Falls in closed hours on Mon–Fri: skipped then');
+    expect(rows[1]!.textContent).toContain('Falls in closed hours on Sat, Sun: skipped then');
+    expect(rows[2]!.textContent).not.toContain('closed hours');
+    cleanup();
+    render(<ZoneSlotsField batch={{ slots: [{ kind: 'at', time: '20:00' }] }} hours={office} onChange={vi.fn()} />);
+    expect(screen.getByRole('listitem').textContent).toContain('Falls in closed hours every day: it never forms a lot.');
   });
 
   it('an empty threshold means none', () => {

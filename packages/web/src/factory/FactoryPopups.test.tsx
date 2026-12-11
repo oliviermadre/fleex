@@ -225,8 +225,14 @@ describe('<FactoryMachinePopup/>', () => {
     expect(screen.queryByRole('button', { name: /Release all/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(releaseRun).toHaveBeenLastCalledWith('t3', 'retry');
-    fireEvent.click(screen.getByRole('button', { name: 'Let it out' }));
+    /* Let it out on both: the failed one, and the one whose agent runs (which is stopped) */
+    const out = screen.getAllByRole('button', { name: 'Let it out' });
+    expect(out).toHaveLength(2);
+    fireEvent.click(out[0]!);
     expect(releaseRun).toHaveBeenLastCalledWith('t3', 'skip');
+    fireEvent.click(out[1]!);
+    expect(releaseRun).toHaveBeenLastCalledWith('t4', 'skip');
+    expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1);
   });
 
   it('gives an arm a colour: its own unless one of the sixteen, or any colour of the wheel, is picked', () => {

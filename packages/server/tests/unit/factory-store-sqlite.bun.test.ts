@@ -223,6 +223,8 @@ describe('SqliteFactoryStore', () => {
     /* still one open lot (non-release) per zone */
     await expect(store.saveLot(row('l2', { trigger: 'size' }))).rejects.toThrow();
     expect((await store.listOpenLots('default')).map((l) => l.id).sort()).toEqual(['l1', 't-1', 't-2']);
+    /* a zone's lot history is its lots: the per-ticket release runs are not lots */
+    expect((await store.listLots('z1', 10)).map((l) => l.id)).toEqual(['l1']);
   });
 
   it('down() removes the eighteen tables and nothing else', async () => {

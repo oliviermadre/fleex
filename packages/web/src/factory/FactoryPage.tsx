@@ -1085,7 +1085,8 @@ function Floor() {
     const title = t.info?.title ?? '';
     return { ticketId, label: `#${t.info?.displayId ?? '?'}${title ? ` ${title.length > 28 ? `${title.slice(0, 27)}…` : title}` : ''}`, phase: t.phase, note: t.note, station: m && 'name' in m ? m.name || undefined : undefined,
       released: t.released, favorite: t.info ? t.info.favorite : null, canAside: canSetAside(t, m ?? undefined),
-      ...(m?.kind === 'zone' && s.layout ? { exits: zoneExits(s.layout.machines, m.id) } : {}), ...(t.released && t.releasedTo ? { releasedTo: t.releasedTo } : {}) };
+      ...(m?.kind === 'zone' && s.layout ? { exits: zoneExits(s.layout.machines, m.id) } : {}), ...(t.released && t.releasedTo ? { releasedTo: t.releasedTo } : {}),
+      ...(m?.kind === 'zone' && m.onRelease && m.release !== 'batch' ? { agent: true } : {}), ...(t.releaseRun ? { releaseRun: t.releaseRun.status } : {}) };
   }, []);
   /* who the line talks to besides the assistant: the ticket selected, else the last one that wrote to you, else the first that needs you */
   const talkTicket = useMemo((): TalkTicket | null => {
@@ -1252,7 +1253,7 @@ function Floor() {
     : schedState?.gap ? `set it up first (${schedState.gap})` : null;
   const root = useMemo(() => factoryMenu({
     building, tool, dir, mod: MOD, many: selMany.length, undoable: store.undoable > 0, redoable: store.redoable > 0, hasClip,
-    ticket: selTicket ? { phase: selTicket.phase, released: selTicket.released, favorite: selTicket.info ? selTicket.info.favorite : null, outcomes: gate?.kind === 'station' ? gate.outcomes : [], canAside: canSetAside(selTicket, gate), ...(selTicket.item ? { item: { url: selTicket.item.url } } : {}), ...(gate?.kind === 'zone' && !selAway && layout ? (() => { const exits = zoneExits(layout.machines, gate.id), picked = selTicket.released && selTicket.releasedTo ? exits.find((e) => e.id === selTicket.releasedTo)?.letter : undefined; return { exits, ...(picked ? { picked } : {}) }; })() : {}) } : null,
+    ticket: selTicket ? { phase: selTicket.phase, released: selTicket.released, favorite: selTicket.info ? selTicket.info.favorite : null, outcomes: gate?.kind === 'station' ? gate.outcomes : [], canAside: canSetAside(selTicket, gate), ...(selTicket.releaseRun ? { releaseRun: selTicket.releaseRun.status } : {}), ...(selTicket.item ? { item: { url: selTicket.item.url } } : {}), ...(gate?.kind === 'zone' && !selAway && layout ? (() => { const exits = zoneExits(layout.machines, gate.id), picked = selTicket.released && selTicket.releasedTo ? exits.find((e) => e.id === selTicket.releasedTo)?.letter : undefined; return { exits, ...(picked ? { picked } : {}) }; })() : {}) } : null,
     waiting: needs.length, speed: beltSpeed, group,
     floors: { count: Math.max(1, floorsNow.length), up: !!stepFloor(floorsNow, 1), down: !!stepFloor(floorsNow, -1), others: floorsNow.filter((f) => !f.shown).map((f) => ({ id: f.id, label: f.name.length <= 18 ? f.name : `${f.name.slice(0, 17).trimEnd()}…`, name: f.name })) },
     machine: selMachine ? { kind: selMachine.kind, waiting: !!zoneNext, popup: hasPopup(selMachine), ...(selMachine.kind === 'zone' && layout ? { exits: zoneExits(layout.machines, selMachine.id) } : {}), power: selMachine.kind === 'station' && RUNS.includes(selMachine.exec) ? (selMachine.off ? 'off' : 'on') : null, ...(selMachine.kind === 'scheduler' ? { runNow: schedRefusal } : {}) } : null,
@@ -1297,7 +1298,14 @@ function Floor() {
         void deleteFromFloor(chosen);
       },
       resolve: (o) => { if (selTicket) void store.resolve(selTicket.ticketId, o); },
-      release: (arm) => { if (group) { for (const t of selTickets) if (t.phase === 'zone' && !t.released) void store.release(t.ticketId, arm); } else if (selTicket) void store.release(selTicket.ticketId, arm); },
+      release: (arm) => {
+        if (group) { for (const t of selTickets) if (t.phase === 'zone' && !t.released) void store.release(t.ticketId, arm); return; }
+        if (!selTicket) return;
+        /* its zone's agent is queued or running on it: a Release would change nothing, so say why it does not leave yet */
+        if (selTicket.releaseRun && selTicket.releaseRun.status !== 'failed') { toast.info('Its agent is already running', { detail: 'It leaves the zone once the agent is done' }); return; }
+        void store.release(selTicket.ticketId, arm);
+      },
+      releaseRun: (what) => { if (selTicket) void store.releaseRun(selTicket.ticketId, what); },
       retry: () => { if (group) { for (const t of selTickets) if (t.phase === 'failed' || t.phase === 'aside') void store.putBack(t.ticketId); } else if (selTicket) void store.putBack(selTicket.ticketId); },
       setAside: () => {
         if (group) { const byId = new Map((layout?.machines ?? []).map((m) => [m.id, m])); for (const t of selTickets) if (canSetAside(t, t.machineId ? byId.get(t.machineId) : null)) void store.setAside(t.ticketId); }

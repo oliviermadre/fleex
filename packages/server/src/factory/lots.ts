@@ -1,6 +1,6 @@
 import type { JsonSchema } from '@fleex/shared';
 import type { FactoryLotRow, LotTrigger, Weekday, ZoneBatch, ZoneSlot, ZoneSpec } from './types.js';
-import { slotError } from './zoneHours.js';
+import { knownTimeZone, slotError } from './zoneHours.js';
 
 /**
  * A zone that lets its tickets out together (`release: 'batch'`): a lot.
@@ -79,7 +79,9 @@ export function normaliseBatch(raw: unknown): { batch: ZoneBatch; legacy: { time
 }
 
 /** What a zone lacks to do what it is set to do, in a few words; null when it is set up. */
-export function zoneGap(spec: Pick<ZoneSpec, 'release' | 'batch' | 'timezone' | 'onRelease'>): string | null {
+export function zoneGap(spec: Pick<ZoneSpec, 'release' | 'batch' | 'timezone' | 'onRelease'> & Partial<Pick<ZoneSpec, 'hours'>>): string | null {
+  /* a grid read in a time zone the runtime does not know is read as always open (`isOpen`): say so */
+  if (spec.hours?.length && spec.timezone && !knownTimeZone(spec.timezone)) return `unknown time zone ${spec.timezone}`;
   if (spec.release === 'batch') {
     if (!spec.batch?.size && !spec.batch?.slots?.length) return 'no threshold and no slot';
     for (const slot of spec.batch.slots ?? []) { const err = slotError(slot, spec.timezone); if (err) return err; }

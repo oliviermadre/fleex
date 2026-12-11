@@ -135,6 +135,8 @@ export interface ZoneView {
   nowCell?: { day: number; hour: number };
   /** Its agent runs now: on its lot, or on a ticket it let out. */
   agentRuns?: boolean;
+  /** It has an agent, and lacks something to run it (the snapshot's `gap`, of its lot or of its hours view): it picks nothing. */
+  agentGap?: boolean;
 }
 export interface StationView {
   kind: 'station'; m: StationSpec; run: RunKind | null; gate: boolean; parts: MachineParts; sorted: Sorted; lamp: Lamp;
@@ -735,11 +737,12 @@ export class FloorScene {
     });
     const hoursView = this.st.zones?.[m.id], lotView = this.st.lots?.[m.id], clock = m.hours?.length ? zoneClock(Date.now(), m.timezone) : null;
     const agentRuns = lotView?.lot?.status === 'running' || tickets.some((t) => t.releaseRun?.status === 'running');
+    const agentGap = !!m.onRelease && !!(lotView?.gap ?? hoursView?.gap);
     return {
       kind: 'zone', m, held: placed, more: held.length - shown, stock, quays: this.quays(takers, D), ...this.tally(m.id, stock),
       ...(m.release === 'batch' ? { lot: this.lotGauge(m, stock) } : {}),
       look, ...(held.length > shown ? { moreAt: spot(shown) } : {}), ...(hoursView ? { hoursView } : {}), ...(lotView ? { lotView } : {}),
-      ...(clock ? { nowCell: { day: clock.day, hour: clock.hour } } : {}), ...(agentRuns ? { agentRuns } : {}),
+      ...(clock ? { nowCell: { day: clock.day, hour: clock.hour } } : {}), ...(agentRuns ? { agentRuns } : {}), ...(agentGap ? { agentGap } : {}),
     };
   }
 

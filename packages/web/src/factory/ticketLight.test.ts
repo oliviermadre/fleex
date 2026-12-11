@@ -6,6 +6,7 @@ const T = (phase: string, outcome?: string) => ({ ticketId: 't', phase, outcome 
 
 describe('lightOf', () => {
   it('failed', () => { expect(lightOf(T('failed'))).toBe('failed'); });
+  it('failed when the run on its way out of a zone failed', () => { expect(lightOf({ ...T('zone'), releaseRun: { status: 'failed', attempts: 3, error: 'x' } })).toBe('failed'); });
   it('waits for you: a question, a decision, set aside, lying on the floor', () => {
     for (const p of ['question', 'review', 'aside', 'loose']) expect(lightOf(T(p))).toBe('you');
   });

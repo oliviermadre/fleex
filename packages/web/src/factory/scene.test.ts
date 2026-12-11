@@ -356,6 +356,25 @@ describe('a zone and its rules (piste A)', () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it('says when its agent cannot run: a gap in its lot view (batch) or in its hours view (any other)', () => {
+    const agent = { persona: 'writer', prompt: 'p' };
+    const lotView = { lot: null, nextAt: null, skippedAt: null, last: null, gap: null };
+    const withAgent = { ...train, onRelease: agent } as MachineSpec;
+    expect(zoneOf(new FloorScene().build(state(layout(withAgent), [], { lots: { z: lotView } }), 1 / 60)).agentGap).toBeUndefined();
+    expect(zoneOf(new FloorScene().build(state(layout(withAgent), [], { lots: { z: { ...lotView, gap: 'no prompt for its action' } } }), 1 / 60)).agentGap).toBe(true);
+    const auto = { ...train, release: 'auto', batch: undefined, onRelease: { persona: '', prompt: 'p' } } as MachineSpec;
+    expect(zoneOf(new FloorScene().build(state(layout(auto), [], { zones: { z: { open: true, nextChange: null, gap: 'no persona for its action' } } }), 1 / 60)).agentGap).toBe(true);
+    /* no agent: nothing to say of it */
+    expect(zoneOf(new FloorScene().build(state(layout({ ...train, release: 'auto', batch: undefined } as MachineSpec), [], { zones: { z: { open: true, nextChange: null, gap: 'unknown time zone X' } } }), 1 / 60)).agentGap).toBeUndefined();
+  });
+
+  it('calls for you on a ticket whose run on its way out failed, as on a failed run', () => {
+    const failed = { status: 'failed' as const, attempts: 3, error: 'boom' };
+    const v = zoneOf(new FloorScene().build(state(layout({ ...train, release: 'auto', batch: undefined } as MachineSpec), [...inZone(1), ticket('f', 'z', 'zone', { releaseRun: failed })]), 1 / 60));
+    expect(v.held.find((p) => p.t.ticketId === 'f')!.call).toBe('failed');
+    expect(v.held.find((p) => p.t.ticketId === 't0')!.call).toBeNull();
+  });
+
   it('leaves the Inbound as it is: its stock from the bottom up, nothing of the rules', () => {
     const v = zoneOf(new FloorScene().build(state(layout({ ...train, inbound: true } as MachineSpec), inZone(2)), 1 / 60));
     expect(v.look).toBeUndefined();

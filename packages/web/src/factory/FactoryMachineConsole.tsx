@@ -153,7 +153,7 @@ function InsideTab({ m, tickets, now, onOpenTicket }: { m: Box; tickets: Factory
                 {t.phase === 'review' && m.kind === 'station' && m.outcomes.map((o, i) => <Button key={o} size="sm" variant={i === 0 ? 'primary' : 'secondary'} onClick={() => store.resolve(t.ticketId, o)}>{o}</Button>)}
                 {t.phase === 'zone' && !t.released && !t.releaseRun && <Button size="sm" variant="primary" onClick={() => store.release(t.ticketId)}>Release</Button>}
                 {t.releaseRun?.status === 'failed' && <Button size="sm" variant="primary" onClick={() => store.releaseRun(t.ticketId, 'retry')} title="Runs the zone's agent on it again, from its first try">Retry</Button>}
-                {t.releaseRun?.status === 'failed' && <Button size="sm" onClick={() => store.releaseRun(t.ticketId, 'skip')} title="Lets it out now, without the zone's agent">Let it out</Button>}
+                {t.releaseRun && <Button size="sm" onClick={() => store.releaseRun(t.ticketId, 'skip')} title={t.releaseRun.status === 'running' ? "Stops the zone's agent and lets it out now, without it" : "Lets it out now, without the zone's agent"}>Let it out</Button>}
                 {t.phase === 'question' && <Button size="sm" variant="primary" onClick={() => onOpenTicket(t.ticketId)}>Answer</Button>}
                 {SET_ASIDE.includes(t.phase) && t.phase !== 'question' && <Button size="sm" variant="primary" onClick={() => store.putBack(t.ticketId)}>Run again</Button>}
                 {canSetAside(t, m) && <Button size="sm" onClick={() => store.setAside(t.ticketId)} title={t.phase === 'running' ? 'Stops the run and keeps the ticket here until you put it back' : 'Keeps the ticket here until you put it back'}>Set aside</Button>}
@@ -603,7 +603,7 @@ function ZoneLots({ m, onPatch }: { m: ZoneSpec; onPatch: Patch }) {
   return (
     <Card>
       <SectionHead icon="list">A lot forms</SectionHead>
-      <ZoneSlotsField batch={batch} onChange={save} />
+      <ZoneSlotsField batch={batch} hours={m.hours} onChange={save} />
       {slots.length > 0 && <Hint>Read in {tz}.</Hint>}
       {view?.gap && <Hint tone="warning">Not set up yet ({view.gap}): no lot forms until it is.</Hint>}
       <Hint>{batch.size && slots.length ? 'Whichever comes first. ' : ''}A lot takes every ticket that waits when it forms: one that arrives afterwards waits for the next lot, and no second lot forms while one is open.{slots.length ? ' A slot missed while the server was down is caught up when it is back.' : ''}</Hint>
