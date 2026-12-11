@@ -1446,6 +1446,8 @@ function Floor() {
       if (e.key === 'Enter' && !live.current.building && (selTicket || !selMachine)) { e.preventDefault(); setTalkOpen(true); return; }
       if (e.key === 'Enter' && selMachine?.kind === 'exit' && !building) { e.preventDefault(); setExitLog({ machineId: selMachine.id }); return; }
       if (e.key === 'Enter' && selMachine && hasPopup(selMachine)) { e.preventDefault(); setOpenMachine(selMachine.id); return; }
+      /* Escape with a zone's inventory open closes it, and only it */
+      if (e.key === 'Escape' && zoneInvRef.current?.escape()) { e.preventDefault(); return; }
       if (e.key === 'Escape' && peekFor.current) { e.preventDefault(); setPeekOpen(false); return; }
       const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
       /* seen through a camera, Shift with the arrows turns round the floor and tilts over it; the arrows alone move the view as it is turned */

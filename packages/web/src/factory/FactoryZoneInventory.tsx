@@ -73,6 +73,8 @@ export interface ZoneInventoryHandle {
   hover(zoneId: string | null, rect: ZoneRect | null): void;
   /** Close it now, and forget the zone under the pointer: it shows again only once the pointer has rested anew. */
   close(): void;
+  /** Escape: closes the card if it is open, and says whether it did, so that the floor does nothing else with the key. */
+  escape(): boolean;
 }
 
 interface Props {
@@ -101,7 +103,8 @@ export const FactoryZoneInventory = forwardRef<ZoneInventoryHandle, Props>(funct
   }, [shut]);
 
   const { refs, floatingStyles, context, getFloatingProps } = usePopover({
-    placement: 'bottom-start', gap: 6, role: 'dialog', open: openId !== null, enableClick: false,
+    /* no dismiss of its own: a press on the floor closes it, leaving it closes it, and Escape is the floor's to give (escape()) */
+    placement: 'bottom-start', gap: 6, role: 'dialog', open: openId !== null, enableClick: false, enableDismiss: false,
     onOpenChange: (next) => { if (!next) { hovered.current = null; shut(); } },
   });
 
@@ -126,6 +129,7 @@ export const FactoryZoneInventory = forwardRef<ZoneInventoryHandle, Props>(funct
       }, INVENTORY_DELAY_MS);
     },
     close: () => { hovered.current = null; shut(); },
+    escape: () => { if (!shownId.current) return false; hovered.current = null; shut(); return true; },
   }), [refs, shut, leaveSoon]);
 
   useEffect(() => () => { window.clearTimeout(openTimer.current); window.clearTimeout(closeTimer.current); }, []);

@@ -169,6 +169,21 @@ describe('the inventory, when the pointer rests on a zone', () => {
     expect(card()).toBeNull();
   });
 
+  it('leaves Escape to the floor: the key alone does not close it, the floor\'s escape() does and says it took the key', () => {
+    /* were the card to close itself on Escape, the floor would see a key nothing took and open its main menu */
+    const ref = mount();
+    expect(ref.current!.escape()).toBe(false);
+    act(() => ref.current!.hover('z1', rect));
+    wait(INVENTORY_DELAY_MS);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(card()).toBeTruthy();
+    let took = false;
+    act(() => { took = ref.current!.escape(); });
+    expect(took).toBe(true);
+    expect(card()).toBeNull();
+    expect(ref.current!.escape()).toBe(false);
+  });
+
   it('closes at once when told to (a press, the view moving, build mode), and needs a new rest to come back', () => {
     const ref = mount();
     act(() => ref.current!.hover('z1', rect));
