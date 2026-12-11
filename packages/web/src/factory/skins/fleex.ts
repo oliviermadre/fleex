@@ -351,12 +351,12 @@ export class FleexSkin implements Skin {
 
   /**
    * What building shows (`buildFx.ts`): a machine that warps in is painted only up to where it has filled from its
-   * bottom (a belt is not cut: it shows whole), in its wire frame, then ringed; one taken off leaves a dashed outline
+   * bottom, in its wire frame, then ringed; one taken off leaves a dashed outline
    * and grains. Nothing at rest.
    */
   private buildFx(fx: readonly ActiveFx[], out: Piece[], from: number, pal: Palette): void {
     const hidden: { x: number; y: number; w: number; h: number }[] = [];
-    for (const f of fx) if (f.kind === 'warp' && f.fills) { const { fill } = warpLook(f.progress); if (fill < 1) hidden.push({ ...f.box, h: f.box.h * (1 - fill) }); }
+    for (const f of fx) if (f.kind === 'warp') { const { fill } = warpLook(f.progress); if (fill < 1) hidden.push({ ...f.box, h: f.box.h * (1 - fill) }); }
     /* what stands on a machine still filling is cut above its fill line: the floor and its grid show there */
     if (hidden.length) for (let i = from; i < out.length; i++) {
       const p = out[i]!; if (p.layer !== 'standing') continue;

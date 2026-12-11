@@ -46,10 +46,10 @@ describe('BuildFx', () => {
     expect(fx.busy(0)).toBe(false);
   });
 
-  it('leaves out labels and areas: decor is not a machine; belts are (RG6)', () => {
+  it('leaves out labels and areas: decor is not a machine; a belt taken off leaves its dust (RG6)', () => {
     const fx = new BuildFx();
-    fx.observe([], [m('l', 'label'), m('z', 'area'), m('b', 'belt', 0, 0, 1, 1)], 0, false);
-    expect(kinds(fx, 0)).toEqual(['warp:b']);
+    fx.observe([m('l', 'label'), m('z', 'area'), m('b', 'belt', 0, 0, 1, 1)], [], 0, false);
+    expect(kinds(fx, 0)).toEqual(['dust:b']);
   });
 
   it('creates nothing for whoever asked for less motion: the machine just shows or goes (CA10)', () => {
@@ -68,16 +68,22 @@ describe('BuildFx', () => {
   });
 
   it('caps each action on its own: a second action is not starved by the first', () => {
-    const fx = new BuildFx(), many = Array.from({ length: 30 }, (_, i) => m(`m${i}`, 'belt', i, 0, 1, 1));
+    const fx = new BuildFx(), many = Array.from({ length: 30 }, (_, i) => m(`m${i}`, 'station', i, 0, 1, 1));
     fx.observe([], many, 0, false);
     fx.observe([], [m('x')], 10, false);
     expect(fx.active(10)).toHaveLength(MAX_FX + 1);
   });
 
-  it('does not fill a belt from its bottom: it would blur the line it draws; a station is filled', () => {
+  it('plays no warp-in for a belt put down: no fill, no frame, no ring would only blur the line it draws (RG8 bis)', () => {
     const fx = new BuildFx();
     fx.observe([], [m('b', 'belt', 0, 0, 1, 1), m('s')], 0, false);
-    expect(fx.active(0).map((e) => `${e.id}:${e.fills}`)).toEqual(['b:false', 's:true']);
+    expect(kinds(fx, 0)).toEqual(['warp:s']);
+  });
+
+  it('does not count a belt put down against the 24 effects of an action: the machines that come with it still warp in', () => {
+    const fx = new BuildFx(), belts = Array.from({ length: 30 }, (_, i) => m(`b${i}`, 'belt', i, 0, 1, 1));
+    fx.observe([], [...belts, m('s', 'station', 0, 5)], 0, false);
+    expect(kinds(fx, 0)).toEqual(['warp:s']);
   });
 
   it('draws the grains of a dust once, when it starts: they do not shake from one frame to the next', () => {

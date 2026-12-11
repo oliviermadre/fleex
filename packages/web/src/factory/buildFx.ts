@@ -1,6 +1,6 @@
 /**
  * What building shows, as in a construction game: a machine put down warps in (a wire frame, filled from the bottom,
- * then a ring that closes in on it; a belt is not filled, it would only blur the line it draws), a machine taken off
+ * then a ring that closes in on it; a belt plays none, it would only blur the line it draws), a machine taken off
  * leaves dust (a dashed outline, grains bursting off it every way, more and bigger the bigger it was, faded out).
  *
  * Pure: no DOM, no canvas. Told by the page what one of its own actions did to the layout (`observe`: the machines
@@ -35,8 +35,6 @@ export interface ActiveFx {
   id: string;
   /** Its tiles: where it stands, or stood. */
   box: FxBox;
-  /** A warp-in that fills the machine from its bottom: every one but a belt's. */
-  fills: boolean;
   /** A dust's grains, drawn once when it starts (none for a warp-in): they do not shake from one frame to the next. */
   grains: Grain[];
   startedAt: number;
@@ -54,7 +52,7 @@ export class BuildFx {
 
   /**
    * One action of the page, at `now`: the machines before it and after it. Those that came play a warp-in, those that
-   * went play their dust; a machine that keeps its id (moved, turned, resized) plays nothing. `before` null: nothing
+   * went play their dust; a machine that keeps its id (moved, turned, resized) plays nothing, nor does a belt put down. `before` null: nothing
    * was shown yet, nothing is news. `still`: the user asked for less motion, nothing is played.
    */
   observe(before: readonly MachineSpec[] | null | undefined, after: readonly MachineSpec[] | null | undefined, now: number, still: boolean): void {
@@ -65,12 +63,13 @@ export class BuildFx {
       if (is.has(m.id) || decor(m)) continue;
       /* taken off as it lands (an undo straight after): its warp-in stops, its dust plays */
       this.running = this.running.filter((f) => !(f.kind === 'warp' && f.id === m.id));
-      if (room-- > 0) this.running.push({ kind: 'dust', id: m.id, box: boxOf(m), fills: false, grains: dustGrains(boxOf(m), m.id), startedAt: now });
+      if (room-- > 0) this.running.push({ kind: 'dust', id: m.id, box: boxOf(m), grains: dustGrains(boxOf(m), m.id), startedAt: now });
     }
     for (const m of after) {
-      if (was.has(m.id) || decor(m)) continue;
+      /* a belt put down shows at once: a warp-in would only blur the line it draws */
+      if (was.has(m.id) || decor(m) || m.kind === 'belt') continue;
       this.running = this.running.filter((f) => !(f.kind === 'warp' && f.id === m.id));
-      if (room-- > 0) this.running.push({ kind: 'warp', id: m.id, box: boxOf(m), fills: m.kind !== 'belt', grains: [], startedAt: now });
+      if (room-- > 0) this.running.push({ kind: 'warp', id: m.id, box: boxOf(m), grains: [], startedAt: now });
     }
   }
 
