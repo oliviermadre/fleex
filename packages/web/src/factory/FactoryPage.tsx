@@ -39,6 +39,7 @@ import { ROOM } from './decor';
 import { FactoryView, FRAME_HALL, type DragState, type Ghost, type ViewState } from './renderer';
 import { MAX_STEP_S, frameGap } from './frameRate';
 import { MinimapPings } from './minimapPing';
+import { BuildFx } from './buildFx';
 import { armFacing, canPaste, canPlace, clipAt, copyOf, erase, eraseMany, machineAt, machinesIn, moveMany, newId, paintBelts, pasteAt, place, reshape, resizable, resizedMachine, rotate, setBelt, setSpeed, specFor, update, type Clip, type Tool, gantryAt } from './layoutOps';
 import { lockAt, lockHint, toggledRelease } from './zoneLock';
 import { areasOf, fits, handleAt, handleOfAny, laidArea, moved as movedArea, nameAt, resize, shapedArea, spanOf, type Handle } from './areas';
@@ -378,6 +379,17 @@ function Floor() {
   const cams = useRef(new Map<string, { x: number; y: number; z: number }>());
   /* the minimap's pings: told each snapshot as it comes, asked at each frame (minimapPing.ts) */
   const pings = useRef(new MinimapPings());
+  /* what building shows: told what each action of this page did to the layout, never a snapshot (buildFx.ts); flat skins only */
+  const fx = useRef(new BuildFx());
+  const flatSkin = useRef(true);
+  flatSkin.current = skin.id !== 'fleex-3d';
+  /** Do an action of the page on the layout: the machines it put down warp in, those it took off leave dust. */
+  const acted = useCallback((act: () => void) => {
+    const before = useFactoryStore.getState().layout;
+    act();
+    const after = useFactoryStore.getState().layout;
+    if (flatSkin.current && before && after && before !== after) fx.current.observe(before.machines, after.machines, performance.now(), lessMotion());
+  }, []);
   useToastOffset(262);   // keep toasts clear of the console
   /* Enter: the line to talk to the assistant or a ticket; while it is open, the messages are in its log, not over the floor */
   const [talkOpen, setTalkOpen] = useState(false);
@@ -417,6 +429,7 @@ function Floor() {
       }
       /* another floor is shown: the view of the one left is kept for when it is come back to; a floor seen for the first time is framed */
       if (s.floorId !== was.floorId) {
+        fx.current.reset();
         const v = viewRef.current;
         if (v && was.floorId) cams.current.set(was.floorId, { ...v.cam });
         const kept = s.floorId ? cams.current.get(s.floorId) : undefined;
@@ -455,7 +468,7 @@ function Floor() {
     const s = useFactoryStore.getState(), l = live.current;
     if (!s.snapshot || !s.layout) return null;
     tally.current.note(s.snapshot.tickets, s.snapshot.serverTime);
-    const ringing = pings.current.active(performance.now(), lessMotion());
+    const ringing = pings.current.active(performance.now(), lessMotion()), building = fx.current.active(performance.now());
     return {
       layout: s.layout, tickets: s.snapshot.tickets, arms: new Map(s.snapshot.arms.map((a) => [a.id, { p: a.p, state: a.state ?? 'rest' }])),
       /* stopped, an arm stays where the server last had it */
@@ -469,7 +482,7 @@ function Floor() {
       hoverLock: l.building && l.tool === 'select' ? l.hoverLock : null,
       /* a machine selected alone that can be resized shows its handles, in build mode with the pointer in hand */
       resizeSel: l.building && l.tool === 'select' && l.selection && 'machine' in l.selection ? (() => { const id = (l.selection as { machine: string }).machine, m = s.layout.machines.find((q) => q.id === id); return m && resizable(m) ? id : null; })() : null,
-      dim: l.marks.dim, found: l.marks.found, named: l.marks.named, pings: ringing.size ? ringing : null,
+      dim: l.marks.dim, found: l.marks.found, named: l.marks.named, pings: ringing.size ? ringing : null, fx: building.length ? building : null,
       allNames: l.show.names, armTags: l.show.arms, numbers: l.show.numbers, grid: l.show.grid,
       lanesOf: (id) => tally.current.counts(id, s.week),
       exits: s.stats?.exits ?? null, exitDays: s.stats?.days, exitsAt: s.stats?.until, shelves: s.exitShelves, now: s.snapshot.serverTime,
@@ -527,7 +540,7 @@ function Floor() {
     return () => { cancelAnimationFrame(raf); window.clearTimeout(timer); hurry.current = () => {}; };
   }, [viewState]);
 
-  const commit = useCallback((next: FactoryLayout | null) => { if (next) void useFactoryStore.getState().setLayout(next); else toast.warning('No room here'); }, []);
+  const commit = useCallback((next: FactoryLayout | null) => { if (next) acted(() => void useFactoryStore.getState().setLayout(next)); else toast.warning('No room here'); }, [acted]);
   const removeMachine = useCallback((id: string) => {
     const l = useFactoryStore.getState().layout; if (!l) return;
     commit(erase(l, id)); setSelection((s) => (s && 'machine' in s && s.machine === id ? null : s));
@@ -615,7 +628,7 @@ function Floor() {
     if (live.current.building) {
       const t = live.current.tool;
       if (t === 'belt' || t === 'fastbelt') { store.beginEdit(); press.current = { kind: 'paint', last: { x: tx, y: ty }, did: false, draft: st.layout, fast: t === 'fastbelt' }; }
-      else if (t === 'erase') { store.beginEdit(); const m = machineAt(st.layout, tx, ty); const draft = m ? erase(st.layout, m.id) : st.layout; store.previewLayout(draft); press.current = { kind: 'erase', draft }; }
+      else if (t === 'erase') { store.beginEdit(); const m = machineAt(st.layout, tx, ty); const draft = m ? erase(st.layout, m.id) : st.layout; acted(() => store.previewLayout(draft)); press.current = { kind: 'erase', draft }; }
       else if (t === 'area') { const r = spanOf(w.x, w.y, w.x, w.y); live.current.areaGhost = { ...r, ok: fits(r, areasOf(st.layout.machines), 'nest') }; press.current = { kind: 'area-draw', ax: w.x, ay: w.y }; }
       else if (t === 'select') {
         const hit = v.pick(p.x, p.y, st, false), m = hit && 'machineId' in hit ? v.machine(hit.machineId) : null, area = grabArea(v, w.x, w.y);
@@ -667,9 +680,9 @@ function Floor() {
     }
     const dx = p.x - lastPt.current.x, dy = p.y - lastPt.current.y; moved.current += Math.abs(dx) + Math.abs(dy); lastPt.current = p;
     if (pr?.kind === 'paint') {
-      if (tx !== pr.last.x || ty !== pr.last.y) { const r = paintBelts(pr.draft, pr.last, { x: tx, y: ty }, pr.fast); pr.draft = r.layout; pr.last = { x: tx, y: ty }; pr.did = true; if (r.dir != null) setDir(r.dir); store.previewLayout(pr.draft); }
+      if (tx !== pr.last.x || ty !== pr.last.y) { const r = paintBelts(pr.draft, pr.last, { x: tx, y: ty }, pr.fast); pr.draft = r.layout; pr.last = { x: tx, y: ty }; pr.did = true; if (r.dir != null) setDir(r.dir); const d = pr.draft; acted(() => store.previewLayout(d)); }
     } else if (pr?.kind === 'erase') {
-      const m = machineAt(pr.draft, tx, ty); if (m) { pr.draft = erase(pr.draft, m.id); store.previewLayout(pr.draft); }
+      const m = machineAt(pr.draft, tx, ty); if (m) { const d = erase(pr.draft, m.id); pr.draft = d; acted(() => store.previewLayout(d)); }
     } else if (pr?.kind === 'machine') {
       if (moved.current > 5) {
         pr.dragging = true;
@@ -717,8 +730,8 @@ function Floor() {
       const final = pr.did || !click ? pr.draft
         : there?.kind === 'belt' && !!there.fast !== pr.fast ? setBelt(pr.draft, tx, ty, there.dir, pr.fast)
         : place(pr.draft, specFor(pr.fast ? 'fastbelt' : 'belt', tx, ty, live.current.dir)!) ?? pr.draft;
-      void store.setLayout(final).finally(() => store.endEdit());
-    } else if (pr?.kind === 'erase') { void store.setLayout(pr.draft).finally(() => store.endEdit()); }
+      acted(() => void store.setLayout(final).finally(() => store.endEdit()));
+    } else if (pr?.kind === 'erase') { const d = pr.draft; acted(() => void store.setLayout(d).finally(() => store.endEdit())); }
     else if (pr?.kind === 'machine') {
       const g = live.current.ghost; live.current.ghost = null;
       if (pr.dragging && g) { if (g.ok) commit(moveMany(st.layout, new Set(pr.group), tx - pr.sx, ty - pr.sy)); else toast.warning('No room here'); }
@@ -1209,10 +1222,11 @@ function Floor() {
   const importReplace = useCallback((read: Extract<ReadFloor, { ok: true }>) => {
     const l = useFactoryStore.getState().layout; if (!l) return;
     setImporting(null); setSelection(null); setTool('select');
-    commit({ ...l, machines: read.machines });
+    /* an import replaces the floor as a load would: nothing warps in, nothing leaves dust (not `commit`) */
+    void useFactoryStore.getState().setLayout({ ...l, machines: read.machines });
     window.setTimeout(fit, 0);
     afterImport(read.machines.length, read.dropped, read.machines.filter((m) => setupGap(m)).length);
-  }, [commit, fit, afterImport]);
+  }, [fit, afterImport]);
   const importInHand = useCallback((read: Extract<ReadFloor, { ok: true }>) => {
     setImporting(null);
     const ms = read.machines, x0 = Math.min(...ms.map((m) => m.x)), y0 = Math.min(...ms.map((m) => m.y));
@@ -1269,7 +1283,7 @@ function Floor() {
       select: () => setTool('select'),
       back: () => { setPath((p) => p.slice(0, -1)); setTool('select'); },
       face: turnInHand,
-      undo: () => void store.undo(), redo: () => void store.redo(),
+      undo: () => acted(() => void store.undo()), redo: () => acted(() => void store.redo()),
       copy: () => copy(false), cut: () => copy(true),
       turn: () => { const l = useFactoryStore.getState().layout; if (l && selMachine) commit(rotate(l, selMachine.id)); },
       remove: () => {
@@ -1400,7 +1414,7 @@ function Floor() {
       if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); setFiltersOpen(true); window.setTimeout(() => { findRef.current?.focus(); findRef.current?.select(); }, 0); return; }
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z' && live.current.building) {
         e.preventDefault(); setSelection(null);
-        void (e.shiftKey ? useFactoryStore.getState().redo() : useFactoryStore.getState().undo());
+        acted(() => void (e.shiftKey ? useFactoryStore.getState().redo() : useFactoryStore.getState().undo()));
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
