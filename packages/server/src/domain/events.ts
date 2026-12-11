@@ -311,6 +311,16 @@ export interface DeliverableUpdatedEvent extends DomainEvent {
   newType: string;
   /** Deliverable title — see DeliverableCreatedEvent. */
   title: string;
+  /**
+   * The version this update created (#992). Null when only the status changed; absent on updates that do not
+   * go through versioning (type reassignment, summary regeneration).
+   */
+  newVersion?: number | null;
+  versionName?: string | null;
+  authorKind?: 'human' | 'cli' | 'agent';
+  /** Who wrote the version — `agentName` stays the deliverable's original author. */
+  authorName?: string;
+  restoredFrom?: number | null;
 }
 
 export interface DeliverableDeletedEvent extends DomainEvent {

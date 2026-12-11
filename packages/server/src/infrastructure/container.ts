@@ -156,6 +156,8 @@ import { remoteStreamShellExec, gatewayStreamsExec, StreamExecUnavailableError }
 import type { ActionRun, ActionRunCapabilities } from '@fleex/shared';
 import { parseRepoRef } from '@fleex/shared';
 import { SuggestActionUseCase } from '../application/use-cases/suggest-action.js';
+import { DeliverableVersionsUseCase } from '../application/use-cases/deliverable-versions.js';
+import { SuggestVersionNameUseCase } from '../application/use-cases/suggest-version-name.js';
 import { ClaudeJsonModel, ShellBinaryLookup, createAiAvailability } from './adapters/actions-ai.adapters.js';
 import { IconifyClient } from './adapters/iconify.client.js';
 
@@ -191,6 +193,7 @@ export async function createContainer() {
     todoStore,
     mentionStore,
     deliverableStore,
+    deliverableVersionStore,
     personaStore,
     agentEventStore,
     domainEventLogStore,
@@ -303,7 +306,7 @@ export async function createContainer() {
   // Agent collaboration use cases
   const postComment = new PostCommentUseCase(commentStore, mentionStore, ticketStore_, logger);
   const resolveMention = new ResolveMentionUseCase(mentionStore, ticketStore_, logger);
-  const submitDeliverable = new SubmitDeliverableUseCase(deliverableStore, ticketStore_, config, logger);
+  const submitDeliverable = new SubmitDeliverableUseCase(deliverableStore, ticketStore_, config, logger, deliverableVersionStore);
   const getRelevantSummaries = new GetRelevantSummariesUseCase(deliverableStore, ticketStore_);
   // The embedding provider is constructed unconditionally but loads its model
   // lazily, so an instance that never opts into the semantic engine pays nothing.
@@ -438,6 +441,11 @@ export async function createContainer() {
   //   - remoteEventBus: events received FROM the hub (other servers). Carries
   //     broadcasts only — never side-effects, never re-audited, never re-published.
   const eventBus = new EventBus();
+  // The single write path of a deliverable's content (#992).
+  const deliverableVersions = new DeliverableVersionsUseCase(
+    deliverableStore, deliverableVersionStore, ticketStore_, config, logger, eventBus,
+  );
+  executeAgent.setDeliverableVersions(deliverableVersions);
   const timelineAnnotations = new TimelineAnnotationsUseCase(annotationStore, ticketStore_, commentStore, (e) => eventBus.emit(e));
   const ticketTodos = new TicketTodosUseCase(
     todoStore,
@@ -492,7 +500,7 @@ export async function createContainer() {
   // Experimental Factory (src/factory), behind `factoryEnabled`. Null where the storage driver has no factory tables.
   const factory = createFactoryModule({
     store: factoryStore, config, ticketStore: ticketStore_, skillStore, personaStore: personaStore_, agentEventStore: agentEventStore_,
-    executeAgent, runPanel, applyTicketMutation, submitDeliverable, postComment, eventBus, logger, createTicket, ticketGroupStore,
+    executeAgent, runPanel, applyTicketMutation, submitDeliverable, deliverableVersions, postComment, eventBus, logger, createTicket, ticketGroupStore,
     commentStore, deliverableStore,
     jev: { port: typeSafeApi, key: async () => (await jevConnectionStore.get())?.key ?? null, ready: () => jevConnectionStore.peek() !== null },
     /* a Scheduler's repositories: cloned as a run's workspace clones them, but a failure is told instead of skipped */
@@ -781,6 +789,7 @@ export async function createContainer() {
         workflow: new WorkflowStepExecutor(stepRunStore),
       },
       submitDeliverable,
+      deliverableVersions,
       postComment,
       agentEventStore: agentEventStore_,
       logger,
@@ -947,9 +956,13 @@ export async function createContainer() {
     iconSearch,
     logger,
   );
+  const suggestVersionName = new SuggestVersionNameUseCase(deliverableVersions, new ClaudeJsonModel(sdkLimiter));
   const isActionsAiAvailable = createAiAvailability(() => claudeUsageAdapter.hasCredentials());
 
   return {
+    deliverableVersions,
+    deliverableVersionStore,
+    suggestVersionName,
     logger,
     gatewayUrl,
     pinnedStatus,

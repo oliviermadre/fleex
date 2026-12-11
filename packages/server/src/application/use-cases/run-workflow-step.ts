@@ -10,6 +10,8 @@ import type { StepRunStorePort } from '../ports/step-run-store.port.js';
 import type { OrchestratorPort } from '../ports/orchestrator.port.js';
 import type { StepExecutor, StepExecutionInput } from '../services/step-executors/types.js';
 import type { EventBus } from '../event-bus.js';
+import type { DeliverableVersionsUseCase } from './deliverable-versions.js';
+import { persistAgentDeliverable } from '../utils/persist-agent-deliverable.js';
 import type { SubmitDeliverableUseCase } from './submit-deliverable.js';
 import type { PostCommentUseCase } from './post-comment.js';
 import type { AgentEventStorePort } from '../ports/agent-event-store.port.js';
@@ -21,6 +23,8 @@ import { MAX_STEP_VISITS_PER_RUN } from '@fleex/shared';
 /** Marks the parked step_run the loop guard leaves behind (see `parkForLoop`). */
 export const LOOP_GUARD_FIELD = 'loopGuard';
 
+const SILENT: LoggerPort = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
+
 export interface RunWorkflowStepDeps {
   runStore: WorkflowRunStorePort;
   stepRunStore: StepRunStorePort;
@@ -28,6 +32,8 @@ export interface RunWorkflowStepDeps {
   eventBus: EventBus;
   executors: Record<WorkflowExecutorType, StepExecutor>;
   submitDeliverable: SubmitDeliverableUseCase;
+  /** An agent's `revises` output becomes a new version of that deliverable (#992). Optional for tests. */
+  deliverableVersions?: DeliverableVersionsUseCase | null;
   postComment: PostCommentUseCase;
   /**
    * Links the step's execution to the artifacts it produced (comment/deliverable).
@@ -326,35 +332,27 @@ export class RunWorkflowStepUseCase {
     let deliverableId: string | undefined;
     let commentId: string | undefined;
     if (output.deliverable) {
-      const deliverable = await this.deps.submitDeliverable.execute({
-        ticketId: run.ticketId,
-        // Routine runs have no ticket: the deliverable hangs off the run, which
-        // the routine detail screen reads back.
-        workflowRunId: run.ticketId ? null : run.id,
-        // Always set, ticket run or not: the run graph places the artifact on
-        // the node that produced it rather than guessing from the title.
-        stepRunId,
-        agentName: author,
-        type: output.deliverable.type,
-        title: output.deliverable.title,
-        content: output.deliverable.markdown,
-        status: output.deliverable.status,
-      });
-      deliverableId = deliverable.id;
-      // Emit deliverable.created so the BroadcastRegistrar pushes it to the UI in
-      // real time — mirrors execute-agent/run-panel. Without this, the deliverable
-      // only appears after a manual refresh.
-      this.deps.eventBus.emit({
-        type: 'deliverable.created',
-        deliverableId: deliverable.id,
-        ticketId: run.ticketId,
-        workflowRunId: run.ticketId ? null : run.id,
-        stepRunId,
-        agentName: author,
-        status: (output.deliverable.status ?? 'final') as 'draft' | 'final',
-        title: deliverable.title,
-        occurredAt: now,
-      });
+      // A new deliverable — or, with `revises`, a new version of one of the ticket's (#992). The helper emits
+      // deliverable.created for a new one so the BroadcastRegistrar pushes it to the UI in real time.
+      const persisted = await persistAgentDeliverable(
+        {
+          submitDeliverable: this.deps.submitDeliverable,
+          versions: this.deps.deliverableVersions ?? null,
+          eventBus: this.deps.eventBus,
+          logger: this.deps.logger ?? SILENT,
+        },
+        {
+          output: output.deliverable,
+          ticketId: run.ticketId,
+          // Routine runs have no ticket: the deliverable hangs off the run, which the routine detail screen reads
+          // back. The step run is always set, so the run graph places the artifact on the node that produced it.
+          workflowRunId: run.ticketId ? null : run.id,
+          stepRunId,
+          agentName: author,
+          executionId: executionId ?? null,
+        },
+      );
+      deliverableId = persisted.deliverableId;
     }
     // A step comment is a ticket-timeline artifact. A routine run has no
     // timeline — its step_runs ARE its timeline (cf. the Routines PRD, which

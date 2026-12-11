@@ -14,6 +14,7 @@ import { registerTicketBulkQueryRoutes } from './ticket-bulk-queries.routes.js';
 import { registerFocusRoutes } from './focus.routes.js';
 import { registerTodoRoutes } from './todos.routes.js';
 import { resolveCommentAuthor, resolveTodoActor } from './todo-actor.js';
+import { resolveVersionAuthor } from './deliverable-versions.routes.js';
 import { parseDeliverableBody } from './deliverable-body.js';
 import { BoardNotFoundError, TicketNotFoundError, LastBoardError, MentionNotFoundError, CommentNotFoundError, DeliverableNotFoundError, WorkflowRefusedError } from '../../domain/errors.js';
 import type { MentionExecutionMode, MentionStatus, UpdateTicketExecutionConfigRequest } from '@fleex/shared';
@@ -1386,35 +1387,22 @@ export function ticketRoutes(container: Container) {
       return deliverable.toDTO();
     });
 
-    // Update a deliverable from the web UI / CLI (no agent auth required;
-    // unlike the agent route there is no ownership check — the human/CLI
-    // is trusted on the web port).
+    // Update a deliverable from the web UI / CLI (no agent auth required — the human/CLI is trusted on the web
+    // port). Goes through versioning (#992) without a base version: last write wins, as before (S6).
     app.patch<{
       Params: { id: string; delivId: string };
-      Body: { title?: string; content?: string; status?: DeliverableStatus };
+      Body: { title?: string; content?: string; status?: DeliverableStatus; name?: string | null };
     }>('/api/tickets/:id/deliverables/:delivId', async (request) => {
-      const deliverable = await container.deliverableStore.getById(request.params.delivId);
-      if (!deliverable) throw new DeliverableNotFoundError(request.params.delivId);
-
-      const oldStatus = deliverable.status;
-      const deliverableType = deliverable.type;
-      deliverable.update(request.body);
-      await container.deliverableStore.save(deliverable);
-
-      container.eventBus.emit({
-        type: 'deliverable.updated',
-        deliverableId: deliverable.id,
-        ticketId: deliverable.ticketId,
-        agentName: deliverable.agentName,
-        oldStatus,
-        newStatus: deliverable.status,
-        oldType: deliverableType,
-        newType: deliverable.type,
-        title: deliverable.title,
-        occurredAt: new Date(),
+      const { humanDisplayName, humanMentionName } = container.config.get();
+      const result = await container.deliverableVersions.execute({
+        deliverableId: request.params.delivId,
+        title: request.body.title,
+        content: request.body.content,
+        status: request.body.status,
+        name: request.body.name,
+        author: resolveVersionAuthor(request.headers, {}, humanDisplayName || humanMentionName || 'user'),
       });
-
-      return deliverable.toDTO();
+      return result.deliverable.toDTO();
     });
 
     app.delete<{

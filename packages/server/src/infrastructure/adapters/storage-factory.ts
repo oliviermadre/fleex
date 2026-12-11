@@ -9,6 +9,7 @@ import type { GithubStorePort } from '../../factory/github-store.port.js';
 import type { TodoStorePort } from '../../application/ports/todo-store.port.js';
 import type { MentionStorePort } from '../../application/ports/mention-store.port.js';
 import type { DeliverableStorePort } from '../../application/ports/deliverable-store.port.js';
+import type { DeliverableVersionStorePort } from '../../application/ports/deliverable-version-store.port.js';
 import type { PersonaStorePort } from '../../application/ports/persona-store.port.js';
 import type { AgentEventStorePort } from '../../application/ports/agent-event-store.port.js';
 import type { DomainEventLogStorePort } from '../../application/ports/domain-event-log-store.port.js';
@@ -42,6 +43,7 @@ export interface StorageStores {
   todoStore: TodoStorePort;
   mentionStore: MentionStorePort;
   deliverableStore: DeliverableStorePort;
+  deliverableVersionStore: DeliverableVersionStorePort;
   personaStore: PersonaStorePort;
   agentEventStore: AgentEventStorePort;
   domainEventLogStore: DomainEventLogStorePort;
@@ -125,6 +127,7 @@ async function createSqliteStores(deps: {
   const { SqliteTodoStoreAdapter } = await import('./sqlite/sqlite-todo-store.adapter.js');
   const { SqliteMentionStoreAdapter } = await import('./sqlite/sqlite-mention-store.adapter.js');
   const { SqliteDeliverableStoreAdapter } = await import('./sqlite/sqlite-deliverable-store.adapter.js');
+  const { SqliteDeliverableVersionStoreAdapter } = await import('./sqlite/sqlite-deliverable-version-store.adapter.js');
   const { SqlitePersonaStoreAdapter } = await import('./sqlite/sqlite-persona-store.adapter.js');
   const { SqliteAgentEventStoreAdapter } = await import('./sqlite/sqlite-agent-event-store.adapter.js');
   const { SqliteDomainEventLogStoreAdapter } = await import('./sqlite/sqlite-domain-event-log-store.adapter.js');
@@ -167,6 +170,7 @@ async function createSqliteStores(deps: {
     todoStore: new SqliteTodoStoreAdapter(connection),
     mentionStore: new SqliteMentionStoreAdapter(connection),
     deliverableStore: new SqliteDeliverableStoreAdapter(connection),
+    deliverableVersionStore: new SqliteDeliverableVersionStoreAdapter(connection),
     personaStore: new SqlitePersonaStoreAdapter(connection),
     agentEventStore,
     domainEventLogStore: new SqliteDomainEventLogStoreAdapter(connection),
@@ -205,6 +209,7 @@ async function createPgsqlStores(deps: {
   const { PgTodoStore } = await import('./pgsql/pg-todo-store.adapter.js');
   const { PgMentionStore } = await import('./pgsql/pg-mention-store.adapter.js');
   const { PgDeliverableStore } = await import('./pgsql/pg-deliverable-store.adapter.js');
+  const { PgDeliverableVersionStore } = await import('./pgsql/pg-deliverable-version-store.adapter.js');
   const { PgPersonaStore } = await import('./pgsql/pg-persona-store.adapter.js');
   const { PgAgentEventStore } = await import('./pgsql/pg-agent-event-store.adapter.js');
   const { PgDomainEventLogStore } = await import('./pgsql/pg-domain-event-log-store.adapter.js');
@@ -244,6 +249,7 @@ async function createPgsqlStores(deps: {
     todoStore: new PgTodoStore(connection),
     mentionStore: new PgMentionStore(connection),
     deliverableStore: new PgDeliverableStore(connection),
+    deliverableVersionStore: new PgDeliverableVersionStore(connection),
     personaStore: new PgPersonaStore(connection),
     agentEventStore,
     domainEventLogStore,
@@ -287,6 +293,7 @@ async function createSupabaseStores(deps: {
   const { SupabaseTodoStore } = await import('./supabase/supabase-todo-store.adapter.js');
   const { SupabaseMentionStore } = await import('./supabase/supabase-mention-store.adapter.js');
   const { SupabaseDeliverableStore } = await import('./supabase/supabase-deliverable-store.adapter.js');
+  const { SupabaseDeliverableVersionStore } = await import('./supabase/supabase-deliverable-version-store.adapter.js');
   const { SupabasePersonaStore } = await import('./supabase/supabase-persona-store.adapter.js');
   const { SupabaseAgentEventStore } = await import('./supabase/supabase-agent-event-store.adapter.js');
   const { SupabaseDomainEventLogStore } = await import('./supabase/supabase-domain-event-log-store.adapter.js');
@@ -333,6 +340,7 @@ async function createSupabaseStores(deps: {
     todoStore: new SupabaseTodoStore(connection),
     mentionStore: new SupabaseMentionStore(connection),
     deliverableStore: new SupabaseDeliverableStore(connection),
+    deliverableVersionStore: new SupabaseDeliverableVersionStore(connection),
     personaStore: new SupabasePersonaStore(connection),
     agentEventStore,
     domainEventLogStore: new SupabaseDomainEventLogStore(connection),

@@ -47,7 +47,9 @@ import type { SdkConcurrencyLimiter } from '../services/sdk-concurrency-limiter.
 import type { BareCloneManager } from '../services/bare-clone-manager.js';
 import type { RepoPathResolver } from '../../domain/services/repo-path-resolver.js';
 import { resolveFileReferences, promptHasImageAttachment, type PromptContentBlock } from '../utils/resolve-file-references.js';
-import { STANDARD_OUTPUT_SCHEMA as OUTPUT_FORMAT_SCHEMA, buildStandardOutputSchema } from '../utils/merge-output-schemas.js';
+import { persistAgentDeliverable, type PersistAgentDeliverableDeps } from '../utils/persist-agent-deliverable.js';
+import type { DeliverableVersionsUseCase } from './deliverable-versions.js';
+import { STANDARD_OUTPUT_SCHEMA as OUTPUT_FORMAT_SCHEMA, buildStandardOutputSchema, REVISES_DESCRIPTION } from '../utils/merge-output-schemas.js';
 import { reportDeliverableFailure } from '../utils/report-deliverable-failure.js';
 import { normalizeDeliverableTypes } from '@fleex/shared';
 import type { DeliverableTypeDef } from '@fleex/shared';
@@ -180,6 +182,10 @@ ${typeLines}
 - **deliverable.status**: Set to "draft" if your work has open questions, uncertainties, or
   needs human review before being acted upon. Set to "final" when the work is complete and
   ready for downstream consumption.
+- **deliverable.revises** / **deliverable.versionName** (optional): are you revising a document that
+  already exists on this ticket, or producing a new one? The ticket's deliverables are listed with their
+  \`id\` and current version. ${REVISES_DESCRIPTION}
+  A \`revises\` id that is unknown or belongs to another ticket is ignored: a new deliverable is created.
 - **comment**: Use when you want to communicate in the ticket thread (status updates, questions,
   requesting another agent via \`@agent:name\`). Set to null if you have nothing to say.
 - Put \`@agent:name\` mentions **only** in comment, never in deliverable.
@@ -287,6 +293,17 @@ export class ExecuteAgentUseCase implements CancelExecutionPort, ExecutionRegist
     private readonly sdkLimiter: SdkConcurrencyLimiter,
     private readonly skillStore?: SkillStorePort,
   ) {}
+
+  private deliverableVersions: DeliverableVersionsUseCase | null = null;
+
+  /** Wired after construction: the versions use case needs the event bus, built later in the container. */
+  setDeliverableVersions(versions: DeliverableVersionsUseCase): void {
+    this.deliverableVersions = versions;
+  }
+
+  private agentDeliverableDeps(): PersistAgentDeliverableDeps {
+    return { submitDeliverable: this.submitDeliverable, versions: this.deliverableVersions, eventBus: this.eventBus ?? null, logger: this.logger };
+  }
 
   /** Workspace-configured deliverable types (normalized; system types included). */
   private deliverableTypeDefs(): DeliverableTypeDef[] {
@@ -1381,27 +1398,15 @@ export class ExecuteAgentUseCase implements CancelExecutionPort, ExecutionRegist
 
         if (structured.deliverable) {
           try {
-            const deliverable = await this.submitDeliverable.execute({
+            // A new deliverable, or a new version of one with `revises` (#992); the helper emits the event.
+            const persisted = await persistAgentDeliverable(this.agentDeliverableDeps(), {
+              output: { ...structured.deliverable, type: structured.deliverable.type ?? 'report' },
               ticketId: mention.ticketId,
               agentName: persona.name,
-              type: structured.deliverable.type ?? 'report',
-              title: structured.deliverable.title,
-              content: structured.deliverable.markdown,
-              status: structured.deliverable.status,
               mentionId: mention.id,
+              executionId,
             });
-            resultDeliverableId = deliverable.id;
-
-            // Domain event handles broadcast + auto-review workflow
-            this.eventBus?.emit({
-              type: 'deliverable.created',
-              deliverableId: deliverable.id,
-              ticketId: mention.ticketId,
-              agentName: persona.name,
-              status: structured.deliverable!.status as 'draft' | 'final',
-              title: deliverable.title,
-              occurredAt: new Date(),
-            });
+            resultDeliverableId = persisted.deliverableId;
           } catch (delivErr) {
             await reportDeliverableFailure({
               logger: this.logger,
@@ -2040,25 +2045,13 @@ export class ExecuteAgentUseCase implements CancelExecutionPort, ExecutionRegist
 
         if (structured.deliverable) {
           try {
-            const deliverable = await this.submitDeliverable.execute({
+            const persisted = await persistAgentDeliverable(this.agentDeliverableDeps(), {
+              output: { ...structured.deliverable, type: structured.deliverable.type ?? 'report' },
               ticketId,
               agentName: persona.name,
-              type: structured.deliverable.type ?? 'report',
-              title: structured.deliverable.title,
-              content: structured.deliverable.markdown,
-              status: structured.deliverable.status,
+              executionId,
             });
-            resultDeliverableId = deliverable.id;
-
-            this.eventBus?.emit({
-              type: 'deliverable.created',
-              deliverableId: deliverable.id,
-              ticketId,
-              agentName: persona.name,
-              status: structured.deliverable.status as 'draft' | 'final',
-              title: deliverable.title,
-              occurredAt: new Date(),
-            });
+            resultDeliverableId = persisted.deliverableId;
           } catch (delivErr) {
             await reportDeliverableFailure({
               logger: this.logger,
@@ -2530,7 +2523,7 @@ export class ExecuteAgentUseCase implements CancelExecutionPort, ExecutionRegist
       for (const d of context.deliverables) {
         composer.track(
           { kind: 'deliverable', section: 'Deliverables', label: d.title, provenance: `${d.type} — ${d.status}`, sourceKind: 'deliverable', sourceId: d.id, ticketId: context.ticket.id },
-          `### [${d.status}] ${d.title} (${d.type})\n${d.content ?? ''}\n`,
+          `### [${d.status}] ${d.title} (${d.type}) by ${d.agentName} · id ${d.id} · v${d.version}\n${d.content ?? ''}\n`,
         );
       }
     }
@@ -2683,7 +2676,7 @@ export class ExecuteAgentUseCase implements CancelExecutionPort, ExecutionRegist
       for (const d of context.deliverables) {
         composer.track(
           { kind: 'deliverable', section: 'Deliverables', label: d.title, provenance: `${d.type} by ${d.agentName} — ${d.status}`, sourceKind: 'deliverable', sourceId: d.id, ticketId: context.ticket.id },
-          `### [${d.status}] ${d.title} (${d.type}) by ${d.agentName}\n${d.content ?? ''}`,
+          `### [${d.status}] ${d.title} (${d.type}) by ${d.agentName} · id ${d.id} · v${d.version}\n${d.content ?? ''}`,
         );
       }
     }

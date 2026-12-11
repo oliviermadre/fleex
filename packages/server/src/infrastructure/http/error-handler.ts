@@ -20,6 +20,10 @@ const CODE_TO_STATUS: Record<string, number> = {
   INVALID_TODO: 400,
   MENTION_NOT_FOUND: 404,
   DELIVERABLE_NOT_FOUND: 404,
+  SYSTEM_DELIVERABLE: 422,
+  CONTENT_EMPTY: 422,
+  VERSION_NOT_FOUND: 404,
+  VERSION_CONFLICT: 409,
   FORBIDDEN: 403,
   INVALID_DELIVERABLE_TYPE: 400,
   CONNECTOR_INVALID_TOKEN: 422,
@@ -50,9 +54,12 @@ export function registerErrorHandler(app: FastifyInstance): void {
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof DomainError) {
       const status = CODE_TO_STATUS[error.code] ?? 500;
+      // An error may carry structured details for the caller (e.g. the current version on a conflict).
+      const details = (error as { details?: unknown }).details;
       return reply.code(status).send({
         error: error.code,
         message: error.message,
+        ...(details && typeof details === 'object' ? details : {}),
       });
     }
 

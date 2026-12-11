@@ -102,6 +102,10 @@ export function useTaskConversation(ticketId: string | null): TaskConversation {
       } else if (msg.type === 'ticket:updated' || msg.type === 'ticket:moved') {
         const t = msg.data as { id?: string };
         if (t?.id === ticketId) reloadActivity(ticketId);
+      } else if (msg.type === 'deliverable:updated') {
+        // A new version writes a `deliverable_versioned` row: its revision line shows without a reload (#992).
+        const d = msg.data as { ticketId?: string | null };
+        if (d?.ticketId === ticketId) reloadActivity(ticketId);
       }
     });
     return unsub;

@@ -35,6 +35,7 @@ import { worktreeCleanupRoutes } from './infrastructure/http/worktree-cleanup.ro
 import { claudeUsageRoutes } from './infrastructure/http/claude-usage.routes.js';
 import { agentTokenRoutes } from './infrastructure/http/agent-tokens.routes.js';
 import { ticketRoutes } from './infrastructure/http/tickets.routes.js';
+import { deliverableVersionsRoutes } from './infrastructure/http/deliverable-versions.routes.js';
 import { agentApiRoutes } from './infrastructure/http/agent-api.routes.js';
 import { agentCommentsRoutes } from './infrastructure/http/agent-comments.routes.js';
 import { agentAnnotationsRoutes } from './infrastructure/http/agent-annotations.routes.js';
@@ -164,6 +165,7 @@ async function main() {
   await app.register(claudeUsageRoutes(container));
   await app.register(agentTokenRoutes(container));
   await app.register(ticketRoutes(container));
+  await app.register(deliverableVersionsRoutes(container));
   await app.register(prCiRoutes({
     github: container.githubGraphql,
     emit: (e) => container.eventBus.emit(e),

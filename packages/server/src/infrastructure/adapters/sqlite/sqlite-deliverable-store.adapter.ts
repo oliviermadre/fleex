@@ -188,13 +188,20 @@ export class SqliteDeliverableStoreAdapter implements DeliverableStorePort {
   }
 
   async save(deliverable: TicketDeliverableEntity): Promise<void> {
+    // An upsert, not INSERT OR REPLACE: a replace deletes the row first, and the
+    // ON DELETE CASCADE of deliverable_versions would wipe its history.
     const stmt = this.conn.db.prepare(`
-      INSERT OR REPLACE INTO deliverables
+      INSERT INTO deliverables
         (id, ticket_id, workflow_run_id, step_run_id, agent_name, type, title, content, version, status,
          mention_id, created_at, updated_at)
       VALUES
         (@id, @ticket_id, @workflow_run_id, @step_run_id, @agent_name, @type, @title, @content, @version, @status,
          @mention_id, @created_at, @updated_at)
+      ON CONFLICT(id) DO UPDATE SET
+        ticket_id = excluded.ticket_id, workflow_run_id = excluded.workflow_run_id, step_run_id = excluded.step_run_id,
+        agent_name = excluded.agent_name, type = excluded.type, title = excluded.title, content = excluded.content,
+        version = excluded.version, status = excluded.status, mention_id = excluded.mention_id,
+        created_at = excluded.created_at, updated_at = excluded.updated_at
     `);
 
     stmt.run({

@@ -961,7 +961,7 @@ Be concise and decision-oriented. Write in the same language as the panel member
     return parts.join('\n');
   }
 
-  private async buildTicketContextBlocks(context: { ticket: { title: string; description: string }; comments: Array<{ authorName: string; body: string }>; deliverables: Array<{ title: string; type: string; content: string; status: string; agentName: string }>; epics?: Array<{ name: string; emoji: string; description: string; timeframe: string; groupStatus: string }>; memorySnippets?: Array<{ title: string; content: string }> }): Promise<PromptContentBlock[]> {
+  private async buildTicketContextBlocks(context: { ticket: { title: string; description: string }; comments: Array<{ authorName: string; body: string }>; deliverables: Array<{ id: string; version: number; title: string; type: string; content: string; status: string; agentName: string }>; epics?: Array<{ name: string; emoji: string; description: string; timeframe: string; groupStatus: string }>; memorySnippets?: Array<{ title: string; content: string }> }): Promise<PromptContentBlock[]> {
     const blocks: PromptContentBlock[] = [];
     const pushText = (text: string) => blocks.push({ type: 'text', text });
 
@@ -981,7 +981,7 @@ Be concise and decision-oriented. Write in the same language as the panel member
     if (context.deliverables.length > 0) {
       pushText('\n## Deliverables');
       for (const d of context.deliverables) {
-        pushText(`\n### [${d.status}] ${d.title} (${d.type}) by ${d.agentName}`);
+        pushText(`\n### [${d.status}] ${d.title} (${d.type}) by ${d.agentName} · id ${d.id} · v${d.version}`);
         pushText(d.content.length > 2000 ? d.content.substring(0, 2000) + '\n...(truncated)' : d.content);
       }
     }

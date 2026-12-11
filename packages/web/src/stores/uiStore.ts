@@ -150,7 +150,14 @@ interface UIState {
 
   // Deliverable zen overlay
   deliverableOverlay: TicketDeliverable | null;
-  openDeliverableOverlay: (d: TicketDeliverable) => void;
+  /**
+   * Asks the overlay to open on the version comparator with these versions (left = before, right = after) — a
+   * click on a revision line of the timeline (#992). A fresh array per request, so the same pair can be asked twice.
+   */
+  deliverableOverlayCompare: readonly [number, number] | null;
+  openDeliverableOverlay: (d: TicketDeliverable, opts?: { compare?: readonly [number, number] }) => void;
+  /** Swap in a newer copy of the deliverable shown (a new version), keeping what the overlay is doing. No-op for another id. */
+  refreshDeliverableOverlay: (d: TicketDeliverable) => void;
   closeDeliverableOverlay: () => void;
 
   // Floating deliverables
@@ -184,6 +191,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   focusedFloatingPanelId: null,
   floatingSessionIds: [],
   deliverableOverlay: null,
+  deliverableOverlayCompare: null,
   floatingDeliverableIds: [],
   floatingDeliverables: {},
 
@@ -316,8 +324,10 @@ export const useUIStore = create<UIState>((set, get) => ({
 
   clearFloatingFocus: () => set({ focusedFloatingPanelId: null }),
 
-  openDeliverableOverlay: (d) => set({ deliverableOverlay: d }),
-  closeDeliverableOverlay: () => set({ deliverableOverlay: null }),
+  openDeliverableOverlay: (d, opts) => set({ deliverableOverlay: d, deliverableOverlayCompare: opts?.compare ? [opts.compare[0], opts.compare[1]] as const : null }),
+  refreshDeliverableOverlay: (d) =>
+    set((state) => (state.deliverableOverlay?.id === d.id ? { deliverableOverlay: d } : {})),
+  closeDeliverableOverlay: () => set({ deliverableOverlay: null, deliverableOverlayCompare: null }),
 
   // Deliverable floating actions (also maintain unified order)
   addFloatingDeliverable: (d) =>

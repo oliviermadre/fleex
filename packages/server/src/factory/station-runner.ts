@@ -4,10 +4,15 @@ import type { SubmitDeliverableUseCase } from '../application/use-cases/submit-d
 import type { PostCommentUseCase } from '../application/use-cases/post-comment.js';
 import type { AgentEventStorePort } from '../application/ports/agent-event-store.port.js';
 import type { EventBus } from '../application/event-bus.js';
+import type { LoggerPort } from '../application/ports/logger.port.js';
+import type { DeliverableVersionsUseCase } from '../application/use-cases/deliverable-versions.js';
+import { persistAgentDeliverable } from '../application/utils/persist-agent-deliverable.js';
 import type { ConversationEntry, FactoryItemRow, FactoryRunRow, ItemBody, StationSpec } from './types.js';
 import { itemBrief, itemHeading } from './item-brief.js';
 import { applySplit, bornOfSplit, normaliseSplit, readPlan, splitInstructions, SPLIT_SCHEMA, type SplitOrigin, type SplitWrites } from './split.js';
 import type { JevVerdict } from './jev.js';
+
+const SILENT: LoggerPort = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
 
 export interface StationRunResult {
   status: 'completed' | 'question' | 'failed';
@@ -63,6 +68,9 @@ export class StationRunner implements StationRunnerPort {
     postComment: PostCommentUseCase;
     agentEventStore: AgentEventStorePort;
     eventBus: EventBus;
+    /** An agent's `revises` output becomes a new version of that deliverable (#992). */
+    deliverableVersions?: DeliverableVersionsUseCase | null;
+    logger?: Pick<LoggerPort, 'info' | 'warn'>;
   }) {}
 
   async run(station: StationSpec, ticketId: string, runId: string, targets: Record<string, string>, onExecutionStarted: (executionId: string) => void, item?: ItemRunTarget): Promise<StationRunResult> {
@@ -223,15 +231,12 @@ export class StationRunner implements StationRunnerPort {
     let deliverableId: string | undefined;
     let commentId: string | undefined;
     if (output.deliverable) {
-      const deliverable = await this.deps.submitDeliverable.execute({
-        ticketId, agentName: author, type: output.deliverable.type, title: output.deliverable.title,
-        content: output.deliverable.markdown, status: output.deliverable.status,
-      });
-      deliverableId = deliverable.id;
-      this.deps.eventBus.emit({
-        type: 'deliverable.created', deliverableId: deliverable.id, ticketId, workflowRunId: null, stepRunId: null, agentName: author,
-        status: (output.deliverable.status ?? 'final') as 'draft' | 'final', title: deliverable.title, occurredAt: now,
-      });
+      // A new deliverable, or — with `revises` — a new version of one of the ticket's (#992).
+      const persisted = await persistAgentDeliverable(
+        { submitDeliverable: this.deps.submitDeliverable, versions: this.deps.deliverableVersions ?? null, eventBus: this.deps.eventBus, logger: this.deps.logger ?? SILENT },
+        { output: output.deliverable, ticketId, workflowRunId: null, stepRunId: null, agentName: author, executionId },
+      );
+      deliverableId = persisted.deliverableId;
     }
     if (output.comment && output.comment.trim().length > 0) {
       /* with the closed choices the agent declared: the floor's log offers them as answers */

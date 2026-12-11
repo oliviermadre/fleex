@@ -19,6 +19,13 @@ export function selectableDeliverableTypeIds(config: ConfigPort): string[] {
  * deliverable type ids constraining `deliverable.type`. Pass the agent-selectable
  * type ids (system types excluded).
  */
+/** Shared by the JSON schema and the output instructions, so both say the same thing (#992). */
+export const REVISES_DESCRIPTION =
+  'Set `revises` to the id of an existing deliverable of this ticket when your deliverable is a new revision of '
+  + 'that same document (same purpose, updated content). Leave it null when you produce a document of a different '
+  + 'nature. Never add "v2", "version 2" or similar to a title: versions are tracked for you. Use `versionName` to '
+  + 'say in a few words what changed.';
+
 export function buildStandardOutputSchema(typeIds: string[]) {
   // Guard against an empty enum (invalid JSON schema) by falling back to the
   // default preset's non-system types.
@@ -39,6 +46,14 @@ export function buildStandardOutputSchema(typeIds: string[]) {
                 markdown: { type: 'string' },
                 type: { type: 'string', enum: types },
                 status: { type: 'string', enum: [...DELIVERABLE_STATUSES] },
+                revises: {
+                  oneOf: [{ type: 'string' }, { type: 'null' }],
+                  description: REVISES_DESCRIPTION,
+                },
+                versionName: {
+                  oneOf: [{ type: 'string' }, { type: 'null' }],
+                  description: 'When revising: what changed, in a few words (the name of the new version).',
+                },
               },
               required: ['title', 'markdown', 'type', 'status'],
             },

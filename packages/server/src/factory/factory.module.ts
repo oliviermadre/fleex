@@ -15,6 +15,7 @@ import { GithubIntakeService, linkedGithubIssues } from './github-intake.js';
 import type { GithubStorePort } from './github-store.port.js';
 import type { DownloadedFile, GithubProjectPort } from './github-project.port.js';
 import type { SubmitDeliverableUseCase } from '../application/use-cases/submit-deliverable.js';
+import type { DeliverableVersionsUseCase } from '../application/use-cases/deliverable-versions.js';
 import type { PostCommentUseCase } from '../application/use-cases/post-comment.js';
 import type { CreateTicketUseCase } from '../application/use-cases/create-ticket.js';
 import { SchedulerService } from './scheduler.js';
@@ -82,6 +83,8 @@ export interface FactoryModuleDeps {
   runPanel: RunPanelUseCase;
   applyTicketMutation: ApplyTicketMutationUseCase;
   submitDeliverable: SubmitDeliverableUseCase;
+  /** An agent's `revises` output becomes a new version of that deliverable (#992). */
+  deliverableVersions?: DeliverableVersionsUseCase;
   postComment: PostCommentUseCase;
   eventBus: EventBus;
   /** What a Jev station reads of a ticket beyond its fields: its thread and its deliverables. Without them those variables are empty. */
@@ -278,6 +281,7 @@ export class FactoryFloor {
         writes: this.splitWrites(deps.createTicket, deps.ticketGroupStore),
       } } : {}),
       submitDeliverable: deps.submitDeliverable, postComment: deps.postComment, agentEventStore: deps.agentEventStore, eventBus: deps.eventBus,
+      deliverableVersions: deps.deliverableVersions ?? null, logger: deps.logger,
     });
     this.store = deps.store;
     this.engine = new FactoryEngine({
