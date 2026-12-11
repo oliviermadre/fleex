@@ -36,7 +36,7 @@ import { Crowd, workerState, type PeopleOptions, type Person } from '../people';
 import { flatPerson, flatWorker, zees } from './peoplePaint';
 import { flatProps, flatWalls, flatYard, type DecorStyle, type FlatDecorPaint } from './flatDecor';
 import { dropPose, inboundDrops, type InboundMemo } from '../inboundDrop';
-import { EDGE, isTruncated, nameplateWidth, OPEN_MS, openings, openWidth, PAD, plateAbove, unfolding } from './nameplate';
+import { EDGE, fitLabel, isTruncated, nameplateWidth, OPEN_MS, openings, openWidth, PAD, plateAbove, unfolding } from './nameplate';
 
 /** A ticket's colour on the floor: the hue Fleex gives its type everywhere else (see `TicketTypeBadge`). A colour with a meaning: another skin may soften it, not replace it. */
 export const TYPE_COLORS: Record<string, string> = { build: '#4ade80', fix: '#f87171', review: '#facc15', ops: '#2dd4bf', lead: '#c084fc', think: '#60a5fa', ...SOURCE_TYPE_COLORS };
@@ -110,7 +110,7 @@ export function exitHue(m: MachineSpec, pal: Palette): string {
 }
 
 export type LabelOpts = Label[5];
-type Label = [text: string, wx: number, wy: number, size: number, color: string, opts: { align?: CanvasTextAlign; weight?: number; mono?: boolean; plate?: string; min?: number; max?: number; fit?: number; /** Room between letters, as a share of the letter's size: a word in capitals reads as a marking. */ spacing?: number; /** Pixels down from where it is anchored: lines of one plate keep their distance at any zoom. */ dy?: number; /** It is written on something dark whatever the theme (a veil over the floor): its ink is left as it is. */ dark?: boolean; /** Times its size once it is held between `min` and `max`: a count that swells. */ scale?: number; /** How opaque it is written. */ alpha?: number; /** A halo of this colour round its letters. */ glow?: string; /** Its plate lit with this colour, `k` of the way. */ flash?: { color: string; k: number }; /** It is the name of this machine: cut short, it is written whole on a plate edged in `edge`, hung above the machine, while it is under the pointer or selected (`nameplate.ts`). */ name?: { m: { id: string; x: number; y: number; w: number }; edge: string } }];
+type Label = [text: string, wx: number, wy: number, size: number, color: string, opts: { align?: CanvasTextAlign; weight?: number; mono?: boolean; plate?: string; min?: number; max?: number; fit?: number; /** Too wide for `fit`, its letters shrink first, down to the skin's `shrinkFloor`, and only then is it cut (`fitLabel`). */ shrink?: boolean; /** Room between letters, as a share of the letter's size: a word in capitals reads as a marking. */ spacing?: number; /** Pixels down from where it is anchored: lines of one plate keep their distance at any zoom. */ dy?: number; /** It is written on something dark whatever the theme (a veil over the floor): its ink is left as it is. */ dark?: boolean; /** Times its size once it is held between `min` and `max`: a count that swells. */ scale?: number; /** How opaque it is written. */ alpha?: number; /** A halo of this colour round its letters. */ glow?: string; /** Its plate lit with this colour, `k` of the way. */ flash?: { color: string; k: number }; /** It is the name of this machine: cut short, it is written whole on a plate edged in `edge`, hung above the machine, while it is under the pointer or selected (`nameplate.ts`). */ name?: { m: { id: string; x: number; y: number; w: number }; edge: string } }];
 /** A machine's name written whole over everything (`nameplate.ts`), as `write` found it: painted last (`flushLabels`). */
 interface Nameplate { id: string; text: string; /** The middle of the machine and the top of what is written on it, in CSS pixels: the plate hangs over them. */ cx: number; top: number; px: number; font: string; spacing: string | null; ink: string; bg: string; edge: string; from: number }
 
@@ -449,6 +449,8 @@ export class FleexSkin implements Skin {
   protected wordAt(sx: number, sy: number): [number, number] { return [sx, sy]; }
   /** Words may be spaced out (a marking in capitals). */
   protected spaced = true;
+  /** How small the letters of a label that may shrink (`shrink`) get before it is cut, as a share of their size: 1, never. */
+  protected shrinkFloor = 0.8;
   /** The words are written into the picture before it is finished (`lit`), not over it after. */
   protected wordsInPicture = false;
 
@@ -463,10 +465,16 @@ export class FleexSkin implements Skin {
     px = sized * (o.scale ?? 1);
     const [sx, sy] = this.wordAt((wx - this.cam.x) * z + this.w / 2, (wy - this.cam.y) * z + this.h / 2 + (o.dy ?? 0));
     if (sx < -300 || sx > this.w + 300 || sy < -40 || sy > this.h + 40) return;
-    ctx.font = `${o.weight ?? 500} ${px.toFixed(1)}px ${o.mono ? this.fonts.mono : this.fonts.sans}`;
+    const font = (p: number) => `${o.weight ?? 500} ${p.toFixed(1)}px ${o.mono ? this.fonts.mono : this.fonts.sans}`, base = px;
+    ctx.font = font(px);
     ctx.textAlign = o.align ?? 'left'; ctx.textBaseline = 'middle';
     let text = raw;
-    if (o.fit) { const room = o.fit * z; if (isTruncated(ctx.measureText(text).width, room)) { while (text.length > 3 && ctx.measureText(`${text}…`).width > room) text = text.slice(0, -1); text += '…'; } }
+    /* a name short of a letter or two is written whole, a little smaller, before it is cut (`fitLabel`) */
+    if (o.fit && o.shrink && this.shrinkFloor < 1) {
+      let at = px;
+      ({ px, text } = fitLabel(raw, o.fit * z, base, (s, p) => { if (p !== at) { ctx.font = font(p); at = p; } return ctx.measureText(s).width; }, this.shrinkFloor));
+      if (px !== at) ctx.font = font(px);
+    } else if (o.fit) { const room = o.fit * z; if (isTruncated(ctx.measureText(text).width, room)) { while (text.length > 3 && ctx.measureText(`${text}…`).width > room) text = text.slice(0, -1); text += '…'; } }
     /* on a light theme: the dark plates turn light, with a hairline to stand on a white floor, and every ink is made to read on what it is written on */
     const lit = !!this.pal?.light && !o.dark, neutral = lit && !!o.plate && DARK_PLATE.test(o.plate), plate = neutral ? LIGHT_PLATE : o.plate;
     /* the name of a machine under the pointer or selected, cut short: written whole, on a plate of its own hung above the machine, once all the rest is; the card keeps its cut name */
@@ -475,10 +483,11 @@ export class FleexSkin implements Skin {
       /* a plate of the label's own (an exit's, its ink is made for it) is kept; otherwise one as opaque as the floor's plates are */
       const bg = plate && !neutral ? plate : lit ? '#ffffff' : '#09090b';
       /* a plate already straddling the top edge (an exit's): the nameplate hangs above it, not over it */
-      this.nameplates.push({ id: m.id, text: raw, cx, top: plate ? Math.min(top, sy - px * 0.75) : top, px, font: ctx.font, spacing: o.spacing && this.spaced ? `${(px * o.spacing).toFixed(2)}px` : null, ink: lit ? legible(color, luminance(bg) ?? 1) : color, bg, edge: o.name.edge, from: nameplateWidth(ctx.measureText(text).width, px) });
+      this.nameplates.push({ id: m.id, text: raw, cx, top: plate ? Math.min(top, sy - base * 0.75) : top, px: base, font: font(base), spacing: o.spacing && this.spaced ? `${(base * o.spacing).toFixed(2)}px` : null, ink: lit ? legible(color, luminance(bg) ?? 1) : color, bg, edge: o.name.edge, from: nameplateWidth(ctx.measureText(text).width, px) });
     }
     if (plate) {
-      const tw = ctx.measureText(text).width, pad = px * 0.45, ph = px * 1.5;
+      /* the plate keeps the height of its own size: only the letters shrink, every exit's plate stays as tall */
+      const tw = ctx.measureText(text).width, pad = base * 0.45, ph = base * 1.5;
       const x0 = o.align === 'center' ? sx - tw / 2 - pad : o.align === 'right' ? sx - tw - pad : sx - pad;
       ctx.fillStyle = plate; this.plate(ctx, x0, sy - ph / 2, tw + pad * 2, ph, Math.min(4, ph / 3)); ctx.fill();
       if (o.flash) { ctx.globalAlpha = o.flash.k; ctx.fillStyle = o.flash.color; ctx.fill(); ctx.globalAlpha = 1; }
@@ -1501,7 +1510,7 @@ export class FleexSkin implements Skin {
     ctx.globalAlpha = 1; ctx.lineWidth = 0.11; ctx.lineCap = 'square'; ctx.beginPath();
     for (const [cx, cy, sx, sy] of [[x, y, 1, 1], [x, y + h, 1, -1], [x + w, y + h, -1, -1]] as const) { ctx.moveTo(cx + sx * 0.4, cy + sy * 0.055); ctx.lineTo(cx + sx * 0.055, cy + sy * 0.055); ctx.lineTo(cx + sx * 0.055, cy + sy * 0.4); }
     ctx.stroke(); ctx.lineCap = 'butt';
-    this.label((m.name || 'Zone').toUpperCase(), x + 0.26, y + 0.42, 0.26, c, { mono: true, weight: 700, min: 9, max: 15, fit: w - (auto ? 1.25 : 0.95), name: { m, edge: c } });
+    this.label((m.name || 'Zone').toUpperCase(), x + 0.26, y + 0.42, 0.26, c, { mono: true, weight: 700, min: 9, max: 15, fit: w - (auto ? 1.25 : 0.95), shrink: true, name: { m, edge: c } });
     const lock = lockAnchor(m), col = auto ? pal.ok : m.release === 'batch' ? pal.warn : pal.danger;
     if (st.edit && st.hoverLock === m.id) {
       /* build mode, the pointer on it: the shackle going to and fro towards what a click makes of it, in its colour */
@@ -1903,7 +1912,7 @@ export class FleexSkin implements Skin {
     this.exitMark({ x: x + 0.06, y: y + 0.06, w: w - 0.12, h: h - 0.12 }, cancels, ok, pal);
     const grid = v.shelf.tokens.length || v.shelf.more ? shelfGrid(m) : null;
     if (grid) this.exitShelf(v.shelf, grid, pal);
-    this.label((m.name || 'Exit').toUpperCase(), x + 0.3, y + 0.06, 0.24, ink, { mono: true, weight: 700, min: 9, max: 12, plate: ok, fit: Math.max(1.2, w - 0.6), name: { m, edge: ink } });
+    this.label((m.name || 'Exit').toUpperCase(), x + 0.3, y + 0.06, 0.24, ink, { mono: true, weight: 700, min: 9, max: 12, plate: ok, fit: Math.max(1.2, w - 0.6), shrink: true, name: { m, edge: ink } });
     /* how many left by it, painted large in its bottom left corner as a zone's stock is, readable from afar; the period small beside it */
     let used = 0;
     if (v.count !== null) {

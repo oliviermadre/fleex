@@ -145,6 +145,8 @@ export class Fleex3DSkin extends FleexSkin {
   override readonly id: string = 'fleex-3d';
   /** Its stations are crates: no run sweep nor run clock (`FleexSkin.runMarks`). */
   protected override runMarks = false;
+  /** Its names are cut as they always were, never shrunk first (`FleexSkin.shrinkFloor`): the shrinking is Fleex 2D's. */
+  protected override shrinkFloor = 1;
   /** Nor the end of a run over them (`FleexSkin.finishMarks`). */
   protected override finishMarks = false;
   private world: World | null = null;
