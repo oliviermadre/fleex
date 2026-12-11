@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { FloorSheet } from './FactoryConsole';
+import { FloorSheet, wireRow } from './FactoryConsole';
 import { money } from './format';
 import type { FactorySnapshot, FactoryStats } from './types';
 
@@ -118,5 +118,24 @@ describe('the floor sheet', () => {
     const { container } = sheet(null, null);
     expect(screen.getByText('Factory')).toBeTruthy();
     expect(container.querySelector('.rounded-full[aria-hidden]')).toBeNull();
+  });
+});
+
+/*
+ * Under the sheet the waiting tickets keep to one row: two rows (58 px) left the week's bars 8 px in the 190 px of
+ * the console (QA, 25 tickets waiting). What the row has no room for is counted, never dropped without a word.
+ */
+describe('the wire under the floor sheet', () => {
+  it('draws every ticket that fits on its row', () => {
+    expect(wireRow(5, 520)).toEqual({ shown: 5, more: 0 });
+    expect(wireRow(18, 520)).toEqual({ shown: 18, more: 0 });   /* (520 + 3) / 29 = 18 squares */
+  });
+  it('gives the last square to a +N when the row is full, so the count adds up to the tickets waiting', () => {
+    expect(wireRow(25, 520)).toEqual({ shown: 17, more: 8 });
+    expect(wireRow(19, 520)).toEqual({ shown: 17, more: 2 });
+  });
+  it('still counts on a row too narrow for one square, and counts on 40 squares until the row is measured', () => {
+    expect(wireRow(3, 10)).toEqual({ shown: 0, more: 3 });
+    expect(wireRow(50, null)).toEqual({ shown: 39, more: 11 });
   });
 });

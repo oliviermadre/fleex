@@ -1,7 +1,7 @@
 import { scriptSummary } from './script';
 import { opText } from './setOps';
 import { arrivalOf, destinationName, type FarPorts } from './teleport';
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '../components/ui/Button';
 import { tintClasses, type TintHue } from '../lib/tints';
 import { SLOTS, type Command, type Menu, type Tone } from './menu';
@@ -137,18 +137,43 @@ function Did({ q, gate, period }: { q: MachineStats | null; gate: boolean; perio
   );
 }
 
-/** The tickets a machine holds, as small squares: click one to select it. */
-function Wire({ tickets, onSelect }: { tickets: FactoryTicket[]; onSelect: (s: Selection) => void }) {
+/** A square of the wire and the room between two of them, in px. */
+const TOKEN = 26, TOKEN_GAP = 3;
+/**
+ * How many of `n` tickets the wire draws on one row `width` px wide, and how many it counts as `+N` instead: the
+ * count takes the last square's place, so no ticket goes unsaid. Width unknown (not measured yet): room for 40, as on two rows.
+ */
+export function wireRow(n: number, width: number | null): { shown: number; more: number } {
+  const fit = width === null ? 40 : Math.max(1, Math.floor((width + TOKEN_GAP) / (TOKEN + TOKEN_GAP)));
+  const shown = n <= fit ? n : Math.max(0, fit - 1);
+  return { shown, more: n - shown };
+}
+
+/**
+ * The tickets a machine holds, as small squares: click one to select it. Two rows at most; one under the floor sheet
+ * (`row`), where the week's bars need the room, the tickets it has no room for said as `+N` at its end.
+ */
+function Wire({ tickets, onSelect, row }: { tickets: FactoryTicket[]; onSelect: (s: Selection) => void; row?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState<number | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!row || !el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth || null));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [row, tickets.length > 0]);
   if (tickets.length === 0) return null;
+  const { shown, more } = row ? wireRow(tickets.length, width) : { shown: Math.min(40, tickets.length), more: Math.max(0, tickets.length - 40) };
   return (
-    <div className="flex max-h-[58px] flex-wrap gap-[3px] overflow-hidden">
-      {tickets.slice(0, 40).map((t) => (
+    <div ref={ref} className={cn('flex gap-[3px] overflow-hidden', row ? 'h-[26px] flex-none' : 'max-h-[58px] flex-wrap')} data-testid="wire">
+      {tickets.slice(0, shown).map((t) => (
         <button key={t.ticketId} type="button" onClick={() => onSelect({ ticket: t.ticketId })} title={`${refOf(t.info)} ${t.info?.title ?? ''} · ${PHASE[t.phase]}`}
           aria-label={`Ticket ${t.info?.displayId ?? ''}`} className={cn('grid h-[26px] w-[26px] flex-none place-items-center rounded-md border', needsHuman(t) ? 'border-[var(--theme-warning)]' : 'border-transparent hover:border-[var(--theme-border-input)]')}>
           <TicketToken info={t.info ? { ...t.info, favorite: false } : null} size={18} />
         </button>
       ))}
-      {tickets.length > 40 && <span className="self-center pl-1 font-mono text-[10px] text-[var(--theme-text-muted)]">+{tickets.length - 40}</span>}
+      {more > 0 && <span className="flex-none self-center pl-1 font-mono text-[10px] text-[var(--theme-text-muted)]">+{more}</span>}
     </div>
   );
 }
@@ -421,7 +446,7 @@ export function FactoryConsole({ view, snapshot, layout, selection, onSelect, me
               !many && !building ? (
               <>
                 <FloorSheet floor={floor} title={title} hint={hint} tickets={tickets.length} snapshot={snapshot} week={week} />
-                <Wire tickets={waiting} onSelect={onSelect} />
+                <Wire tickets={waiting} onSelect={onSelect} row />
               </>
               ) : <>
                 <div className="flex-none truncate text-sm font-semibold text-[var(--theme-text-primary)]">{many ? `${many} machines selected` : title}</div>
