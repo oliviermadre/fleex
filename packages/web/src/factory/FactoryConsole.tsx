@@ -1,7 +1,7 @@
 import { scriptSummary } from './script';
 import { opText } from './setOps';
 import { arrivalOf, destinationName, type FarPorts } from './teleport';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Button } from '../components/ui/Button';
 import { tintClasses, type TintHue } from '../lib/tints';
 import { SLOTS, type Command, type Menu, type Tone } from './menu';
@@ -205,18 +205,30 @@ function Side({ side, edge, children }: { side: 'left' | 'right'; edge?: string 
   );
 }
 
+/**
+ * The skirt of a key, the darker side seen under its cap: drawn from its family's colour, so a key of every family
+ * (accent, neutral, back, and each tint: move, station, area, plan, ticket, danger) stands in relief the same way.
+ */
+function keyEdge(hue: TintHue | null, tone: Tone, active: boolean): string {
+  if (hue) return active ? `color-mix(in srgb, var(--tint-${hue}-solid) 62%, black)` : `color-mix(in srgb, var(--tint-${hue}-solid) 45%, var(--theme-bg-surface))`;
+  if (tone === 'go') return 'var(--theme-accent-active)';
+  return active ? 'color-mix(in srgb, var(--theme-text-primary) 62%, black)' : 'color-mix(in srgb, var(--theme-text-primary) 30%, var(--theme-bg-surface))';
+}
+
 /** One command of the card: the key of its place, a large icon, its label whole. */
 function Tile({ c, slot, slotKey, onRun }: { c: Command; slot: number; slotKey: string; onRun: (c: Command) => void }) {
   const tone = c.tone ?? 'plain', hue = HUE[tone], t = hue ? tintClasses(hue) : null;
-  const look = t ? (c.active ? cn(t.solid, t.onSolid, 'border-transparent') : cn(t.bg, t.text, t.borderColor, t.hoverBg))
-    : tone === 'go' ? 'border-transparent bg-[var(--theme-accent)] text-[var(--theme-accent-fg)] hover:bg-[var(--theme-accent-hover)]'
-    : tone === 'back' ? 'border-[var(--theme-border-input)] text-[var(--theme-text-secondary)] hover:bg-[var(--theme-bg-overlay)] hover:text-[var(--theme-text-primary)]'
+  /* the hover belongs to the key (`.fx-key` in index.css), the same for every family: no colour of its own here */
+  const look = t ? (c.active ? cn(t.solid, t.onSolid, 'border-transparent') : cn(t.bg, t.text, t.borderColor))
+    : tone === 'go' ? 'border-transparent bg-[var(--theme-accent)] text-[var(--theme-accent-fg)]'
+    : tone === 'back' ? 'border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)] text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]'
     : c.active ? 'border-transparent bg-[var(--theme-text-primary)] text-[var(--theme-bg-base)]'
-    : 'border-[var(--theme-border-input)] bg-[var(--theme-bg-overlay)] text-[var(--theme-text-primary)] hover:bg-[var(--theme-border-input)]';
+    : 'border-[var(--theme-border-input)] bg-[var(--theme-bg-overlay)] text-[var(--theme-text-primary)]';
   const shortcut = c.also ? `${slotKey}, ${alsoLabel(c.also)}` : slotKey;
   return (
     <button type="button" data-card-slot={slot} disabled={c.disabled} onClick={() => { pressSlot(slot); onRun(c); }} aria-pressed={c.active} aria-haspopup={c.menu ? 'menu' : undefined} title={`${c.title ?? c.label}${shortcut ? ` (${shortcut})` : ''}`}
-      className={cn('relative flex h-[64px] w-[68px] flex-col items-center justify-end gap-[2px] rounded-lg border px-0.5 pb-[5px] transition-colors', look,
+      style={{ '--key-edge': keyEdge(hue, tone, !!c.active) } as CSSProperties}
+      className={cn('fx-key relative flex h-[64px] w-[68px] flex-col items-center justify-end gap-[2px] rounded-lg border px-0.5 pb-[5px]', look,
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-accent)] disabled:pointer-events-none disabled:opacity-35')}>
       <kbd className="absolute left-1.5 top-1 font-mono text-[9.5px] font-bold opacity-75">{slotKey}{c.also === 'Escape' ? ' Esc' : ''}</kbd>
       {c.menu && <span className="absolute right-1.5 top-0.5 text-[11px] font-bold opacity-75" aria-hidden="true">›</span>}

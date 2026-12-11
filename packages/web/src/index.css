@@ -772,20 +772,55 @@ html, body {
 .fx-edge-arrow[data-leaving] { animation: fx-edge-arrow-out 120ms ease-in both; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .fx-edge-arrow, .fx-edge-arrow[data-leaving] { animation: none; } }
 
-/* A command of the card sinks when it runs, from its key or a click (`factory/cardPress.ts`): pressed at once, back at
-   rest in 120ms. The accent halo outside the border keeps the flash seen on a tile already filled with the accent. */
+/* A key of the action card, as on a stream deck: a cap standing on its skirt (`--key-edge`, the darker side of its own
+   family's colour, set by `Tile` in `factory/FactoryConsole.tsx`), a fine dot pattern under glass, a light along its top
+   edge. Every family, at every depth of the card, rises under the pointer the same way and sinks when pressed. */
+.fx-key {
+  --key-lift: 3px;
+  background-image:
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.08) 46%, rgba(255, 255, 255, 0) 47%, rgba(0, 0, 0, 0.05)),
+    radial-gradient(circle, color-mix(in srgb, currentColor 6%, transparent) 0.6px, transparent 1px);
+  background-size: 100% 100%, 5px 5px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 var(--key-lift) 0 var(--key-edge),
+    0 calc(var(--key-lift) + 1px) 5px rgba(0, 0, 0, 0.22);
+  transition: transform 90ms ease-out, box-shadow 90ms ease-out, filter 90ms ease-out;
+}
+.fx-key:hover:not(:disabled) {
+  --key-lift: 4px;
+  transform: translateY(-1px);
+  filter: brightness(1.07) saturate(1.05);
+}
+/* Held under the pointer, the key stays down (the first frame of its press); let go, the click plays the press from there
+   back up, so the key sinks on mousedown and not after the click. */
+.fx-key:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.35),
+    0 0 0 var(--key-edge),
+    0 0 0 3px color-mix(in srgb, var(--theme-accent) 45%, transparent);
+  border-color: var(--theme-accent);
+  transition: none;
+}
+
+/* A command of the card sinks when it runs, from its key or a click (`factory/cardPress.ts`): down at once, back up in
+   120ms. The accent halo outside the border keeps the flash seen on a key already filled with the accent. */
 @keyframes fx-card-press {
   from {
-    transform: scale(0.94);
+    transform: translateY(3px);
     border-color: var(--theme-accent);
-    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35), 0 0 0 3px color-mix(in srgb, var(--theme-accent) 45%, transparent);
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35), 0 0 0 var(--key-edge), 0 0 0 3px color-mix(in srgb, var(--theme-accent) 45%, transparent);
   }
 }
 @keyframes fx-card-flash {
   from {
     border-color: var(--theme-accent);
-    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35), 0 0 0 3px color-mix(in srgb, var(--theme-accent) 45%, transparent);
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35), 0 0 0 var(--key-edge), 0 0 0 3px color-mix(in srgb, var(--theme-accent) 45%, transparent);
   }
 }
 .fx-card-press { animation: fx-card-press 120ms ease-out; }
-@media (prefers-reduced-motion: reduce) { .fx-card-press { animation-name: fx-card-flash; } }
+@media (prefers-reduced-motion: reduce) {
+  .fx-card-press { animation-name: fx-card-flash; }
+  .fx-key, .fx-key:hover:not(:disabled), .fx-key:active:not(:disabled) { transform: none; transition: none; }
+}

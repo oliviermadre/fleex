@@ -79,16 +79,17 @@ describe('the press as drawn (index.css)', () => {
   const css = fs.readFileSync(path.resolve(__dirname, '../index.css'), 'utf8');
   const block = (name: string) => new RegExp(`@keyframes ${name} \\{([\\s\\S]*?)\\n\\}`).exec(css)?.[1] ?? '';
 
-  it('lasts 120ms and sinks the tile to 0.94 with an inner shadow and the accent on its border', () => {
+  it('lasts 120ms and sinks the key onto its skirt with an inner shadow and the accent on its border', () => {
     expect(css).toMatch(/\.fx-card-press \{ animation: fx-card-press 120ms ease-out; \}/);
     const press = block('fx-card-press');
-    expect(press).toContain('scale(0.94)');
+    expect(press).toContain('translateY(3px)');
+    expect(press).toContain('0 0 0 var(--key-edge)');
     expect(press).toContain('inset 0 2px 4px');
     expect(press).toContain('border-color: var(--theme-accent)');
   });
 
   it('with reduced motion, the tile keeps its size but its border still flashes', () => {
-    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{ \.fx-card-press \{ animation-name: fx-card-flash; \} \}/);
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.fx-card-press \{ animation-name: fx-card-flash; \}/);
     const flash = block('fx-card-flash');
     expect(flash).not.toContain('transform');
     expect(flash).toContain('border-color: var(--theme-accent)');
