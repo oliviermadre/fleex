@@ -1,6 +1,6 @@
 /** What a zone shows, by its size (the canvas "Piste A, par taille"): one test a rung of its ladder, for its three zones. */
 import { describe, expect, it } from 'vitest';
-import { ruleText, slotText, zoneClock, zoneLook, type ZoneLook } from './zoneLook';
+import { departureText, ruleText, slotText, zoneClock, zoneHours, zoneLook, zoneWords, type ZoneLook } from './zoneLook';
 import type { ZoneSpec } from './types';
 
 type Rules = Pick<ZoneSpec, 'release' | 'status' | 'needsYou' | 'onRelease' | 'batch' | 'hours'>;
@@ -125,5 +125,48 @@ describe('a zone\'s clock', () => {
     expect(zoneClock(at, 'Not/AZone')).toMatchObject({ day: 3, hour: 16.5 });
     /* Sunday is the last day */
     expect(zoneClock(Date.parse('2026-12-13T12:00:00Z'), 'UTC').day).toBe(6);
+  });
+});
+
+describe('the words of a zone, by zoom', () => {
+  it('are written all together from where the smallest is 5 pixels high, none under it', () => {
+    expect(zoneWords(18)).toBe(false);
+    expect(zoneWords(24)).toBe(false);
+    expect(zoneWords(25)).toBe(true);
+    expect(zoneWords(40)).toBe(true);
+  });
+});
+
+describe('a zone\'s hours, now', () => {
+  /* Thursday 2026-12-10, open Monday to Thursday 9 to 19, in UTC */
+  const m = { hours: TRAIN.hours, timezone: 'UTC' };
+  const at = (t: string) => Date.parse(`2026-12-10T${t}:00Z`);
+  it('says what the snapshot says while its next change is ahead: the time alone today, with its day after', () => {
+    expect(zoneHours(m, { open: true, nextChange: '2026-12-10T19:00:00Z' }, at('18:30'))).toEqual({ open: true, caption: 'OPEN · CLOSES 19:00' });
+    expect(zoneHours(m, { open: false, nextChange: '2026-12-14T09:00:00Z' }, at('20:00'))).toEqual({ open: false, caption: 'CLOSED · OPENS MON 09:00' });
+    expect(zoneHours(m, { open: true, nextChange: null }, at('20:00'))).toEqual({ open: true, caption: 'OPEN' });
+  });
+  it('once that change has passed with no snapshot since, reads its week at the hour now: it agrees with the cursor', () => {
+    expect(zoneHours(m, { open: true, nextChange: '2026-12-10T19:00:00Z' }, at('19:00') + 5000)).toEqual({ open: false, caption: 'CLOSED · OPENS MON 09:00' });
+    expect(zoneHours(m, undefined, at('10:15'))).toEqual({ open: true, caption: 'OPEN · CLOSES 19:00' });
+    expect(zoneHours({ hours: Array(7).fill('1'.repeat(24)) }, undefined, at('10:15'))).toEqual({ open: true, caption: 'OPEN' });
+  });
+});
+
+describe('the departure of a lot on slots', () => {
+  const now = Date.parse('2026-12-10T18:00:05Z'), iso = (ms: number) => new Date(ms).toISOString();
+  const lv = { lot: null, nextAt: '2026-12-14T18:00:00Z', skippedAt: null, last: null, gap: null };
+  it('says the next one', () => {
+    expect(departureText(lv, 'UTC', now)).toEqual({ cap: 'NEXT DEPARTURE', value: 'MON 18:00', tone: 'next' });
+    expect(departureText({ ...lv, nextAt: null }, 'UTC', now).value).toBe('—');
+  });
+  it('says for 8 seconds the lot that has just left', () => {
+    expect(departureText({ ...lv, last: { at: iso(now - 2000), tickets: 6 } }, 'UTC', now)).toEqual({ cap: 'LEFT · 6 TICKETS', value: 'THU 18:00', tone: 'left' });
+    expect(departureText({ ...lv, last: { at: iso(now - 9000), tickets: 6 } }, 'UTC', now).tone).toBe('next');
+  });
+  it('says for a minute a slot skipped while closed, only when newer than the last lot', () => {
+    expect(departureText({ ...lv, skippedAt: iso(now - 5000) }, 'UTC', now)).toEqual({ cap: 'SKIPPED · CLOSED', value: 'THU 18:00', tone: 'skipped' });
+    expect(departureText({ ...lv, skippedAt: iso(now - 5000), last: { at: iso(now - 1000), tickets: 3 } }, 'UTC', now).tone).toBe('left');
+    expect(departureText({ ...lv, skippedAt: iso(now - 61_000) }, 'UTC', now).tone).toBe('next');
   });
 });

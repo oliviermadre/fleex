@@ -4,7 +4,7 @@
  * agent and needs you, a second line (the status it sets, the rule of its lot), its week, its next departure. The
  * stock fills what is left. Plain maths, painted by the skin.
  */
-import type { Weekday, ZoneBatch, ZoneSlot, ZoneSpec } from './types';
+import type { Weekday, ZoneBatch, ZoneHoursView, ZoneLotView, ZoneSlot, ZoneSpec } from './types';
 
 export interface ZoneLook {
   /** Its agent and needs you marks, beside how it lets tickets out (pale when not set). */
@@ -118,4 +118,50 @@ export function zoneBand(w: number, h: number, look: ZoneLook): ZoneBand {
     top = Math.min(top, grid.y - (look.weekCaption || look.weekWord ? 12 : 2) * PX);
   }
   return { count, base, grid, top };
+}
+
+/**
+ * Whether a zone's words (its second line, the rule of its lot, its departure, the state over its week) are written
+ * at a zoom (`z`, pixels a tile): all of them or none, from where the smallest of them, 8 of the canvas's pixels,
+ * stands 5 pixels high on the screen. Under it, what still reads stays: its marks, its status dot, its count, its week.
+ */
+export const zoneWords = (z: number): boolean => 8 * PX * z >= 5;
+
+/**
+ * Whether a zone with opening hours is open now, and its state in words (`OPEN · CLOSES 19:00`, `CLOSED · OPENS MON
+ * 09:00`, a word alone when it never changes): the time alone when it changes today on its clock. The snapshot says
+ * it while its next change is ahead; once that has passed and no snapshot has come since, its week says it, from the
+ * hour now, so that its state agrees with the cursor.
+ */
+export function zoneHours(m: Pick<ZoneSpec, 'hours' | 'timezone'>, view: ZoneHoursView | undefined, now: number): { open: boolean; caption: string } {
+  const clock = zoneClock(now, m.timezone), change = view?.nextChange ? Date.parse(view.nextChange) : NaN;
+  const said = (open: boolean, rest: string | null) => ({ open, caption: rest ? `${open ? 'OPEN · CLOSES' : 'CLOSED · OPENS'} ${rest}` : open ? 'OPEN' : 'CLOSED' });
+  if (view && (view.nextChange === null || change > now)) {
+    if (Number.isNaN(change)) return said(view.open, null);
+    const then = zoneClock(change, m.timezone);
+    return said(view.open, change - now < 86_400_000 && then.day === clock.day ? then.hm : then.text);
+  }
+  /* its week, from the hour now: the next hour that is not as this one */
+  const open = openAt(m.hours, clock.day, clock.hour), from = Math.floor(clock.hour);
+  for (let k = 1; k <= 7 * 24; k++) {
+    const day = (clock.day + Math.floor((from + k) / 24)) % 7, hour = (from + k) % 24;
+    if (openAt(m.hours, day, hour) !== open) {
+      const hm = `${String(hour).padStart(2, '0')}:00`;
+      return said(open, from + k < 24 ? hm : `${DAYS[day]!.toUpperCase()} ${hm}`);
+    }
+  }
+  return said(open, null);
+}
+
+/** How long a lot that has just left, and a slot skipped while closed, are said in place of the next departure (ms). */
+export const LEFT_MS = 8000, SKIPPED_MS = 60_000;
+/** What a lot on slots says of its departure: the next one; for a moment, the lot that has just left, or a slot skipped while closed. */
+export function departureText(lv: ZoneLotView | undefined, tz: string | undefined, now: number): { cap: string; value: string; tone: 'next' | 'left' | 'skipped' } {
+  const when = (ms: number) => zoneClock(ms, tz).text;
+  const left = lv?.last ? Date.parse(lv.last.at) : NaN, skipped = lv?.skippedAt ? Date.parse(lv.skippedAt) : NaN;
+  /* a slot skipped is said only when newer than the last lot: after a catch-up at opening, it is the red slot before it */
+  if (now - skipped >= 0 && now - skipped < SKIPPED_MS && !(skipped <= left)) return { cap: 'SKIPPED · CLOSED', value: when(skipped), tone: 'skipped' };
+  if (lv?.last && now - left >= 0 && now - left < LEFT_MS) return { cap: `LEFT · ${lv.last.tickets} TICKET${lv.last.tickets === 1 ? '' : 'S'}`, value: when(left), tone: 'left' };
+  const next = lv?.nextAt ? Date.parse(lv.nextAt) : NaN;
+  return { cap: 'NEXT DEPARTURE', value: Number.isNaN(next) ? '—' : when(next), tone: 'next' };
 }

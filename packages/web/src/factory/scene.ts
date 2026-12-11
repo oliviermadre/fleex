@@ -708,15 +708,14 @@ export class FloorScene {
      * "Inbound — parachute"); any other zone shows its rules (`ruledZone`).
      */
     if (m.inbound !== true) return this.ruledZone(m, tickets, takers, D, held, stock);
-    const inbound = m.inbound === true, pitch = 0.5, cols = Math.max(1, Math.floor((w - (inbound ? 1.75 : 0.5)) / pitch)), rows = Math.max(1, Math.floor((h - 1.05) / pitch)), n = cols * rows;
-    const ox = inbound ? x + w - 0.25 - cols * pitch + pitch / 2 : x + (w - cols * pitch) / 2 + pitch / 2, oy = y + 0.85 + pitch / 2, by = y + h - 0.3 - pitch / 2, placed: Placed[] = [];
+    const pitch = 0.5, cols = Math.max(1, Math.floor((w - 1.75) / pitch)), rows = Math.max(1, Math.floor((h - 1.05) / pitch)), n = cols * rows;
+    const ox = x + w - 0.25 - cols * pitch + pitch / 2, by = y + h - 0.3 - pitch / 2, placed: Placed[] = [];
     held.forEach((t, i) => {
-      const r = Math.floor(i / cols);
       /* released and no arm takes it: it is marked as on its way out, and stays */
-      if (i < n) placed.push(this.place(t, ox + (i % cols) * pitch, inbound ? by - r * pitch : oy + r * pitch, 0.38, t.released ? 'out' : ''));
+      if (i < n) placed.push(this.place(t, ox + (i % cols) * pitch, by - Math.floor(i / cols) * pitch, 0.38, t.released ? 'out' : ''));
       else this.shown.set(t.ticketId, { x: x + w - 0.5, y: y + h - 0.4 });
     });
-    return { kind: 'zone', m, held: placed, more: held.length - n, stock, ...(inbound ? { ids: tickets.map((t) => t.ticketId) } : {}), quays: this.quays(takers, D), ...this.tally(m.id, stock), ...(m.release === 'batch' ? { lot: this.lotGauge(m, stock) } : {}) };
+    return { kind: 'zone', m, held: placed, more: held.length - n, stock, ids: tickets.map((t) => t.ticketId), quays: this.quays(takers, D), ...this.tally(m.id, stock), ...(m.release === 'batch' ? { lot: this.lotGauge(m, stock) } : {}) };
   }
 
   /**

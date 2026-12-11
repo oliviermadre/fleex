@@ -106,6 +106,8 @@ const zoneShots = (): Shot[] => (['verdant', 'light'] as const).flatMap((theme) 
   return [
     { name: `zones-${look}`, theme, cam: { x: 14.5, y: 5.5, z: 40 }, st: zonesState() },
     { name: `zones-far-${look}`, theme, cam: { x: 14.5, y: 5.5, z: 24 }, st: zonesState() },
+    /* the page's own zoom: the zones' words left out, what still reads kept */
+    { name: `zones-default-${look}`, theme, cam: { x: 14.5, y: 5.5, z: 18 }, st: zonesState() },
     { name: `zone-sizes-${look}`, theme, cam: { x: 13.5, y: 7.5, z: 40 }, st: sizesState() },
   ];
 });

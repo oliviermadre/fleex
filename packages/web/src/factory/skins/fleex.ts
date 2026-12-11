@@ -20,7 +20,7 @@ import { BORN_MS, deskBirth, deskForm, type DeskMemo } from '../deskDock';
 import { BAR, bodyOf, CUT, DESK_COLOR, DISPATCH_COLOR, SCHEDULER_COLOR, KIND_LOOK, kindOf, MACHINE_ICONS, ROUND, SHOULDER, STACK, type Lamp, type Rect, type RunKind } from '../machineArt';
 import { portColor } from '../teleport';
 import { LOCK_K, lockAnchor } from '../zoneLock';
-import { openAt, PX, ruleText, zoneBand, zoneClock, type ZoneLook } from '../zoneLook';
+import { departureText, PX, ruleText, zoneBand, zoneHours, zoneWords, type ZoneLook } from '../zoneLook';
 import { WEBHOOK_COLOR } from '../webhook';
 import { GITHUB_COLOR, githubDock } from '../githubIntake';
 import { modelTag, modelTagLook } from '../stationModel';
@@ -45,9 +45,8 @@ export const STAR = '#facc15';
 /** A ticket with no type, and the ghost of one a filter leaves out. */
 export const NO_TYPE = '#8b949e', GHOST = '#71717a';
 export const PRIORITY_PIP: Record<string, string> = { urgent: '#ef4444', high: '#fb923c' };
-/** The paint of a zone: the colour of the status it sets, lifted where that one is too dark to read on the floor; and the paint of a zone that sets none. */
+/** The dot of the status a zone sets: its colour, lifted where that one is too dark to read on the floor. */
 export const ZONE_PAINT: Record<string, string> = { backlog: '#a1a1aa', todo: '#fb923c', doing: '#60a5fa', reviewing: '#c084fc', done: '#22c55e' };
-export const PAINT = '#60a5fa';
 /* the plates things are written on: near black on a dark floor; on a light one they turn light (`write`) */
 const DARK_PLATE = /^rgba\(9,9,11,/, LIGHT_PLATE = 'rgba(255,255,255,0.95)';
 /** Hazard yellow, as paint: the same on any theme. */
@@ -103,10 +102,10 @@ const robotEyesPath = lazyPath('M5.3 7.5a1.3 1.3 0 1 1 -2.6 0a1.3 1.3 0 1 1 2.6 
 const lotPath = lazyPath('M1.5 6h9a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1 -1.5 1.5h-9a1.5 1.5 0 0 1 -1.5 -1.5v-5a1.5 1.5 0 0 1 1.5 -1.5zM2 4h8M4 1.5h4');
 /** The robot of a zone's agent, in its own amber (the canvas's flap colour). */
 const ROBOT = { dark: '#fbbf24', light: '#d97706' };
+/** What a zone says in words: the rule of its lot, its hours, its departure. */
+interface ZoneSaid { rule: { head: string; slots: string | null } | null; hours: { open: boolean; caption: string } | null; departure: { cap: string; value: string; tone: 'next' | 'left' | 'skipped' } | null }
 /** Seconds the robot of an agent at work takes to swing to and fro. */
 const AGITATE_S = 0.48;
-/** How long a lot that has just left, and a slot skipped while closed, are said in place of the next departure (ms). */
-const LEFT_MS = 8000, SKIPPED_MS = 60_000;
 
 /** Seconds the light round a station at work takes to sweep once round its edge. */
 export const SWEEP_S = 2;
@@ -1504,11 +1503,11 @@ export class FleexSkin implements Skin {
    * of tickets in work, that number as a line that fills.
    */
   protected zone(v: ZoneView, S: Scene, st: ViewState, pal: Palette): void {
-    if (!v.m.inbound && v.look) { this.ruledZone(v, v.look, st, pal); return; }
-    const ctx = this.ctx, { m, stock } = v, { x, y, w, h } = m, auto = m.release === 'auto', c = m.inbound ? pal.accent : ZONE_PAINT[m.status ?? ''] ?? PAINT;
+    if (!v.m.inbound) { if (v.look) this.ruledZone(v, v.look, st, pal); return; }
+    const ctx = this.ctx, { m, stock } = v, { x, y, w, h } = m, auto = m.release === 'auto', c = pal.accent;
     ctx.fillStyle = c; ctx.globalAlpha = pal.light ? 0.1 : 0.055; ctx.fillRect(x, y, w, h); ctx.globalAlpha = 1;
-    const chute = m.inbound ? parachuteAt(m) : null;
-    if (chute) this.parachuteMark(chute, c, pal);
+    const chute = parachuteAt(m);
+    this.parachuteMark(chute, c, pal);
     ctx.strokeStyle = c; ctx.globalAlpha = pal.light ? 0.8 : 0.45; ctx.lineWidth = 0.045; ctx.setLineDash([0.2, 0.16]); ctx.strokeRect(x + 0.035, y + 0.035, w - 0.07, h - 0.07); ctx.setLineDash([]);
     /* three corners: the fourth is the padlock's */
     ctx.globalAlpha = 1; ctx.lineWidth = 0.11; ctx.lineCap = 'square'; ctx.beginPath();
@@ -1537,9 +1536,8 @@ export class FleexSkin implements Skin {
       ctx.lineCap = 'butt';
       if (w >= 3) this.label(g.text, x1 + 0.04, y + h - 0.42, 0.19, cc, { mono: true, weight: 700, align: 'right', min: 8, max: 11, fit: w - 1.5 });
     }
-    if (chute) this.landings(v, chute, c, st, pal);
-    else for (const p of v.held) this.ticket(p, st);
-    if (v.more > 0) this.label(`+${v.more}`, x + w - 0.28, chute ? y + 0.95 : y + h - 0.72, 0.26, pal.text2, { align: 'right', mono: true, plate: 'rgba(9,9,11,0.84)' });
+    this.landings(v, chute, c, st, pal);
+    if (v.more > 0) this.label(`+${v.more}`, x + w - 0.28, y + 0.95, 0.26, pal.text2, { align: 'right', mono: true, plate: 'rgba(9,9,11,0.84)' });
     this.quays(v.quays, st, pal, true);
   }
 
@@ -1574,7 +1572,7 @@ export class FleexSkin implements Skin {
       const turn = on && v.agentRuns && !still ? (12 * Math.PI / 180) * Math.sin((this.clock * 2 * Math.PI) / AGITATE_S) : 0;
       ctx.save(); ctx.globalAlpha = on ? 1 : 0.2; ctx.translate(rx + 6 * P, ry + 7 * P); ctx.rotate(turn); ctx.scale(P, P); ctx.translate(-6, -7);
       ctx.fillStyle = col; ctx.fill(robotHeadPath()); ctx.strokeStyle = col; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(6, 3); ctx.lineTo(6, 0); ctx.stroke();
-      ctx.fillStyle = '#0b0b0d'; ctx.fill(robotEyesPath());
+      ctx.fillStyle = pal.body; ctx.fill(robotEyesPath());
       ctx.restore();
       left = rx;
     }
@@ -1583,9 +1581,10 @@ export class FleexSkin implements Skin {
     if (look.statusDot) { ctx.beginPath(); ctx.arc(x + 13 * P, y + 17.5 * P, 3.4 * P, 0, Math.PI * 2); ctx.fillStyle = paint; ctx.fill(); }
     const nx = x + (look.statusDot ? 20 : 10) * P;
     this.label((m.name || 'Zone').toUpperCase(), nx, y + 0.42, 0.26, pal.text, { mono: true, weight: 700, min: 9, max: 15, fit: Math.max(0.3, left - nx - 6 * P), name: { m, edge: ink } });
-    /* the second line: the status it sets on the left, the rule of its lot on the right */
-    const l2 = y + 35.5 * P, word = { mono: true, weight: 700 } as const;
-    if (look.line2 === 'full' && status) {
+    /* the second line: the status it sets on the left, the rule of its lot on the right; its words only where they read (`zoneWords`) */
+    const l2 = y + 35.5 * P, word = { mono: true, weight: 700 } as const, words = zoneWords(this.cam.z), said = this.zoneSaid(v);
+    if (!words) { if (look.line2 && status) { ctx.beginPath(); ctx.arc(x + 14 * P, l2, 3.4 * P, 0, Math.PI * 2); ctx.fillStyle = paint; ctx.fill(); } }
+    else if (look.line2 === 'full' && status) {
       rr(ctx, x + 9 * P, y + 28 * P, (36 + status.length * 6.2) * P, 15 * P, 7.5 * P); ctx.fillStyle = veil(pal.text, pal.light ? 0.05 : 0.07); ctx.fill();
       ctx.beginPath(); ctx.arc(x + 18 * P, l2, 3.4 * P, 0, Math.PI * 2); ctx.fillStyle = paint; ctx.fill();
       this.stencil(`SET ${status.toUpperCase()}`, x + 25 * P, l2, 8.5 * P, pal.text, 1, word);
@@ -1593,15 +1592,16 @@ export class FleexSkin implements Skin {
       ctx.beginPath(); ctx.arc(x + 14 * P, l2, 3.4 * P, 0, Math.PI * 2); ctx.fillStyle = paint; ctx.fill();
       this.stencil(status.toUpperCase(), x + 21 * P, l2, 8 * P, pal.text, 1, word);
     } else if (look.line2) this.stencil(look.line2 === 'full' ? 'STATUS UNCHANGED' : 'UNCHANGED', x + 10 * P, l2, 8 * P, pal.text3, 1, word);
-    if (look.rule && m.batch) {
-      const r = ruleText(m.batch, look.rule === 'short'), rx = x + w - 10 * P;
+    if (words && said.rule) {
+      const r = said.rule, rx = x + w - 10 * P;
       this.stencil(r.head, rx, l2, (look.rule === 'short' ? 8 : 8.5) * P, pal.amber, 1, { ...word, align: 'right' });
       if (r.slots) this.stencil(r.slots, rx, y + 47 * P, 7.5 * P, pal.text2, 1, { ...word, align: 'right', fit: w - 20 * P });
     }
     /* a lot forming: a dashed frame round its tickets, marching; one that failed, in red and still */
     const lot = v.lotView?.lot, framed = lot && (lot.status === 'failed' || ((lot.status === 'open' || lot.status === 'running') && !still));
     if (framed && v.held.length) {
-      const mine = v.held.filter((p) => lot.ticketIds.includes(p.t.ticketId)), of = mine.length ? mine : v.held, half = 0.25;
+      /* the lot's tickets shown: those folded into `+N` are outside the frame */
+      const ids = new Set(lot.ticketIds), mine = v.held.filter((p) => ids.has(p.t.ticketId)), of = mine.length ? mine : v.held, half = 0.25;
       const x0 = Math.min(...of.map((p) => p.x)) - half, y0 = Math.min(...of.map((p) => p.y)) - half, x1 = Math.max(...of.map((p) => p.x)) + half, y1 = Math.max(...of.map((p) => p.y)) + half;
       rr(ctx, x0, y0, x1 - x0, y1 - y0, 6 * P); ctx.strokeStyle = lot.status === 'failed' ? pal.danger : pal.amber; ctx.lineWidth = 1.6 * P; ctx.setLineDash([4 * P, 3 * P]);
       if (lot.status !== 'failed') ctx.lineDashOffset = -this.clock * 0.25;
@@ -1612,7 +1612,7 @@ export class FleexSkin implements Skin {
     const figure = String(n).padStart(2, '0'), base = y + band.base, countEnd = x + 9 * P + figure.length * band.count * MONO_EM;
     if (w >= 2 && h >= 2) this.stencil(figure, x + 9 * P, base - band.count * 0.35, band.count, ink, zoneCountAlpha(n, pal.light), { ...word, ...(swell > 0 ? { scale: 1 + 0.15 * swell } : {}) });
     /* its week: open (green) or closed (red), the cursor on the hour now; or a dot by the count */
-    const open = v.hoursView?.open ?? (v.nowCell ? openAt(m.hours, v.nowCell.day, v.nowCell.hour) : true), stateCol = open ? pal.ok : pal.danger;
+    const open = said.hours?.open ?? true, stateCol = open ? pal.ok : pal.danger;
     if (band.grid && m.hours) {
       const g = band.grid, gx = x + g.x, gy = y + g.y, u = g.w / 24;
       for (let d = 0; d < 7; d++) {
@@ -1630,17 +1630,17 @@ export class FleexSkin implements Skin {
         const cx = gx + v.nowCell.hour * u, cy = gy + v.nowCell.day * (g.row + g.gap);
         ctx.strokeStyle = pal.text; ctx.lineWidth = 1.6 * P; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(cx, cy - 2.2 * P); ctx.lineTo(cx, cy + g.row + 2.2 * P); ctx.stroke(); ctx.lineCap = 'butt';
       }
-      if (look.weekCaption) this.stencil(this.hoursCaption(v, open), x + w - 10 * P, gy - 7.5 * P, 7 * P, stateCol, 1, { ...word, align: 'right' });
+      if (!words) { /* nothing written */ } else if (look.weekCaption) this.stencil(said.hours?.caption ?? '', x + w - 10 * P, gy - 7.5 * P, 7 * P, stateCol, 1, { ...word, align: 'right' });
       else if (look.weekWord) this.stencil(open ? 'OPEN' : 'CLOSED', x + w - 10 * P, gy - 6.5 * P, 7 * P, stateCol, 1, { ...word, align: 'right' });
     } else if (look.week === 'dot') {
       ctx.beginPath(); ctx.arc(countEnd + 8 * P, base - 5 * P, 4 * P, 0, Math.PI * 2); ctx.fillStyle = stateCol; ctx.fill();
-      if (w >= 3) this.stencil(open ? 'OPEN' : 'CLOSED', countEnd + 15 * P, base - 4 * P, 7 * P, stateCol, 1, word);
+      if (w >= 3 && words) this.stencil(open ? 'OPEN' : 'CLOSED', countEnd + 15 * P, base - 4 * P, 7 * P, stateCol, 1, word);
     }
     /* a lot on slots: when it next leaves, between the count and the week, where it fits */
-    if (look.departure && countEnd + (8 + 14 * 7 * MONO_EM + 6) * P <= (band.grid ? x + band.grid.x : x + w)) {
-      const d = this.departure(v, pal), dx = countEnd + 8 * P;
+    if (words && said.departure && look.departure && countEnd + (8 + 14 * 7 * MONO_EM + 6) * P <= (band.grid ? x + band.grid.x : x + w)) {
+      const d = said.departure, dx = countEnd + 8 * P;
       this.stencil(d.cap, dx, base - 13.5 * P, 7 * P, pal.text2, 1, word);
-      this.stencil(d.value, dx, base - 3.2 * P, 9 * P, d.col, 1, word);
+      this.stencil(d.value, dx, base - 3.2 * P, 9 * P, d.tone === 'skipped' ? pal.danger : d.tone === 'left' ? pal.ok : pal.amber, 1, word);
     }
     for (const p of v.held) this.ticket(p, st);
     if (v.more > 0 && v.moreAt) this.label(`+${v.more}`, v.moreAt.x, v.moreAt.y, 9 * P, pal.text2, { align: 'center', mono: true, weight: 700, min: 7 });
@@ -1655,23 +1655,18 @@ export class FleexSkin implements Skin {
     ctx.restore();
   }
 
-  /** Whether a zone is open, and when that changes: its time alone when it is today on its clock, with its day otherwise. */
-  private hoursCaption(v: ZoneView, open: boolean): string {
-    const at = v.hoursView?.nextChange ? Date.parse(v.hoursView.nextChange) : NaN, word = open ? 'OPEN' : 'CLOSED';
-    if (Number.isNaN(at)) return word;
-    const now = Date.now(), then = zoneClock(at, v.m.timezone), today = at - now < 86_400_000 && then.day === zoneClock(now, v.m.timezone).day;
-    return `${word} · ${open ? 'CLOSES' : 'OPENS'} ${today ? then.hm : then.text}`;
-  }
-
-  /** What a lot on slots says of its departure: the next one; for a moment, the lot that has just left, or a slot skipped while closed. */
-  private departure(v: ZoneView, pal: Palette): { cap: string; value: string; col: string } {
-    const lv = v.lotView, tz = v.m.timezone, now = Date.now(), when = (ms: number) => zoneClock(ms, tz).text;
-    const left = lv?.last ? Date.parse(lv.last.at) : NaN, skipped = lv?.skippedAt ? Date.parse(lv.skippedAt) : NaN;
-    /* a slot skipped is said only when newer than the last lot: after a catch-up at opening, it is the red slot before it */
-    if (now - skipped >= 0 && now - skipped < SKIPPED_MS && !(skipped <= left)) return { cap: 'SKIPPED · CLOSED', value: when(skipped), col: pal.danger };
-    if (lv?.last && now - left >= 0 && now - left < LEFT_MS) return { cap: `LEFT · ${lv.last.tickets} TICKET${lv.last.tickets === 1 ? '' : 'S'}`, value: when(left), col: pal.ok };
-    const next = lv?.nextAt ? Date.parse(lv.nextAt) : NaN;
-    return { cap: 'NEXT DEPARTURE', value: Number.isNaN(next) ? '—' : when(next), col: pal.amber };
+  /** What each zone says in words, worked out once a second, or when its spec, hours or lot change (`zoneLook.ts`). */
+  private said = new Map<string, { sec: number; m: ZoneSpec; hours: ZoneView['hoursView']; lot: ZoneView['lotView']; out: ZoneSaid }>();
+  private zoneSaid(v: ZoneView): ZoneSaid {
+    const now = Date.now(), sec = Math.floor(now / 1000), memo = this.said.get(v.m.id);
+    if (memo && memo.sec === sec && memo.m === v.m && memo.hours === v.hoursView && memo.lot === v.lotView) return memo.out;
+    const m = v.m, look = v.look, out: ZoneSaid = {
+      rule: look?.rule && m.batch ? ruleText(m.batch, look.rule === 'short') : null,
+      hours: m.hours?.length ? zoneHours(m, v.hoursView, now) : null,
+      departure: look?.departure ? departureText(v.lotView, m.timezone, now) : null,
+    };
+    this.said.set(m.id, { sec, m, hours: v.hoursView, lot: v.lotView, out });
+    return out;
   }
 
   /**
