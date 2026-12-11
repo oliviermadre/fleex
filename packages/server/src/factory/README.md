@@ -687,15 +687,23 @@ them. An item cannot be split: it passes.
 
 ## Zones that let out by lots
 
-A zone whose `release` is `batch` lets its tickets out together. `batch` holds a threshold (`size`), a schedule
-(`schedule` and `timezone`, read like a Scheduler's) or both, whichever comes first, and optionally an action
-(`run`: a persona, a prompt, a model).
+A zone whose `release` is `batch` lets its tickets out together. `batch` holds a threshold (`size`: a lot forms from
+that many tickets and takes everything waiting), slots (`slots`: `at` a time on some days, `every` 1 to 12 hours, or a
+`cron`), or both, whichever comes first. The zone's `timezone` (IANA) reads its slots and its `hours`.
+
+`hours` is a week of 7 strings (Monday to Sunday) of 24 `1`/`0`, open or red; absent, the zone is always open. In red
+nothing leaves by itself and a slot that falls in red is skipped; a human gesture (Release, Let it out, form a lot)
+overrides it. The zone's `onRelease` (a persona, a prompt, a model) is an agent run before tickets leave: once per lot in
+`batch`, once per ticket in `manual` and `auto` (in `auto` tickets still leave one at a time, runs included; parallel runs
+come from human Releases). A run that fails three times sets the ticket aside with Retry / Let it out. The older
+`batch.schedule`, `batch.timezone` and `batch.run` are read as `slots`, `timezone` and `onRelease`. A zone has no WIP
+`limit` any more.
 
 A lot is a row of `factory_lots` (migration 056): the zone, why it formed (`size`, `schedule`, `manual`), and the
 ids of its tickets. The rules that make it safe:
 
 - **The list is written down when the lot forms, in the same tick that chose it, and never changes.** By threshold:
-  the `size` tickets that have waited longest. By schedule: every ticket that was already waiting at the slot. Nothing
+  every ticket waiting once `size` is reached. By slot: every ticket that was already waiting at the slot. Nothing
   is done with a lot until its row is saved; if storage refuses, there is no lot and the next tick tries again.
 - **One open lot per zone** (a partial unique index says so too). A ticket that comes in afterwards waits for the next
   lot, however long the action takes.

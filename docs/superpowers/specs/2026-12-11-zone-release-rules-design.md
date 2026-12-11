@@ -106,7 +106,7 @@ libéré).
   réponse écrite dans le fil de chacun, 3 essais puis attente d'un humain).
 - **`auto`** : **un run par ticket**, au moment où il est libéré, avant que le bras puisse le prendre. Brief = ce
   ticket seul. *(Mon choix : bloquant, comme pour le lot, pour que « l'agent a notifié » soit vrai quand le ticket
-  sort.)* Plusieurs runs de tickets peuvent tourner en même temps, dans les limites du floor.
+  sort.)* Plusieurs runs de tickets peuvent tourner en même temps, dans les limites du floor. *(En `auto`, un ticket à la fois aussi pour les runs : les runs parallèles viennent des Release humains.)*
 - **Échec en `auto`** (décidé) : après 3 essais, le ticket est **mis de côté** dans la zone, marqué en échec, avec
   « Relancer » et « Laisser sortir ». **La zone ne se bloque pas** : le ticket suivant est libéré et a son propre run.
 - **Release humain** (décidé) : en `manual` et en `auto`, le bouton Release d'un ticket lance un run pour ce ticket ;

@@ -76,10 +76,15 @@ export const SPEC_NOTES = `  --spec takes the machine's settings as the layout h
                 · exec split (with --ref <persona>): "split": {"max": 8, "epic": "auto|always|never", "resplit": true}
                   (the persona proposes, the Factory creates: the ticket is cancelled, an epic and its tickets take its
                   place, each tagged from:<n>; outcomes are promoted, split, pass)
-    zone        "status": "todo" (set on entry, "" for none) · "release": "manual|auto|batch" · "limit": 5 · "needsYou": true
-                · release batch: "batch": {"size": 5, "schedule": {"mode":"daily","time":"18:00"}, "timezone": "Europe/Paris",
-                  "run": {"persona":"…","prompt":"…","model":"…"}} (a lot forms at the threshold or at the schedule; its
-                  tickets are fixed then, the action runs once on them, and only they are let out)
+    zone        "status": "todo" (set on entry, "" for none) · "release": "manual|auto|batch" · "needsYou": true
+                · "timezone": "Europe/Paris" (IANA; reads the hours and the slots) · "hours": 7 strings, Monday to Sunday, of
+                  24 "1"/"0" (open/red; absent = always open; in red nothing leaves by itself and a slot in red is skipped;
+                  a human gesture overrides it)
+                · release batch: "batch": {"size": 5, "slots": [{"kind":"at","time":"18:00","days":["mon","fri"]} |
+                  {"kind":"every","hours":2} | {"kind":"cron","cron":"0 * * * *"}]} (a lot forms from "size" tickets,
+                  taking everything waiting, or at a slot; its tickets are fixed then and only they are let out)
+                · "onRelease": {"persona":"…","prompt":"…","model":"…"} (an agent run before tickets leave: once per lot in
+                  batch, once per ticket in manual and auto; failed after 3 tries, the ticket is set aside with Retry / Let it out)
     exit        "status": "cancelled" (done unless said)
     intake      "source": "slack|gmail|github|manual" · "quietSec": 120 · "query": "from:@acme.com" · "everySec": 300
                 · "rules": [{"field":"channel","op":"contains|is|is_not","value":"#ops","keep":true}]
