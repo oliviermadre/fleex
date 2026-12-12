@@ -66,6 +66,16 @@ contextBridge.exposeInMainWorld('fleexDesktop', {
     ipcRenderer.on('fleex:browser-open-tab', handler);
     return () => ipcRenderer.removeListener('fleex:browser-open-tab', handler);
   },
+  // The window's display mode: 'windowed', or 'fullscreen' (kiosk: the window alone on the screen).
+  display: {
+    get: () => ipcRenderer.invoke('fleex:display-get'),
+    set: (mode) => ipcRenderer.invoke('fleex:display-set', mode),
+    onChange: (cb) => {
+      const handler = (_e, mode) => cb(mode);
+      ipcRenderer.on('fleex:display-changed', handler);
+      return () => ipcRenderer.removeListener('fleex:display-changed', handler);
+    },
+  },
 });
 
 // ── Stream Deck bridge ────────────────────────────────────────────────────────

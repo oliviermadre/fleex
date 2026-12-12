@@ -15,7 +15,7 @@ import { DEFAULT_SKIN, decorOn, SKINS, skinInfo, type SkinInfo } from './skins';
 import type { Skin } from './skins/skin';
 
 /** A few frames of the made-up floor, in that skin: enough for tickets to settle where they stand. */
-function Preview({ skin, theme }: { skin: SkinInfo; theme: string }) {
+export function SkinPreview({ skin, theme }: { skin: SkinInfo; theme: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     /* after the frame: a theme just chosen is applied by an effect of the app, which runs after this one */
@@ -57,7 +57,7 @@ export function FactorySkinPicker() {
               key={s.id} type="button" aria-pressed={active} onClick={() => void saveSettings({ factorySkin: s.id })}
               className={cn('flex flex-col gap-2 rounded-lg border p-2 text-left transition-all', active ? 'border-[var(--theme-accent)] ring-1 ring-[var(--theme-accent)]' : 'border-[var(--theme-border)] hover:border-[var(--theme-border-input)]')}
             >
-              <Preview skin={s} theme={theme.id} />
+              <SkinPreview skin={s} theme={theme.id} />
               <div className="flex items-center gap-2 px-1">
                 <span className="text-xs font-medium text-[var(--theme-text-primary)]">{s.name}</span>
                 <span className="min-w-0 truncate text-[11px] text-[var(--theme-text-muted)]">{s.blurb}</span>

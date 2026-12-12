@@ -448,6 +448,10 @@ function createWindow() {
         padding-top: ${TITLEBAR_HEIGHT}px;
       }
 
+      /* Full screen as a game is (kiosk): no title bar, the page takes the whole screen */
+      html.fleex-kiosk #fleex-desktop-titlebar { display: none; }
+      html.fleex-kiosk body > div#root > div { padding-top: 0; }
+
       /* Hidden by JS — see hideSidebarLogo() below */
     `);
 
@@ -791,6 +795,46 @@ app.on('open-url', (event, link) => {
   event.preventDefault();
   if (app.isReady() && mainWindow) openLink(link);
   else pendingLink = link;
+});
+
+// ── Display mode ─────────────────────────────────────────────────────────────
+// Windowed, or full screen as a game is: the window alone on the screen (kiosk), without the title bar the shell
+// draws over the page. Chosen from the page (the Factory's menu › Options › Video); the window says when it changes,
+// whoever changed it (the View menu's own full screen counts too).
+const fullScreenNow = () => !!mainWindow && !mainWindow.isDestroyed() && (mainWindow.isKiosk() || mainWindow.isFullScreen());
+const displayMode = () => (fullScreenNow() ? 'fullscreen' : 'windowed');
+
+// The shell's title bar goes with the window's frame: none in kiosk. A class on the page, set again at each load.
+function applyDisplayChrome() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const kiosk = mainWindow.isKiosk();
+  mainWindow.webContents.executeJavaScript(`document.documentElement.classList.toggle('fleex-kiosk', ${kiosk})`).catch(() => {});
+}
+function tellDisplayMode() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  applyDisplayChrome();
+  mainWindow.webContents.send('fleex:display-changed', displayMode());
+}
+function setDisplayMode(mode) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mode === 'fullscreen') {
+    if (!mainWindow.isKiosk()) mainWindow.setKiosk(true);
+  } else {
+    if (mainWindow.isKiosk()) mainWindow.setKiosk(false);
+    if (mainWindow.isFullScreen()) mainWindow.setFullScreen(false);
+  }
+  tellDisplayMode();
+}
+ipcMain.handle('fleex:display-get', (e) => (mainWindow && e.sender === mainWindow.webContents ? displayMode() : 'windowed'));
+ipcMain.handle('fleex:display-set', (e, mode) => {
+  if (mainWindow && e.sender === mainWindow.webContents && (mode === 'fullscreen' || mode === 'windowed')) setDisplayMode(mode);
+  return displayMode();
+});
+// The window is told once the screen has really changed (it slides in and out on macOS), and at each page load.
+app.on('browser-window-created', (_e, win) => {
+  win.on('enter-full-screen', () => { if (win === mainWindow) tellDisplayMode(); });
+  win.on('leave-full-screen', () => { if (win === mainWindow) tellDisplayMode(); });
+  win.webContents.on('did-finish-load', () => { if (win === mainWindow) applyDisplayChrome(); });
 });
 
 // ── Stream Deck bridge ───────────────────────────────────────────────────────

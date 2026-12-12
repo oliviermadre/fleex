@@ -8,7 +8,7 @@
  * The layout is read from the browser when it says (Chromium, the Electron app). Otherwise it shows in the first
  * letter typed on a key that differs, and until then it is guessed from the language. It can be forced.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 /** The fifteen keys, by position: row after row, as the card's slots. */
 export const SLOT_CODES = ['KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG', 'KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB'] as const;
@@ -54,9 +54,15 @@ const KEY = 'fleex.factory.keys';
 export function loadForcedLayout(): KeyLayout | null {
   try { const v = window.localStorage.getItem(KEY); return v === 'azerty' || v === 'qwerty' ? v : null; } catch { return null; }
 }
+const watchers = new Set<() => void>();
 export function saveForcedLayout(layout: KeyLayout | null): void {
   try { if (layout) window.localStorage.setItem(KEY, layout); else window.localStorage.removeItem(KEY); } catch { /* nothing is kept: the choice lasts the visit */ }
+  /* whoever shows the layout (the card, the Options) follows a choice made anywhere */
+  for (const w of [...watchers]) w();
 }
+const watchForced = (cb: () => void): (() => void) => { watchers.add(cb); return () => { watchers.delete(cb); }; };
+/** The layout forced, if any: the same for everything that shows it, and changed with `saveForcedLayout`. */
+export const useForcedLayout = (): KeyLayout | null => useSyncExternalStore(watchForced, loadForcedLayout, () => null);
 
 export interface KeyLabels {
   /** What to print on each of the fifteen tiles. */
@@ -68,7 +74,7 @@ export interface KeyLabels {
 }
 /** The labels of the card's keys, kept up to date with what is known of the keyboard. */
 export function useKeyLabels(): KeyLabels {
-  const [forced, setForced] = useState<KeyLayout | null>(loadForcedLayout);
+  const forced = useForcedLayout();
   const [seen, setSeen] = useState<KeyLayout | null>(null);
   const [mapped, setMapped] = useState<string[] | null>(null);
   useEffect(() => {
@@ -82,6 +88,6 @@ export function useKeyLabels(): KeyLabels {
   const guessed = seen ?? guessLayout(typeof navigator !== 'undefined' ? navigator.language : 'en');
   const labels = forced ? LABELS[forced] : mapped ?? LABELS[guessed];
   const now: KeyLayout = labels[0] === 'A' ? 'azerty' : 'qwerty';
-  const flip = useCallback(() => setForced((f) => { const next = f ? null : now === 'azerty' ? 'qwerty' : 'azerty'; saveForcedLayout(next); return next; }), [now]);
+  const flip = useCallback(() => saveForcedLayout(forced ? null : now === 'azerty' ? 'qwerty' : 'azerty'), [forced, now]);
   return { labels, name: labels[0] === 'A' ? 'AZERTY' : labels[0] === 'Q' && labels[1] === 'W' ? 'QWERTY' : 'Keyboard', forced: !!forced, flip };
 }
