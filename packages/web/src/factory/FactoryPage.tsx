@@ -26,6 +26,7 @@ import { peekDock } from './peekDock';
 import { PeekShell } from './FactoryPeekShell';
 import { FactoryHudShadow } from './FactoryHudShadow';
 import { popupTabs } from './popupTabs';
+import { FactoryCostCounter } from './FactoryCostCounter';
 import { useFactorySkin } from './useFactorySkin';
 import { FactoryFloorPopup } from './FactoryFloorPopup';
 import { FactoryLimitsPopup } from './FactoryLimits';
@@ -1608,7 +1609,7 @@ function Floor() {
             ...factoryCounts(floorsNow, snapshot),
             running: snapshot.running, maxRunning: snapshot.floor.settings.maxConcurrentRuns, runsHour: snapshot.runsLastHour, maxRunsHour: snapshot.floor.settings.maxRunsPerHour,
             waiting: needs.length + unset.length,
-          }} edge={several && floorHere ? floorHere.color : null} />}
+          }} edge={several && floorHere ? floorHere.color : null} cost={<FactoryCostCounter />} />}
           <FactoryEdgeArrows ref={edgeRef} onGo={goArrow} />
           <FactoryTicketTip ref={tipRef} />
           <FactoryZoneInventory ref={zoneInvRef} onPick={pickFromZone} onMore={openMachineFromZone} />

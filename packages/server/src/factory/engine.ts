@@ -251,6 +251,8 @@ export interface FactoryEngineDeps {
   agentRuns?(ticketId: string): FactoryAgentRun[];
   /** What an agent execution cost (USD), null when not known (`FactoryModule`, from the agent event store). Without it a run's cost is not told. */
   runCost?(executionId: string): Promise<number | null>;
+  /** Told each time a run of the floor ends having cost something: a station's, a Scheduler's, a zone's agent's (`FactoryFloor`, for the pages watching the cost). */
+  spent?(e: { machineId: string; costUsd: number; at: string }): void;
   /** What a floor that does not exist yet is created with: its name, and the settings it starts from. */
   fresh?: { name: string; settings?: Partial<FactorySettings> };
   /** The other floors of the factory, when it has several (`FactoryModule`). Without it the floor is alone. */
@@ -1379,6 +1381,7 @@ export class FactoryEngine {
       .then(async (res) => {
         const finishedAt = this.now();
         const costUsd = (res.status === 'completed' || res.status === 'failed') && !res.born?.length ? await this.runCost(res.executionId ?? run.executionId) : null;
+        this.spent(spec.id, res.executionId ?? run.executionId, costUsd);
         this.openRuns.delete(run.id);
         run.finishedAt = new Date(finishedAt).toISOString(); run.executionId = res.executionId ?? run.executionId; run.error = res.error;
         if ('reply' in run) { run.reply = res.reply ?? null; run.deliverableId = res.deliverableId ?? null; }
@@ -1416,6 +1419,16 @@ export class FactoryEngine {
    * What a run's execution cost, read before its ticket is let out so the page has it when the run ends. Never longer
    * than `RUN_COST_WAIT_MS`, never a failure: past it, or when the read fails, it is not known (null).
    */
+  /**
+   * A run of this floor ended: say what it cost, once known and when it is something. `known` spares the read when the
+   * caller already has it. Never a failure: a cost not told is found at the next read of the totals.
+   */
+  spent(machineId: string, executionId: string | null, known?: number | null): void {
+    if (!this.deps.spent) return;
+    void (known != null ? Promise.resolve(known) : this.runCost(executionId)).then((costUsd) => {
+      if (costUsd && costUsd > 0) this.deps.spent!({ machineId, costUsd, at: new Date(this.now()).toISOString() });
+    }).catch(() => undefined);
+  }
   private async runCost(executionId: string | null): Promise<number | null> {
     const read = this.deps.runCost;
     if (!executionId || !read) return null;
@@ -1639,6 +1652,7 @@ export class FactoryEngine {
     void this.deps.runLot!(spec, lot, ticketIds, (executionId) => { lot.executionId = executionId; this.saveLot(lot); })
       .then((res) => {
         lot.executionId = res.executionId ?? lot.executionId;
+        this.spent(lot.machineId, lot.executionId);
         /* closed meanwhile (a human let it out, the zone was removed): what the run said is kept, nothing else moves */
         if (!this.held(lot)) { if (res.status === 'completed' && res.reply) { lot.reply = res.reply; this.saveLot(lot); } return; }
         if (res.status === 'completed') { lot.reply = res.reply; lot.error = null; this.closeLot(lot, true); }

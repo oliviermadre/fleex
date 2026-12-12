@@ -46,7 +46,9 @@ import type { DeliverableStorePort } from '../application/ports/deliverable-stor
 import { buildTicketWorkspaceId } from '@fleex/shared';
 import { basename } from 'node:path';
 import { computeStatsWithPrevious, defaultBucket, statsSpan, type ExecutionCost, type FactoryStats, type StatsBucket } from './stats.js';
+import { costSince, costWindows, spendsOf, type FactoryCost, type Spend } from './cost.js';
 import { planRunRepair, type RepairMachine, type RunRepairPlan } from './run-repair.js';
+import type { FactoryLotRow, FactoryRunRow, SchedulerRunRow } from './types.js';
 import { DEFAULT_FLOOR_ID, FLOOR_COLORS, type ExitLog, type FactoryFloorInfo, type FactoryFloorRow, type FactoryFloorSummary, type FactoryItemRow, type FactorySettings, type FactoryTicketInfo, type StationSpec } from './types.js';
 import { randomUUID } from 'node:crypto';
 import type { PrRead } from './engine.js';
@@ -287,6 +289,8 @@ export class FactoryFloor {
     this.engine = new FactoryEngine({
       store: deps.store, runner, logger: deps.logger,
       floorId: seat.floorId, ...(seat.fresh ? { fresh: seat.fresh } : {}), factory: seat.peers, agentRuns: seat.agentRuns,
+      /* kept short: nobody watching means nobody reads it, and a page that comes later reads the totals */
+      spent: (e) => { this.spentQueue.push(e); if (this.spentQueue.length > 200) this.spentQueue.shift(); },
       runCost: async (executionId) => {
         if (!deps.agentEventStore.getExecutionsByIds) return null;
         const [e] = await deps.agentEventStore.getExecutionsByIds([executionId]);
@@ -602,22 +606,49 @@ export class FactoryFloor {
     /* read from the start of the period before, to give its totals too (`days` is 90 at most: 180 days read at most) */
     const now = Date.now(), since = new Date(now - 2 * days * DAY_MS).toISOString();
     const floor = this.engine.snapshot().floor;
+    const [{ runs, executions, schedulerRuns, lots }, exitItems] = await Promise.all([this.readRuns(since), this.store.listExitItems(floor.id, null, since)]);
+    return computeStatsWithPrevious({ runs, executions, layout: floor.layout, now, days, exitItems, schedulerRuns, lots, bucket });
+  }
+
+  /**
+   * Every run of the floor since `since`, with the executions that price them: the stations' visits to tickets and to
+   * items, the Schedulers' runs, the zones' agents. What the stats and the cost both read.
+   */
+  private async readRuns(since: string): Promise<{ runs: FactoryRunRow[]; executions: ExecutionCost[]; schedulerRuns: SchedulerRunRow[]; lots: FactoryLotRow[] }> {
+    const floorId = this.engine.identity().id;
     /* a station's visits to items count as its runs; they have no ticket, so what they cost is read by execution */
-    const [ticketRuns, itemRuns, exitItems] = await Promise.all([this.store.listRunsSince(floor.id, since), this.store.listItemRunsSince(floor.id, since), this.store.listExitItems(floor.id, null, since)]);
-    const runs = [...ticketRuns, ...itemRuns];
+    const [ticketRuns, itemRuns, schedulerRuns, lots] = await Promise.all([
+      this.store.listRunsSince(floorId, since), this.store.listItemRunsSince(floorId, since),
+      /* a Scheduler's runs have no ticket either, nor have a zone's agent's: priced by execution, as items are */
+      this.schedulerStore ? this.schedulerStore.listSchedulerRunsSince(floorId, since) : Promise.resolve([]),
+      isLotStore(this.store) && typeof this.store.listLotsSince === 'function' ? this.store.listLotsSince(floorId, since) : Promise.resolve([]),
+    ]);
     const ticketIds = [...new Set(ticketRuns.filter((r) => r.executionId || r.executor === 'panel').map((r) => r.ticketId))];
     const executions: ExecutionCost[] = [];
     for (let i = 0; i < ticketIds.length; i += 8) {
       const batch = await Promise.all(ticketIds.slice(i, i + 8).map((id) => this.deps.agentEventStore.getExecutionsByTicket(id).catch(() => [])));
       for (const list of batch) for (const e of list) executions.push({ id: e.id, ticketId: e.ticketId, startedAt: e.startedAt, costUsd: e.costUsd ?? null });
     }
-    /* a Scheduler's runs have no ticket either: priced by execution, as items are */
-    const schedulerRuns = this.schedulerStore ? await this.schedulerStore.listSchedulerRunsSince(floor.id, since) : [];
-    const byId = [...new Set([...itemRuns, ...schedulerRuns].map((r) => r.executionId).filter((id): id is string => !!id))];
+    const byId = [...new Set([...itemRuns, ...schedulerRuns, ...lots].map((r) => r.executionId).filter((id): id is string => !!id))];
     if (byId.length && this.deps.agentEventStore.getExecutionsByIds) {
       for (const e of await this.deps.agentEventStore.getExecutionsByIds(byId).catch(() => [])) executions.push({ id: e.id, ticketId: e.ticketId, startedAt: e.startedAt, costUsd: e.costUsd ?? null });
     }
-    return computeStatsWithPrevious({ runs, executions, layout: floor.layout, now, days, exitItems, schedulerRuns, bucket });
+    return { runs: [...ticketRuns, ...itemRuns], executions, schedulerRuns, lots };
+  }
+
+  /** What the floor spent since `sinceMs`, run by run (`cost.ts`). Read-only, and as heavy as the stats: the caller keeps it. */
+  async spends(sinceMs: number): Promise<Spend[]> {
+    const since = new Date(sinceMs).toISOString();
+    return spendsOf({ ...(await this.readRuns(since)), until: new Date().toISOString() }).filter((x) => x.at >= since);
+  }
+  /* what its runs cost as they ended, since the pages were last told */
+  private spentQueue: Spend[] = [];
+  /** The runs that ended having cost something since the last call: told once, to the pages watching the cost. */
+  spent(): (Spend & { floorId: string })[] {
+    if (!this.spentQueue.length) return [];
+    const floorId = this.engine.identity().id, out = this.spentQueue.map((x) => ({ ...x, floorId }));
+    this.spentQueue = [];
+    return out;
   }
 
 
@@ -1005,6 +1036,27 @@ export class FactoryModule {
     const out: FactoryPatch[] = [];
     for (const f of this.floors.values()) { const p = f.patch(); if (p) out.push(p); }
     return out;
+  }
+  /** The runs that ended having cost something, on every floor, since the last call (see `FactoryFloor.spent`). */
+  spent(): (Spend & { floorId: string })[] {
+    if (!this.enabled() || !this.loaded) return [];
+    const out: (Spend & { floorId: string })[] = [];
+    for (const f of this.floors.values()) out.push(...f.spent());
+    return out;
+  }
+  private costCache = new Map<string, { at: number; value: Promise<FactoryCost> }>();
+  /**
+   * What the whole factory spent today, over the week and over the month, by the days of that time zone (`cost.ts`):
+   * every floor, and nothing run outside the Factory. Kept half a minute: it reads two months of runs.
+   */
+  cost(zone: string): Promise<FactoryCost> {
+    const hit = this.costCache.get(zone);
+    if (hit && Date.now() - hit.at < 30_000) return hit.value;
+    const now = Date.now(), since = costSince(now, zone);
+    const value = Promise.all(this.listFloors().map((f) => this.floor(f.id).spends(since))).then((all) => costWindows(all.flat(), now, zone));
+    value.catch(() => this.costCache.delete(zone));
+    this.costCache.set(zone, { at: now, value });
+    return value;
   }
   /** The home floor's patch alone: what a caller that knows one floor asks for. */
   patch(): FactoryPatch | null { return this.enabled() && this.loaded ? this.home.patch() : null; }

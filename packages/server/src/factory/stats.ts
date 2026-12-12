@@ -1,4 +1,4 @@
-import type { FactoryLayout, FactoryRunRow, RunExecutor, SchedulerRunRow } from './types.js';
+import type { FactoryLayout, FactoryLotRow, FactoryRunRow, RunExecutor, SchedulerRunRow } from './types.js';
 
 /** What the stats need from an agent execution: enough to price a station run. */
 export interface ExecutionCost { id: string; ticketId: string | null; startedAt: string; costUsd: number | null }
@@ -85,7 +85,7 @@ const ms = (a: string, b: string): number => Math.max(0, new Date(b).getTime() -
  *   skipped or missed ran nothing, and is left out) and costs what its
  *   execution cost. A run that ended with or without a ticket is completed.
  */
-export function computeStats(input: { runs: FactoryRunRow[]; executions: ExecutionCost[]; layout: FactoryLayout; since: string; until: string; days: number; /** Items archived at an exit over the period. */ exitItems?: { machineId: string | null }[]; /** The Schedulers' runs over the period. */ schedulerRuns?: SchedulerRunRow[];
+export function computeStats(input: { runs: FactoryRunRow[]; executions: ExecutionCost[]; layout: FactoryLayout; since: string; until: string; days: number; /** Items archived at an exit over the period. */ exitItems?: { machineId: string | null }[]; /** The zones' agents' runs over the period (lots, and tickets let out one by one). */ lots?: FactoryLotRow[]; /** The Schedulers' runs over the period. */ schedulerRuns?: SchedulerRunRow[];
   /** Told what each run adds to the totals, dated by its start (a shipment by its arrival at the exit): what a series is cut from. */
   tally?: (at: string, add: Tally) => void }): FactoryStats {
   const { runs, executions, layout, since, until, days } = input;
@@ -156,6 +156,25 @@ export function computeStats(input: { runs: FactoryRunRow[]; executions: Executi
     tally(r.startedAt, { runs: 1, failed: failed ? 1 : 0, humanMs: waited, costUsd: cost });
   }
 
+  /* a zone's agent is a run like the others: one per lot (or per ticket let out), priced by its execution */
+  for (const l of input.lots ?? []) {
+    if (!l.executionId || !l.startedAt) continue;
+    let m = machines.get(l.machineId);
+    if (!m) {
+      const spec = onFloor.get(l.machineId);
+      m = { machineId: l.machineId, name: (spec && 'name' in spec && spec.name) || l.machineName || 'Zone', executor: 'agent', onFloor: !!spec, runs: 0, completed: 0, failed: 0, questions: 0, avgRunMs: null, avgHumanMs: null, humanWaits: 0, humanMs: 0, costUsd: 0, outcomes: {}, runMs: 0, finished: 0 };
+      machines.set(l.machineId, m);
+    }
+    const failed = l.status === 'failed' || (l.status === 'open' && !!l.error);
+    m.runs++; totals.runs++;
+    if (l.status === 'done') m.completed++;
+    if (failed) { m.failed++; totals.failed++; }
+    if (l.finishedAt) { m.runMs += ms(l.startedAt, l.finishedAt); m.finished++; }
+    const cost = price(l.executionId);
+    m.costUsd += cost;
+    tally(l.startedAt, { runs: 1, failed: failed ? 1 : 0, costUsd: cost });
+  }
+
   for (const r of input.schedulerRuns ?? []) {
     if (r.outcome === 'skipped' || r.outcome === 'missed') continue;
     let m = machines.get(r.machineId);
@@ -197,7 +216,7 @@ const time = (iso: string | null | undefined): number => (iso ? new Date(iso).ge
  * period (one that runs across the boundary counts in both), a Scheduler's run if it started there, an item if it was
  * archived there. The current period is exactly what `computeStats` gives over `[now - days, now]` alone.
  */
-export function computeStatsWithPrevious(input: { runs: FactoryRunRow[]; executions: ExecutionCost[]; layout: FactoryLayout; now: number; days: number; exitItems?: { machineId: string | null; archivedAt: string | null }[]; schedulerRuns?: SchedulerRunRow[]; /** How to cut the series; without it, no series. */ bucket?: StatsBucket }): FactoryStats {
+export function computeStatsWithPrevious(input: { runs: FactoryRunRow[]; executions: ExecutionCost[]; layout: FactoryLayout; now: number; days: number; exitItems?: { machineId: string | null; archivedAt: string | null }[]; schedulerRuns?: SchedulerRunRow[]; lots?: FactoryLotRow[]; /** How to cut the series; without it, no series. */ bucket?: StatsBucket }): FactoryStats {
   const { runs, executions, layout, now, days, bucket } = input;
   const sinceMs = now - days * DAY_MS, beforeMs = now - 2 * days * DAY_MS;
   const since = new Date(sinceMs).toISOString(), until = new Date(now).toISOString(), before = new Date(beforeMs).toISOString();
@@ -208,6 +227,7 @@ export function computeStatsWithPrevious(input: { runs: FactoryRunRow[]; executi
     runs: runs.filter((r) => inside(r.startedAt) || inside(r.finishedAt)),
     exitItems: (input.exitItems ?? []).filter((i) => inside(i.archivedAt)),
     schedulerRuns: (input.schedulerRuns ?? []).filter((r) => inside(r.startedAt)),
+    lots: (input.lots ?? []).filter((l) => inside(l.startedAt)),
   });
   const tallied = bucket ? tallyInto(since, until, bucket) : null;
   const current = computeStats({ ...window(inCurrent), executions, layout, since, until, days, ...(tallied ? { tally: tallied.tally } : {}) });
@@ -259,7 +279,7 @@ function tallyInto(since: string, until: string, bucket: StatsBucket): { tally: 
  * cost and the human wait it caused with it; a shipment in the bucket it reached its exit. So the buckets add up to
  * the totals: `shipped`, `runs` and `failed` exactly, `costUsd` and `humanMs` to the rounding.
  */
-export function computeSeries(input: { runs: FactoryRunRow[]; executions: ExecutionCost[]; layout: FactoryLayout; exitItems?: { machineId: string | null }[]; schedulerRuns?: SchedulerRunRow[]; since: string; until: string; bucket: StatsBucket }): SeriesPoint[] {
+export function computeSeries(input: { runs: FactoryRunRow[]; executions: ExecutionCost[]; layout: FactoryLayout; exitItems?: { machineId: string | null }[]; schedulerRuns?: SchedulerRunRow[]; lots?: FactoryLotRow[]; since: string; until: string; bucket: StatsBucket }): SeriesPoint[] {
   const { since, until, bucket } = input;
   const tallied = tallyInto(since, until, bucket);
   computeStats({ ...input, days: 0, tally: tallied.tally });

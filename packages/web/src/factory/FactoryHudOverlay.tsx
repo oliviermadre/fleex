@@ -114,7 +114,7 @@ export function countersNotchShape(height: number = COUNTERS_NOTCH.height, colum
  * line, in the floor's colour (`edge`), runs along its left side and its foot and meets the floor's frame at the
  * view's edges. Without a floor colour (a factory of one floor), the console's own edge colour.
  */
-export function FactoryCounters({ c, edge }: { c: Counts; edge?: string | null }) {
+export function FactoryCounters({ c, edge, cost }: { c: Counts; edge?: string | null; /** What the factory spent, beside what waits for you (`FactoryCostCounter`). */ cost?: React.ReactNode }) {
   const light = useLightTheme(), N = COUNTERS_NOTCH, clip = countersNotchShape();
   return (
     <div className="pointer-events-auto absolute right-0 top-0 z-[5]" style={{ height: N.height + N.drop }} data-counters-notch="">
@@ -129,6 +129,7 @@ export function FactoryCounters({ c, edge }: { c: Counts; edge?: string | null }
             <Counter icon="item" name="Items" value={c.items} label={`${c.items} item${c.items === 1 ? '' : 's'} in the factory (mail, messages, notifications)`} />
             <Counter icon="running" name="Runs in progress / max" value={c.running} of={c.maxRunning} label={`${c.running} run${c.running === 1 ? '' : 's'} in progress, ${c.maxRunning} at most at once`} />
             <Counter icon="runs" name="Runs this hour / max" value={c.runsHour} of={c.maxRunsHour} label={`${c.runsHour} run${c.runsHour === 1 ? '' : 's'} started this hour, ${c.maxRunsHour} at most per hour`} />
+            {cost}
             <Counter icon="waiting" name="Waiting for you" value={c.waiting} hot={c.waiting > 0} label={c.waiting ? `${c.waiting} wait${c.waiting === 1 ? 's' : ''} for you: the list top left, N goes through them` : 'Nothing waits for you'} />
           </div>
         </div>

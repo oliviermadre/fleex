@@ -156,7 +156,7 @@ export interface SchedulerView {
 interface Running { row: SchedulerRunRow; executionId: string | null; cancelled: string | null; timer: ReturnType<typeof setTimeout> | null }
 
 export interface SchedulerServiceDeps {
-  engine: Pick<FactoryEngine, 'schedulers' | 'roomForRun' | 'outsideRunStarted' | 'outsideRunEnded' | 'transfer'> & { readonly halted: boolean };
+  engine: Pick<FactoryEngine, 'schedulers' | 'roomForRun' | 'outsideRunStarted' | 'outsideRunEnded' | 'transfer'> & Partial<Pick<FactoryEngine, 'spent'>> & { readonly halted: boolean };
   /** What the agent executions cost, by id (an unknown one is left out). Without it the history shows no cost. */
   executionCosts?(executionIds: string[]): Promise<Map<string, number | null>>;
   store: SchedulerStorePort;
@@ -411,6 +411,7 @@ export class SchedulerService {
     row.finishedAt = this.iso();
     this.running.delete(row.id);
     this.deps.engine.outsideRunEnded();
+    this.deps.engine.spent?.(row.machineId, row.executionId);
     await this.deps.store.saveSchedulerRun(row).catch((err) => this.deps.logger.warn('Factory: could not save a Scheduler run', { error: String(err) }));
     this.remember(row);
     if (r.cancelled !== REMOVED) await this.countOutcome(spec, row);

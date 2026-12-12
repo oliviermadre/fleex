@@ -90,6 +90,19 @@ html, body {
   .counter-delta { display: none; }
 }
 
+/* What a run just cost, falling out of the factory's cost on the counters' tab: it drops under the figure, holds, fades. */
+@keyframes cost-tick-fall {
+  0% { transform: translateY(-8px) scale(0.8); opacity: 0; }
+  14% { transform: translateY(4px) scale(1.12); opacity: 1; }
+  24% { transform: translateY(3px) scale(1); opacity: 1; }
+  72% { transform: translateY(9px); opacity: 1; }
+  100% { transform: translateY(18px); opacity: 0; }
+}
+.cost-tick { opacity: 0; animation: cost-tick-fall 2200ms ease-out forwards; text-shadow: 0 1px 0 var(--theme-bg-surface), 0 0 6px var(--theme-bg-surface); }
+@media (prefers-reduced-motion: reduce) {
+  .cost-tick { animation-duration: 1ms; }
+}
+
 /* ── Scratchpad floating panel ── */
 
 .scratchpad-backdrop {

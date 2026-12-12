@@ -184,9 +184,16 @@ export function unifiedWsPlugin(container: Container, fileWatcher: JsonlFileWatc
     function factoryPush(): void {
       const factory = container.factory;
       if (!factory) return;
+      /* what the runs that just ended cost: read whoever watches, so a page that comes later is not told of old ones */
+      let spent: ReturnType<typeof factory.spent> = [];
+      try { spent = factory.spent(); } catch { /* the totals are read again by the pages */ }
       let watching = false;
       for (const c of clients.values()) if (c.subscribedFactory && c.socket.readyState === 1) { watching = true; break; }
       if (!watching) return;
+      if (spent.length) {
+        const payload = JSON.stringify({ channel: 'factory' as WsChannel, type: 'factory:cost', data: spent });
+        for (const c of clients.values()) if (c.subscribedFactory && c.socket.readyState === 1) c.socket.send(payload);
+      }
       try {
         /* one patch per floor that changed: each says which floor it is about */
         for (const patch of factory.patches()) {

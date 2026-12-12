@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { ticketAnywhere } from './floors';
 import { htmlToText, looksLikeHtml } from '@fleex/shared';
 import { Button } from '../components/ui/Button';
@@ -7,6 +7,7 @@ import { useFactoryStore } from './factoryStore';
 import { TicketToken } from './FactoryTicketMeta';
 import { peekDock } from './peekDock';
 import { SOURCE_LABEL } from './items';
+import { ItemContent } from './FactoryItemContent';
 import { SOURCE_FIELDS } from './itemSources';
 import { fullDate, span } from './format';
 import { shippedWhen } from './FactoryExitLog';
@@ -41,6 +42,22 @@ export function FactoryItemPeek({ itemId, onOpen, hudHidden = false }: { itemId:
   const excerpt = t?.item?.excerpt ?? '';
   const lines = useMemo(() => (looksLikeHtml(excerpt) ? htmlToText(excerpt) : excerpt), [excerpt]);
 
+  /*
+   * It opens on its end: the latest a station said is what one came for, and the mail's own first lines are above it.
+   * It stays there as its visits are read and come in, until one scrolls up to read; a new item starts at its end again.
+   */
+  const body = useRef<HTMLDivElement>(null), atEnd = useRef(true);
+  useLayoutEffect(() => { atEnd.current = true; }, [itemId]);
+  useLayoutEffect(() => { const el = body.current; if (el && atEnd.current) el.scrollTop = el.scrollHeight; });
+  /* what is read after it opened (the mail whole, its visits) makes it taller: still at its end */
+  useLayoutEffect(() => {
+    const el = body.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => { if (atEnd.current) el.scrollTop = el.scrollHeight; });
+    for (const c of el.children) ro.observe(c);
+    return () => ro.disconnect();
+  });
+
   if (!t?.item) return null;
   const item = t.item, source = SOURCE_LABEL[item.source], now = found?.state.serverTime ?? new Date().toISOString();
   const quietFor = Math.max(0, Date.parse(now) - Date.parse(item.lastActivityAt));
@@ -71,7 +88,8 @@ export function FactoryItemPeek({ itemId, onOpen, hudHidden = false }: { itemId:
           <button type="button" onClick={onOpen} aria-label="Open the item" title="The item: what the Factory keeps of it, its tags, its source's fields (also Enter)" className={CORNER}><ExternalLinkIcon size={14} /></button>
         </div>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2.5 text-[12.5px]">
+      <div ref={body} onScroll={(e) => { const el = e.currentTarget; atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }}
+        className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2.5 text-[12.5px]">
         <div className="text-[11px] text-[var(--theme-text-muted)]">
           {where} · {item.messages} message{item.messages === 1 ? '' : 's'} · last one {span(quietFor)} ago
           {inIntake && !t.released && ' · waits here while the conversation moves'}
@@ -83,9 +101,8 @@ export function FactoryItemPeek({ itemId, onOpen, hudHidden = false }: { itemId:
             ))}
           </div>
         )}
-        {lines
-          ? <p className="line-clamp-[14] whitespace-pre-wrap break-words text-[var(--theme-text-primary)]">{lines}</p>
-          : <p className="text-[var(--theme-text-muted)]">Nothing more came with it: open it where it lives.</p>}
+        {/* what it says, whole: its text, and for a mail its HTML as sent, as in its popup */}
+        <ItemContent compact itemId={itemId} excerpt={lines} version={item.lastActivityAt} />
         {said.length > 0 && <div className="mt-1 border-t border-[var(--theme-border)] pt-2 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--theme-text-muted)]">What stations said</div>}
         {/* what it delivered, as a card under the visit that made it: in its place in the thread, as in its popup */}
         <ItemVisits runs={runs} links={false} clamp delivered={delivered} />

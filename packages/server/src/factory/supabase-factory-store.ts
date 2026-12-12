@@ -318,6 +318,17 @@ export class SupabaseFactoryStore implements FactoryStorePort, LotStorePort, Sch
     return (data as LotDbRow[]).map(lotFromRow);
   }
 
+  async listLotsSince(floorId: string, sinceIso: string): Promise<FactoryLotRow[]> {
+    const out: FactoryLotRow[] = [];
+    /* paged: PostgREST caps a read at 1000 rows, silently */
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await this.conn.client.from('factory_lots').select('*').eq('floor_id', floorId).gte('started_at', sinceIso).order('started_at').range(from, from + 999);
+      if (error) this.fail('listLotsSince', error.message);
+      out.push(...(data as LotDbRow[]).map(lotFromRow));
+      if ((data as unknown[]).length < 1000) return out;
+    }
+  }
+
   async saveSchedulerRun(r: SchedulerRunRow): Promise<void> {
     const { error } = await this.conn.client.from('factory_scheduler_runs').upsert(schedulerRunToRow(r), { onConflict: 'id' });
     if (error) this.fail('saveSchedulerRun', error.message);

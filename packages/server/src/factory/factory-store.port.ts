@@ -77,6 +77,8 @@ export interface LotStorePort {
    * `withRelease` asks for every run of the zone (its history).
    */
   listLots(machineId: string, limit: number, withRelease?: boolean): Promise<FactoryLotRow[]>;
+  /** Every run of a floor's zones (lots and tickets let out one by one) started since `sinceIso`: what the cost counts. */
+  listLotsSince(floorId: string, sinceIso: string): Promise<FactoryLotRow[]>;
 }
 
 /** Where the Factory's Schedulers keep their state and history (`scheduler.ts`): both factory stores implement it. */

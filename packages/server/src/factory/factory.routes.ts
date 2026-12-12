@@ -9,6 +9,7 @@ import { FactoryError } from './engine.js';
 import type { FactoryLayout, FactorySettings, ItemInput, SchedulerSchedule } from './types.js';
 import { mergeExitLogs, mergeStats } from './allFloors.js';
 import { STATS_BUCKETS, statsSpan, type StatsBucket } from './stats.js';
+import { zoneOf } from './cost.js';
 import { previewRuns, scheduleError } from './scheduler.js';
 import { machine, machines, needs, overview, overviewOf, token, tokens, withMachinePatched, withMachines, withoutMachine } from './operate.js';
 
@@ -413,6 +414,13 @@ export function factoryRoutes(factory: FactoryModule | null) {
       if (map != null && (typeof map !== 'object' || Array.isArray(map) || Object.values(map).some((v) => typeof v !== 'string'))) return reply.code(400).send({ error: 'VALIDATION_ERROR', message: 'map is an object of machine ids: { "<old id>": "<machine id>" }' });
       try { return await f.reattachRuns({ apply: apply === true, map: (map ?? {}) as Record<string, string> }); } catch (err) { return refused(reply, err); }
     });
+
+    /**
+     * What the whole factory spent, every floor together and nothing run outside it: today, over the week (the 6 whole
+     * days before and today) and over the month (29 and today), by the days of the time zone given (`tz`, as the
+     * browser names it; UTC without), each with the same stretch one period earlier.
+     */
+    app.get<{ Querystring: { tz?: string } }>('/api/factory/cost', async (request) => (await on()).cost(zoneOf(request.query.tz)));
 
     /**
      * Runs, failures, time and cost per machine over the last `days` days (7 by default, 90 at most), and the totals

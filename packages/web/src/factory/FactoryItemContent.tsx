@@ -24,7 +24,7 @@ export function mailDocument(html: string, images: boolean): string {
  * internet stay unloaded until asked (Load images), since loading them tells the sender the mail was opened. Picked on
  * `docs/factory/item-content.html` (images: A).
  */
-function MailFrame({ html }: { html: string }) {
+function MailFrame({ html, height = 420 }: { html: string; height?: number }) {
   const [images, setImages] = useState(false), remote = useMemo(() => loadsRemote(html), [html]);
   return (
     <div className="flex flex-col gap-1.5">
@@ -35,7 +35,7 @@ function MailFrame({ html }: { html: string }) {
         </div>
       )}
       <iframe title="The mail as it was sent" sandbox="allow-popups allow-popups-to-escape-sandbox" srcDoc={mailDocument(html, images)}
-        className="h-[420px] w-full rounded-md border border-[var(--theme-border)] bg-white" />
+        style={{ height }} className="w-full rounded-md border border-[var(--theme-border)] bg-white" />
     </div>
   );
 }
@@ -45,7 +45,7 @@ function MailFrame({ html }: { html: string }) {
  * of an item whose message was kept is its whole latest message, read only; an item made by hand (or kept before
  * messages were) has its first lines there, which can be changed.
  */
-export function ItemContent({ itemId, excerpt, version, onEdit }: { itemId: string; excerpt: string; /** Changes when a new message comes. */ version: string; /** Without it (an archived item), the text is read only. */ onEdit?: (excerpt: string) => void }) {
+export function ItemContent({ itemId, excerpt, version, onEdit, compact = false }: { itemId: string; excerpt: string; /** Changes when a new message comes. */ version: string; /** On the item's card beside the floor: read only, shorter, its two sides on a rocker; its first lines stand in while the whole is read. */ compact?: boolean; /** Without it (an archived item), the text is read only. */ onEdit?: (excerpt: string) => void }) {
   const [body, setBody] = useState<{ text: string; html: string | null; kept: boolean } | null>(null);
   const [tab, setTab] = useState<'text' | 'mail'>('text'), [draft, setDraft] = useState<string | null>(null);
   useEffect(() => {
@@ -59,6 +59,31 @@ export function ItemContent({ itemId, excerpt, version, onEdit }: { itemId: stri
     <button type="button" role="tab" aria-selected={shown === k} onClick={() => setTab(k)}
       className={cn('-mb-px border-b-2 px-2.5 py-1 text-xs', shown === k ? 'border-[var(--theme-accent)] font-medium text-[var(--theme-text-primary)]' : 'border-transparent text-[var(--theme-text-muted)] hover:text-[var(--theme-text-primary)]')}>{label}</button>
   );
+  if (compact) {
+    const text = body ? body.text : excerpt;
+    const side = (k: 'text' | 'mail', label: string) => (
+      <button type="button" role="tab" aria-selected={shown === k} onClick={() => setTab(k)}
+        /* the lit side keeps its colour under the pointer: set here, over the rocker's own hover */
+        style={shown === k ? { backgroundColor: 'var(--theme-accent)' } : undefined}
+        className={cn('fx-seg fx-display px-2 py-[3px] text-[10px] font-semibold uppercase tracking-[0.08em]', shown === k ? 'fx-lit text-[var(--theme-bg-base)]' : 'text-[var(--theme-text-secondary)]')}>{label}</button>
+    );
+    return (
+      <div className="flex flex-none flex-col gap-1.5" data-item-content="">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[10.5px] font-semibold uppercase tracking-wide text-[var(--theme-text-muted)]">What it says</span>
+          {html && (
+            <div className="fx-rocker flex flex-none overflow-hidden rounded-md border border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)]" role="tablist" aria-label="Content">
+              {side('text', 'Text')}{side('mail', 'Email')}
+            </div>
+          )}
+        </div>
+        {shown === 'mail' && html ? <MailFrame html={html} height={300} />
+          : text
+            ? <div aria-label="Its text" className="fx-card max-h-[240px] overflow-auto whitespace-pre-wrap break-words rounded-md border bg-[var(--theme-bg-base)] px-2.5 py-2 text-[12.5px] text-[var(--theme-text-primary)]">{text}</div>
+            : <p className="text-[var(--theme-text-muted)]">Nothing more came with it: open it where it lives.</p>}
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col gap-2">
       <div className="flex border-b border-[var(--theme-border)]" role="tablist" aria-label="Content">

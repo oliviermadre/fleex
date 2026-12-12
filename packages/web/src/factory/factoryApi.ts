@@ -2,6 +2,7 @@ import { API_URL } from '../lib/constants';
 import { toast } from '../lib/toast';
 import type { ItemSource } from './items';
 import type { ItemFields } from './types';
+import type { FactoryCost } from './factoryCost';
 import type { GithubIntakeView, GithubLogRow, GithubProject, SchedulerRun, SchedulerSchedule, WebhookCalls } from './types';
 import type { ArchivedItem, ExitLog, FactoryFloorInfo, FactoryFloorSummary, FactoryLayout, FactoryRun, FactorySettings, FactorySnapshot, FactoryStats, StatsBucket, Target, ZoneRun } from './types';
 
@@ -121,5 +122,7 @@ export const factoryApi = {
   resumeScheduler: (machineId: string) => post<FactorySnapshot>(`/schedulers/${encodeURIComponent(machineId)}/resume`),
   schedulerHistory: (machineId: string, limit = 50, before?: string) => call<SchedulerRun[]>(`/schedulers/${encodeURIComponent(machineId)}/history?limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ''}`, undefined, true),
   schedulerPreview: (schedule: SchedulerSchedule | undefined, timezone: string | undefined) => call<{ error: string | null; runs: string[] }>('/schedulers/preview', { method: 'POST', body: JSON.stringify({ schedule, timezone }) }, true),
+  /** What the whole factory spent today, over the week and the month, by the days of that time zone. */
+  cost: (zone: string) => call<FactoryCost>(`/cost?tz=${encodeURIComponent(zone)}`, undefined, true),
   stats: (days: number, scope?: string | null, bucket?: StatsBucket) => call<FactoryStats>(`/stats?days=${days}${scoped(scope)}${bucket ? `&bucket=${bucket}` : ''}`, undefined, true),
 };
