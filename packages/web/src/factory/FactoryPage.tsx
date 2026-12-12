@@ -25,6 +25,7 @@ import { HUD } from './hudShape';
 import { peekDock } from './peekDock';
 import { PeekShell } from './FactoryPeekShell';
 import { FactoryHudShadow } from './FactoryHudShadow';
+import { popupTabs } from './popupTabs';
 import { useFactorySkin } from './useFactorySkin';
 import { FactoryFloorPopup } from './FactoryFloorPopup';
 import { FactoryLimitsPopup } from './FactoryLimits';
@@ -328,6 +329,8 @@ function Floor() {
   /* a run's log popped out of the peek card: it outlives the card */
   const [runLog, setRunLog] = useState<{ executionId: string; title: string } | null>(null);
   const [openMachine, setOpenMachine] = useState<string | null>(null);
+  /* the tab a machine's popup opens on, when the card's key named one; otherwise the popup chooses */
+  const [openTab, setOpenTab] = useState<string | null>(null);
   /* what left by an exit (`FactoryExitLog`): one exit (its double-click out of build mode, View), or every one (Exits, `machineId: null`) */
   const [exitLog, setExitLog] = useState<{ machineId: string | null } | null>(null);
   /* the archived items (`FactoryArchivedItems`): every intake's, or one intake's; and an archived item opened from it */
@@ -949,7 +952,7 @@ function Floor() {
   const windowOpen = !!(transferOpen || deskForm || openItem || newItemAt || openTicket || openMachine || exitLog || archived || archivedItem
     || floorOpen || limitsOpen || listOpen || planOpen || importing || importReport || confirmGive || stackOpen || floorEdit);
   useToastSkin(windowOpen ? null : talkOpen ? 'quiet' : 'floor', chromeStyle as Record<string, string | number> | undefined);
-  const closeMachine = useCallback(() => setOpenMachine(null), []);
+  const closeMachine = useCallback(() => { setOpenMachine(null); setOpenTab(null); }, []);
   /* a row of a zone's inventory is its ticket clicked on the floor; its last row (“+N more”) opens the zone */
   const pickFromZone = useCallback((ticketId: string) => { setSelection({ ticket: ticketId }); setPeekOpen(true); }, []);
   const openMachineFromZone = useCallback((id: string) => setOpenMachine(id), []);
@@ -1366,7 +1369,7 @@ function Floor() {
     ticket: selTicket ? { phase: selTicket.phase, released: selTicket.released, favorite: selTicket.info ? selTicket.info.favorite : null, outcomes: gate?.kind === 'station' ? gate.outcomes : [], canAside: canSetAside(selTicket, gate), ...(selTicket.releaseRun ? { releaseRun: selTicket.releaseRun.status } : {}), ...(selTicket.item ? { item: { url: selTicket.item.url } } : {}), ...(gate?.kind === 'zone' && !selAway && layout ? (() => { const exits = zoneExits(layout.machines, gate.id), picked = selTicket.released && selTicket.releasedTo ? exits.find((e) => e.id === selTicket.releasedTo)?.letter : undefined; return { exits, ...(picked ? { picked } : {}) }; })() : {}) } : null,
     waiting: needs.length, speed: beltSpeed, group,
     floors: { count: Math.max(1, floorsNow.length), up: !!stepFloor(floorsNow, 1), down: !!stepFloor(floorsNow, -1), others: floorsNow.filter((f) => !f.shown).map((f) => ({ id: f.id, label: f.name.length <= 18 ? f.name : `${f.name.slice(0, 17).trimEnd()}…`, name: f.name })) },
-    machine: selMachine ? { kind: selMachine.kind, waiting: !!zoneNext, popup: hasPopup(selMachine), ...(selMachine.kind === 'zone' && layout ? { exits: zoneExits(layout.machines, selMachine.id) } : {}), power: selMachine.kind === 'station' && RUNS.includes(selMachine.exec) ? (selMachine.off ? 'off' : 'on') : null, ...(selMachine.kind === 'scheduler' ? { runNow: schedRefusal } : {}), ...(selMachine.kind === 'zone' && selMachine.release === 'batch' ? { lot: lotState(snapshot?.lots?.[selMachine.id], !!selMachine.onRelease) } : {}) } : null,
+    machine: selMachine ? { kind: selMachine.kind, waiting: !!zoneNext, popup: hasPopup(selMachine), tabs: popupTabs(selMachine), ...(selMachine.kind === 'zone' && layout ? { exits: zoneExits(layout.machines, selMachine.id) } : {}), power: selMachine.kind === 'station' && RUNS.includes(selMachine.exec) ? (selMachine.off ? 'off' : 'on') : null, ...(selMachine.kind === 'scheduler' ? { runNow: schedRefusal } : {}), ...(selMachine.kind === 'zone' && selMachine.release === 'batch' ? { lot: lotState(snapshot?.lots?.[selMachine.id], !!selMachine.onRelease) } : {}) } : null,
     act: {
       build: () => { setBuilding(true); setSelection(null); },
       done: () => setBuilding(false),
@@ -1422,7 +1425,7 @@ function Floor() {
         else if (selTicket) void store.setAside(selTicket.ticketId);
       },
       putBack: (o) => { if (selTicket) void store.putBack(selTicket.ticketId, o); },
-      openMachine: () => { if (selMachine && hasPopup(selMachine)) setOpenMachine(selMachine.id); },
+      openMachine: (tab?: string) => { if (selMachine && hasPopup(selMachine)) { setOpenTab(tab ?? null); setOpenMachine(selMachine.id); } },
       power: () => { if (selMachine?.kind === 'station') void store.power(selMachine.id, !!selMachine.off); },
       /* as the popup's Run now: a run beside those running; a refusal (floor limit…) says why, nothing is queued */
       runNow: () => {
@@ -1668,7 +1671,7 @@ function Floor() {
         hint={toolHint ?? (building ? 'Pick a machine to place, or double-click one to set it up. Drag on empty floor to select several, Shift adds to the selection; then drag one of them to move them all. Space+drag, the arrow keys or the edges of the page move the view.' : 'Click to select, drag a ticket to move it, double-click a ticket or a machine to open it, drag on the floor to select several tickets, Shift adds to the selection. Space+drag, the arrow keys or the edges of the page move the view. Tab lists the tickets, hovering one shows what it is, / finds one.')} />
       <FactoryMainMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
       {/* a ticket opened from a machine's window covers it: closing the ticket brings the window back */}
-      {openMachine && !openTicket && view && <FactoryMachinePopup machineId={openMachine} view={view} onClose={closeMachine} onPatch={patchMachine} onRemove={removeMachine} onOpenTicket={setOpenTicket} onOpenMachine={openMachineOn} onNewItem={setNewItemAt} />}
+      {openMachine && !openTicket && view && <FactoryMachinePopup machineId={openMachine} tab={openTab} view={view} onClose={closeMachine} onPatch={patchMachine} onRemove={removeMachine} onOpenTicket={setOpenTicket} onOpenMachine={openMachineOn} onNewItem={setNewItemAt} />}
       {exitLog && !openTicket && <FactoryExitLog machineId={exitLog.machineId} onClose={() => setExitLog(null)} onOpenTicket={setOpenTicket}
         onSettings={exitLog.machineId ? () => { const id = exitLog.machineId!; setExitLog(null); setOpenMachine(id); } : undefined} />}
       {archived && !archivedItem && <FactoryArchivedItems intakeId={archived.intakeId} onClose={() => setArchived(null)} onOpenItem={setArchivedItem} />}

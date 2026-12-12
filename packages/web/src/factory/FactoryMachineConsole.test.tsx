@@ -124,13 +124,11 @@ describe('the doors out of a station', () => {
 });
 
 describe('nothing a popup had is lost (RG1)', () => {
-  it('a gate can still be resized from its popup, with the hint on why sizes are odd', () => {
+  it('a gate is not resized from its popup: that is done on the floor, by its handles', () => {
     seed();
     open('rv');
     tab('Setup');
-    const size = screen.getByLabelText('Size') as HTMLSelectElement;
-    expect(size.id).toBe('f-size');
-    expect(screen.getByRole('tabpanel').textContent).toContain('Odd, so that what comes in and goes out lines up on its middle');
+    expect(screen.queryByLabelText('Size')).toBeNull();
   });
 
   it('a station lists every arm it leaves through, each one opening, even one no door names', () => {

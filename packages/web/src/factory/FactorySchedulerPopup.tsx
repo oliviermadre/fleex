@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { SCHED_TAB, SCHED_TABS, type SchedTab } from './popupTabs';
 import { TICKET_PRIORITIES, TICKET_TYPE_LABELS, TICKET_TYPES } from '@fleex/shared';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
@@ -49,11 +50,7 @@ function usePreview(schedule: SchedulerSchedule | undefined, timezone: string | 
   return out;
 }
 
-type SchedTab = 'setup' | 'schedule' | 'ticket' | 'history';
-const TAB_LABEL: Record<SchedTab, { label: string; icon: string }> = {
-  setup: { label: 'Setup', icon: 'build' }, schedule: { label: 'Schedule', icon: 'clock' }, ticket: { label: 'Ticket', icon: 'newticket' }, history: { label: 'History', icon: 'gauge' },
-};
-const TAB_IDS: SchedTab[] = ['setup', 'schedule', 'ticket', 'history'];
+const TAB_LABEL = SCHED_TAB, TAB_IDS = SCHED_TABS;
 type Patch = (patch: Partial<MachineSpec>) => void;
 type Tone = 'warning' | 'danger';
 const TONE: Record<Tone, string> = { warning: 'var(--theme-warning)', danger: 'var(--theme-danger)' };
@@ -82,8 +79,8 @@ const TagChip = ({ children }: { children: ReactNode }) => (
  * prompt; when it runs; the ticket it makes and where that leaves; what it did. Every field is saved as it is left.
  * A schedule being typed is kept here until it is valid: an invalid cron is never saved (the one before stays in use).
  */
-export function FactorySchedulerPopup({ m, view, onClose, onPatch, onRemove, onOpenTicket, onOpenMachine }: {
-  m: SchedulerSpec; view: FactoryView; onClose: () => void; onPatch: Patch; onRemove: () => void;
+export function FactorySchedulerPopup({ m, initialTab, view, onClose, onPatch, onRemove, onOpenTicket, onOpenMachine }: {
+  m: SchedulerSpec; initialTab?: string | null; view: FactoryView; onClose: () => void; onPatch: Patch; onRemove: () => void;
   onOpenTicket: (ticketId: string) => void; onOpenMachine: (machineId: string) => void;
 }) {
   const state = useFactoryStore((s) => s.snapshot?.schedulers?.[m.id] ?? null);
@@ -92,7 +89,7 @@ export function FactorySchedulerPopup({ m, view, onClose, onPatch, onRemove, onO
   const apply = useFactoryStore((s) => s.refresh);
   const takers = view.takersOf(m) as ArmSpec[];
   const gap = state?.gap ?? null, paused = !!state?.paused, running = state?.running.length ?? 0;
-  const [tab, setTab] = useState<SchedTab>(() => (!m.persona || !m.prompt ? 'setup' : !m.schedule ? 'schedule' : !m.defaults?.boardId ? 'ticket' : 'setup'));
+  const [tab, setTab] = useState<SchedTab>(() => ((TAB_IDS as string[]).includes(initialTab ?? '') ? (initialTab as SchedTab) : !m.persona || !m.prompt ? 'setup' : !m.schedule ? 'schedule' : !m.defaults?.boardId ? 'ticket' : 'setup'));
   const [refusal, setRefusal] = useState<string | null>(null);
   /* the live log of a run (its agent execution), in a panel you can move beside the popup */
   const [log, setLog] = useState<{ executionId: string; title: string } | null>(null);

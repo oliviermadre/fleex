@@ -3,7 +3,6 @@ import { PRIORITY_ORDER_DESC, PriorityIndicator, PRIORITY_LABELS } from '../comp
 import { TICKET_TYPE_LABELS, TICKET_TYPES, type TicketPriority, type TicketType } from '@fleex/shared';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
-import { Modal } from '../components/ui/Modal';
 import { MultiSelect } from '../components/ui/MultiSelect';
 import { TicketTypeIconSvg } from '../components/tickets/TicketTypeIconSvg';
 import { useTicketStore } from '../stores/ticketStore';
@@ -16,6 +15,11 @@ import { span } from './format';
 import { ITEM_SOURCES, refOf, SOURCE_LABEL, sourceType } from './items';
 import type { ExitLog, FactoryTicketInfo } from './types';
 import { KindChoice, showsKind, useKinds } from './KindChoice';
+import { CloseButton, FactoryConsolePopup, legible, Plate, type Counter } from './FactoryConsolePopup';
+import { FIcon } from './icons';
+
+/* a filter's field: all of one height */
+const FIELD = 'h-7 !px-2 !py-0 !text-xs';
 
 /** What a line is now: a ticket still done or cancelled (as its exit set it), set back to work since it left, archived, deleted since; an item (archived). */
 export type ExitNow = 'done' | 'cancelled' | 'reopened' | 'archived' | 'deleted';
@@ -188,58 +192,55 @@ export function FactoryExitLog({ machineId, onSettings, onOpenTicket, onClose }:
   /* every exit: grouped by exit, in the order of the floor; one exit: one group */
   const groups = machineId ? [{ id: machineId, rows: shown }] : exits.map((e) => ({ id: e.machineId, rows: shown.filter((r) => r.machineId === e.machineId) })).filter((g) => g.rows.length > 0);
   const cols = 'grid grid-cols-[30px_minmax(0,2.4fr)_92px_92px_minmax(0,1fr)_84px_112px_minmax(0,1fr)_132px] items-center gap-x-3';
-  const tile = (value: string | number, label: string, tone?: string) => (
-    <div className="flex flex-col rounded-md border border-[var(--theme-border)] px-3 py-1.5">
-      <b className={cn('font-mono text-base tabular-nums', tone ?? 'text-[var(--theme-text-primary)]')}>{value}</b>
-      <span className="text-[11px] text-[var(--theme-text-muted)]">{label}</span>
-    </div>
+  const counters: Counter[] = [
+    { value: shipped.length, label: 'tickets shipped' },
+    ...(cancelled > 0 ? [{ value: cancelled, label: 'cancelled' }] : []),
+    { value: `${rate < 10 ? rate.toFixed(1) : Math.round(rate)} / day`, label: 'throughput' },
+    { value: lead === null ? '–' : span(lead), label: 'median lead time', title: 'From hand-over to the exit' },
+    { value: <span style={reopened ? { color: legible('var(--theme-warning)') } : undefined}>{reopened}</span>, label: 'reopened since', title: 'Set back to work since they left' },
+    ...(items > 0 ? [{ value: items, label: 'items archived' }] : []),
+  ];
+  const label = machineId ? `What left by ${name}` : 'What left by the exits';
+  /* the plate of every popup of the Factory: the exit in its medallion, its figures as instruments, its keys */
+  const plate = (
+    <Plate icon="exit" name={name} counters={counters}
+      kind={<>{machineId ? 'what left by it' : `what left by the ${exits.length} exit${exits.length === 1 ? '' : 's'}${where ? ` ${where}` : ''}`} · {periodLabel(days).toLowerCase()}{active(f) ? ` · ${shown.length} of ${rows.length} shown` : ''}</>}
+      actions={<>
+        {onSettings && <Button size="sm" onClick={onSettings} aria-label="Settings" title="The exit's name"><FIcon name="build" size={13} />Settings</Button>}
+        <CloseButton onClose={onClose} />
+      </>} />
   );
 
   return (
-    <Modal open onClose={onClose} maxWidth="max-w-[1400px]" variant="glass">
-      <div className="flex h-[86vh] flex-col gap-3" role="region" aria-label={machineId ? `What left by ${name}` : 'What left by the exits'}>
-        <div className="flex flex-none items-start gap-3">
-          <div className="min-w-0 flex-1">
-            <div className="text-base font-semibold text-[var(--theme-text-primary)]">{name} <span className="font-normal text-[var(--theme-text-muted)]">· {machineId ? 'what left by it' : `what left by the ${exits.length} exit${exits.length === 1 ? '' : 's'}${where ? ` ${where}` : ''}`}</span></div>
-            <p className="text-xs text-[var(--theme-text-muted)]">{periodLabel(days)}, the period of the stats: the exits' counters on the floor follow it. {active(f) ? `${shown.length} of ${rows.length} shown.` : ''} Esc closes.</p>
-          </div>
-          {onSettings && <Button size="sm" onClick={onSettings} title="The exit's name and size">Settings</Button>}
-          <Button size="sm" variant="ghost" onClick={onClose}>Close</Button>
-        </div>
-
-        <div className="flex flex-none flex-wrap items-end gap-2">
-          {tile(shipped.length, 'tickets shipped')}
-          {cancelled > 0 && tile(cancelled, 'cancelled', 'text-[var(--theme-text-secondary)]')}
-          {tile(`${rate < 10 ? rate.toFixed(1) : Math.round(rate)} / day`, 'throughput')}
-          {tile(lead === null ? '–' : span(lead), 'median lead time')}
-          {tile(reopened, 'reopened since', reopened ? 'text-[var(--theme-warning)]' : undefined)}
-          {items > 0 && tile(items, 'items archived')}
-          <div className="ml-auto flex flex-col items-end gap-0.5">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--theme-text-muted)]">Left per day</span>
-            <Throughput days={daily} />
-          </div>
-        </div>
-
-        <div className="flex flex-none flex-wrap items-center gap-x-1 gap-y-1.5" role="search" aria-label="Filter what left">
-          <Input id="factory-exit-find" type="search" value={f.q} placeholder="Title, number or tag" aria-label="Find by title, number or tag" autoComplete="off" onChange={(e) => set({ q: e.target.value })} className="w-56 py-1 text-xs" />
-          <div className="w-40"><PeriodSelect id="factory-exit-period" /></div>
-          {!machineId && <div className="w-40"><FloorScopeSelect id="factory-exit-floor" /></div>}
+    <FactoryConsolePopup label={label} colour="var(--theme-success)" plate={plate} onClose={onClose} size="full" maxWidth="max-w-[1400px]">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 p-3">
+        {/* the filters, on a card: every field of one height; what left day by day stands at its end */}
+        <div className="fx-card flex flex-none flex-wrap items-center gap-x-1.5 gap-y-1.5 rounded-xl border border-[var(--theme-border)] bg-[var(--theme-bg-base)]/40 px-3 py-2" role="search" aria-label="Filter what left">
+          <Input id="factory-exit-find" type="search" value={f.q} placeholder="Title, number or tag" aria-label="Find by title, number or tag" autoComplete="off" onChange={(e) => set({ q: e.target.value })} className={cn(FIELD, 'w-56')} />
+          <div className="w-36"><PeriodSelect id="factory-exit-period" className={cn(FIELD, 'w-full')} /></div>
+          {!machineId && <div className="w-40"><FloorScopeSelect id="factory-exit-floor" className={cn(FIELD, 'w-full')} /></div>}
           {!machineId && exits.length > 1 && guard(<MultiSelect label="Exits" values={f.exits} options={exitOptions} onChange={(v) => set({ exits: v })} searchable={exitOptions.length > 8} />)}
           {guard(<MultiSelect label="Boards" values={f.boards} options={boardOptions} onChange={(v) => set({ boards: v })} searchable={boardOptions.length > 8} />)}
           {guard(<MultiSelect label="Types" values={f.types} options={typeOptions} onChange={(v) => set({ types: v })} searchable={false} />)}
           {guard(<MultiSelect label="Priorities" allLabel="All priorities" values={f.priorities} options={priorityOptions} onChange={(v) => set({ priorities: v })} searchable={false} />)}
           {guard(<MultiSelect label="Now" allLabel="Any state now" values={f.states} options={stateOptions} onChange={(v) => set({ states: v as ExitNow[] })} searchable={false} />)}
           {active(f) && <Button size="sm" variant="ghost" onClick={() => setF(NO_EXIT_FILTER)} title="Show everything again">Clear</Button>}
-          <span className="ml-auto"><KindChoice value={kinds} onChange={setKinds} tickets={rows.filter((r) => !r.source).length} items={rows.filter((r) => r.source).length} /></span>
+          <span className="ml-auto flex items-center gap-3">
+            <KindChoice value={kinds} onChange={setKinds} tickets={rows.filter((r) => !r.source).length} items={rows.filter((r) => r.source).length} />
+            <span className="flex items-center gap-2" title="What left, day by day; today last">
+              <span className="fx-display text-[9.5px] font-semibold uppercase tracking-[0.1em] text-[var(--theme-text-muted)]">Left per day</span>
+              <Throughput days={daily} />
+            </span>
+          </span>
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-[var(--theme-border)]">
+        <div className="fx-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[var(--theme-border)] bg-[var(--theme-bg-surface)]">
           <div className="min-h-0 flex-1 overflow-auto">
             <div className="min-w-[900px]">
-              <div className={cn(cols, 'sticky top-0 z-[1] border-b border-[var(--theme-border)] bg-[var(--theme-bg-surface)] px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--theme-text-muted)]')} role="row">
+              <div className={cn(cols, 'fx-display fx-panel-head sticky top-0 z-[1] border-b border-[var(--theme-border-input)] bg-[var(--theme-bg-surface)] px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--theme-text-secondary)]')} role="row">
                 <span /><span>Ticket</span><span>Type</span><span>Priority</span><span>Board</span><span title="From hand-over to the exit">Lead time</span><span>Left</span><span>Now</span><span />
               </div>
-              <div role="table" aria-label={machineId ? `What left by ${name}` : 'What left by the exits'}>
+              <div role="table" aria-label={label}>
                 {!log && <div className="py-12 text-center text-xs text-[var(--theme-text-muted)]">{failed ? 'Could not read what left by the exits.' : 'Reading what left…'}</div>}
                 {log && shown.length === 0 && <div className="py-12 text-center text-xs text-[var(--theme-text-muted)]">{rows.length ? 'Nothing matches these filters.' : 'Nothing left over the period.'}</div>}
                 {groups.map((g) => (
@@ -275,6 +276,6 @@ export function FactoryExitLog({ machineId, onSettings, onOpenTicket, onClose }:
           </div>
         </div>
       </div>
-    </Modal>
+    </FactoryConsolePopup>
   );
 }

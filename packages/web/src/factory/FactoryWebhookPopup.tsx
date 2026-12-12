@@ -64,15 +64,15 @@ const ago = (iso: string | null, now = Date.now()): string => {
  * listens, its key, what a ticket starts with, the arms it leaves through) and Calls (the log, and what to send).
  * The key is shown whole once, in this popup's state only: closing it, or "I have copied it", leaves its first characters.
  */
-export function FactoryWebhookPopup({ m, view, onClose, onPatch, onRemove, onOpenTicket, onOpenMachine }: {
-  m: WebhookSpec; view: FactoryView; onClose: () => void; onPatch: (patch: Partial<MachineSpec>) => void; onRemove: () => void;
+export function FactoryWebhookPopup({ m, initialTab, view, onClose, onPatch, onRemove, onOpenTicket, onOpenMachine }: {
+  m: WebhookSpec; initialTab?: string | null; view: FactoryView; onClose: () => void; onPatch: (patch: Partial<MachineSpec>) => void; onRemove: () => void;
   onOpenTicket: (ticketId: string) => void; onOpenMachine: (machineId: string) => void;
 }) {
   const state = useFactoryStore((s) => s.snapshot?.webhooks?.[m.id]), power = useFactoryStore((s) => s.power);
   const boards = useTicketStore((s) => s.boards);
   const [log, setLog] = useState<WebhookCalls | null>(null), [revealed, setRevealed] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<'regenerate' | 'revoke' | null>(null), [deleting, setDeleting] = useState(false), [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<TabId>('setup');
+  const [tab, setTab] = useState<TabId>(initialTab === 'activity' ? 'activity' : 'setup');
   const takers = view.takersOf(m) as ArmSpec[], url = webhookUrl(m.identifier), local = isLocalOrigin(), d = m.defaults ?? {};
   const hasKey = log ? !!log.key : !!state?.hasKey;
 

@@ -34,7 +34,7 @@ export interface MenuContext {
    * The machine selected. `waiting` is true for a zone that holds a ticket not yet released; `power` says whether a
    * station that runs something is switched on (null for what has no switch); `popup` whether it opens in a popup.
    */
-  machine: { kind: MachineSpec['kind']; waiting: boolean; power?: 'on' | 'off' | null; popup?: boolean; /** A zone: its arms. With two or more, Release asks which and lets out every ticket waiting there by it. */ exits?: ZoneExit[]; /** A Scheduler: why Run now cannot start a run (paused, not set up, halted), or null when it can. */ runNow?: string | null; /** A zone that lets out by lots: none open, one open or running (it leaves first), one that failed (it waits for you), or a zone not set up for its agent. */ lot?: 'none' | 'open' | 'failed' | 'unset' } | null;
+  machine: { kind: MachineSpec['kind']; waiting: boolean; power?: 'on' | 'off' | null; popup?: boolean; /** The tabs of its popup, in order: one key each, in place of Edit. */ tabs?: { id: string; label: string; icon: string }[]; /** A zone: its arms. With two or more, Release asks which and lets out every ticket waiting there by it. */ exits?: ZoneExit[]; /** A Scheduler: why Run now cannot start a run (paused, not set up, halted), or null when it can. */ runNow?: string | null; /** A zone that lets out by lots: none open, one open or running (it leaves first), one that failed (it waits for you), or a zone not set up for its agent. */ lot?: 'none' | 'open' | 'failed' | 'unset' } | null;
   /** In build mode, what the selection's belts and arms can be made: `up` when one of them is plain, `down` when all are fast, null with none selected. */
   speed?: 'up' | 'down' | null;
   /** How many machines are selected together (0 or 1 when it is not a group). */
@@ -76,8 +76,8 @@ export interface MenuContext {
     releaseRun(what: 'retry' | 'skip'): void;
     /** Take the ticket off its station's hands; and put it back as one of the station's outcomes (`retry` puts it back for another run). */
     setAside(): void; putBack(outcome: string): void;
-    /** Open the popup of the machine selected: its settings, what it holds, what it did. */
-    openMachine(): void; releaseNext(): void;
+    /** Open the popup of the machine selected: its settings, what it holds, what it did. On that tab, when one is named. */
+    openMachine(tab?: string): void; releaseNext(): void;
     /** Form a lot now of everything waiting in the zone selected, whatever its threshold and slots say. */
     formLot(): void;
     /** Let out every ticket waiting in the zone selected; with an arm's id, by that arm only. */
@@ -252,7 +252,18 @@ export function factoryMenu(c: MenuContext): Menu {
   }
 
   /* at the place where a ticket has Open: the popup of what is selected */
-  const edit: Command = { id: 'edit', label: 'Edit', icon: 'edit', tone: 'station', title: 'Its settings, the tickets it holds and what it did, in a popup over the floor (also Enter, or a double-click)', run: a.openMachine };
+  const edit: Command = { id: 'edit', label: 'Edit', icon: 'edit', tone: 'station', title: 'Its settings, the tickets it holds and what it did, in a popup over the floor (also Enter, or a double-click)', run: () => a.openMachine() };
+  /*
+   * The second line of the card is the popup's: one key a tab, in the popup's own order (five at most, the line's
+   * length), so one lands on the tab one means; Edit alone for a popup that has no tab.
+   */
+  const doors = (here: boolean): Record<number, Command | false> => {
+    const mc = c.machine;
+    if (!here || !mc?.popup) return {};
+    const tabs = (mc.tabs ?? []).slice(0, 5);
+    if (!tabs.length) return { 5: edit };
+    return Object.fromEntries(tabs.map((t, i) => [5 + i, { id: `tab-${t.id}`, label: t.label, icon: t.icon, tone: 'station', title: `Open its popup on ${t.label}${i === 0 ? ' (Enter and a double-click open it where it was left)' : ''}`, run: () => a.openMachine(t.id) } satisfies Command]));
+  };
   /* an exit's double-click is what left by it; its settings are Edit */
   const exitEdit: Command = { ...edit, title: 'Its name and size, in a popup over the floor' };
 
@@ -274,7 +285,7 @@ export function factoryMenu(c: MenuContext): Menu {
         /* an intake: what it let in that was archived since */
         1: c.machine.kind === 'intake' ? { id: 'archived-here', label: 'Archived', icon: 'list', tone: 'plain', title: 'The items this intake let in that were archived over the period: by hand, by an exit; open one, or bring it back', run: a.archivedHere } : null,
         2: c.machine.kind === 'exit' && c.machine.popup && exitEdit,
-        5: c.machine.kind !== 'exit' && c.machine.popup && edit,
+        ...doors(c.machine.kind !== 'exit'),
         [NEXT_SLOT]: next,
         [BACK_SLOT]: back('Previous', 'Back to the floor', a.deselect),
       });
@@ -314,8 +325,9 @@ export function factoryMenu(c: MenuContext): Menu {
       0: turns && { id: 'turn', label: 'Turn', icon: 'rotate', tone: 'move', title: 'Quarter turn', run: a.turn },
       1: !!c.speed && { id: 'speed', label: c.speed === 'up' ? 'Speed up' : 'Slow down', icon: c.speed === 'up' ? 'fastbelt' : 'belt', tone: 'move', title: c.speed === 'up' ? 'Make the belts and arms selected fast: twice as fast' : 'Make the belts and arms selected plain again', run: a.speed },
       4: { id: 'remove', also: 'Delete', label: 'Remove', icon: 'trash', tone: 'danger', title: c.many > 1 ? `Remove the ${c.many} selected machines` : c.machine?.kind === 'area' ? 'Remove this area: the machines on it stay' : 'Remove this machine from the floor', run: a.remove },
-      5: c.many <= 1 && !!c.machine?.popup && edit,
-      6: { id: 'export', label: 'Export', icon: 'give', tone: 'plain', title: c.many > 1 ? `Download the ${c.many} machines selected as a JSON file, to import elsewhere` : 'Download this machine as a JSON file, to import elsewhere', run: a.exportFloor },
+      /* the second line is the popup's tabs: Export stands on the first */
+      ...(c.many <= 1 && c.machine ? doors(true) : {}),
+      3: { id: 'export', label: 'Export', icon: 'give', tone: 'plain', title: c.many > 1 ? `Download the ${c.many} machines selected as a JSON file, to import elsewhere` : 'Download this machine as a JSON file, to import elsewhere', run: a.exportFloor },
     }, back('Previous', 'Back to the build menu', a.deselect));
   }
 

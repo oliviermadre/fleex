@@ -16,13 +16,13 @@ import { ANY_REPO, incompleteLine, scriptOf, targetLabel, WORKSPACE, whatRuns, t
 import { useSettingsStore } from '../stores/settingsStore';
 import { arrivalOf, arrivalsOn, departuresOf, destinationName, leadsAway, portName, portOwnColor } from './teleport';
 import { useFloors } from './useFloors';
-import { FactoryPopup } from './FactoryPopup';
 import { FactoryMachineConsole } from './FactoryMachineConsole';
 import { FactoryGantryConsole } from './FactoryGantryConsole';
 import { FactorySchedulerPopup } from './FactorySchedulerPopup';
 import { FactoryWebhookPopup } from './FactoryWebhookPopup';
 import { FactoryGithubIntakePopup } from './FactoryGithubIntakePopup';
-import { isConsole } from './stationConsole';
+import { isConsole, machineColour } from './stationConsole';
+import { CloseButton, FactoryConsolePopup, Plate } from './FactoryConsolePopup';
 import { TicketGlyphs, TicketToken } from './FactoryTicketMeta';
 import { since, span } from './format';
 import { FIcon } from './icons';
@@ -61,17 +61,18 @@ export function machineKind(m: MachineSpec): string {
 export const machineIcon = (m: MachineSpec): string => (m.kind === 'belt' && m.toll ? 'toll' : m.kind === 'belt' && m.set !== undefined ? 'set' : m.kind === 'station' ? (m.exec === 'human_gate' ? 'gate' : m.exec) : m.kind === 'zone' && m.inbound ? 'inbound' : m.kind);
 
 /** A text field that saves when you leave it or press Enter, not on every keystroke. Escape takes back what was typed. */
-export function CommitInput({ id, label, value, onCommit, placeholder }: { id: string; label: string; value: string; onCommit: (v: string) => void; placeholder?: string }) {
+export function CommitInput({ id, label, value, onCommit, placeholder, bare, className }: { id: string; label: string; value: string; onCommit: (v: string) => void; placeholder?: string;
+  /** No label over it: the label is only said (a line of a table, whose column is named once). */ bare?: boolean; className?: string }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   return (
-    <Input id={id} label={label} value={draft} placeholder={placeholder} onChange={(e) => setDraft(e.target.value)}
+    <Input id={id} {...(bare ? { 'aria-label': label } : { label })} className={className} value={draft} placeholder={placeholder} onChange={(e) => setDraft(e.target.value)}
       onBlur={() => { if (draft !== value) onCommit(draft); }}
       onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); else if (e.key === 'Escape') { e.stopPropagation(); setDraft(value); const n = e.currentTarget; window.setTimeout(() => n.blur()); } }} />
   );
 }
 const Head = ({ children, right }: { children: React.ReactNode; right?: React.ReactNode }) => (
-  <div className="flex items-center justify-between gap-2"><h3 className="text-[10px] font-semibold uppercase tracking-wider text-[var(--theme-text-muted)]">{children}</h3>{right}</div>
+  <div className="flex items-center justify-between gap-2"><h3 className="fx-display text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[var(--theme-text-secondary)]">{children}</h3>{right}</div>
 );
 const Hint = ({ children }: { children: React.ReactNode }) => <p className="text-xs text-[var(--theme-text-muted)]">{children}</p>;
 
@@ -523,16 +524,7 @@ function Settings({ m, view, onPatch, onSelect, onNewItem }: { m: MachineSpec; v
           <Hint>{exitStatus(m) === 'cancelled' ? 'A ticket that arrives here is set to cancelled and handed back to plain Fleex. Items are archived either way.' : 'A ticket that arrives here is set to done and handed back to plain Fleex.'}</Hint>
         </>
       )}
-      {sizesOf(m) && (() => {
-        const list = sizesOf(m)!, now = `${m.w}x${m.h}`, known = list.some(([w, h]) => `${w}x${h}` === now);
-        return (
-          <div className="flex flex-col gap-1">
-            <Select id="f-size" label="Size" value={now} onChange={(e) => { const [w, h] = e.target.value.split('x').map(Number); onPatch({ w, h } as Partial<MachineSpec>); }}
-              options={[...list.map(([w, h]) => ({ value: `${w}x${h}`, label: `${w} × ${h}` })), ...(known ? [] : [{ value: now, label: `${m.w} × ${m.h} (as built)` }])]} />
-            <Hint>Odd, so that what comes in and goes out lines up on its middle. It grows down and right; where there is no room, it says so.</Hint>
-          </div>
-        );
-      })()}
+      {/* no size here: a machine is resized on the floor, by its handles, in build mode */}
       {(m.kind === 'zone' || m.kind === 'exit') && (
         <div className="grid grid-cols-2 gap-2">
           <CommitInput id="f-w" label="Width" value={String(m.w)} onCommit={(v) => onPatch({ w: Math.max(1, Math.min(30, Number(v) || m.w)) })} />
@@ -603,8 +595,8 @@ function Inside({ m, onOpenTicket }: { m: MachineSpec; onOpenTicket: (ticketId: 
  * tickets; an arm, an exit, a label or an area, which have only settings, a small popup. Everything a machine has to be set
  * is set here: the floor has no side panel.
  */
-export function FactoryMachinePopup({ machineId, view, onClose, onPatch, onRemove, onOpenTicket, onOpenMachine, onNewItem }: {
-  machineId: string; view: FactoryView; onClose: () => void; onPatch: (id: string, patch: Partial<MachineSpec>) => void; onRemove: (id: string) => void;
+export function FactoryMachinePopup({ machineId, tab, view, onClose, onPatch, onRemove, onOpenTicket, onOpenMachine, onNewItem }: {
+  machineId: string; /** The tab to open on, when the caller means one. */ tab?: string | null; view: FactoryView; onClose: () => void; onPatch: (id: string, patch: Partial<MachineSpec>) => void; onRemove: (id: string) => void;
   onOpenTicket: (ticketId: string) => void; onOpenMachine: (machineId: string) => void;
   /** An intake's popup opens the one that makes an item by hand. */
   onNewItem?: (intakeId: string) => void;
@@ -616,41 +608,47 @@ export function FactoryMachinePopup({ machineId, view, onClose, onPatch, onRemov
   /* the page gets a fresh copy of the layout at every poll: the view must read this one before it is asked about it */
   view.use(layout);
   if (isConsole(m)) {
-    return <FactoryMachineConsole key={m.id} m={m as StationSpec | ZoneSpec} view={view} onClose={onClose} onPatch={(p) => onPatch(m.id, p)} onRemove={() => onRemove(m.id)} onOpenTicket={onOpenTicket} onOpenMachine={onOpenMachine} />;
+    return <FactoryMachineConsole key={m.id} initialTab={tab} m={m as StationSpec | ZoneSpec} view={view} onClose={onClose} onPatch={(p) => onPatch(m.id, p)} onRemove={() => onRemove(m.id)} onOpenTicket={onOpenTicket} onOpenMachine={onOpenMachine} />;
   }
   if (m.kind === 'scheduler') {
-    return <FactorySchedulerPopup key={m.id} m={m} view={view} onClose={onClose} onPatch={(p) => onPatch(m.id, p)} onRemove={() => onRemove(m.id)} onOpenTicket={onOpenTicket} onOpenMachine={onOpenMachine} />;
+    return <FactorySchedulerPopup key={m.id} initialTab={tab} m={m} view={view} onClose={onClose} onPatch={(p) => onPatch(m.id, p)} onRemove={() => onRemove(m.id)} onOpenTicket={onOpenTicket} onOpenMachine={onOpenMachine} />;
   }
   if (m.kind === 'belt' && m.set !== undefined) {
     return <FactoryGantryConsole key={m.id} m={m as BeltSpec & { set: SetOp[] }} view={view} onClose={onClose} onPatch={(p) => onPatch(m.id, p)} onRemove={() => onRemove(m.id)} />;
   }
   if (m.kind === 'github') {
-    return <FactoryGithubIntakePopup key={m.id} m={m} view={view} onClose={onClose} onPatch={(p) => onPatch(m.id, p)} onRemove={() => onRemove(m.id)} onOpenTicket={onOpenTicket} onOpenMachine={onOpenMachine} />;
+    return <FactoryGithubIntakePopup key={m.id} initialTab={tab} m={m} view={view} onClose={onClose} onPatch={(p) => onPatch(m.id, p)} onRemove={() => onRemove(m.id)} onOpenTicket={onOpenTicket} onOpenMachine={onOpenMachine} />;
   }
   if (m.kind === 'webhook') {
-    return <FactoryWebhookPopup key={m.id} m={m} view={view} onClose={onClose} onPatch={(p) => onPatch(m.id, p)} onRemove={() => onRemove(m.id)} onOpenTicket={onOpenTicket} onOpenMachine={onOpenMachine} />;
+    return <FactoryWebhookPopup key={m.id} initialTab={tab} m={m} view={view} onClose={onClose} onPatch={(p) => onPatch(m.id, p)} onRemove={() => onRemove(m.id)} onOpenTicket={onOpenTicket} onOpenMachine={onOpenMachine} />;
   }
   /* what is left here: the machines with settings only, and a status station (lot B of the console) */
   const box = m.kind === 'station';
   const title = ('name' in m && m.name) || (m.kind === 'label' ? m.text : machineKind(m));
-  const bar = (
-    <>
-      <span className="flex-none text-[var(--theme-text-secondary)]"><FIcon name={machineIcon(m)} size={20} /></span>
-      <span className="min-w-0 flex-1 truncate text-sm">
-        <b className="text-[var(--theme-text-primary)]">{title}</b>
-        {title !== machineKind(m) && <span className="ml-2 text-xs text-[var(--theme-text-muted)]">{machineKind(m)}</span>}
-      </span>
-      <Button size="sm" variant="ghost" onClick={() => { onRemove(m.id); onClose(); }} title={m.kind === 'area' ? 'Remove this area: the machines on it stay' : 'Remove this machine from the floor'}>Remove</Button>
-    </>
+  /* the plate of every popup of the Factory: the machine in a medallion of its colour, its name and kind, its keys */
+  const plate = (
+    <Plate small icon={machineIcon(m)} name={title} kind={title !== machineKind(m) ? machineKind(m) : m.kind === 'arm' ? 'takes from behind it, drops in front' : 'no name of its own'}
+      actions={<>
+        <Button size="sm" variant="ghost" aria-label="Remove" onClick={() => { onRemove(m.id); onClose(); }} title={m.kind === 'area' ? 'Remove this area: the machines on it stay' : 'Remove this machine from the floor'}>
+          <FIcon name="trash" size={13} />Remove
+        </Button>
+        <CloseButton full onClose={onClose} />
+      </>} />
   );
   const settings = <Settings m={m} view={view} onPatch={(p) => onPatch(m.id, p)} onSelect={onOpenMachine} onNewItem={onNewItem} />;
-  if (!box) return <FactoryPopup label="Machine" onClose={onClose} bar={bar} size="fit" maxWidth="max-w-2xl"><Column>{settings}</Column></FactoryPopup>;
+  if (!box) {
+    return (
+      <FactoryConsolePopup label="Machine" colour={machineColour(m)} plate={plate} onClose={onClose} size="fit" maxWidth="max-w-2xl">
+        <div className="min-h-0 overflow-y-auto p-3"><div className="fx-card flex flex-col gap-3 rounded-xl border border-[var(--theme-border)] bg-[var(--theme-bg-base)]/40 p-3.5">{settings}</div></div>
+      </FactoryConsolePopup>
+    );
+  }
   return (
-    <FactoryPopup label="Machine" onClose={onClose} bar={bar} size="large" maxWidth="max-w-5xl">
+    <FactoryConsolePopup label="Machine" colour={machineColour(m)} plate={plate} onClose={onClose} size="large" maxWidth="max-w-5xl">
       <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-[var(--theme-border)] overflow-y-auto lg:grid-cols-[minmax(320px,420px)_minmax(0,1fr)] lg:divide-x lg:divide-y-0 lg:overflow-hidden">
         <Column className="max-lg:overflow-visible"><Head>Settings</Head>{settings}</Column>
         <Column className="max-lg:overflow-visible"><Inside m={m} onOpenTicket={onOpenTicket} /></Column>
       </div>
-    </FactoryPopup>
+    </FactoryConsolePopup>
   );
 }

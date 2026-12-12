@@ -5,7 +5,7 @@ import { Input } from '../components/ui/Input';
 import { Select } from '../components/ui/Select';
 import { useConnectorStore } from '../stores/connectorStore';
 import { SectionHead } from './FactoryConsolePopup';
-import { Card, Columns, FieldLabel, Hint, SizeField } from './FactoryMachineConsole';
+import { Card, Columns, FieldLabel, Hint } from './FactoryMachineConsole';
 import { CommitInput } from './FactoryMachinePopup';
 import { FactoryPromptEditor } from './FactoryPromptEditor';
 import { FIcon } from './icons';
@@ -243,7 +243,6 @@ export function SetupJev({ m, onPatch }: { m: StationSpec; onPatch: Patch }) {
           {status && !status.connected && (
             <Hint tone="warning">No Jev key: this station holds its tickets until one is saved in <Link to="/settings/connectors" className="underline">Settings › Connectors</Link>.</Hint>
           )}
-          <SizeField m={m} onPatch={onPatch} />
         </Card>
         <Card>
           <SectionHead icon="edit">What Jev reads</SectionHead>

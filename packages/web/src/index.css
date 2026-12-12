@@ -988,6 +988,34 @@ html, body {
   .fx-deck button[data-variant] > svg, .fx-deck button[data-variant]:hover:not(:disabled) > svg { transform: none; transition: none; }
 }
 
+/* An arm as the floor draws it, lying across a popup (`--arm` is its colour): a dark pivot, a steel beam with its
+   colour along it, a tag saying what it takes, its hand as a ring, and the arrow under it. Under the pointer it reaches. */
+.fx-arm-pivot {
+  flex: none; width: 13px; height: 13px; margin-right: -3px; z-index: 1; border-radius: 50%;
+  border: 3px solid color-mix(in srgb, var(--theme-text-primary) 88%, var(--arm));
+  background: color-mix(in srgb, var(--theme-text-primary) 40%, var(--theme-bg-surface));
+  box-shadow: 0 0 0 1.5px var(--arm), 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+.fx-arm-beam {
+  height: 7px;
+  background: linear-gradient(to bottom, transparent 2px, var(--arm) 2px, var(--arm) 5px, transparent 5px), color-mix(in srgb, var(--theme-text-primary) 34%, var(--theme-bg-surface));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+.fx-arm-tag { color: color-mix(in srgb, var(--arm) 62%, var(--theme-text-primary)); background-color: color-mix(in srgb, var(--arm) 20%, var(--theme-bg-surface)); }
+.fx-arm > .fx-arm-tag { margin: 0 -2px; z-index: 1; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 1px 2px rgba(0, 0, 0, 0.18); }
+.fx-arm-hand {
+  flex: none; width: 15px; height: 15px; margin-left: -3px; z-index: 1; border-radius: 50%;
+  border: 3.5px solid var(--arm);
+  background: color-mix(in srgb, var(--theme-text-primary) 30%, var(--theme-bg-surface));
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+.fx-arm-arrow { flex: none; width: 13px; height: 20px; margin-left: -5px; background: color-mix(in srgb, var(--arm) 50%, transparent); clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.fx-arm > * { transition: transform 140ms ease-out, filter 140ms ease-out; }
+.fx-arm:hover > .fx-arm-hand, .fx-arm:focus-visible > .fx-arm-hand { transform: translateX(3px) scale(1.1); }
+.fx-arm:hover > .fx-arm-arrow, .fx-arm:focus-visible > .fx-arm-arrow { transform: translateX(5px); background: color-mix(in srgb, var(--arm) 70%, transparent); }
+.fx-arm:hover > .fx-arm-tag, .fx-arm:focus-visible > .fx-arm-tag { filter: brightness(1.06); transform: translateY(-1px); }
+@media (prefers-reduced-motion: reduce) { .fx-arm > * { transition: none; transform: none !important; } }
+
 /* The console put away and brought back (U): it goes down into the foot of the page, in three parts a beat apart.
    The middle goes first; the minimap's block and the command card follow it, each carrying down what stands on it
    (the Filters tab, the strip of floor controls), which end at the foot of the floor where they then stay

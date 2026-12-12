@@ -58,6 +58,8 @@ function ZoneInput({ id, value, onCommit }: { id: string; value: string; onCommi
   );
 }
 
+/* a condition's fields are small, all of one height, and so are its keys */
+const FIELD = 'h-7 w-full !px-2 !py-0 !text-xs', SQUARE = 'h-7 w-7 flex-none !p-0';
 /**
  * What an arm takes: a list of conditions, all of which must hold. Each one is
  * a field, an operator the field makes sense with, and values picked from the
@@ -67,12 +69,13 @@ function ZoneInput({ id, value, onCommit }: { id: string; value: string; onCommi
  * floor is saved with the complete ones, so a half-filled row never changes
  * what the arm does.
  */
-export function FactoryArmForm({ arm, view, layout, onChange, heading: ownHeading, any: ownAny = false, mode, onMode, links = true }: {
+export function FactoryArmForm({ arm, view, layout, onChange, heading: ownHeading, any: ownAny = false, mode, onMode, links = true, compact = false }: {
   arm: ArmSpec; view: FactoryView; layout: FactoryLayout; onChange: (when: ArmCondition[]) => void;
   /** What the conditions are for, when it is not an arm that takes. */ heading?: string;
   /** One condition is enough (a toll), where an arm needs them all. */ any?: boolean;
   /** A toll: how it reads its conditions, and how that is changed. "Pass if" needs them all, as an arm does. */ mode?: TollMode; onMode?: (mode: TollMode) => void;
   /** Whether the links of the ticket are offered: not in a dispatch station, which cannot wait for GitHub. */ links?: boolean;
+  /** A line of a table (a dispatch rule): no heading, no frame round a condition, and adding one is a key at the end of the last. */ compact?: boolean;
 }) {
   const toll = mode !== undefined, pass = mode === 'pass';
   const any = toll ? !pass : ownAny;
@@ -103,7 +106,7 @@ export function FactoryArmForm({ arm, view, layout, onChange, heading: ownHeadin
   const add = () => commit([...rows, blank(src?.kind === 'station' && !rows.some((r) => r.field === 'outcome') ? 'outcome' : 'type')]);
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className={cn('flex flex-col', compact ? 'gap-1' : 'gap-2')}>
       {toll && onMode && (
         <div role="radiogroup" aria-label="Mode" className="grid grid-cols-2 gap-1 rounded-md border border-[var(--theme-border)] p-0.5">
           {(['reject', 'pass'] as const).map((m) => (
@@ -114,24 +117,41 @@ export function FactoryArmForm({ arm, view, layout, onChange, heading: ownHeadin
           ))}
         </div>
       )}
-      <div className="text-xs font-medium text-[var(--theme-text-secondary)]">{heading}</div>
-      {rows.length === 0 && <p className="text-xs text-[var(--theme-text-muted)]">{toll ? (pass ? 'No condition: every ticket goes through.' : 'No condition: it rejects nothing, every ticket goes on.') : any ? 'No condition: it rejects nothing, every ticket goes on.' : 'No condition: it takes anything, or what the conditions of the arms next to it leave.'}</p>}
+      {!compact && <div className="text-xs font-medium text-[var(--theme-text-secondary)]">{heading}</div>}
+      {compact && rows.length === 0 && (
+        <div className="flex h-7 items-center justify-between gap-1.5">
+          <span className="text-xs italic text-[var(--theme-text-muted)]">no condition: anything</span>
+          <Button size="sm" variant="ghost" className={SQUARE} aria-label="Add a condition" title="Add a condition" onClick={add}>+</Button>
+        </div>
+      )}
+      {!compact && rows.length === 0 && <p className="text-xs text-[var(--theme-text-muted)]">{toll ? (pass ? 'No condition: every ticket goes through.' : 'No condition: it rejects nothing, every ticket goes on.') : any ? 'No condition: it rejects nothing, every ticket goes on.' : 'No condition: it takes anything, or what the conditions of the arms next to it leave.'}</p>}
       {rows.map((c, i) => {
         const options = optionsFor(c.field, c.op, ctx), n = arity(c.field, c.op), label = (v: string) => options?.find((o) => o.value === v)?.label ?? v;
         const pick = (id: string, value: string, set: (v: string) => void, what: string) => (
-          <Select id={id} aria-label={what} value={value} onChange={(e) => set(e.target.value)}
+          <Select className={FIELD} id={id} aria-label={what} value={value} onChange={(e) => set(e.target.value)}
             options={[{ value: '', label: 'choose' }, ...(options ?? []), ...(value && !options?.some((o) => o.value === value) ? [{ value, label: value }] : [])]} />
         );
         return (
-          <div key={i} className="flex flex-col gap-1.5 rounded-md border border-[var(--theme-border)] p-2" role="group" aria-label={`Condition ${i + 1}`}>
-            <div className="flex items-center gap-1.5">
-              {i > 0 && <span className="flex-none text-[10px] font-semibold uppercase tracking-wider text-[var(--theme-text-muted)]">{any ? 'or' : 'and'}</span>}
-              <div className="min-w-0 flex-1">
-                <Select id={`f-cond-field-${i}`} aria-label="What the arm looks at" value={c.field} onChange={(e) => patch(i, blank(e.target.value as ArmField))} options={fieldOptions} />
+          <div key={i} className={cn('flex flex-col gap-1.5', !compact && 'rounded-md border border-[var(--theme-border)] p-2')} role="group" aria-label={`Condition ${i + 1}`}>
+            <div className="flex items-start gap-1.5">
+              {i > 0 && <span className="mt-2 flex-none text-[10px] font-semibold uppercase tracking-wider text-[var(--theme-text-muted)]">{any ? 'or' : 'and'}</span>}
+              {/* what it looks at, how it compares, and what to: one line where there is room, wrapping where there is not;
+                  what takes more than a field (days and hours, a PR's states, repositories) goes under it */}
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                <div className="min-w-[5.5rem] flex-1">
+                  <Select className={FIELD} id={`f-cond-field-${i}`} aria-label="What the arm looks at" value={c.field} onChange={(e) => patch(i, blank(e.target.value as ArmField))} options={fieldOptions} />
+                </div>
+                {n !== 'duration' && <div className="min-w-[5.5rem] flex-1"><Select className={FIELD} id={`f-cond-op-${i}`} aria-label="How it compares" value={c.op} onChange={(e) => patch(i, withOp(c, e.target.value as ArmOp))} options={OPS_BY_FIELD[c.field].map((op) => ({ value: op, label: opLabel(c.field, op) }))} /></div>}
+                {n === 'one' && <div className="min-w-[7rem] flex-[1.4]">{pick(`f-cond-value-${i}`, c.values[0] ?? '', (v) => patch(i, { ...c, values: v ? [v] : [] }), 'Compared to')}</div>}
+                {n === 'count' && <div className="min-w-[6rem] flex-1"><Count id={`f-cond-count-${i}`} label="Compared to" value={c.values[0] ?? ''} onChange={(v) => patch(i, { ...c, values: v ? [v] : [] })} /></div>}
+                {c.field !== 'repo' && n === 'many' && options && <div className="flex min-w-[7rem] flex-[1.4] items-center gap-2"><MultiSelect label={FIELD_LABEL[c.field]} allLabel={options.length ? 'Choose' : 'Nothing to choose from yet'} values={c.values} options={options} onChange={(values) => patch(i, { ...c, values })} searchable={options.length > 8} />{c.values.length > 0 && <span className="min-w-0 truncate text-[11px] text-[var(--theme-text-secondary)]" title={c.values.map(label).join(', ')}>{c.values.map(label).join(c.op === 'is_not' ? ', nor ' : ' or ')}</span>}</div>}
+                {n === 'many' && !options && <div className="min-w-[7rem] flex-[1.4]"><TagInput id={`f-cond-values-${i}`} ariaLabel="Values" tags={c.values} onChange={(values) => patch(i, { ...c, values })} placeholder="a tag, or key:value" commitOnBlur /></div>}
               </div>
-              <Button size="sm" variant="ghost" aria-label={`Remove condition ${i + 1}`} title="Remove this condition" onClick={() => commit(rows.filter((_, k) => k !== i))}>×</Button>
+              <Button size="sm" variant="ghost" className={SQUARE} aria-label={`Remove condition ${i + 1}`} title="Remove this condition" onClick={() => commit(rows.filter((_, k) => k !== i))}>×</Button>
+              {compact && (i === rows.length - 1
+                ? <Button size="sm" variant="ghost" className={SQUARE} aria-label="Add a condition" title="Add a condition: all must hold" onClick={add}>+</Button>
+                : <span aria-hidden className="w-7 flex-none" />)}
             </div>
-            {n !== 'duration' && <Select id={`f-cond-op-${i}`} aria-label="How it compares" value={c.op} onChange={(e) => patch(i, withOp(c, e.target.value as ArmOp))} options={OPS_BY_FIELD[c.field].map((op) => ({ value: op, label: opLabel(c.field, op) }))} />}
             {n === 'duration' && (() => {
               const d = readDuration(c.values[0]);
               return (
@@ -188,7 +208,6 @@ export function FactoryArmForm({ arm, view, layout, onChange, heading: ownHeadin
                 </>
               );
             })()}
-            {n === 'count' && <Count id={`f-cond-count-${i}`} label="Compared to" value={c.values[0] ?? ''} onChange={(v) => patch(i, { ...c, values: v ? [v] : [] })} />}
             {n === 'count2' && (
               <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
                 <Count id={`f-cond-from-${i}`} label="From" value={c.values[0] ?? ''} onChange={(v) => patch(i, { ...c, values: [v, c.values[1] ?? ''] })} />
@@ -198,21 +217,13 @@ export function FactoryArmForm({ arm, view, layout, onChange, heading: ownHeadin
             )}
             {c.field === 'prcount' && <Help>Counts open PRs, drafts included. Merged and closed PRs are not counted.</Help>}
             {(c.field === 'issue' || c.field === 'slack') && <Help>Only whether the ticket has the link. An item (not a ticket) never has one.</Help>}
-            {c.field !== 'repo' && n === 'many' && options && (
-              <>
-                <MultiSelect label={FIELD_LABEL[c.field]} allLabel={options.length ? 'Choose' : 'Nothing to choose from yet'} values={c.values} options={options} onChange={(values) => patch(i, { ...c, values })} searchable={options.length > 8} />
-                {c.values.length > 0 && <div className="text-[11px] text-[var(--theme-text-secondary)]">{c.values.map(label).join(c.op === 'is_not' ? ', nor ' : ' or ')}</div>}
-              </>
-            )}
             {/* tags, one chip each: added on Enter, a comma or a space, or when the field is left; saved at once */}
-            {n === 'many' && !options && <TagInput id={`f-cond-values-${i}`} ariaLabel="Values" tags={c.values} onChange={(values) => patch(i, { ...c, values })} placeholder="a tag, or key:value" commitOnBlur />}
             {n === 'keyed' && (
               <div className="grid grid-cols-2 gap-1.5">
                 <TextValues id={`f-cond-key-${i}`} label="Key" placeholder="key, such as passes" values={c.values[0] ? [c.values[0]] : []} onCommit={(v) => patch(i, { ...c, values: [(v[0] ?? '').replace(/:.*$/, ''), c.values[1] ?? ''] })} />
                 <TextValues id={`f-cond-keyval-${i}`} label="Compared to" placeholder="a value, such as 3" values={c.values[1] ? [c.values[1]] : []} onCommit={(v) => patch(i, { ...c, values: [c.values[0] ?? '', v[0] ?? ''] })} />
               </div>
             )}
-            {n === 'one' && pick(`f-cond-value-${i}`, c.values[0] ?? '', (v) => patch(i, { ...c, values: v ? [v] : [] }), 'Compared to')}
             {n === 'two' && (
               <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
                 {pick(`f-cond-from-${i}`, c.values[0] ?? '', (v) => patch(i, { ...c, values: [v, c.values[1] ?? ''] }), 'From')}
@@ -226,10 +237,10 @@ export function FactoryArmForm({ arm, view, layout, onChange, heading: ownHeadin
           </div>
         );
       })}
-      <div><Button size="sm" onClick={add}>Add a condition</Button></div>
+      {!compact && <div><Button size="sm" onClick={add}>Add a condition</Button></div>}
       {nIncomplete > 0 && <p className="text-xs text-[var(--theme-warning)]">{nIncomplete} incomplete condition(s) are kept in this form only: the floor is saved without them.</p>}
       {toll && pass && <p className="text-xs text-[var(--theme-text-muted)]">All the conditions must hold for the ticket to go through. Otherwise it is rejected.</p>}
-      {(!toll || !pass) && rows.length > 1 && <p className="text-xs text-[var(--theme-text-muted)]">{any ? 'One condition that holds is enough to reject the ticket.' : 'All the conditions must hold. For "either this or that", use one arm for each.'}</p>}
+      {!compact && (!toll || !pass) && rows.length > 1 && <p className="text-xs text-[var(--theme-text-muted)]">{any ? 'One condition that holds is enough to reject the ticket.' : 'All the conditions must hold. For "either this or that", use one arm for each.'}</p>}
     </div>
   );
 }

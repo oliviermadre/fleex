@@ -156,7 +156,7 @@ describe('the command card', () => {
     build.slots[6]!.run!(); build.slots[7]!.run!();
     expect(c.act.exportFloor).toHaveBeenCalledTimes(1); expect(c.act.importFloor).toHaveBeenCalledTimes(1);
     const sel = factoryMenu(ctx({ building: true, many: 3 }));
-    expect(sel.slots[6]).toMatchObject({ id: 'export', title: expect.stringContaining('3 machines selected') });
+    expect(sel.slots[3]).toMatchObject({ id: 'export', title: expect.stringContaining('3 machines selected') });
     expect(sel.slots[7]).toBeFalsy();
   });
 
@@ -243,6 +243,17 @@ describe('the command card', () => {
     expect(rows(factoryMenu(ctx({ ticket: { phase: 'failed', released: false, favorite: false, outcomes: ['a', 'b', 'c', 'd', 'e'] } })))[0]).toEqual(['Run again', 'a', 'b', 'c', 'd']);
   });
 
+  it('a machine whose popup has tabs gets one key a tab on the second line, in the popup\'s order, in place of Edit', () => {
+    const tabs = [{ id: 'inside', label: 'Inside', icon: 'stack' }, { id: 'setup', label: 'Setup', icon: 'build' }, { id: 'routing', label: 'Routing', icon: 'arm' }, { id: 'activity', label: 'Activity', icon: 'gauge' }];
+    const c = ctx({ machine: { kind: 'station', waiting: false, popup: true, power: 'on', tabs } }), on = factoryMenu(c);
+    expect(rows(on)[1]).toEqual(['Inside', 'Setup', 'Routing', 'Activity', null]);
+    on.slots[7]!.run!(); expect(c.act.openMachine).toHaveBeenLastCalledWith('routing');
+    /* in build mode too, where Export leaves the line to them */
+    const b = factoryMenu(ctx({ building: true, many: 1, machine: { kind: 'station', waiting: false, popup: true, tabs } }));
+    expect([5, 6, 7, 8].map((i) => b.slots[i]?.label)).toEqual(['Inside', 'Setup', 'Routing', 'Activity']);
+    expect(b.slots[3]).toMatchObject({ id: 'export' });
+  });
+
   it('a machine is stopped or started from the card, and Edit opens its popup where a ticket has Open', () => {
     const c = ctx({ machine: { kind: 'station', waiting: false, popup: true, power: 'on' } }), on = factoryMenu(c);
     expect(rows(on)).toEqual([['Stop', null, null, null, null], ['Edit', null, null, null, null], [null, null, null, 'Next', 'Previous']]);
@@ -271,7 +282,7 @@ describe('the command card', () => {
 
   it('in build mode, the belts selected are sped up or slowed down from the card', () => {
     const c = ctx({ building: true, machine: { kind: 'belt', waiting: false, popup: false }, speed: 'up' }), up = factoryMenu(c);
-    expect(rows(up)[0]).toEqual(['Turn', 'Speed up', null, null, 'Remove']);
+    expect(rows(up)[0]).toEqual(['Turn', 'Speed up', null, 'Export', 'Remove']);
     up.slots[1]!.run!(); expect(c.act.speed).toHaveBeenCalled();
     expect(at(factoryMenu(ctx({ building: true, machine: { kind: 'belt', waiting: false, popup: false }, speed: 'down' })), 1)).toBe('Slow down');
     expect(at(factoryMenu(ctx({ building: true, many: 6, speed: 'up' })), 1)).toBe('Speed up');

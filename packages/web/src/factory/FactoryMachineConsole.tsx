@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import type { TicketStatus } from '@fleex/shared';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
@@ -13,9 +13,10 @@ import { toast } from '../lib/toast';
 import { factoryApi } from './factoryApi';
 import { useFactoryStore } from './factoryStore';
 import type { FactoryView } from './renderer';
-import { armCaption, takesQuestions } from './armRules';
+import { armCaption, armColor, takesQuestions } from './armRules';
+import { CONSOLE_TAB } from './popupTabs';
 import { CloseButton, ConsoleTabs, EmptyState, FactoryConsolePopup, legible, Plate, SectionHead, Skeleton, type Counter, type TabSpec } from './FactoryConsolePopup';
-import { CommitInput, DX, DY, machineIcon, machineKind, PHASE, ScriptSettings, sizesOf, STATUS_OPTIONS, when } from './FactoryMachinePopup';
+import { CommitInput, DX, DY, machineIcon, machineKind, PHASE, ScriptSettings, STATUS_OPTIONS, when } from './FactoryMachinePopup';
 import { FactoryPromptEditor } from './FactoryPromptEditor';
 import { FactoryArmForm } from './FactoryArmForm';
 import { SetupJev } from './FactoryJevSetup';
@@ -38,9 +39,7 @@ import { ZoneSlotsField } from './ZoneSlotsField';
 import { FactoryZoneRuns } from './FactoryZoneRuns';
 
 const REFRESH_MS = 4000;
-const TAB_LABEL: Record<TabId, { label: string; icon: string }> = {
-  inside: { label: 'Inside', icon: 'stack' }, setup: { label: 'Setup', icon: 'build' }, routing: { label: 'Routing', icon: 'arm' }, activity: { label: 'Activity', icon: 'gauge' },
-};
+const TAB_LABEL = CONSOLE_TAB;
 type Patch = (patch: Partial<MachineSpec>) => void;
 type Box = StationSpec | ZoneSpec;
 
@@ -167,19 +166,6 @@ function InsideTab({ m, tickets, now, onOpenTicket }: { m: Box; tickets: Factory
   );
 }
 
-/** The size of a station that has one to choose. */
-export function SizeField({ m, onPatch }: { m: MachineSpec; onPatch: Patch }) {
-  const list = sizesOf(m);
-  if (!list) return null;
-  const now = `${m.w}x${m.h}`, known = list.some(([w, h]) => `${w}x${h}` === now);
-  return (
-    <div className="flex flex-col gap-1">
-      <Select id="f-size" label="Size" value={now} onChange={(e) => { const [w, h] = e.target.value.split('x').map(Number); onPatch({ w, h } as Partial<MachineSpec>); }}
-        options={[...list.map(([w, h]) => ({ value: `${w}x${h}`, label: `${w} × ${h}` })), ...(known ? [] : [{ value: now, label: `${m.w} × ${m.h} (as built)` }])]} />
-      <Hint>Odd, so that what comes in and goes out lines up on its middle. It grows down and right; where there is no room, it says so.</Hint>
-    </div>
-  );
-}
 
 /** What an agent, skill or panel station runs, and its instructions. */
 function SetupRuns({ m, onPatch }: { m: StationSpec; onPatch: Patch }) {
@@ -214,7 +200,6 @@ function SetupRuns({ m, onPatch }: { m: StationSpec; onPatch: Patch }) {
             {m.model && <Hint>Runs on this model here, whatever {persona?.name || (m.exec === 'agent' && m.ref) || 'the persona'} is set to elsewhere.</Hint>}
           </div>
         )}
-        <SizeField m={m} onPatch={onPatch} />
       </Card>
       <Card>
         <SectionHead icon="edit">Instructions for this station</SectionHead>
@@ -279,7 +264,6 @@ function SetupSplit({ m, onPatch }: { m: StationSpec; onPatch: Patch }) {
             leadingOption={{ value: '', label: persona?.model ? `The persona's own (${persona.model})` : "The persona's own" }} />
         </div>
         <Hint>It runs in plan mode: it reads the ticket and its repositories, and writes nothing. It answers with a plan; the Factory carries it out.</Hint>
-        <SizeField m={m} onPatch={onPatch} />
       </Card>
       <Card>
         <SectionHead icon="list">What it may do</SectionHead>
@@ -319,12 +303,13 @@ function SetupScript({ m, onPatch }: { m: StationSpec; onPatch: Patch }) {
           <div><span className="fx-display mr-1 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--theme-text-muted)]">A ticket</span><span className="font-mono">{runs.ticket.join(' · ') || 'nothing'}</span></div>
           <div><span className="fx-display mr-1 text-[10.5px] font-semibold uppercase tracking-wide text-[var(--theme-text-muted)]">An item</span><span className="font-mono">{runs.item.join(' · ') || 'nothing'}</span></div>
         </div>
-        <SizeField m={m} onPatch={onPatch} />
       </Card>
     </Columns>
   );
 }
 
+/* a small square key of a table's line: all of a line's are the same */
+const SQUARE = 'h-7 w-7 flex-none !p-0';
 /**
  * A dispatch station: its table, in order (the first rule whose conditions all hold names the lane), and where what no
  * rule takes goes. A rule is an arm's conditions and a lane; the lanes are its outcomes, so the doors follow.
@@ -342,37 +327,66 @@ function SetupDispatch({ m, view, onPatch }: { m: StationSpec; view: FactoryView
         <SectionHead icon="dispatch">Rules, in order</SectionHead>
         <Hint>The first rule whose conditions all hold sends the ticket to its lane. A condition on the outcome reads what the station before concluded (a Qualify station's unsure, for instance).</Hint>
         {rules.length === 0 && <Hint tone="warning">No rule: this station keeps what it takes until it has one.</Hint>}
-        {layout && rules.map((r, i) => (
-          <div key={i} className="flex flex-col gap-2 rounded-lg border border-[var(--theme-border)] p-2.5">
-            <div className="flex items-end gap-2">
-              <span className="fx-display pb-2 font-mono text-[11px] text-[var(--theme-text-muted)]">{i + 1}</span>
-              <div className="min-w-0 flex-1"><CommitInput id={`f-rule-${i}`} label="Lane" value={r.to} onCommit={(v) => { const to = lane(v); if (to) edit(i, { to }); }} /></div>
-              <Button size="sm" variant="ghost" aria-label="Earlier" disabled={i === 0} onClick={() => move(i, -1)}>↑</Button>
-              <Button size="sm" variant="ghost" aria-label="Later" disabled={i === rules.length - 1} onClick={() => move(i, 1)}>↓</Button>
-              <Button size="sm" variant="ghost" aria-label="Remove this rule" onClick={() => save(rules.filter((_, j) => j !== i))}><FIcon name="trash" size={13} /></Button>
-            </div>
-            {/* the conditions are an arm's: the form is the arm's own, standing for an arm that would leave this station */}
-            <FactoryArmForm links={false} key={`${m.id}:${i}:${rules.length}`} arm={{ id: `${m.id}:rule:${i}`, kind: 'arm', x: m.x + m.w, y: m.y, w: 1, h: 1, dir: 0, when: r.when }}
-              view={view} layout={layout} heading={r.when.length ? 'When' : 'When (no condition: anything)'} onChange={(when) => edit(i, { when })} />
+        {/* the table: a rule a line (its rank, its lane, its conditions, its place in the order), the columns named once */}
+        {rules.length > 0 && (
+          <div aria-hidden className="fx-display -mb-1.5 flex items-center gap-2 px-2 text-[9.5px] font-semibold uppercase tracking-[0.1em] text-[var(--theme-text-muted)]">
+            <span className="w-4 flex-none" /><span className="w-32 flex-none @max-[700px]:w-24">Lane</span><span>When all of</span>
           </div>
-        ))}
+        )}
+        <div className="flex flex-col gap-1">
+          {layout && rules.map((r, i) => (
+            <div key={i} role="group" aria-label={`Rule ${i + 1}`} className="flex items-start gap-2 rounded-md border border-[var(--theme-border)] bg-[var(--theme-bg-surface)]/60 px-2 py-1">
+              <span className="w-4 flex-none pt-1.5 text-right font-mono text-[11px] text-[var(--theme-text-muted)]">{i + 1}</span>
+              <div className="w-32 flex-none @max-[700px]:w-24"><CommitInput bare className="w-full px-2 py-1 font-mono text-xs font-semibold" id={`f-rule-${i}`} label="Lane" value={r.to} onCommit={(v) => { const to = lane(v); if (to) edit(i, { to }); }} /></div>
+              {/* the conditions are an arm's: the form is the arm's own, standing for an arm that would leave this station */}
+              <div className="min-w-0 flex-1">
+                <FactoryArmForm compact links={false} key={`${m.id}:${i}:${rules.length}`} arm={{ id: `${m.id}:rule:${i}`, kind: 'arm', x: m.x + m.w, y: m.y, w: 1, h: 1, dir: 0, when: r.when }}
+                  view={view} layout={layout} heading={r.when.length ? 'When' : 'When (no condition: anything)'} onChange={(when) => edit(i, { when })} />
+              </div>
+              <div className="flex flex-none gap-1">
+                <Button size="sm" variant="ghost" className={SQUARE} aria-label="Earlier" title="Earlier: read before the rule above" disabled={i === 0} onClick={() => move(i, -1)}><FIcon name="up" size={13} /></Button>
+                <Button size="sm" variant="ghost" className={SQUARE} aria-label="Later" title="Later: read after the rule below" disabled={i === rules.length - 1} onClick={() => move(i, 1)}><FIcon name="down" size={13} /></Button>
+                <Button size="sm" variant="ghost" className={SQUARE} aria-label="Remove this rule" title="Remove this rule" onClick={() => save(rules.filter((_, j) => j !== i))}><FIcon name="trash" size={13} /></Button>
+              </div>
+            </div>
+          ))}
+        </div>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" onClick={() => save([...rules, { when: [], to: `lane-${rules.length + 1}` }])}>Add a rule</Button>
           {rules.length === 0 && <Button size="sm" variant="secondary" onClick={() => save(STARTER_RULES.map((r) => ({ ...r, when: r.when.map((c) => ({ ...c, values: [...c.values] })) })))}>Start from the usual lanes</Button>}
         </div>
       </Card>
       <Card>
-        <SectionHead icon="dispatch">Otherwise</SectionHead>
+        <SectionHead icon={machineIcon(m)}>This station</SectionHead>
         <CommitInput id="f-name" label="Name" value={m.name ?? ''} onCommit={(v) => onPatch({ name: v })} />
+        <SectionHead icon="dispatch">Otherwise</SectionHead>
         <CommitInput id="f-fallback" label="Lane when no rule holds" value={fallback} onCommit={(v) => save(rules, lane(v) || DEFAULT_FALLBACK)} />
         <Hint>Lanes: {dispatchOutcomes(rules, fallback).join(' · ')}. Each leaves through the arm that takes its outcome (Routing). Nothing runs here and nothing waits: the ticket is read again as it arrives, and the lane and the rule that chose it are written in its thread.</Hint>
-        <SizeField m={m} onPatch={onPatch} />
       </Card>
     </Columns>
   );
 }
 
 /** The arms a machine leaves through, each opening; or what it means when there is none. */
+/** An arm's colour as the floor paints it: the one it was given, amber when it sorts, grey when it takes whatever comes. */
+const inkOf = (a: ArmSpec) => armColor(a, { plain: 'var(--theme-text-secondary)', sorts: 'var(--theme-warning)' });
+const armVar = (a: ArmSpec) => ({ '--arm': inkOf(a) }) as CSSProperties;
+/**
+ * An arm drawn as on the floor, lying from a station to what it feeds: its pivot, its beam in its colour, what it
+ * takes on a tag of that colour, its hand and the arrow under it.
+ */
+function ArmWire({ arm, caption, onOpen }: { arm: ArmSpec; caption: string; onOpen: () => void }) {
+  return (
+    <button type="button" title="Open this arm" aria-label={`arm · ${caption}`} onClick={onOpen} style={armVar(arm)} className="fx-arm group flex h-7 min-w-0 items-center outline-none">
+      <span aria-hidden className="fx-arm-pivot" />
+      <span aria-hidden className="fx-arm-beam min-w-2 flex-1" />
+      <span className="fx-arm-tag min-w-0 flex-none truncate rounded px-1.5 py-px font-mono text-[10.5px] @max-[700px]:hidden" title={`arm · ${caption}`}>{caption}</span>
+      <span aria-hidden className="fx-arm-beam min-w-2 flex-1" />
+      <span aria-hidden className="fx-arm-hand" />
+      <span aria-hidden className="fx-arm-arrow" />
+    </button>
+  );
+}
 function Takers({ m, takers, onOpenMachine }: { m: Box; takers: ArmSpec[]; onOpenMachine: (id: string) => void }) {
   return (
     <div className="flex flex-col gap-1.5">
@@ -383,8 +397,9 @@ function Takers({ m, takers, onOpenMachine }: { m: Box; takers: ArmSpec[]; onOpe
       <div className="flex flex-wrap gap-1.5">
         {takers.map((a) => (
           <button key={a.id} type="button" title="Open this arm" onClick={() => onOpenMachine(a.id)}
-            className="flex items-center gap-1 rounded-full border border-[var(--theme-border)] px-2 py-0.5 text-xs text-[var(--theme-text-secondary)] hover:border-[var(--mc)] hover:text-[var(--theme-text-primary)]">
-            <FIcon name="arm" size={12} />arm · {armCaption(a, takers) || 'anything'}
+            style={armVar(a)}
+            className="fx-arm-tag flex items-center gap-1.5 rounded-full border border-[color-mix(in_srgb,var(--arm)_45%,transparent)] px-2 py-0.5 font-mono text-[11px] hover:border-[var(--arm)]">
+            <span aria-hidden className="fx-arm-hand !h-2.5 !w-2.5 !border-2" />arm · {armCaption(a, takers) || 'anything'}
           </button>
         ))}
       </div>
@@ -468,8 +483,8 @@ function Doors({ m, takers, view, onPatch, onOpenMachine }: { m: StationSpec; ta
     }
     const d = beyond(arm);
     return (
-      <div className="flex min-w-0 items-center gap-1.5 rounded-lg border border-[var(--theme-border)] px-2 py-1.5 text-xs">
-        {d && <span className="text-[var(--theme-text-secondary)]"><FIcon name={machineIcon(d)} size={14} /></span>}
+      <div style={armVar(arm)} className="fx-card flex min-w-0 items-center gap-1.5 rounded-lg border !border-[color-mix(in_srgb,var(--arm)_50%,var(--theme-border-input))] bg-[color-mix(in_srgb,var(--arm)_7%,var(--theme-bg-surface))] px-2 py-1.5 text-xs">
+        {d && <span className="text-[var(--arm)]"><FIcon name={machineIcon(d)} size={14} /></span>}
         {(() => { const label = d ? ('name' in d && d.name) || machineKind(d) : 'the next tile'; return <span className="truncate" title={label}>{label}</span>; })()}
       </div>
     );
@@ -479,7 +494,7 @@ function Doors({ m, takers, view, onPatch, onOpenMachine }: { m: StationSpec; ta
       <SectionHead icon="exit">Outcomes: the doors out of this station</SectionHead>
       {takers.length === 0 && <Hint tone="danger">No arm takes from here: tickets will pile up. Put an arm against one of its sides.</Hint>}
       <div className="grid grid-cols-[minmax(0,92px)_minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5 @max-[700px]:grid-cols-[28px_minmax(0,1fr)_24px_minmax(0,1fr)]">
-        <div className="flex h-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-[var(--mc)] bg-[color-mix(in_srgb,var(--mc)_10%,transparent)] p-2 text-[var(--mc)]"
+        <div className="fx-medal flex h-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-[color-mix(in_srgb,var(--mc)_60%,transparent)] bg-[color-mix(in_srgb,var(--mc)_14%,var(--theme-bg-surface))] p-2 text-[var(--mc)]"
           style={{ gridRow: `1 / span ${rows.length}` }}>
           <FIcon name={machineIcon(m)} size={22} />
           <span className="w-full truncate text-center text-[11px] font-medium text-[var(--theme-text-primary)] @max-[700px]:hidden">{m.name || machineKind(m)}</span>
@@ -487,9 +502,11 @@ function Doors({ m, takers, view, onPatch, onOpenMachine }: { m: StationSpec; ta
         {rows.map(({ o, arm, question }, i) => {
           const orphan = !arm && !question;
           return [
-            <div key={`${o}-door`} className={cn('flex min-w-0 flex-col gap-0.5 rounded-lg border px-2 py-1.5',
-              question ? 'border-dashed border-[var(--theme-warning)]' : orphan ? 'border-[var(--theme-warning)]' : i === 0 ? 'border-[var(--theme-success)]' : 'border-[var(--theme-border)]')}>
-              <div className="flex min-w-0 items-start gap-1">
+            <div key={`${o}-door`} style={arm ? armVar(arm) : undefined} className={cn('flex min-w-0 flex-col gap-0.5 rounded-lg border px-2 py-1.5',
+              arm && 'fx-card !border-[color-mix(in_srgb,var(--arm)_60%,var(--theme-border-input))] bg-[color-mix(in_srgb,var(--arm)_9%,var(--theme-bg-surface))]',
+              question ? 'border-dashed border-[var(--theme-warning)]' : orphan ? 'border-[var(--theme-warning)]' : 'border-[var(--theme-border)]')}>
+              <div className="flex min-w-0 items-start gap-1.5">
+                {arm && <span aria-hidden className="mt-[7px] h-1.5 w-1.5 flex-none rounded-full bg-[var(--arm)] shadow-[0_0_5px_var(--arm)]" />}
                 {!question && !fixed && (i === 0
                   ? <span className="text-[var(--theme-success)]" title="The way forward" aria-label="The way forward">★</span>
                   : <button type="button" className="text-[var(--theme-text-muted)] hover:text-[var(--theme-success)]" title="Make it the way forward" aria-label={`Make ${o} the way forward`}
@@ -503,12 +520,7 @@ function Doors({ m, takers, view, onPatch, onOpenMachine }: { m: StationSpec; ta
               {question && <span className="fx-display text-[9px] font-semibold uppercase tracking-wider text-[var(--theme-warning)]">built in</span>}
             </div>,
             arm ? (
-              <button key={`${o}-wire`} type="button" title="Open this arm" onClick={() => onOpenMachine(arm.id)}
-                className="flex min-w-0 items-center gap-1.5 text-[11px] text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)]">
-                <span aria-hidden className="h-0.5 min-w-3 flex-1 bg-[var(--theme-text-muted)]" /><FIcon name="arm" size={13} />
-                <span className="truncate @max-[700px]:hidden" title={`arm · ${armCaption(arm, takers) || 'anything'}`}>arm · {armCaption(arm, takers) || 'anything'}</span>
-                <span aria-hidden className="h-0.5 min-w-3 flex-1 bg-[var(--theme-text-muted)]" />
-              </button>
+              <ArmWire key={`${o}-wire`} arm={arm} caption={armCaption(arm, takers) || 'anything'} onOpen={() => onOpenMachine(arm.id)} />
             ) : (
               <div key={`${o}-wire`} className="flex min-w-0 items-center gap-1.5 text-[11px] text-[var(--theme-warning)]">
                 <span aria-hidden className="min-w-3 flex-1 border-t-2 border-dashed border-current" />
@@ -556,7 +568,6 @@ function SetupGate({ m, tickets, takers, view, onPatch, onOpenMachine }: { m: St
         <SectionHead icon="gate">Setup</SectionHead>
         <CommitInput id="f-name" label="Name" value={m.name ?? ''} onCommit={(v) => onPatch({ name: v })} />
         <Places m={m} tickets={tickets} onPatch={onPatch} />
-        <SizeField m={m} onPatch={onPatch} />
         <Takers m={m} takers={takers} onOpenMachine={onOpenMachine} />
       </Card>
       <Card><Doors m={m} takers={takers} view={view} onPatch={onPatch} onOpenMachine={onOpenMachine} /></Card>
@@ -874,15 +885,15 @@ function JevVerdictLine({ m, run }: { m: StationSpec; run: FactoryRun }) {
  * figures, its actions) over tabs, each a part of it: the tickets inside, its setup, where its outcomes leave, what it
  * did. The tab it opens on is the one that needs you, else the last one used for this kind of machine.
  */
-export function FactoryMachineConsole({ m, view, onClose, onPatch, onRemove, onOpenTicket, onOpenMachine }: {
-  m: Box; view: FactoryView; onClose: () => void; onPatch: Patch; onRemove: () => void;
+export function FactoryMachineConsole({ m, initialTab, view, onClose, onPatch, onRemove, onOpenTicket, onOpenMachine }: {
+  m: Box; initialTab?: string | null; view: FactoryView; onClose: () => void; onPatch: Patch; onRemove: () => void;
   onOpenTicket: (ticketId: string) => void; onOpenMachine: (machineId: string) => void;
 }) {
   const snapshot = useFactoryStore((s) => s.snapshot), stats = useFactoryStore((s) => s.stats), days = useFactoryStore((s) => s.statsDays), power = useFactoryStore((s) => s.power);
   const now = snapshot?.serverTime ?? new Date().toISOString(), halted = snapshot?.floor.settings.halted === true;
   const tickets = useMemo(() => (snapshot?.tickets ?? []).filter((t) => t.machineId === m.id).sort((a, b) => a.since.localeCompare(b.since)), [snapshot, m.id]);
   const takers = view.takersOf(m), family = familyOf(m), station = m.kind === 'station' ? m : null;
-  const [tab, setTab] = useState<TabId>(() => openingTab(m, tickets));
+  const [tab, setTab] = useState<TabId>(() => ((TABS[familyOf(m)] as string[]).includes(initialTab ?? '') ? (initialTab as TabId) : openingTab(m, tickets)));
   useEffect(() => { if (m.kind === 'station' && !useFactoryStore.getState().stats) void useFactoryStore.getState().loadStats(); }, [m.kind]);
   const change = useCallback((t: TabId) => {
     /* what is being typed is saved first, as when the field is left */

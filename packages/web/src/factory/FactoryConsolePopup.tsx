@@ -69,9 +69,9 @@ export function FactoryConsolePopup({ label, colour, plate, tabs, children, onCl
 }
 
 /** Its way out, at the end of a plate. */
-export const CloseButton = ({ onClose, label = 'Close' }: { onClose: () => void; label?: string }) => (
+export const CloseButton = ({ onClose, label = 'Close', full }: { onClose: () => void; label?: string; /** Its word stays whatever the width (a popup that is never wide). */ full?: boolean }) => (
   <Button size="sm" variant="ghost" className="flex-none" onClick={onClose} aria-label={label}>
-    <span className="@max-[700px]:hidden">{label}</span> <kbd className={KBD}>Esc</kbd>
+    <span className={full ? undefined : '@max-[700px]:hidden'}>{label}</span> <kbd className={KBD}>Esc</kbd>
   </Button>
 );
 
@@ -99,7 +99,7 @@ export function LampPill({ lamp }: { lamp: Lamp }) {
 /* what each figure of a plate counts, as a token beside it */
 const COUNTER_ICON: Record<string, string> = {
   next: 'clock', today: 'ticket', cost: 'coin', runs: 'loop', decisions: 'gate', inside: 'stack', held: 'stack', released: 'send',
-  created: 'newticket', 'already on floor': 'floor', received: 'inbound', refused: 'stop', changes: 'edit', conditions: 'rules',
+  'human wait': 'person', created: 'newticket', 'tickets shipped': 'send', cancelled: 'stop', throughput: 'gauge', 'median lead time': 'clock', 'reopened since': 'loop', 'items archived': 'stack', 'already on floor': 'floor', received: 'inbound', refused: 'stop', changes: 'edit', conditions: 'rules',
 };
 export interface Counter { value: ReactNode; label: string; title?: string; loading?: boolean }
 /**
@@ -136,13 +136,13 @@ export function Plate({ icon, name, kind, lamp, status, needs, counters, actions
               <span aria-hidden className="fx-token row-span-2 grid h-[24px] w-[24px] place-items-center rounded-full text-[var(--mc)]" style={{ '--token': 'var(--mc)' } as CSSProperties}>
                 <FIcon name={COUNTER_ICON[c.label] ?? 'gauge'} size={14} />
               </span>
-              <dd className="font-mono text-[17px] font-semibold tabular-nums leading-tight [text-shadow:0_1px_0_var(--theme-bg-surface)]">{c.loading ? <Skeleton className="my-1 h-4 w-10" /> : c.value}</dd>
-              <dt className="fx-display text-[9px] font-semibold uppercase leading-tight tracking-[0.1em] text-[var(--theme-text-muted)]">{c.label}</dt>
+              <dd className="whitespace-nowrap font-mono text-[17px] font-semibold tabular-nums leading-tight [text-shadow:0_1px_0_var(--theme-bg-surface)]">{c.loading ? <Skeleton className="my-1 h-4 w-10" /> : c.value}</dd>
+              <dt className="fx-display whitespace-nowrap text-[9px] font-semibold uppercase leading-tight tracking-[0.1em] text-[var(--theme-text-muted)]">{c.label}</dt>
             </div>
           ))}
         </dl>
       )}
-      <div className="fx-deck flex flex-none items-center gap-1.5 @max-[700px]:w-full @max-[700px]:justify-end">{actions}</div>
+      <div className={cn('fx-deck flex flex-none items-center gap-1.5', !small && '@max-[700px]:w-full @max-[700px]:justify-end')}>{actions}</div>
     </div>
   );
 }

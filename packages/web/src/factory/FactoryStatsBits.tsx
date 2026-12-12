@@ -11,9 +11,9 @@ const PERIODS = [{ value: '1', label: 'Last 24 hours' }, { value: '7', label: 'L
 export const periodLabel = (days: number): string => PERIODS.find((p) => p.value === String(days))?.label ?? `Last ${days} days`;
 
 /** The period every Factory figure is read over. One setting for the whole page. */
-export function PeriodSelect({ id }: { id: string }) {
+export function PeriodSelect({ id, className }: { id: string; className?: string }) {
   const days = useFactoryStore((s) => s.statsDays), loadStats = useFactoryStore((s) => s.loadStats);
-  return <Select id={id} aria-label="Period" value={String(days)} onChange={(e) => void loadStats(Number(e.target.value))} options={PERIODS} />;
+  return <Select id={id} className={className} aria-label="Period" value={String(days)} onChange={(e) => void loadStats(Number(e.target.value))} options={PERIODS} />;
 }
 
 /**
@@ -33,13 +33,13 @@ export function useStatsScope(): { scope: string | null; all: boolean; shown: bo
  * Stats, Exits and Archived views (kept for the page); `value` and `onChange` give a view a choice of its own, `null`
  * standing for the floor shown.
  */
-export function FloorScopeSelect({ id, value, onChange }: { id: string; value?: string | null; onChange?: (scope: string | null) => void }) {
+export function FloorScopeSelect({ id, value, onChange, className }: { id: string; value?: string | null; onChange?: (scope: string | null) => void; className?: string }) {
   const shownId = useFactoryStore((s) => s.floorId), setStatsScope = useFactoryStore((s) => s.setStatsScope), { floors, several } = useFloors(), stats = useStatsScope();
   const scope = value === undefined ? stats.scope : value ?? shownId, setScope = onChange ?? setStatsScope;
   if (!several) return null;
   const options = [{ value: 'all', label: 'All floors' }, ...floors.map((f) => ({ value: f.id, label: f.id === shownId ? `${f.name} (this floor)` : f.name }))];
   /* the floor shown is chosen as "the floor shown": it follows the page to another floor */
-  return <Select id={id} aria-label="Floor" value={scope ?? ''} onChange={(e) => setScope(e.target.value === shownId ? null : e.target.value)} options={options} />;
+  return <Select id={id} className={className} aria-label="Floor" value={scope ?? ''} onChange={(e) => setScope(e.target.value === shownId ? null : e.target.value)} options={options} />;
 }
 
 const TREND_TONE: Record<TrendTone, string> = { good: 'text-[var(--theme-success)]', bad: 'text-[var(--theme-danger)]', neutral: 'text-[var(--theme-text-muted)]', none: 'text-[var(--theme-text-muted)]' };

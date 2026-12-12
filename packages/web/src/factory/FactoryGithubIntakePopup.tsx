@@ -86,13 +86,13 @@ type Step = { kind: 'form' } | { kind: 'start'; preview: GithubPreview } | { kin
  * filter, what a ticket starts with, how often it pulls, the arms) and Pulls (the log of 7 days). A pasted URL only
  * prefills the project and the filter; it is never kept.
  */
-export function FactoryGithubIntakePopup({ m, view, onClose, onPatch, onRemove, onOpenTicket, onOpenMachine }: {
-  m: GithubIntakeSpec; view: FactoryView; onClose: () => void; onPatch: (patch: Partial<MachineSpec>) => void; onRemove: () => void;
+export function FactoryGithubIntakePopup({ m, initialTab, view, onClose, onPatch, onRemove, onOpenTicket, onOpenMachine }: {
+  m: GithubIntakeSpec; initialTab?: string | null; view: FactoryView; onClose: () => void; onPatch: (patch: Partial<MachineSpec>) => void; onRemove: () => void;
   onOpenTicket: (ticketId: string) => void; onOpenMachine: (machineId: string) => void;
 }) {
   const state = useFactoryStore((s) => s.snapshot?.githubIntakes?.[m.id]), power = useFactoryStore((s) => s.power);
   const boards = useTicketStore((s) => s.boards);
-  const [tab, setTab] = useState<TabId>('setup');
+  const [tab, setTab] = useState<TabId>(initialTab === 'activity' ? 'activity' : 'setup');
   const [deleting, setDeleting] = useState(false);
   const saved = draftOf(m), savedKey = JSON.stringify(saved);
   const [draft, setDraft] = useState<Draft>(saved);
