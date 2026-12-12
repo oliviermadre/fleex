@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter } from 'react-router-dom';
 import { AppLayout } from './components/layout/AppLayout';
 import { CreateTaskModal } from './components/modals/CreateTaskModal';
@@ -10,6 +11,10 @@ import { useTheme } from './hooks/useTheme';
 import { useTerminalFont } from './hooks/useTerminalFont';
 import { useMobileMode } from './mobile/useMobileMode';
 import { MobileApp } from './mobile/MobileApp';
+import { streamDeck } from './streamdeck/bridge';
+
+/* the deck's keys are drawn only in a desktop window started with `--with-stream-deck`: nothing of it is loaded otherwise */
+const StreamDeckKeys = lazy(() => import('./streamdeck/StreamDeckKeys'));
 
 export function App() {
   useTheme();
@@ -34,6 +39,7 @@ export function App() {
       <AskMemoryModal />
       <VersionBanner />
       <Toaster />
+      {streamDeck() && <Suspense fallback={null}><StreamDeckKeys /></Suspense>}
     </BrowserRouter>
   );
 }

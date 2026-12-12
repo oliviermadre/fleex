@@ -11,6 +11,10 @@ app.setName('Fleex');
 const serverPort = process.env['FLEEX_SERVER_PORT'] || '3000';
 const serverUrl = `http://localhost:${serverPort}`;
 
+// `fleex start --desktop --with-stream-deck [--sd-port <port>]` sets this: the port the Stream Deck plugin connects
+// to. Unset, nothing of the bridge is loaded: no server, no IPC, and the page is not told a deck may be there.
+const streamDeckPort = require('./streamDeckBridge').parsePort(process.env['FLEEX_STREAM_DECK_PORT']);
+
 function isExternalUrl(url) {
   try {
     const parsed = new URL(url);
@@ -281,6 +285,8 @@ function createWindow() {
       sandbox: false,
       preload: path.join(__dirname, 'preload.js'),
       webviewTag: true,
+      // The preload exposes the Stream Deck bridge to the page only when it was asked for.
+      additionalArguments: streamDeckPort ? ['--fleex-stream-deck'] : [],
     },
   });
 
@@ -787,6 +793,57 @@ app.on('open-url', (event, link) => {
   else pendingLink = link;
 });
 
+// ── Stream Deck bridge ───────────────────────────────────────────────────────
+// The page draws the fifteen keys and says what a press does; this only carries both ways between the page and the
+// plugin (see streamDeckBridge.js). Only the main window's page is listened to.
+function startStreamDeck() {
+  if (!streamDeckPort) return;
+  const { startStreamDeckBridge } = require('./streamDeckBridge');
+  const fromMainWindow = (e) => !!mainWindow && !mainWindow.isDestroyed() && e.sender === mainWindow.webContents;
+  // Null until the port is held, and for good when it cannot be (another Fleex window has it): the page then draws for no one.
+  let bridge = null;
+  startStreamDeckBridge({
+    port: streamDeckPort,
+    log: (line) => console.log(`[stream-deck] ${line}`),
+    onPress: (slot) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('fleex:sd-press', slot);
+    },
+  }).then((started) => {
+    bridge = started;
+    console.log(`[stream-deck] bridge listening on http://127.0.0.1:${bridge.port}`);
+    // The page may have drawn its keys before the port was held: ask for them again.
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('fleex:sd-ready');
+  }).catch((err) => {
+    console.error(`[stream-deck] bridge not started on port ${streamDeckPort}: ${err.message}`);
+  });
+  ipcMain.on('fleex:sd-state', (e, state) => { if (bridge && fromMainWindow(e)) bridge.publish(state); });
+  // A key that brings Fleex forward (the Factory, a ticket that waits): the window comes to the front.
+  ipcMain.on('fleex:sd-focus', (e) => {
+    if (!fromMainWindow(e)) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    app.focus({ steal: true });
+  });
+  // Whether the Fleex window is the one in front: the page shows the Factory's card on the deck only while it is,
+  // and the keys that lead back to it as soon as another application (or another window) has the focus.
+  const front = () => !!mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused();
+  const tellFront = (win) => {
+    if (win === mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('fleex:sd-front', front());
+  };
+  app.on('browser-window-focus', (_e, win) => tellFront(win));
+  app.on('browser-window-blur', (_e, win) => tellFront(win));
+  ipcMain.handle('fleex:sd-front', (e) => fromMainWindow(e) && front());
+  // The page went away (reload, another workspace's instance, window closed): the keys rest until the next one draws them.
+  app.on('web-contents-created', (_e, contents) => {
+    if (contents.getType() !== 'window') return;
+    contents.on('did-start-navigation', (_ev, _url, isInPlace, isMainFrame) => {
+      if (isMainFrame && !isInPlace && mainWindow && !mainWindow.isDestroyed() && contents === mainWindow.webContents) bridge?.publish(null);
+    });
+    contents.on('destroyed', () => bridge?.publish(null));
+  });
+  app.on('will-quit', () => { void bridge?.close(); });
+}
+
 // ── App lifecycle ────────────────────────────────────────────────────────────
 
 app.whenReady().then(() => {
@@ -794,6 +851,8 @@ app.whenReady().then(() => {
     app.dock.setIcon(nativeImage.createFromPath(iconPath));
   }
   buildApplicationMenu();
+  // Before the window: its page is watched from its creation.
+  startStreamDeck();
   createWindow();
   app.setAsDefaultProtocolClient('fleex');
   if (pendingLink) {

@@ -8,6 +8,8 @@ import { savePid } from '../../core/process.ts';
 interface DesktopInput {
   /** Web/Vite port — exposed to Electron as FLEEX_SERVER_PORT. */
   web: number;
+  /** Port of the Stream Deck bridge to start in the window (`--with-stream-deck`); none when undefined. */
+  streamDeck?: number;
 }
 
 /**
@@ -48,12 +50,18 @@ export async function launchDesktop(ports: DesktopInput): Promise<boolean> {
   const out = fs.openSync(logFile('desktop', ctx), 'a');
   const child = spawn(electronBin, [desktopDir], {
     cwd: ctx.repoDir,
-    env: { ...process.env, FLEEX_SERVER_PORT: String(ports.web) },
+    env: {
+      ...process.env,
+      FLEEX_SERVER_PORT: String(ports.web),
+      // Always set, empty when off: a bridge asked for in the shell that runs the CLI must not come along unasked.
+      FLEEX_STREAM_DECK_PORT: ports.streamDeck ? String(ports.streamDeck) : '',
+    },
     detached: true,
     stdio: ['ignore', out, out],
   });
   child.unref();
   savePid('desktop', child.pid!, ctx);
   ok(`Desktop window opened (PID ${child.pid})`);
+  if (ports.streamDeck) info(`Stream Deck bridge on http://127.0.0.1:${ports.streamDeck} — set the same port in the Fleex plugin's settings.`);
   return true;
 }

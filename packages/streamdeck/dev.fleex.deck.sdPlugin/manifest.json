@@ -1,0 +1,37 @@
+{
+	"Name": "Fleex",
+	"Version": "0.1.0.0",
+	"Author": "Fleex",
+	"Description": "The Factory's command card on a Stream Deck: fifteen keys drawn by the Fleex desktop window, and run there.",
+	"UUID": "dev.fleex.deck",
+	"Category": "Fleex",
+	"CategoryIcon": "imgs/category",
+	"Icon": "imgs/plugin",
+	"CodePath": "bin/plugin.js",
+	"SDKVersion": 2,
+	"Software": { "MinimumVersion": "6.5" },
+	"OS": [
+		{ "Platform": "mac", "MinimumVersion": "12" },
+		{ "Platform": "windows", "MinimumVersion": "10" }
+	],
+	"Nodejs": { "Version": "20" },
+	"Actions": [
+		{
+			"Name": "Fleex key",
+			"UUID": "dev.fleex.deck.key",
+			"Icon": "imgs/action",
+			"Tooltip": "One key of Fleex's grid of five by three: which one is where it is put on the deck.",
+			"PropertyInspectorPath": "ui/settings.html",
+			"Controllers": ["Keypad"],
+			"DisableAutomaticStates": true,
+			"UserTitleEnabled": false,
+			"SupportedInMultiActions": false,
+			"States": [
+				{ "Image": "imgs/key", "ShowTitle": false }
+			]
+		}
+	],
+	"Profiles": [
+		{ "Name": "Fleex", "DeviceType": 0, "Readonly": false, "DontAutoSwitchWhenInstalled": true }
+	]
+}

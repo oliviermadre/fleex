@@ -4,7 +4,7 @@ import { arrivalOf, destinationName, type FarPorts } from './teleport';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Button } from '../components/ui/Button';
 import { tintClasses, type TintHue } from '../lib/tints';
-import { SLOTS, type Command, type Menu, type Tone } from './menu';
+import { SLOTS, TONE_HUE, type Command, type Menu, type Tone } from './menu';
 import { useKeyLabels } from './keys';
 import { pressSlot } from './cardPress';
 import { HUD } from './hudShape';
@@ -180,7 +180,7 @@ function Wire({ tickets, onSelect, row }: { tickets: FactoryTicket[]; onSelect: 
 }
 
 /** The colour of each family of commands. `null`: the app's own neutral, accent or outline. */
-const HUE: Record<Tone, TintHue | null> = { go: null, move: 'blue', station: 'purple', area: 'teal', plan: 'yellow', ticket: 'indigo', danger: 'red', back: null, plain: null };
+const HUE = TONE_HUE;
 
 /*
  * The console stands over the floor: its top edge catches the light (a line stronger than a border), its surface is a

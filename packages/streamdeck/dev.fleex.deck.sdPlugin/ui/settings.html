@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fleex key</title>
+<style>
+  body { margin: 0; padding: 12px 16px; font: 12px/1.45 -apple-system, 'Segoe UI', sans-serif; color: #d8d8d8; background: #2d2d2d; }
+  label { display: block; margin: 0 0 4px; color: #9a9a9a; }
+  input { width: 96px; padding: 5px 7px; font: inherit; color: #fff; background: #3d3d3d; border: 1px solid #555; border-radius: 4px; }
+  input:focus { outline: none; border-color: #6ee7b7; }
+  button { margin-top: 14px; padding: 6px 10px; font: inherit; color: #fff; background: #3d3d3d; border: 1px solid #555; border-radius: 4px; cursor: pointer; }
+  button:hover { border-color: #6ee7b7; }
+  p { margin: 10px 0 0; color: #9a9a9a; }
+  code { color: #d8d8d8; }
+  #line { display: flex; align-items: center; gap: 6px; margin-top: 10px; color: #d8d8d8; }
+  #dot { width: 8px; height: 8px; border-radius: 50%; background: #777; }
+  #dot.up { background: #6ee7b7; }
+  #dot.down { background: #f87171; }
+</style>
+</head>
+<body>
+  <label for="port">Port of the Fleex desktop window (the same for every key)</label>
+  <input id="port" type="number" min="1024" max="65535" step="1" placeholder="58612">
+  <div id="line"><span id="dot"></span><span id="state">…</span></div>
+  <p>Start Fleex with <code>fleex start --desktop --with-stream-deck</code> (add <code>--sd-port &lt;port&gt;</code> for another port than 58612). A key shows the slot of Fleex's grid it stands on: fill the fifteen keys of a 5×3 deck with this action, or take the profile that already has them.</p>
+  <button id="profile" type="button">Switch to the Fleex profile</button>
+<script>
+  // The Stream Deck app calls this once the page is loaded.
+  function connectElgatoStreamDeckSocket(inPort, inUUID, inRegisterEvent, inInfo, inActionInfo) {
+    var DEFAULT = 58612;
+    var action = JSON.parse(inActionInfo || '{}');
+    var port = document.getElementById('port'), dot = document.getElementById('dot'), state = document.getElementById('state');
+    var ws = new WebSocket('ws://127.0.0.1:' + inPort);
+    var say = function (message) { ws.send(JSON.stringify(message)); };
+    ws.onopen = function () {
+      say({ event: inRegisterEvent, uuid: inUUID });
+      say({ event: 'getGlobalSettings', context: inUUID });
+    };
+    ws.onmessage = function (e) {
+      var msg = JSON.parse(e.data);
+      if (msg.event === 'didReceiveGlobalSettings') {
+        var p = msg.payload && msg.payload.settings && msg.payload.settings.port;
+        port.value = p && p !== DEFAULT ? p : '';
+      }
+      if (msg.event === 'sendToPropertyInspector' && msg.payload) {
+        dot.className = msg.payload.linked ? 'up' : 'down';
+        state.textContent = msg.payload.linked ? 'Connected to Fleex on port ' + msg.payload.port : 'No Fleex window answers on port ' + msg.payload.port;
+      }
+    };
+    port.addEventListener('change', function () {
+      var n = Number(port.value);
+      var ok = port.value === '' || (Number.isInteger(n) && n >= 1024 && n <= 65535);
+      if (!ok) { port.value = ''; n = DEFAULT; }
+      say({ event: 'setGlobalSettings', context: inUUID, payload: { port: port.value === '' ? DEFAULT : n } });
+    });
+    document.getElementById('profile').addEventListener('click', function () {
+      say({ event: 'sendToPlugin', action: action.action, context: inUUID, payload: { type: 'profile' } });
+    });
+  }
+</script>
+</body>
+</html>

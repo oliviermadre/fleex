@@ -1,0 +1,13 @@
+{
+  "name": "@fleex/streamdeck",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Fleex on a Stream Deck: the plugin the desktop window's --with-stream-deck bridge talks to.",
+  "type": "module",
+  "scripts": {
+    "link": "node scripts/link.mjs",
+    "unlink": "node scripts/link.mjs --unlink",
+    "profile": "node scripts/make-profile.mjs",
+    "test": "vitest run"
+  }
+}

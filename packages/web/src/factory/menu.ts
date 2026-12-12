@@ -11,12 +11,16 @@
  * `factoryMenu.ts`.
  */
 
+import type { TintHue } from '../lib/tints';
+
 export const COLS = 5, ROWS = 3, SLOTS = COLS * ROWS;
 /** The slot that always leads back (or out): bottom right. */
 export const BACK_SLOT = SLOTS - 1;
 
 /** The family a command belongs to, shown as its colour. */
 export type Tone = 'go' | 'move' | 'station' | 'area' | 'plan' | 'ticket' | 'danger' | 'back' | 'plain';
+/** The tint a family is drawn in; null for those drawn in the theme's own colours (accent, neutral). */
+export const TONE_HUE: Record<Tone, TintHue | null> = { go: null, move: 'blue', station: 'purple', area: 'teal', plan: 'yellow', ticket: 'indigo', danger: 'red', back: null, plain: null };
 
 export interface Command {
   /** Stable within its menu: the path of open sub-menus is made of these. */

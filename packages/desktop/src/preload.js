@@ -67,3 +67,34 @@ contextBridge.exposeInMainWorld('fleexDesktop', {
     return () => ipcRenderer.removeListener('fleex:browser-open-tab', handler);
   },
 });
+
+// ── Stream Deck bridge ────────────────────────────────────────────────────────
+// Only with `--with-stream-deck`: without it the page finds no `fleexStreamDeck` and draws nothing for a deck.
+if (process.argv.includes('--fleex-stream-deck')) {
+  contextBridge.exposeInMainWorld('fleexStreamDeck', {
+    /** What the fifteen keys show: `{ keys: (dataURL | null)[] }`, or null to put them to rest. */
+    publish: (state) => ipcRenderer.send('fleex:sd-state', state),
+    /** A key was pressed on the deck: its slot, 0 to 14. Returns the way to stop listening. */
+    onPress: (cb) => {
+      const handler = (_e, slot) => cb(slot);
+      ipcRenderer.on('fleex:sd-press', handler);
+      return () => ipcRenderer.removeListener('fleex:sd-press', handler);
+    },
+    /** The bridge has just come up: what the keys show is wanted again. Returns the way to stop listening. */
+    onReady: (cb) => {
+      const handler = () => cb();
+      ipcRenderer.on('fleex:sd-ready', handler);
+      return () => ipcRenderer.removeListener('fleex:sd-ready', handler);
+    },
+    /** Whether the Fleex window is the one in front (it has the focus), now. */
+    isFront: () => ipcRenderer.invoke('fleex:sd-front'),
+    /** The Fleex window came to the front, or another application or window took its place. Returns the way to stop listening. */
+    onFront: (cb) => {
+      const handler = (_e, front) => cb(!!front);
+      ipcRenderer.on('fleex:sd-front', handler);
+      return () => ipcRenderer.removeListener('fleex:sd-front', handler);
+    },
+    /** Bring the Fleex window to the front. */
+    focusWindow: () => ipcRenderer.send('fleex:sd-focus'),
+  });
+}
