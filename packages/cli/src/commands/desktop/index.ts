@@ -8,6 +8,7 @@ import { loadPorts } from '../../core/ports.ts';
 import { isRunning } from '../../core/process.ts';
 import { launchDesktop } from './_impl.ts';
 import { runStart } from '../start/_impl.ts';
+import { addStreamDeckOptions, streamDeckPort, type StreamDeckOptions } from '../../core/stream-deck.ts';
 
 const def: CommandDef = {
   name: 'desktop',
@@ -15,9 +16,13 @@ const def: CommandDef = {
   description: 'Open the Electron desktop window (starts stack if not running)',
   setup(cmd) {
     cmd.option('--workspace <name>', 'Use the named workspace from ~/.fleex/workspaces.json (defaults to the is_default workspace)');
+    addStreamDeckOptions(cmd);
   },
-  action: async (opts: { workspace?: string } = {}) => {
+  action: async (opts: { workspace?: string } & StreamDeckOptions = {}) => {
     assertValidWorkspacesConfig();
+    let streamDeck: number | undefined;
+    try { streamDeck = streamDeckPort(opts); } catch (err) { die((err as Error).message); }
+    const deck = { withStreamDeck: opts.withStreamDeck, sdPort: opts.sdPort };
     // Activate the workspace first so the resolved instance is workspace@branch.
     const ws = activateWorkspace(opts.workspace);
     const ctx = resolveInstance();
@@ -27,7 +32,7 @@ const def: CommandDef = {
     const ports = loadPorts(ctx);
     if (ports && isRunning('server', ctx)) {
       info(`Attaching desktop to running instance [${ctx.instanceSlug}]...`);
-      await launchDesktop({ web: ports.web });
+      await launchDesktop({ web: ports.web, streamDeck });
       return;
     }
 
@@ -37,7 +42,7 @@ const def: CommandDef = {
     const runBase = path.join(FLEEX_HOME, '.run');
     if (!fs.existsSync(runBase)) {
       info('No running instance found — starting stack and opening desktop...');
-      await runStart({ desktop: true, workspace: opts.workspace });
+      await runStart({ desktop: true, workspace: opts.workspace, ...deck });
       return;
     }
 
@@ -63,7 +68,7 @@ const def: CommandDef = {
       const portsFile = path.join(runBase, slug, 'ports.json');
       try {
         const j = JSON.parse(fs.readFileSync(portsFile, 'utf8'));
-        await launchDesktop({ web: j.web });
+        await launchDesktop({ web: j.web, streamDeck });
       } catch {
         die(`Could not read ports for instance ${slug}.`);
       }
@@ -73,7 +78,7 @@ const def: CommandDef = {
       die('Stop other instances or specify which one to use.');
     } else {
       info('No running instance found — starting stack and opening desktop...');
-      await runStart({ desktop: true, workspace: opts.workspace });
+      await runStart({ desktop: true, workspace: opts.workspace, ...deck });
     }
   },
 };

@@ -35,6 +35,7 @@ import { factoryMenu } from './factoryMenu';
 import { byKey, menuAt, type Command } from './menu';
 import { FLOOR_CODES, slotOfCode } from './keys';
 import { pressSlot } from './cardPress';
+import { useFactoryDeck } from '../streamdeck/useFactoryDeck';
 import { lessMotion, type CamAt } from './flight';
 import { Voyager } from './voyage';
 import { ride, stillOf } from './elevator';
@@ -1573,6 +1574,9 @@ function Floor() {
     window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKeyUp); window.addEventListener('blur', onBlur);
     return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp); window.removeEventListener('blur', onBlur); };
   }, [card, runCommand, fit, selection, transferOpen, deskForm, openItem, newItemAt, openTicket, openMachine, exitLog, archived, archivedItem, building, floorOpen, limitsOpen, flipHud, flipNeeds, onGroup, copy, paste, selTicket, selMachine, stepWaiting, talkOpen, stackOpen, floorEdit, stepFloors, several, floorByKey, keyPan]);
+
+  /* the card on a Stream Deck, when the desktop window was started with one: dimmed while a dialog has the floor's keys */
+  useFactoryDeck(card.menu, runCommand, !!(transferOpen || deskForm || openItem || newItemAt || openTicket || openMachine || exitLog || archived || archivedItem || floorOpen || limitsOpen || talkOpen || stackOpen || floorEdit));
 
   /* another skin chosen while the page is open, or its decor switched: the floor is painted with it from the next frame */
   const skinShown = useRef(skinKey);

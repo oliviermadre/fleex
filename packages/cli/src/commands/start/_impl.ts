@@ -17,11 +17,12 @@ import { SERVICES, allocatePorts, writePorts } from '../../core/ports.ts';
 import { isRunning, savePid, waitForService } from '../../core/process.ts';
 import { runStatus } from '../status/_impl.ts';
 import { launchDesktop } from '../desktop/_impl.ts';
+import { streamDeckPort, type StreamDeckOptions } from '../../core/stream-deck.ts';
 import { ensureCompanion } from '../companion/start/_impl.ts';
 import { checkClaudeHooks, installClaudeHooks } from '../../core/claude-hooks.ts';
 import { expandSqlitePath, isPerInstanceSqlitePath } from '../../core/sqlite-path.ts';
 
-export interface StartOptions {
+export interface StartOptions extends StreamDeckOptions {
   port?: string;
   desktop?: boolean;
   workspace?: string;
@@ -44,6 +45,11 @@ export async function runStart(opts: StartOptions = {}): Promise<void> {
     }
     forcedWebPort = n;
   }
+
+  // The Stream Deck bridge lives in the desktop window: checked before anything starts, so a bad port stops here.
+  let deckPort: number | undefined;
+  try { deckPort = streamDeckPort(opts); } catch (err) { die((err as Error).message); }
+  if (deckPort && !opts.desktop) warn('--with-stream-deck / --sd-port only apply with --desktop: no bridge will be started.');
 
   checkBun();
   const ctx = resolveInstance();
@@ -192,7 +198,7 @@ export async function runStart(opts: StartOptions = {}): Promise<void> {
   await ensureCompanion({ quiet: true });
 
   if (opts.desktop) {
-    await launchDesktop({ web: ports.web });
+    await launchDesktop({ web: ports.web, streamDeck: deckPort });
   }
 }
 

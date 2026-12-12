@@ -4,6 +4,7 @@ import { activateWorkspace, assertValidWorkspacesConfig } from '../../core/works
 import { stopCurrent } from '../stop/_impl.ts';
 import { sleep } from '../../core/process.ts';
 import startDef from '../start/index.ts';
+import { addStreamDeckOptions } from '../../core/stream-deck.ts';
 
 const def: CommandDef = {
   name: 'restart',
@@ -12,6 +13,7 @@ const def: CommandDef = {
   setup(cmd) {
     cmd.option('--port <port>', 'Force the web (Vite) service to use a specific port');
     cmd.option('--desktop', 'Open the Electron desktop window after the stack is healthy');
+    addStreamDeckOptions(cmd);
     cmd.option('--workspace <name>', 'Use the named workspace from ~/.fleex/workspaces.json (defaults to the is_default workspace)');
   },
   action: async (opts: { workspace?: string }) => {
