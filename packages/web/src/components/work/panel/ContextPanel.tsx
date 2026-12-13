@@ -54,8 +54,10 @@ export function issueUrlToLink(url: string): { type: string; ref: string; label:
   return { type: 'github_issue', ref: `${org}/${name}#${Number(num)}`, label: `#${Number(num)}`, url: url.trim() };
 }
 
-/** Links shown in LINKS: everything the REPOS / PULL REQUESTS sections don't own. */
-const isOtherLink = (l: TicketLink) => l.type !== 'worktree' && l.type !== 'repository' && l.type !== 'github_pr';
+/** Links shown in LINKS: everything the REPOS / PULL REQUESTS sections don't own, minus
+ *  `session` links (tmux plumbing for the timeline, meaningless to the user). */
+const isOtherLink = (l: TicketLink) =>
+  l.type !== 'worktree' && l.type !== 'repository' && l.type !== 'github_pr' && l.type !== 'session';
 
 /** Parse a pasted GitHub PR URL into an addLink payload. */
 function prUrlToLink(url: string): { type: string; ref: string; label: string; url: string } | null {
