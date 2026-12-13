@@ -8,5 +8,6 @@ export default defineWorkspace([
   'packages/mcp/vitest.config.ts',
   'packages/sidepanel-host/vitest.config.ts',
   'packages/streamdeck/vitest.config.ts',
+  'packages/installer/vitest.config.ts',
   'extension/vitest.config.ts',
 ]);
