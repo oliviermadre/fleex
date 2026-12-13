@@ -52,6 +52,9 @@ const SHOTS: Shot[] = [
   { name: 'neon-dark', theme: 'verdant', cam: { x: 13, y: 10, z: 38 }, st: {}, skin: () => new NeonSkin() },
   { name: 'neon-light', theme: 'light', cam: { x: 13, y: 10, z: 38 }, st: { edit: true, selMachine: 'a4' }, skin: () => new NeonSkin() },
   { name: 'decor-fleex-light', theme: 'light', cam: { x: 13, y: 6, z: 24 }, st: { selTicket: null }, skin: () => decorated(new FleexSkin()) },
+  { name: 'decor-fleex-close-light', theme: 'light', cam: { x: 15, y: 0.5, z: 64 }, st: { selTicket: null }, skin: () => decorated(new FleexSkin()) },
+  { name: 'decor-fleex-close-dark', theme: 'verdant', cam: { x: 15, y: 0.5, z: 64 }, st: { selTicket: null }, skin: () => decorated(new FleexSkin()) },
+  { name: 'decor-neon-close-dark', theme: 'verdant', cam: { x: 15, y: 0.5, z: 64 }, st: { selTicket: null }, skin: () => decorated(new NeonSkin()) },
   { name: 'decor-neon-dark', theme: 'verdant', cam: { x: 13, y: 6, z: 24 }, st: { selTicket: null }, skin: () => decorated(new NeonSkin()) },
   /* the 3D skin: the same floor, standing (new pictures: those above stay comparable with what main painted) */
   { name: '3d-dark', theme: 'verdant', cam: { x: 13, y: 10, z: 38 }, st: {}, skin: s3({ hour: 23, lights: true }) },

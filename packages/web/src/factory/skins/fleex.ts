@@ -34,8 +34,11 @@ import type { ViewState } from '../renderer';
 import type { MiniFrame, Piece, SceneLookup, Skin, Surface } from './skin';
 import { builtBox, hallOf, propsIn, wallThings, type DecorOptions } from '../decor';
 import { Crowd, workerState, type PeopleOptions, type Person } from '../people';
-import { flatPerson, flatWorker, zees } from './peoplePaint';
-import { flatProps, flatWalls, flatYard, type DecorStyle, type FlatDecorPaint } from './flatDecor';
+import { pick, SHIRTS, zees } from './peoplePaint';
+import { botWorker } from './botPaint';
+import { crewPerson } from './crewPaint';
+import { modelProps, modelWalls, modelWallThing, modelYard, propBox, propMoves, wallThingBox } from './modelDecor';
+import type { DecorStyle, FlatDecorPaint } from './flatDecor';
 import { dropPose, inboundDrops, type InboundMemo } from '../inboundDrop';
 import { bounce, BOUNCE_MS, DUST_MS, easeVx, landingDust, LIFT, tilt } from '../liftedTicket';
 import { dustLook, warpLook, type ActiveFx } from '../buildFx';
@@ -304,17 +307,27 @@ export class FleexSkin implements Skin {
   wallClock: () => Date = () => new Date();
   /** Give the floor a decor, or take it away. */
   setDecor(d: DecorOptions | null): this { this.decorOpts = d; return this; }
-  /** How this skin draws its decor: an architect's plan. */
+  /** How this skin draws its decor and its people (`modelDecor.ts`, `crewPaint.ts`, `botPaint.ts`): Fleex's as a model set on the plan, the neon one the same model in tubes of light. */
   protected decorStyle(): DecorStyle { return 'fleex'; }
-  /** The decor: the yard and the walls under everything, the props on the floor, faded in build mode. */
+  /**
+   * The decor: the yard and the walls under everything, the props on the floor, faded in build mode. What
+   * moves by itself (a plant, a cone's lamp, a water cooler, the vent, the clock's second hand) is a piece of
+   * its own, painted at each frame where it stands: from close only, never in build mode, never for whoever asked
+   * for less motion.
+   */
   protected decorPieces(st: ViewState, out: Piece[], _standing: boolean): void {
     const d = this.decorOpts;
     if (!d) return;
     const pal = this.palette(), F = this.floorOf(st.layout), hall = hallOf(st.layout, F, d.wall), built = builtBox(st.layout.machines);
     const a = this.toWorld(0, 0), b = this.toWorld(this.w, this.h), view = { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
     const paint = (): FlatDecorPaint => ({ ctx: this.ctx, pal, style: this.decorStyle(), z: this.cam.z, view, clock: this.clockNow, time: this.wallClock(), say: (t, x, y, size, color, o) => this.label(t, x, y, size, color, o) });
-    out.push({ layer: 'floor', depth: -3, draw: () => { const p = paint(); if (d.wall === 'built') flatYard(p, hall, F); flatWalls(p, hall, built, 'FLEEX FACTORY', st.floorColor); } });
-    if (d.props && !(st.edit && d.build === 'hide')) out.push({ layer: 'floor', depth: -0.5, draw: () => flatProps(paint(), st.layout, hall, d.props, !!st.edit) });
+    const live = !st.edit && !stillMotion() && this.cam.z >= 16;
+    out.push({ layer: 'floor', depth: -3, draw: () => { const p = paint(); if (d.wall === 'built') modelYard(p, hall, F); modelWalls(p, hall, built, 'FLEEX FACTORY', st.floorColor, live); } });
+    if (live) for (const t of wallThings(hall, built)) if (t.kind === 'clock' || t.kind === 'vent') out.push({ layer: 'floor', depth: -2.9, box: () => wallThingBox(hall, t), draw: () => modelWallThing(paint(), hall, t, this.clock) });
+    if (!d.props || (st.edit && d.build === 'hide')) return;
+    const props = propsIn(st.layout, hall, view, d.props), moves = (q: (typeof props)[number]) => live && propMoves(q);
+    out.push({ layer: 'floor', depth: -0.5, draw: () => modelProps(paint(), props.filter((q) => !moves(q)), !!st.edit, null) });
+    for (const q of props) if (moves(q)) out.push({ layer: 'floor', depth: -0.5, box: () => propBox(q), draw: () => modelProps(paint(), [q], false, this.clock) });
   }
 
   /** The people (`people.ts`): none until they are asked for (`setPeople`; the page asks with the decor). */
@@ -340,7 +353,8 @@ export class FleexSkin implements Skin {
     if (this.cam.z < 10 || (st.edit && o.build === 'hide')) return;
     const a = st.edit ? 0.35 : 1, faded = (f: () => void) => () => { this.ctx.globalAlpha = a; f(); this.ctx.globalAlpha = 1; };
     /* someone who walks, or will in a moment, moves with the clock: said where they are painted, as for all that does (`clock`) */
-    for (const p of people) out.push({ layer: 'standing', depth: standing ? p.y + 1 : 6.5, box: () => ({ x: p.x - 1.5, y: p.y - 2.5, w: 4, h: 4.5 }), draw: faded(() => { if (!still && (p.role === 'walker' || p.path.length)) this.animated = true; this.person(p, pal); }) });
+    /* they breathe, blink and tap a foot where they stand, and the one in front is painted last */
+    for (const p of people) out.push({ layer: 'standing', depth: standing ? p.y + 1 : 6.5 + Math.max(-400, Math.min(400, p.y)) * 1e-4, box: () => ({ x: p.x - 1.5, y: p.y - 2.5, w: 4, h: 4.5 }), draw: faded(() => { if (!still) this.animated = true; this.person(p, pal); }) });
     this.stationPeople(S, out, standing, o, pal);
   }
   /** The crowd moved by so many seconds, as it was last listed: between two listings, the people listed walk on (`tick`). */
@@ -358,23 +372,22 @@ export class FleexSkin implements Skin {
     if (this.crowdStep) this.stepCrowd();
   }
   /** A person, as this skin draws one. */
-  protected person(p: Person, pal: Palette): void { flatPerson(this.ctx, p, pal, this.decorStyle() === 'neon'); }
+  protected person(p: Person, pal: Palette): void { crewPerson(this.ctx, p, pal, stillMotion() ? 0 : this.clockNow, this.decorStyle() === 'neon'); }
   /**
    * A worker in the corner of each station that runs something, doing what the station does (`workerState`): at work,
-   * a hand up under "!" or "?", waiting, or asleep with its "z"s rising.
+   * a hand up under "!" or "?", waiting, or asleep with its "z"s rising: a robot (`botPaint.ts`) in the colour of the
+   * kind of run its station does, in tubes of light in the neon skin.
    */
   protected stationPeople(S: Scene, out: Piece[], standing: boolean, o: PeopleOptions, pal: Palette): void {
     const neon = this.decorStyle() === 'neon';
     for (const v of S.boxes) {
       if (v.kind !== 'station' || !v.run || v.gate) continue;
       const m = v.m, state = workerState(v, o.hands), cx = m.x + m.w - 0.45, cy = m.y + m.h - 0.4, id = m.x * 31 + m.y;
+      const kind = ['agent', 'skill', 'panel', 'script', 'split'].indexOf(v.run!) + 1;
       out.push({ layer: 'standing', depth: standing ? m.y + m.h + 0.5 : 6.6, box: () => ({ x: cx - 1.2, y: cy - 2, w: 2.6, h: 2.8 }), draw: () => {
-        flatWorker(this.ctx, cx, cy, state, this.clock, pal, neon, id, ['agent', 'skill', 'panel', 'script', 'split'].indexOf(v.run!) + 1);
-        if (state === 'sleep') for (const { k, size } of zees(this.clock)) this.label(size > 0.24 ? 'Z' : 'z', cx + 0.2 + k * 0.3, cy - 0.3 - k * 0.6, size, neon ? `rgba(167,163,214,${(1 - k).toFixed(2)})` : pal.light ? `rgba(75,70,85,${(1 - k).toFixed(2)})` : `rgba(210,204,219,${(1 - k).toFixed(2)})`, { weight: 800, mono: true, min: 7, max: 16, dark: true });
-        if (state !== 'call' && state !== 'ask') return;
-        const ctx = this.ctx, bx = cx + 0.36, by = cy - 0.8, col = state === 'call' ? pal.danger : pal.amber, pulse = 0.17 + 0.02 * Math.sin(this.clock * 6);
-        ctx.beginPath(); ctx.arc(bx, by, pulse, 0, 6.3); ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 0.03; ctx.strokeStyle = 'rgba(9,9,11,0.9)'; ctx.stroke();
-        this.label(state === 'call' ? '!' : '?', bx, by + 0.01, 0.24, 'rgba(0,0,0,0.85)', { align: 'center', weight: 800, min: 7, max: 18, dark: true });
+        const t = stillMotion() ? 0 : this.clock, { mark } = botWorker(this.ctx, cx, cy, state, t, pal, pick(SHIRTS, kind), id, neon);
+        if (state === 'sleep') for (const { k } of zees(t)) this.label(k > 0.6 ? 'Z' : 'z', cx + 0.24 + k * 0.15, cy - 0.44 - k * 0.32, 0.11 + 0.08 * k, veil(neon ? '#a7a3d6' : pal.light ? '#52525b' : '#d4d4d8', k < 0.15 ? k / 0.15 : 1 - k), { weight: 800, mono: true, min: 7, max: 16, dark: true });
+        if (mark) this.label(state === 'call' ? '!' : '?', mark.x, mark.y, 0.16, state === 'call' ? '#ffffff' : neon ? '#ffd23f' : '#b45309', { align: 'center', weight: 800, max: 18, dark: true });
       } });
     }
   }

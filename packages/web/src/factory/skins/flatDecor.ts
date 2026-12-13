@@ -23,11 +23,11 @@ export interface FlatDecorPaint {
 /** How thick a wall is drawn, in tiles, against the hall's edge. */
 const WT = 0.45;
 /** The tubes of the neon decor. */
-const TUBE = { wall: '#4fd1ff', window: '#a78bfa', door: '#ff4f9a', sign: '#ff4f9a', yard: 'rgba(255, 79, 154, 0.22)', tree: '#39ff9c' };
+export const TUBE = { wall: '#4fd1ff', window: '#a78bfa', door: '#ff4f9a', sign: '#ff4f9a', yard: 'rgba(255, 79, 154, 0.22)', tree: '#39ff9c' };
 const NEON_PROPS: Record<Prop['kind'], string> = { plant: '#39ff9c', crates: '#ffd23f', barrel: '#4fd1ff', pallet: '#a78bfa', cone: '#ff9f43', cooler: '#4fd1ff', shelf: '#ff4f9a' };
 
-/** The ground outside the walls, hatched (a plan) or ruled in light (neon), with its trees. */
-export function flatYard(p: FlatDecorPaint, hall: Rect, floor: Rect): void {
+/** The ground outside the walls, hatched (a plan) or ruled in light (neon), with its trees (`trees`: unless whoever calls draws its own). */
+export function flatYard(p: FlatDecorPaint, hall: Rect, floor: Rect, trees = true): void {
   const { ctx, pal, view } = p, neon = p.style === 'neon';
   const ox = hall.x - WT, oy = hall.y - WT, ow = hall.w + 2 * WT, oh = hall.h + 2 * WT;
   const yard = () => {
@@ -50,7 +50,7 @@ export function flatYard(p: FlatDecorPaint, hall: Rect, floor: Rect): void {
   }
   ctx.stroke();
   ctx.restore();
-  if (p.z < 6) return;
+  if (p.z < 6 || !trees) return;
   for (const t of treesIn(hall, floor, view)) {
     const cx = t.x + 1, cy = t.y + 1;
     ctx.beginPath(); ctx.arc(cx, cy, 0.92, 0, 6.3);

@@ -9,7 +9,7 @@ import type { Palette } from './fleex';
 
 /** Shirts, skin tones and hair, chosen by a person's number: no two neighbours alike, nothing kept. */
 export const SHIRTS = ['#e0614f', '#4f8fe0', '#5fb35f', '#e0b14f', '#9b6fe0', '#4fc4c4', '#f2b01e'];
-const SKIN = ['#f2c79e', '#d9a07a', '#a8714a', '#7a4f33'], HAIR = ['#3a2a1e', '#f2b01e', '#8a4b2a', '#1d1b26', '#c0c0c0'];
+export const SKIN = ['#f2c79e', '#d9a07a', '#a8714a', '#7a4f33'], HAIR = ['#3a2a1e', '#f2b01e', '#8a4b2a', '#1d1b26', '#c0c0c0'];
 /**
  * The one of a list a number picks, whatever the number: a station left of or above the floor's origin has a negative
  * one (its worker's is drawn from where it stands), and `-7 % 4` is -3, which picked nothing.
