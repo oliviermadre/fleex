@@ -28,6 +28,9 @@ import {
 import { BACK, CancelledError, type Back, type SelectOpts, type Spinner, type TextOpts, type Tone, type Ui } from './ui.ts';
 import type { StepStatus } from '../lib/messages.ts';
 
+/** Exit code of a process ended by Ctrl-C (128 + SIGINT). */
+const EXIT_SIGINT = 130;
+
 type Style = Parameters<typeof styleText>[0];
 const paint = (style: Style, text: string): string => styleText(style, text);
 const out = (text: string): void => {
@@ -88,7 +91,25 @@ function titleLine(state: string, message: string): string {
 }
 
 export function createClackUi(): Ui {
-  let activeSpinner: ReturnType<typeof clackSpinner> | null = null;
+  let activeSpinner: { spinner: ReturnType<typeof clackSpinner>; detach: () => void } | null = null;
+
+  const clearSpinner = (): void => {
+    if (!activeSpinner) return;
+    const { spinner, detach } = activeSpinner;
+    activeSpinner = null;
+    detach();
+    spinner.clear();
+  };
+
+  /**
+   * Ctrl-C typed while a spinner runs: hand it to the SIGINT handler the
+   * runner installed (it prints what was saved and exits 130), as if the
+   * terminal had sent the signal. Without a handler, exit 130 directly.
+   */
+  const interruptFromSpinner = (): void => {
+    clearSpinner();
+    if (!process.emit('SIGINT', 'SIGINT')) process.exit(EXIT_SIGINT);
+  };
 
   return {
     intro(title) {
@@ -224,12 +245,23 @@ export function createClackUi(): Ui {
 
     spinner(message): Spinner {
       const s = clackSpinner();
-      activeSpinner = s;
       s.start(message);
+      // While the spinner runs, clack's block() puts stdin in raw mode: Ctrl-C
+      // reaches us as a key, not as SIGINT, and block() would answer it with
+      // process.exit(0) and a generic "Canceled". Catch the key first and
+      // take the installer's own interrupt path instead (message, exit 130).
+      const onKey = (_s: string | undefined, key: { name?: string; ctrl?: boolean } | undefined): void => {
+        if (key?.ctrl && key.name === 'c') interruptFromSpinner();
+      };
+      readline.emitKeypressEvents(stdin);
+      stdin.prependListener('keypress', onKey);
+      activeSpinner = { spinner: s, detach: () => stdin.off('keypress', onKey) };
+      const mine = activeSpinner;
       return {
         stop(done, tone) {
-          if (activeSpinner !== s) return;
+          if (activeSpinner !== mine) return;
           activeSpinner = null;
+          mine.detach();
           if (tone === 'warn' || tone === 'error') s.error(done);
           else s.stop(done);
         },
@@ -237,10 +269,7 @@ export function createClackUi(): Ui {
     },
 
     stopSpinner() {
-      if (activeSpinner) {
-        activeSpinner.clear();
-        activeSpinner = null;
-      }
+      clearSpinner();
     },
   };
 }
