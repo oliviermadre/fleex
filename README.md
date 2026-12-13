@@ -44,9 +44,11 @@ Storage: SQLite (default), PostgreSQL, Supabase
 curl -fsSL https://raw.githubusercontent.com/oliviermadre/fleex/main/install.sh | bash
 ```
 
-The interactive setup wizard will walk you through:
-- Display name and base worktree path
-- SQLite database file path (SQLite is the only backend offered at install time)
+The script installs bun if needed, clones the repo, then opens an interactive
+installer (`packages/installer`) that walks you through:
+- Prerequisites (tmux, claude, gh)
+- Display name, base worktree path and SQLite database file path (SQLite is the only backend offered at install time)
+- The repositories to watch, suggested from your GitHub activity of the last 6 months — add them all, pick some by number (`1,3`, `1-3,5`), none, or type your own
 
 It seeds 3 default agent personas and a Personal board to get you started.
 
