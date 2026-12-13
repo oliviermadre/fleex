@@ -21,6 +21,8 @@ import { useFactoryStore } from './factoryStore';
 import { complexityOf, priorityOf, TicketToken } from './FactoryTicketMeta';
 import { NEED_LABEL, needKind } from './needs';
 import { useTicketRuns, type TicketRuns } from './useTicketRuns';
+import { useGateReasonDraft } from './useGateReasonDraft';
+import { useCommentDraft } from '../hooks/useCommentDraft';
 import { FactoryPeekRun, RunDot } from './FactoryPeekRun';
 import { peekDock } from './peekDock';
 import type { FactoryRun, FactoryTicket, StationExec } from './types';
@@ -86,8 +88,9 @@ export function FactoryPeek({ ticketId, onOpen, onClose, onPopOut, hudHidden = f
   const pick = picked?.id ?? null;
   const [comments, setComments] = useState<TicketComment[] | null>(null);
   const [executions, setExecutions] = useState<AgentExecution[]>([]);
-  const [draft, setDraft] = useState('');
-  const [reason, setReason] = useState('');
+  /* drafts, as the ticket's composer's (#1006): the reply is the ticket's comment draft, the reason one per gate */
+  const { draft, setDraft } = useCommentDraft(ticketId);
+  const { reason, setReason, clearReason, key: reasonKey } = useGateReasonDraft(ticketId, ft?.machineId);
   const [busy, setBusy] = useState(false);
   const { deliverables } = useTicketDeliverables(ticketId);
   const thread = useRef<HTMLDivElement>(null), seen = useRef(-1);
@@ -99,7 +102,7 @@ export function FactoryPeek({ ticketId, onOpen, onClose, onPopOut, hudHidden = f
     if (e.status === 'fulfilled') setExecutions(e.value);
   }, [ticketId]);
   const stream = useMemo(() => (comments ? buildStream(comments, [], executions, deliverables) : null), [comments, executions, deliverables]);
-  useEffect(() => { setComments(null); setExecutions([]); setDraft(''); setReason(''); seen.current = -1; void load(); const id = window.setInterval(() => { if (!document.hidden) void load(); }, REFRESH_MS); return () => window.clearInterval(id); }, [load]);
+  useEffect(() => { setComments(null); setExecutions([]); seen.current = -1; void load(); const id = window.setInterval(() => { if (!document.hidden) void load(); }, REFRESH_MS); return () => window.clearInterval(id); }, [load]);
   /* it opens on the end of the thread and follows what is added; scrolled up, it stays where it was put */
   useEffect(() => { const n = thread.current; if (n && stream && stream.length !== seen.current) { seen.current = stream.length; n.scrollTop = n.scrollHeight; } }, [stream]);
 
@@ -186,7 +189,7 @@ export function FactoryPeek({ ticketId, onOpen, onClose, onPopOut, hudHidden = f
               <Composer bare ticketId={ticketId} value={reason} onChange={setReason} onSend={noop} submitOn="none" showExecBar={false} showSend={false}
                 placeholder="Reason (optional), kept in the thread: markdown, paste a screenshot" />
             </div>
-            {gate.outcomes.map((o, i) => <Button key={o} size="sm" variant={i === 0 ? 'primary' : 'secondary'} disabled={busy} onClick={() => run(() => store.resolve(ticketId, o, reason))}>{o}</Button>)}
+            {gate.outcomes.map((o, i) => <Button key={o} size="sm" variant={i === 0 ? 'primary' : 'secondary'} disabled={busy} onClick={() => { const k = reasonKey; void run(async () => { if (await store.resolve(ticketId, o, reason)) clearReason(k); }); }}>{o}</Button>)}
           </>
         ) : (
           <>

@@ -98,7 +98,8 @@ interface FactoryState {
   lot: (machineId: string, what: 'form' | 'retry' | 'release') => Promise<void>;
   /** The failed run of one ticket a zone let out: run it again, or let the ticket out without it. */
   releaseRun: (ticketId: string, what: 'retry' | 'skip') => Promise<void>;
-  resolve: (ticketId: string, outcome: string, reason?: string) => Promise<void>;
+  /** True once the decision went through: the caller may then drop the reason's draft. */
+  resolve: (ticketId: string, outcome: string, reason?: string) => Promise<boolean>;
   setAside: (ticketId: string) => Promise<void>;
   /** With an outcome the ticket leaves its station by that arm; without, the station runs again. */
   putBack: (ticketId: string, outcome?: string) => Promise<void>;
@@ -369,7 +370,7 @@ export const useFactoryStore = create<FactoryState>((set, get) => {
     release: (ticketId, arm) => act(() => factoryApi.release(ticketId, arm)),
     lot: (machineId, what) => act(() => factoryApi.lot(machineId, what)),
     releaseRun: (ticketId, what) => act(() => factoryApi.releaseRun(ticketId, what)),
-    resolve: (ticketId, outcome, reason) => act(() => factoryApi.resolve(ticketId, outcome, reason)),
+    resolve: async (ticketId, outcome, reason) => { try { apply(await factoryApi.resolve(ticketId, outcome, reason)); return true; } catch { return false; } },
     setAside: (ticketId) => act(() => factoryApi.setAside(ticketId)),
     putBack: (ticketId, outcome) => act(() => factoryApi.putBack(ticketId, outcome)),
     power: (machineId, on) => act(() => factoryApi.power(machineId, on)),

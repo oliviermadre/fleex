@@ -63,9 +63,10 @@ export function useDraft(key: string) {
     writeDraft(k, next);
   }, []);
 
-  const clearDraft = useCallback(() => {
-    const k = keyRef.current;
-    setState({ key: k, value: '' });
+  // `key` defaults to the draft on screen. Pass the key read when an action started to clear that draft once
+  // the action is done: by then the screen may show another key (the entity moved on, e.g. a gate's decision).
+  const clearDraft = useCallback((k: string = keyRef.current) => {
+    if (k === keyRef.current) setState({ key: k, value: '' });
     writeDraft(k, '');
   }, []);
 

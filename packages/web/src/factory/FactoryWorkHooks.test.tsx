@@ -24,12 +24,12 @@ function seed(t: FactoryTicket | null, managed = true) {
     floor: { id: 'f', name: 'Floor', layout: { w: 30, h: 12, machines: [station, gate, zone, belt] }, settings: { maxRunsPerHour: 20, maxConcurrentRuns: 3 } },
     tickets: t ? [t] : [], arms: [], runsLastHour: 0, running: 0, serverTime: '',
   };
-  const acts = { setAside: vi.fn(async () => {}), putBack: vi.fn(async () => {}), resolve: vi.fn(async () => {}), move: vi.fn(async () => {}) };
+  const acts = { setAside: vi.fn(async () => {}), putBack: vi.fn(async () => {}), resolve: vi.fn(async () => true), move: vi.fn(async () => {}) };
   useFactoryStore.setState({ enabled: true, managed: new Set(managed ? ['t1'] : []), snapshot, loadManaged: async () => {}, refresh: async () => {}, ...acts });
   return acts;
 }
 
-beforeEach(() => { vi.useFakeTimers(); });
+beforeEach(() => { vi.useFakeTimers(); localStorage.clear(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('<FactoryContextGroup/>', () => {
@@ -164,6 +164,43 @@ describe('<FactoryThreadCard/>', () => {
     expect(acts.resolve).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'help' }));
     expect(acts.resolve).toHaveBeenCalledWith('t1', 'help', reason);
+  });
+
+  /* #1006: leaving the ticket in the Work view unmounts the card; the reason typed is a draft and survives it */
+  it('keeps the reason typed when one leaves the ticket and comes back', () => {
+    seed(ticket('qa', 'review'));
+    render(<FactoryThreadCard ticketId="t1" />);
+    fireEvent.change(screen.getByPlaceholderText(/Reason \(optional\)/), { target: { value: 'my draft' } });
+    cleanup();
+    render(<FactoryThreadCard ticketId="t1" />);
+    expect((screen.getByPlaceholderText(/Reason \(optional\)/) as HTMLTextAreaElement).value).toBe('my draft');
+  });
+
+  it('empties the reason once the decision went through, and keeps it when it failed', async () => {
+    const acts = seed(ticket('qa', 'review'));
+    acts.resolve.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    render(<FactoryThreadCard ticketId="t1" />);
+    const field = screen.getByPlaceholderText(/Reason \(optional\)/) as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: 'my draft' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'approve' })); });
+    expect(field.value).toBe('my draft');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'approve' })); });
+    expect(field.value).toBe('');
+    cleanup();
+    render(<FactoryThreadCard ticketId="t1" />);
+    expect((screen.getByPlaceholderText(/Reason \(optional\)/) as HTMLTextAreaElement).value).toBe('');
+  });
+
+  /* the decision moves the ticket on before it answers: the draft emptied is the gate's, not the one on screen then */
+  it('does not bring back an old reason when the ticket comes back to the same gate', async () => {
+    const acts = seed(ticket('qa', 'review'));
+    acts.resolve.mockImplementationOnce(async () => { seed(ticket('dev', 'running')); return true; });
+    const { rerender } = render(<FactoryThreadCard ticketId="t1" />);
+    fireEvent.change(screen.getByPlaceholderText(/Reason \(optional\)/), { target: { value: 'first pass' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'reject' })); });
+    seed(ticket('qa', 'review'));
+    rerender(<FactoryThreadCard ticketId="t1" />);
+    expect((screen.getByPlaceholderText(/Reason \(optional\)/) as HTMLTextAreaElement).value).toBe('');
   });
 
   it('says a reply gives the ticket back to the station that asked, with no button to press', () => {
