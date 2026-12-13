@@ -85,6 +85,11 @@ logged() {
 # ── Spinner ────────────────────────────────────────────────────────────────────
 ui_spinner_start() {
   local msg="$1"
+  # No animation in CI logs: one line instead of a frame every 100 ms.
+  if [ ! -t 2 ]; then
+    printf "  … %s\n" "$msg" >&2
+    return
+  fi
   local spin_chars='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
   (
     i=0
