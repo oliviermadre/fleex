@@ -120,9 +120,9 @@ describe('sixMonthsBefore', () => {
 describe('formatActivityHint', () => {
   const orgHint = (d: number) => formatActivityHint({ name: 'a/b', source: 'org', pushedAt: daysAgo(d) }, NOW);
 
-  it('counts contributions with the right plural', () => {
-    expect(formatActivityHint({ name: 'a/b', source: 'contributed', contributions: 1 }, NOW)).toBe('1 contribution');
-    expect(formatActivityHint({ name: 'a/b', source: 'contributed', contributions: 42 }, NOW)).toBe('42 contributions');
+  it('counts PRs with the right plural', () => {
+    expect(formatActivityHint({ name: 'a/b', source: 'contributed', contributions: 1 }, NOW)).toBe('1 PR');
+    expect(formatActivityHint({ name: 'a/b', source: 'contributed', contributions: 42 }, NOW)).toBe('42 PRs');
   });
 
   it('says how recently an org repo was pushed, in human steps', () => {

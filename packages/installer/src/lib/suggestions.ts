@@ -6,7 +6,7 @@
 export const FLEEX_REPO = 'oliviermadre/fleex';
 export const MAX_SUGGESTIONS = 10;
 
-/** One repo seen in one contribution category (commits, PRs, reviews, issues). */
+/** One repo where the viewer has open or merged PRs, and how many. */
 export interface ContributionEntry {
   nameWithOwner: string;
   isArchived: boolean;
@@ -39,7 +39,7 @@ export function sixMonthsBefore(now: Date): Date {
 }
 
 /**
- * Contributions first (most active first), then active org repos (most recent
+ * Repos with the user's PRs first (most PRs first), then active org repos (most recent
  * push first), at most ten; `oliviermadre/fleex` always last, on top of the ten.
  */
 export function rankSuggestions(input: {
@@ -83,7 +83,7 @@ const DAY_MS = 86_400_000;
 export function formatActivityHint(s: Suggestion, now: Date): string {
   if (s.source === 'fleex') return 'to contribute';
   if (s.source === 'contributed') {
-    return s.contributions === 1 ? '1 contribution' : `${s.contributions} contributions`;
+    return s.contributions === 1 ? '1 PR' : `${s.contributions} PRs`;
   }
   const d = Math.max(0, Math.floor((now.getTime() - Date.parse(s.pushedAt)) / DAY_MS));
   if (d === 0) return 'pushed today';

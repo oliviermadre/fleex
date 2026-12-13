@@ -21,14 +21,14 @@ import {
 } from '../lib/suggestions.ts';
 
 export const LOADING_MESSAGE = 'Looking at your GitHub activity from the last 6 months…';
-export const FALLBACK_NOTICE = 'No recent contributions found — here are active repos you have access to';
+export const FALLBACK_NOTICE = 'No recent pull requests found — here are active repos you have access to';
 export const GH_TIMEOUT_NOTICE = `Couldn't reach GitHub (no answer after ${GH_TIMEOUT_MS / 1000} s). You can type your repos instead.`;
 export const GH_ERROR_NOTICE = "Couldn't reach GitHub. You can type your repos instead.";
 const LATER = 'add repos later with fleex repo register';
 
 const TAG_COLOR = { contributed: 'green', org: 'cyan', fleex: 'magenta' } as const;
 
-/** `  1 lumen-travel/booking-api        you contributed · 42 contributions` */
+/** `  1 lumen-travel/booking-api        you contributed · 42 PRs` */
 export function formatSuggestionRows(suggestions: readonly Suggestion[], now: Date): string[] {
   const width = String(suggestions.length).length;
   return suggestions.map((s, i) => {
