@@ -191,7 +191,28 @@ check_git() {
   ok "git $(git --version 2>/dev/null | awk '{print $3}')"
 }
 
+# The bun installer unpacks a zip: minimal Linux images (Docker) lack unzip.
+# Uses sudo only when not already root (containers usually have no sudo).
+ensure_unzip() {
+  command -v unzip >/dev/null 2>&1 && return 0
+  local sudo="" cmd=""
+  if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1; then sudo="sudo "; fi
+  if command -v apt-get >/dev/null 2>&1; then cmd="${sudo}apt-get update -qq && ${sudo}apt-get install -y -qq unzip"
+  elif command -v dnf >/dev/null 2>&1; then cmd="${sudo}dnf install -y unzip"
+  elif command -v yum >/dev/null 2>&1; then cmd="${sudo}yum install -y unzip"
+  elif command -v apk >/dev/null 2>&1; then cmd="${sudo}apk add unzip"
+  elif command -v brew >/dev/null 2>&1; then cmd="brew install unzip"
+  fi
+  [ -n "$cmd" ] || die "unzip is required to install bun. Install it with your package manager, then run the same command again."
+  info "Installing unzip (needed to install bun)..."
+  if ! sh -c "$cmd" >>"$LOG_FILE" 2>&1 || ! command -v unzip >/dev/null 2>&1; then
+    die "Couldn't install unzip (needed to install bun). Run: $cmd — then run the same command again."
+  fi
+  ok "unzip installed"
+}
+
 install_bun() {
+  ensure_unzip
   info "Installing bun..."
   curl -fsSL https://bun.sh/install | bash
   export BUN_INSTALL="$HOME/.bun"

@@ -25,24 +25,36 @@ interface Tool {
 const firstLine = (s: string): string => s.split('\n')[0]?.trim() ?? '';
 const word = (s: string, i: number): string => firstLine(s).split(/\s+/)[i] ?? '';
 
+/**
+ * Prefix for commands that need root: none when already root (containers
+ * usually have no sudo), `sudo ` otherwise.
+ */
+export function rootPrefix(uid: number | undefined, hasSudo: boolean): string {
+  return uid === 0 || !hasSudo ? '' : 'sudo ';
+}
+
+const sudoFor = (system: System): string => rootPrefix(process.getuid?.(), system.has('sudo'));
+
 function packageScript(pkg: string, os: Os, system: System): string | null {
   if (os === 'macos') return system.has('brew') ? `brew install ${pkg}` : null;
   if (os === 'linux') {
-    if (system.has('apt-get')) return `sudo apt-get update -qq && sudo apt-get install -y ${pkg}`;
-    if (system.has('dnf')) return `sudo dnf install -y ${pkg}`;
+    const sudo = sudoFor(system);
+    if (system.has('apt-get')) return `${sudo}apt-get update -qq && ${sudo}apt-get install -y ${pkg}`;
+    if (system.has('dnf')) return `${sudo}dnf install -y ${pkg}`;
   }
   return null;
 }
 
-const GH_APT = [
-  '(type -p wget >/dev/null || (sudo apt update && sudo apt-get install wget -y))',
-  'sudo mkdir -p -m 755 /etc/apt/keyrings',
-  'wget -qO- https://cli.github.com/packages/githubcli-archive-keyring.gpg | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg > /dev/null',
-  'sudo chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg',
-  'echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null',
-  'sudo apt update',
-  'sudo apt install gh -y',
-].join(' && ');
+export const ghAptScript = (sudo: string): string =>
+  [
+    `(type -p wget >/dev/null || (${sudo}apt update && ${sudo}apt-get install wget -y))`,
+    `${sudo}mkdir -p -m 755 /etc/apt/keyrings`,
+    `wget -qO- https://cli.github.com/packages/githubcli-archive-keyring.gpg | ${sudo}tee /etc/apt/keyrings/githubcli-archive-keyring.gpg > /dev/null`,
+    `${sudo}chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg`,
+    `echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | ${sudo}tee /etc/apt/sources.list.d/github-cli.list > /dev/null`,
+    `${sudo}apt update`,
+    `${sudo}apt install gh -y`,
+  ].join(' && ');
 
 export const TOOLS: Tool[] = [
   {
@@ -71,7 +83,7 @@ export const TOOLS: Tool[] = [
     required: true,
     purpose: 'GitHub CLI for repository operations',
     version: (s) => word(s.run('gh', ['--version']).stdout, 2),
-    install: (os, s) => (os === 'linux' && s.has('apt-get') ? GH_APT : packageScript('gh', os, s)),
+    install: (os, s) => (os === 'linux' && s.has('apt-get') ? ghAptScript(sudoFor(s)) : packageScript('gh', os, s)),
     hint: () => 'https://github.com/cli/cli#installation',
   },
   {

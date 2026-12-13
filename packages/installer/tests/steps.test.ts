@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { youStep } from '../src/steps/you.ts';
-import { prerequisitesStep } from '../src/steps/prerequisites.ts';
+import { prerequisitesStep, rootPrefix, ghAptScript } from '../src/steps/prerequisites.ts';
 import { storageStep } from '../src/steps/storage.ts';
 import { marketplaceStep } from '../src/steps/marketplace.ts';
 import { doneStep } from '../src/steps/done.ts';
@@ -199,5 +199,24 @@ describe('plain UI', () => {
     const lines: string[] = [];
     createPlainUi((l) => lines.push(l)).line('\x1b[36mfleex start\x1b[39m');
     expect(lines).toEqual(['[fleex] fleex start']);
+  });
+});
+
+describe('root commands in containers (no sudo when already root)', () => {
+  // Docker images run as root and usually ship without sudo: prefixing with
+  // `sudo` there makes every package install fail with "sudo: not found".
+  it('drops sudo when running as root', () => {
+    expect(rootPrefix(0, true)).toBe('');
+    expect(rootPrefix(0, false)).toBe('');
+  });
+  it('uses sudo for a regular user who has it', () => {
+    expect(rootPrefix(1000, true)).toBe('sudo ');
+  });
+  it('runs the command as is when sudo is missing', () => {
+    expect(rootPrefix(1000, false)).toBe('');
+  });
+  it('builds the gh apt script without any sudo for root', () => {
+    expect(ghAptScript('')).not.toMatch(/sudo/);
+    expect(ghAptScript('sudo ')).toContain('sudo apt install gh -y');
   });
 });
