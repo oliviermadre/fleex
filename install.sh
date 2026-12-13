@@ -5,6 +5,7 @@
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/oliviermadre/fleex/main/install.sh | bash
 #   bash install.sh
+#   curl -fsSL …/install.sh | FLEEX_BRANCH=<branch> bash   # install a branch (tests)
 #
 # This script only does what has to happen before bun can run the installer:
 #   1. Checks git, installs or upgrades bun
@@ -19,6 +20,9 @@ set -euo pipefail
 FLEEX_HOME="${FLEEX_HOME:-$HOME/.fleex}"
 REPO_URL="git@github.com:oliviermadre/fleex.git"
 REPO_DIR="$FLEEX_HOME/repo"
+# Branch to install. The script fetched by curl can't know which branch it came
+# from, so testing a branch before merge needs FLEEX_BRANCH explicitly.
+FLEEX_BRANCH="${FLEEX_BRANCH:-main}"
 BIN_DIR="$FLEEX_HOME/bin"
 CLI_NAME="fleex"
 STATE_FILE="$FLEEX_HOME/install-state.json"
@@ -214,7 +218,11 @@ ensure_unzip() {
 install_bun() {
   ensure_unzip
   info "Installing bun..."
-  curl -fsSL https://bun.sh/install | bash
+  # bun's own installer prints shell-setup advice that doesn't apply here
+  # (we put bun on the PATH ourselves): keep it in the log.
+  if ! curl -fsSL https://bun.sh/install 2>>"$LOG_FILE" | bash >>"$LOG_FILE" 2>&1; then
+    die "Failed to install bun. Details: ${LOG_FILE/#$HOME/~}. Install manually: https://bun.sh"
+  fi
   export BUN_INSTALL="$HOME/.bun"
   export PATH="$BUN_INSTALL/bin:$PATH"
   command -v bun >/dev/null 2>&1 || die "Failed to install bun. Please install manually: https://bun.sh"
@@ -232,6 +240,7 @@ check_bun() {
   if ! command -v bun >/dev/null 2>&1; then
     if [ "$(ui_prompt_yn "Install bun automatically?" "y")" = "y" ]; then
       install_bun
+      return
     else
       die "bun is required to continue. Install: https://bun.sh"
     fi
@@ -253,18 +262,25 @@ check_bun() {
 
 # ── Repo, dependencies, CLI ────────────────────────────────────────────────────
 
+# Puts an existing checkout on FLEEX_BRANCH (no-op when already on it).
+checkout_branch() {
+  [ "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" = "$FLEEX_BRANCH" ] && return 0
+  logged git fetch origin "$FLEEX_BRANCH" &&
+    { logged git checkout "$FLEEX_BRANCH" || logged git checkout -b "$FLEEX_BRANCH" FETCH_HEAD; }
+}
+
 fetch_repo() {
   if git -C "$REPO_DIR" rev-parse --git-dir >/dev/null 2>&1; then
     ui_spinner_start "Pulling the latest fleex…"
-    if ! (cd "$REPO_DIR" && { logged git pull --rebase origin main || logged git pull origin main; }); then
+    if ! (cd "$REPO_DIR" && checkout_branch && { logged git pull --rebase origin "$FLEEX_BRANCH" || logged git pull origin "$FLEEX_BRANCH"; }); then
       bootstrap_error "Couldn't update fleex (git pull failed)" \
         "Check your connection and local changes in ${REPO_DIR/#$HOME/~}, then run the same command again:"
     fi
     ui_spinner_stop
-    ok "Pulled the latest oliviermadre/fleex"
+    ok "Pulled the latest oliviermadre/fleex ($FLEEX_BRANCH)"
   else
     ui_spinner_start "Downloading fleex…"
-    if ! logged git clone "$REPO_URL" "$REPO_DIR"; then
+    if ! logged git clone --branch "$FLEEX_BRANCH" "$REPO_URL" "$REPO_DIR"; then
       bootstrap_error "Couldn't download fleex (git clone failed)" \
         "Check that your SSH key is added to GitHub (ssh -T git@github.com), then run the same command again:"
     fi
@@ -273,7 +289,7 @@ fetch_repo() {
     # Marks an install in progress: until the installer app finishes, a re-run
     # is a fresh install (with the answers given so far), not an update.
     ( umask 077 && printf '{"status":"in-progress","answers":{}}\n' >"$STATE_FILE" )
-    ok "Cloned oliviermadre/fleex into ${REPO_DIR/#$HOME/~}"
+    ok "Cloned oliviermadre/fleex ($FLEEX_BRANCH) into ${REPO_DIR/#$HOME/~}"
   fi
 }
 
@@ -350,6 +366,10 @@ main() {
 
   printf '%b  →%b Starting the installer…\n' "$CYAN" "$NC"
   local app="$REPO_DIR/packages/installer/src/main.ts"
+  if [ ! -f "$app" ]; then
+    bootstrap_error "This fleex version ($FLEEX_BRANCH) has no installer app" \
+      "This branch predates the new installer. Pick a branch that has it with FLEEX_BRANCH=<branch>, or run the default command:"
+  fi
   if [ "$CAN_PROMPT" = true ]; then
     exec bun "$app" --mode "$mode" </dev/tty
   else

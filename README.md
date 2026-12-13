@@ -44,6 +44,9 @@ Storage: SQLite (default), PostgreSQL, Supabase
 curl -fsSL https://raw.githubusercontent.com/oliviermadre/fleex/main/install.sh | bash
 ```
 
+To install another branch (e.g. to test a PR before merge), set `FLEEX_BRANCH`:
+`curl -fsSL <install.sh url> | FLEEX_BRANCH=<branch> bash`.
+
 The script installs bun if needed, clones the repo, then opens an interactive
 installer (`packages/installer`) that walks you through:
 - Prerequisites (tmux, claude, gh)
