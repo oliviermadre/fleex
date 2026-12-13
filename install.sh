@@ -30,6 +30,8 @@ LOG_FILE="$FLEEX_HOME/install.log"
 INSTALL_COMMAND="curl -fsSL https://raw.githubusercontent.com/oliviermadre/fleex/main/install.sh | bash"
 MIN_BUN_VERSION="1.3.5"
 SPINNER_PID=""
+USER_SHELL=""
+RC_FILE=""
 CLONED_NOW=false
 
 # ── Colors ─────────────────────────────────────────────────────────────────────
@@ -310,20 +312,41 @@ link_cli() {
   ln -sf "$REPO_DIR/cli/$CLI_NAME" "$BIN_DIR/$CLI_NAME"
 }
 
+# The user's shell, as a path (/bin/zsh, /usr/bin/fish…). $SHELL is often unset
+# in containers (docker exec, su), so fall back to the login shell, then to the
+# shell that launched this script.
+detect_shell() {
+  local sh="${SHELL:-}"
+  if [ -z "$sh" ] && command -v getent >/dev/null 2>&1; then
+    sh="$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7)"
+  fi
+  if [ -z "$sh" ]; then
+    sh="$(ps -o comm= -p "$PPID" 2>/dev/null || true)"
+    sh="${sh#-}"
+    [ -n "$sh" ] && sh="$(command -v "$sh" 2>/dev/null || echo "$sh")"
+  fi
+  echo "${sh:-/bin/sh}"
+}
+
+# Puts ~/.fleex/bin on the PATH through the shell's rc file. Sets USER_SHELL (path),
+# and RC_FILE to the file to reload (empty when the PATH already has it).
 setup_path() {
+  USER_SHELL="$(detect_shell)"
+  RC_FILE=""
+  local shell_name
+  shell_name="$(basename "$USER_SHELL")"
   if echo "$PATH" | tr ':' '\n' | grep -qx "$BIN_DIR"; then
     return
   fi
 
-  local shell_name rc_file path_line
-  shell_name="$(basename "${SHELL:-/bin/bash}")"
+  local path_line
   case "$shell_name" in
-    zsh)  rc_file="$HOME/.zshrc" ;;
+    zsh)  RC_FILE="$HOME/.zshrc" ;;
     bash)
-      if [ -f "$HOME/.bash_profile" ]; then rc_file="$HOME/.bash_profile"; else rc_file="$HOME/.bashrc"; fi
+      if [ -f "$HOME/.bash_profile" ]; then RC_FILE="$HOME/.bash_profile"; else RC_FILE="$HOME/.bashrc"; fi
       ;;
-    fish) rc_file="$HOME/.config/fish/config.fish" ;;
-    *)    rc_file="$HOME/.profile" ;;
+    fish) RC_FILE="$HOME/.config/fish/config.fish" ;;
+    *)    RC_FILE="$HOME/.profile" ;;
   esac
 
   if [ "$shell_name" = "fish" ]; then
@@ -333,15 +356,16 @@ setup_path() {
     path_line='export PATH="$HOME/.fleex/bin:$PATH"'
   fi
 
-  if [ -f "$rc_file" ] && grep -qF '.fleex/bin' "$rc_file" 2>/dev/null; then
+  if [ -f "$RC_FILE" ] && grep -qF '.fleex/bin' "$RC_FILE" 2>/dev/null; then
     return
   fi
 
+  mkdir -p "$(dirname "$RC_FILE")"
   {
     echo ""
     echo "# fleex CLI"
     echo "$path_line"
-  } >>"$rc_file"
+  } >>"$RC_FILE"
 }
 
 # ── Main ───────────────────────────────────────────────────────────────────────
@@ -370,6 +394,8 @@ main() {
     bootstrap_error "This fleex version ($FLEEX_BRANCH) has no installer app" \
       "This branch predates the new installer. Pick a branch that has it with FLEEX_BRANCH=<branch>, or run the default command:"
   fi
+  # The app tells the user which file to reload: hand it what setup_path did.
+  export FLEEX_SHELL="$USER_SHELL" FLEEX_RC_FILE="$RC_FILE"
   if [ "$CAN_PROMPT" = true ]; then
     exec bun "$app" --mode "$mode" </dev/tty
   else

@@ -19,6 +19,23 @@ export function rcFileFor(shell: string): string {
   return '~/.profile';
 }
 
+/**
+ * The rc file to reload, from what install.sh hands over (`FLEEX_SHELL`,
+ * `FLEEX_RC_FILE`). An empty `FLEEX_RC_FILE` means the PATH already has
+ * ~/.fleex/bin: nothing to reload. Without install.sh, guess from the shell.
+ */
+export function resolveRcFile(env: Record<string, string | undefined>, shell: string, home: string): string | null {
+  const given = env['FLEEX_RC_FILE'];
+  if (given !== undefined) return given === '' ? null : given;
+  return expandHome(rcFileFor(shell), home);
+}
+
+/** The command that reloads an rc file. `sh`/`dash` have no `source`, only `.`. */
+export function reloadCommand(rcFile: string, home: string): string {
+  const shown = tildify(rcFile, home);
+  return rcFile.endsWith('/.profile') ? `. ${shown}` : `source ${shown}`;
+}
+
 /** Mention names are lowercase, without the `@` people tend to type. */
 export function normalizeMention(raw: string): string {
   return raw.trim().replace(/^@+/, '').toLowerCase();

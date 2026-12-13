@@ -9,7 +9,7 @@ import { marketplaceStep } from '../src/steps/marketplace.ts';
 import { doneStep } from '../src/steps/done.ts';
 import { updateStep, migrationEnv, parseDotEnv } from '../src/steps/update.ts';
 import { StepFailed } from '../src/step.ts';
-import { defaultMention, expandHome, normalizeMention, rcFileFor, tildify } from '../src/lib/paths.ts';
+import { defaultMention, expandHome, normalizeMention, rcFileFor, reloadCommand, resolveRcFile, tildify } from '../src/lib/paths.ts';
 import { parseArgs } from '../src/main-args.ts';
 import { BACK } from '../src/ui/ui.ts';
 import { ScriptedUi, makeContext, fakeSystem } from './helpers.ts';
@@ -131,6 +131,34 @@ describe('Done', () => {
   });
 });
 
+describe('Done: reload command follows the shell install.sh detected', () => {
+  // Regression: a bash user in a fresh Docker container ($SHELL unset) was told
+  // to `source ~/.zshrc`, a file that does not exist there.
+  it('names the bash rc file for a bash user', async () => {
+    const ctx = makeContext({ shell: '/bin/bash', rcFile: '/home/camille/.bashrc' });
+    const ui = new ScriptedUi([]);
+    await doneStep.run(ctx, ui);
+    expect(ui.output.some((l) => l.includes('source ~/.bashrc'))).toBe(true);
+    expect(ui.output.some((l) => l.includes('zshrc'))).toBe(false);
+  });
+
+  it('skips the reload line when the PATH already has ~/.fleex/bin', async () => {
+    const ctx = makeContext({ rcFile: null });
+    const ui = new ScriptedUi([]);
+    await doneStep.run(ctx, ui);
+    expect(ui.output.some((l) => l.includes('source'))).toBe(false);
+    expect(ui.output.some((l) => l.includes('Next: start fleex'))).toBe(true);
+    expect(ui.output.some((l) => l.includes('fleex start'))).toBe(true);
+  });
+
+  it('prints a one-liner without reload in non-interactive mode when nothing to reload', async () => {
+    const ctx = makeContext({ interactive: false, rcFile: null });
+    const ui = new ScriptedUi([]);
+    await doneStep.run(ctx, ui);
+    expect(ui.output.some((l) => l.includes('Done. Run: fleex start'))).toBe(true);
+  });
+});
+
 describe('Update', () => {
   it('runs only in update mode and asks nothing', async () => {
     const ctx = makeContext({ mode: 'update' });
@@ -172,6 +200,20 @@ describe('helpers', () => {
     expect(defaultMention('Camille Durand')).toBe('camille');
     expect(rcFileFor('/usr/bin/fish')).toBe('~/.config/fish/config.fish');
     expect(rcFileFor('/bin/sh')).toBe('~/.profile');
+  });
+
+  it('uses the rc file install.sh wrote to, not a guess', () => {
+    const home = '/root';
+    expect(resolveRcFile({ FLEEX_RC_FILE: '/root/.bashrc' }, '/bin/zsh', home)).toBe('/root/.bashrc');
+    expect(resolveRcFile({ FLEEX_RC_FILE: '' }, '/bin/bash', home)).toBeNull();
+    expect(resolveRcFile({}, '/bin/bash', home)).toBe('/root/.bashrc');
+    expect(resolveRcFile({}, '/usr/bin/fish', home)).toBe('/root/.config/fish/config.fish');
+  });
+
+  it('reloads with `.` for ~/.profile, since sh/dash have no `source`', () => {
+    expect(reloadCommand('/root/.bashrc', '/root')).toBe('source ~/.bashrc');
+    expect(reloadCommand('/root/.profile', '/root')).toBe('. ~/.profile');
+    expect(reloadCommand('/root/.config/fish/config.fish', '/root')).toBe('source ~/.config/fish/config.fish');
   });
 
   it('reads the mode install.sh hands over', () => {

@@ -22,8 +22,10 @@ export interface InstallContext {
   mode: InstallMode;
   interactive: boolean;
   paths: Paths;
-  /** `$SHELL`, used for the rc file and the default shell in app_config. */
+  /** The user's shell (path), detected by install.sh. Default shell in app_config. */
   shell: string;
+  /** The rc file install.sh put ~/.fleex/bin in, to reload; null when the PATH already has it. */
+  rcFile: string | null;
   answers: InstallAnswers;
   state: StateFile;
   system: System;

@@ -17,7 +17,7 @@ import { runSteps } from './runner.ts';
 import { STEPS } from './steps/index.ts';
 import { createClackUi } from './ui/clack-ui.ts';
 import { createPlainUi } from './ui/plain-ui.ts';
-import { defaultMention } from './lib/paths.ts';
+import { defaultMention, resolveRcFile } from './lib/paths.ts';
 
 function buildPaths(): Paths {
   const home = os.homedir();
@@ -43,11 +43,15 @@ async function main(): Promise<number> {
   const gitName = realSystem.run('git', ['config', '--global', 'user.name']).stdout.trim();
   const displayName = state.answers.displayName ?? (gitName || os.userInfo().username);
 
+  // install.sh detects the shell even when $SHELL is unset (containers).
+  const shell = process.env['FLEEX_SHELL'] || process.env['SHELL'] || '/bin/sh';
+
   const ctx: InstallContext = {
     mode,
     interactive,
     paths,
-    shell: process.env['SHELL'] ?? '/bin/zsh',
+    shell,
+    rcFile: resolveRcFile(process.env, shell, paths.home),
     answers: {
       displayName,
       mentionName: state.answers.mentionName ?? defaultMention(displayName),

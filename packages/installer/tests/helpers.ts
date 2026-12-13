@@ -213,6 +213,7 @@ export function makeContext(overrides: Partial<InstallContext> = {}): InstallCon
       legacyEnvFile: path.join(dir, 'repo', '.env'),
     },
     shell: '/bin/zsh',
+    rcFile: '/home/camille/.zshrc',
     answers: { displayName: 'Camille Durand', mentionName: 'camille', basePath: '/home/camille/projects', sqlitePath: path.join(dir, 'fleex.db') },
     state: { status: 'in-progress', answers: {}, completedSteps: [] },
     system: fakeSystem(),

@@ -2,7 +2,7 @@
 import { styleText } from 'node:util';
 import type { InstallerStep } from '../step.ts';
 import { deleteState } from '../state.ts';
-import { rcFileFor } from '../lib/paths.ts';
+import { reloadCommand } from '../lib/paths.ts';
 import { DEFAULT_BOARD, PERSONAS } from '../store.ts';
 
 export const doneStep: InstallerStep = {
@@ -12,17 +12,21 @@ export const doneStep: InstallerStep = {
   async run(ctx, ui) {
     deleteState(ctx.paths.stateFile);
     ctx.results.installFinished = true;
-    const rc = rcFileFor(ctx.shell);
+    const reload = ctx.rcFile ? reloadCommand(ctx.rcFile, ctx.paths.home) : null;
     if (!ctx.interactive) {
-      ui.line(`Done. Run: source ${rc} && fleex start`);
+      ui.line(`Done. Run: ${reload ? `${reload} && ` : ''}fleex start`);
       return;
     }
     ui.success('fleex installed successfully!');
     ui.line(`${'Default personas'.padEnd(18)}${PERSONAS.map((p) => p.displayName).join(' · ')}`);
     ui.line(`${'Board'.padEnd(18)}${DEFAULT_BOARD.name}`);
     ui.line('');
-    ui.line(styleText('bold', 'Next: reload your shell, then start fleex'));
-    ui.line(`  ${styleText('cyan', `source ${rc}`)}`);
+    if (reload) {
+      ui.line(styleText('bold', 'Next: reload your shell, then start fleex'));
+      ui.line(`  ${styleText('cyan', reload)}`);
+    } else {
+      ui.line(styleText('bold', 'Next: start fleex'));
+    }
     ui.line(`  ${styleText('cyan', 'fleex start')}`);
     ui.outro('Happy shipping.');
   },
