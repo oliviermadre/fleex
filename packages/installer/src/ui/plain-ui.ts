@@ -5,7 +5,12 @@
  */
 import type { Ui } from './ui.ts';
 
-export function createPlainUi(write: (line: string) => void = (l) => process.stdout.write(l + '\n')): Ui {
+// eslint-disable-next-line no-control-regex
+const ANSI = /\x1b\[[0-9;]*m/g;
+
+export function createPlainUi(print: (line: string) => void = (l) => process.stdout.write(l + '\n')): Ui {
+  // CI logs get plain text, whatever colors a step put in its lines.
+  const write = (line: string): void => print(line.replace(ANSI, ''));
   const log = (text: string): void => write(`[fleex] ${text}`);
   const noPrompt = (): never => {
     throw new Error('The installer tried to ask a question without a terminal');

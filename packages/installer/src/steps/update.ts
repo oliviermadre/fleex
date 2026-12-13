@@ -5,10 +5,9 @@
 import fs from 'node:fs';
 import { styleText } from 'node:util';
 import type { InstallContext } from '../context.ts';
-import { MARKETPLACE_NAME } from '../context.ts';
 import type { InstallerStep } from '../step.ts';
 import { appendLog, installLogPath, migrationScript } from './storage.ts';
-import { MARKETPLACE_ADD_COMMAND } from './marketplace.ts';
+import { MARKETPLACE_ADD_COMMAND, marketplaceRegistered } from './marketplace.ts';
 import { tildify } from '../lib/paths.ts';
 
 /** `KEY=value` lines of a legacy `.env`, quotes stripped. */
@@ -44,14 +43,6 @@ export function migrationEnv(ctx: InstallContext): Record<string, string> | null
     return { ...parseDotEnv(fs.readFileSync(legacyEnvFile, 'utf8')), FLEEX_SQLITE_PATH: dbFile };
   }
   return null;
-}
-
-function marketplaceRegistered(file: string): boolean {
-  try {
-    return fs.readFileSync(file, 'utf8').includes(`"${MARKETPLACE_NAME}"`);
-  } catch {
-    return false;
-  }
 }
 
 export const updateStep: InstallerStep = {

@@ -180,3 +180,24 @@ describe('helpers', () => {
     expect(parseArgs([])).toEqual({ mode: 'fresh', interactive: true });
   });
 });
+
+describe('Marketplace on a re-run', () => {
+  it('does not try again, nor warn, when the default marketplace is already registered', async () => {
+    const system = fakeSystem({ run: () => ({ code: 1, stdout: '', stderr: 'already exists' }) });
+    const ctx = makeContext({ system });
+    fs.writeFileSync(ctx.paths.marketplacesFile, '{"marketplaces":[{"name":"default"}]}');
+    const ui = new ScriptedUi([]);
+    await marketplaceStep.run(ctx, ui);
+    expect(system.ran).toEqual([]);
+    expect(marketplaceStep.summary(ctx)).toBe('default registered · import with fleex import --marketplace default');
+  });
+});
+
+describe('plain UI', () => {
+  it('prints no color codes in CI logs', async () => {
+    const { createPlainUi } = await import('../src/ui/plain-ui.ts');
+    const lines: string[] = [];
+    createPlainUi((l) => lines.push(l)).line('\x1b[36mfleex start\x1b[39m');
+    expect(lines).toEqual(['[fleex] fleex start']);
+  });
+});

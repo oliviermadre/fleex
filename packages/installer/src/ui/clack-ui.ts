@@ -50,8 +50,14 @@ settings.aliases.delete('escape');
  * Run one prompt, turning clack's cancel into BACK (Esc, when allowed) or a
  * CancelledError (Ctrl-C).
  */
+/** The key that ended the current prompt, read by the renders to draw Esc as "back", not as a cancel. */
+let last: 'escape' | 'ctrl-c' | null = null;
+const wentBack = (): boolean => last === 'escape';
+const backLine = (message: string): string =>
+  `${paint('gray', S_BAR)}\n${paint('gray', S_STEP_SUBMIT)}  ${paint('dim', message)}\n${paint('gray', S_BAR)}  ${paint('dim', '← back')}`;
+
 async function guarded<T>(back: boolean, run: () => Promise<T | symbol | undefined>): Promise<T | Back> {
-  let last: 'escape' | 'ctrl-c' | null = null;
+  last = null;
   const onKey = (_s: string | undefined, key: { name?: string; ctrl?: boolean } | undefined): void => {
     if (key?.name === 'escape') last = 'escape';
     else if (key?.ctrl && key.name === 'c') last = 'ctrl-c';
@@ -143,7 +149,10 @@ export function createClackUi(): Ui {
             const head = titleLine(this.state, opts.message);
             const current = this.options[this.cursor];
             if (this.state === 'submit') return `${head}\n${paint('gray', S_BAR)}  ${paint('dim', current?.label ?? '')}`;
-            if (this.state === 'cancel') return `${head}\n${paint('gray', S_BAR)}  ${paint(['strikethrough', 'dim'], current?.label ?? '')}`;
+            if (this.state === 'cancel') {
+              if (wentBack()) return backLine(opts.message);
+              return `${head}\n${paint('gray', S_BAR)}  ${paint(['strikethrough', 'dim'], current?.label ?? '')}`;
+            }
             const rows = this.options.map((o, i) =>
               i === this.cursor
                 ? `${paint('green', S_RADIO_ACTIVE)} ${o.label}${o.hint ? ` ${paint('dim', `(${o.hint})`)}` : ''}`
@@ -169,7 +178,10 @@ export function createClackUi(): Ui {
               ? `${paint('gray', S_BAR)}\n${paint('yellow', S_STEP_ERROR)}  ${opts.message}`
               : titleLine(state, opts.message);
             if (state === 'submit') return `${head}\n${paint('gray', S_BAR)}  ${paint('dim', this.value ?? '')}`;
-            if (state === 'cancel') return `${head}\n${paint('gray', S_BAR)}  ${paint(['strikethrough', 'dim'], this.userInput)}`;
+            if (state === 'cancel') {
+              if (wentBack()) return backLine(opts.message);
+              return `${head}\n${paint('gray', S_BAR)}  ${paint(['strikethrough', 'dim'], this.userInput)}`;
+            }
             const placeholder = opts.placeholder
               ? paint('inverse', opts.placeholder[0] ?? '') + paint('dim', opts.placeholder.slice(1))
               : paint(['inverse', 'hidden'], '_');
