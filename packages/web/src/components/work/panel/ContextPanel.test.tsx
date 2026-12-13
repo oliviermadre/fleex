@@ -222,6 +222,19 @@ describe('ContextPanel — tags and links', () => {
     expect(updateTicket).toHaveBeenCalledWith('t1', { tags: [SLACK_IMPORT_PENDING_TAG, 'ux', 'auth'] });
   });
 
+  // A session link is plumbing (tmux name, no URL) that feeds the timeline and the
+  // "has session" filter: it means nothing to the user, and its ✕ would delete it.
+  it('hides session links from LINKS, keeping the user-facing ones', () => {
+    const session = { id: 'l7', type: 'session', ref: 's1', label: 'fleex_shell_odys-travel_odys-front_t', url: null, createdAt: '2026-01-01T00:00:00Z' } as TicketLink;
+    const slack = { id: 'l8', type: 'slack_message', ref: 'C1/123', label: 'Slack thread', url: 'https://slack.com/archives/C1/p123', createdAt: '2026-01-01T00:00:00Z' } as TicketLink;
+    renderWith({ links: [...LINKS, session, issue, slack] } as Partial<Ticket>);
+    expect(screen.queryByText('fleex_shell_odys-travel_odys-front_t')).toBeNull();
+    expect(screen.queryByText('session')).toBeNull();
+    expect(screen.getByText('github issue')).toBeTruthy();
+    expect(screen.getByText('Slack thread')).toBeTruthy();
+    expect(screen.getAllByTitle('Remove link')).toHaveLength(2);
+  });
+
   it('lists the other links, removes one, and adds a GitHub issue by URL', async () => {
     renderWith({ links: [...LINKS, issue] } as Partial<Ticket>);
     expect(screen.getByText('github issue')).toBeTruthy();
