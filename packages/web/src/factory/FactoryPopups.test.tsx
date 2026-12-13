@@ -36,7 +36,7 @@ const stats: FactoryStats = { since: '', until: '', days: 7, machines: [figures(
 function seed(tickets: FactoryTicket[], list: MachineSpec[] = machines) {
   const layout = { version: 2, w: 30, h: 12, machines: list };
   const snapshot: FactorySnapshot = { floor: { id: 'f', name: 'Floor', layout, settings: { maxRunsPerHour: 20, maxConcurrentRuns: 3 } }, tickets, arms: [], runsLastHour: 0, running: 0, serverTime: '2026-11-15T10:00:00.000Z' };
-  const acts = { power: vi.fn(async () => {}), setAside: vi.fn(async () => {}), putBack: vi.fn(async () => {}), resolve: vi.fn(async () => {}), release: vi.fn(async () => {}), setSettings: vi.fn(async () => {}), loadStats: vi.fn(async () => {}) };
+  const acts = { power: vi.fn(async () => {}), setAside: vi.fn(async () => {}), putBack: vi.fn(async () => {}), resolve: vi.fn(async () => true), release: vi.fn(async () => {}), setSettings: vi.fn(async () => {}), loadStats: vi.fn(async () => {}) };
   useFactoryStore.setState({ enabled: true, snapshot, layout, stats, statsDays: 7, ...acts });
   return acts;
 }

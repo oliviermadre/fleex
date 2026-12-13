@@ -31,7 +31,7 @@ const run = (id: string, machineName: string, startedAt: string, over: Partial<F
 function seed(t: FactoryTicket) {
   const layout = { version: 2, w: 30, h: 12, machines: [action] };
   const snapshot: FactorySnapshot = { floor: { id: 'f', name: 'Floor', layout, settings: { maxRunsPerHour: 20, maxConcurrentRuns: 3 } }, tickets: [t], arms: [], runsLastHour: 0, running: 0, serverTime: '2026-12-07T10:00:00.000Z' };
-  const acts = { editItem: vi.fn(async () => {}), resolve: vi.fn(async () => {}), archiveItem: vi.fn(async () => {}) };
+  const acts = { editItem: vi.fn(async () => {}), resolve: vi.fn(async () => true), archiveItem: vi.fn(async () => {}) };
   useFactoryStore.setState({ enabled: true, snapshot, layout, ...acts } as never);
   return acts;
 }

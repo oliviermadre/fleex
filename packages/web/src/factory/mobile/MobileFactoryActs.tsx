@@ -6,6 +6,7 @@ import { cn } from '../../lib/cn';
 import type { FactoryTicket, MachineSpec } from '../types';
 import { actsFor } from './ticketActs';
 import { gestures } from './gestures';
+import { useGateReasonDraft } from '../useGateReasonDraft';
 import { useMobileFactoryStore } from './mobileFactoryStore';
 
 /** A button of the phone's Factory: 44 px high, the size of a thumb. */
@@ -61,8 +62,9 @@ export function TicketActsBar({ ticket, machine, full = false, word = null, onRe
   const waiting = useMobileFactoryStore((s) => s.pending[ticket.ticketId]);
   const undo = useMobileFactoryStore((s) => s.undo);
   const [leaving, setLeaving] = useState(false);
-  const [reason, setReason] = useState('');
-  useEffect(() => { setLeaving(false); setReason(''); }, [ticket.ticketId, ticket.phase]);
+  /* a draft per ticket and gate (#1006), the same as on the desktop: emptied once the decision went through, not at Undo */
+  const { reason, setReason, clearReason, key: reasonKey } = useGateReasonDraft(ticket.ticketId, ticket.machineId);
+  useEffect(() => { setLeaving(false); }, [ticket.ticketId, ticket.phase]);
   const a = actsFor(ticket, machine);
 
   if (waiting) {
@@ -85,7 +87,7 @@ export function TicketActsBar({ ticket, machine, full = false, word = null, onRe
     /* two a row: an outcome's name is not cut */
     for (let i = 0; i < a.decide.length; i += 2) rows.push(
       <div key={`decide-${i}`} className="flex gap-2">
-        {a.decide.slice(i, i + 2).map((o, k) => <button key={o} type="button" className={i + k === 0 ? BTN.go : BTN.plain} onClick={() => gestures.decide(ticket, machine, o, reason)}>{o}</button>)}
+        {a.decide.slice(i, i + 2).map((o, k) => <button key={o} type="button" className={i + k === 0 ? BTN.go : BTN.plain} onClick={() => { const k = reasonKey; gestures.decide(ticket, machine, o, reason, () => clearReason(k)); }}>{o}</button>)}
       </div>,
     );
   }

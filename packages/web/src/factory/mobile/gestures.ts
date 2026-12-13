@@ -16,9 +16,9 @@ const commit = (key: string, label: string, run: () => Promise<unknown> | void) 
 const floor = () => useFactoryStore.getState();
 
 export const gestures = {
-  /** A gate's decision, with the reason given (kept in the ticket's thread). */
-  decide: (t: FactoryTicket, m: MachineSpec | null, outcome: string, reason = '') =>
-    commit(t.ticketId, `${tag(t)} leaves ${at(m, 'the gate')} as ${outcome}${reason.trim() ? ', with your reason' : ''}`, () => floor().resolve(t.ticketId, outcome, reason.trim())),
+  /** A gate's decision, with the reason given (kept in the ticket's thread). `onSent` once it went through: the reason's draft can go. */
+  decide: (t: FactoryTicket, m: MachineSpec | null, outcome: string, reason = '', onSent?: () => void) =>
+    commit(t.ticketId, `${tag(t)} leaves ${at(m, 'the gate')} as ${outcome}${reason.trim() ? ', with your reason' : ''}`, async () => { if (await floor().resolve(t.ticketId, outcome, reason.trim())) onSent?.(); }),
   again: (t: FactoryTicket, m: MachineSpec | null) => commit(t.ticketId, `${tag(t)}: ${at(m, 'its station')} runs on it again`, () => floor().putBack(t.ticketId)),
   leaveAs: (t: FactoryTicket, m: MachineSpec | null, outcome: string) => commit(t.ticketId, `${tag(t)} leaves ${at(m, 'its station')} as ${outcome}`, () => floor().putBack(t.ticketId, outcome)),
   release: (t: FactoryTicket, m: MachineSpec | null) => commit(t.ticketId, `${tag(t)} released from ${at(m, 'its zone')}`, () => floor().release(t.ticketId)),

@@ -1,4 +1,4 @@
-import { forwardRef, useState } from 'react';
+import { forwardRef } from 'react';
 import type { Board, FocusItem, Ticket } from '@fleex/shared';
 import { cn } from '../../lib/cn';
 import { tint, tintClasses } from '../../lib/tints';
@@ -6,6 +6,7 @@ import { FocusFavoriteStar, FocusStatusBadge, FocusTicketLead } from './FocusTic
 import { SmartSessionButton } from '../dashboard/SmartSessionButton';
 import { findSessionsForTicketId } from '../dashboard/dashboard-helpers';
 import { useSessionStore } from '../../stores/sessionStore';
+import { useCommentDraft } from '../../hooks/useCommentDraft';
 import { executeSkill } from '../../services/api';
 import { FloatingPortal, usePopover } from '../../hooks/usePopover';
 import { SNOOZE_CHOICES } from './FocusDetailModal';
@@ -50,7 +51,8 @@ export const FocusRow = forwardRef<HTMLDivElement, Props>(function FocusRow(
   const stale = wait !== null && wait > STALE_MS;
   const sessionGroups = useSessionStore((s) => s.sessionGroups);
   const sessions = findSessionsForTicketId(ticket.id, sessionGroups);
-  const [answer, setAnswer] = useState('');
+  // The ticket's comment draft, as in the detail popup (#1006): what is typed survives leaving the row.
+  const { draft: answer, setDraft: setAnswer, clearDraft } = useCommentDraft(ticket.id);
   // A CLI session's question is answered in its terminal, not with a comment.
   const reply = item.kind === 'question' && item.question?.source !== 'session';
   // Declared choices are answered in the detail, where each question gets its options.
@@ -61,7 +63,7 @@ export const FocusRow = forwardRef<HTMLDivElement, Props>(function FocusRow(
     const text = answer.trim();
     if (!text) return;
     onAnswer(text);
-    setAnswer('');
+    clearDraft();
   };
 
   const who =

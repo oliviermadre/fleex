@@ -42,7 +42,7 @@ const ticket = (machineId: string, phase: TicketPhase): FactoryTicket =>
 function seed(t: FactoryTicket, serverTime = '2026-11-15T10:00:00.000Z') {
   const layout = { version: 2, w: 30, h: 12, machines: [dev, gate] };
   const snapshot: FactorySnapshot = { floor: { id: 'f', name: 'Floor', layout, settings: { maxRunsPerHour: 20, maxConcurrentRuns: 3 } }, tickets: [t], arms: [], runsLastHour: 0, running: 0, serverTime };
-  const resolve = vi.fn(async () => {});
+  const resolve = vi.fn(async () => true);
   useFactoryStore.setState({ enabled: true, snapshot, layout, resolve, putBack: vi.fn(async () => {}) });
   return { resolve };
 }
@@ -52,7 +52,7 @@ const paste = (field: HTMLElement, file: File) => fireEvent.paste(field, { clipb
 const shot = () => new File(['png'], 'shot.png', { type: 'image/png' });
 
 afterEach(() => { cleanup(); });
-beforeEach(() => { vi.clearAllMocks(); deliverables.list = []; vi.mocked(factoryApi.runs).mockResolvedValue([]); });
+beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); deliverables.list = []; vi.mocked(factoryApi.runs).mockResolvedValue([]); });
 
 describe('<FactoryPeek/> reply', () => {
   it('posts a several-line markdown answer with a pasted screenshot, then empties the field', async () => {
@@ -121,6 +121,50 @@ describe('<FactoryPeek/> at a gate', () => {
     expect(resolve).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('reject'));
     await waitFor(() => expect(resolve).toHaveBeenCalledWith('t1', 'reject', 'Not yet:\n- fix the header\n![shot.png](/api/files/shot.png)'));
+  });
+});
+
+/* #1006: what one types in the card is a draft, as in the ticket's composer: closing the card does not lose it */
+describe('<FactoryPeek/> drafts', () => {
+  const reopen = () => { cleanup(); return open(); };
+
+  it('keeps the reason typed at a gate when the card is closed and opened again', () => {
+    seed(ticket('qa', 'review'));
+    open();
+    fireEvent.change(screen.getByPlaceholderText(/Reason \(optional\)/), { target: { value: 'my draft' } });
+    reopen();
+    expect((screen.getByPlaceholderText(/Reason \(optional\)/) as HTMLTextAreaElement).value).toBe('my draft');
+  });
+
+  it('keeps the answer to a question when the card is closed and opened again', () => {
+    seed(ticket('dev', 'question'));
+    open();
+    fireEvent.change(screen.getByPlaceholderText(/station takes the ticket again/), { target: { value: 'my answer' } });
+    reopen();
+    expect((screen.getByPlaceholderText(/station takes the ticket again/) as HTMLTextAreaElement).value).toBe('my answer');
+  });
+
+  it('empties the reason once the decision went through, so it does not come back at the next pass at the gate', async () => {
+    const { resolve } = seed(ticket('qa', 'review'));
+    resolve.mockResolvedValue(true);
+    open();
+    fireEvent.change(screen.getByPlaceholderText(/Reason \(optional\)/), { target: { value: 'my draft' } });
+    fireEvent.click(screen.getByText('approve'));
+    await waitFor(() => expect(resolve).toHaveBeenCalledWith('t1', 'approve', 'my draft'));
+    await waitFor(() => expect((screen.getByPlaceholderText(/Reason \(optional\)/) as HTMLTextAreaElement).value).toBe(''));
+    reopen();
+    expect((screen.getByPlaceholderText(/Reason \(optional\)/) as HTMLTextAreaElement).value).toBe('');
+  });
+
+  it('keeps the reason when the decision failed, so nothing typed is lost', async () => {
+    const { resolve } = seed(ticket('qa', 'review'));
+    resolve.mockResolvedValue(false);
+    open();
+    fireEvent.change(screen.getByPlaceholderText(/Reason \(optional\)/), { target: { value: 'my draft' } });
+    fireEvent.click(screen.getByText('approve'));
+    await waitFor(() => expect(resolve).toHaveBeenCalled());
+    reopen();
+    expect((screen.getByPlaceholderText(/Reason \(optional\)/) as HTMLTextAreaElement).value).toBe('my draft');
   });
 });
 

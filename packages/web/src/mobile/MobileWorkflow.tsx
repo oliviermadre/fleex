@@ -6,6 +6,7 @@ import { postTicketComment } from '../services/api';
 import { countCompletedSteps } from '../components/workflows/workflowProgress';
 import { tint, tintText } from '../lib/tints';
 import { MarkdownEditor } from '../components/markdown/MarkdownEditor';
+import { useDraft } from '../hooks/useDraft';
 import { orderStepsByFlow } from './orderSteps';
 
 /**
@@ -253,7 +254,8 @@ function MobileStepDetail({
   onRetry: (stepRunId: string) => Promise<void>;
   onResolveRoute: (stepRunId: string, edgeId: string, notes?: string) => Promise<void>;
 }) {
-  const [notes, setNotes] = useState('');
+  // The same draft as the desktop's HumanGateResolvePanel (#1006): it survives folding the step or leaving the run.
+  const { draft: notes, setDraft: setNotes, clearDraft } = useDraft(`human_gate_note_${stepRun?.workflowRunId ?? ''}_${stepRun?.id ?? step.id}`);
   const [busy, setBusy] = useState(false);
   // Submitting mid-upload would send the upload placeholder instead of the image.
   const [uploading, setUploading] = useState(false);
@@ -264,7 +266,7 @@ function MobileStepDetail({
     setError(null);
     try {
       await fn();
-      setNotes('');
+      clearDraft();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {

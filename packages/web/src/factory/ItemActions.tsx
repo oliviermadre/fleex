@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '../components/ui/Button';
 import { Composer } from '../components/work/task/Composer';
 import { useFactoryStore } from './factoryStore';
 import { ticketAnywhere } from './floors';
+import { useGateReasonDraft } from './useGateReasonDraft';
 import { SET_ASIDE } from './types';
 
 /**
@@ -39,11 +40,10 @@ const noop = () => {};
 export function ItemActions({ itemId }: { itemId: string }) {
   const store = useFactoryStore();
   const { t, station, aside, gate, release } = useItemActions(itemId);
-  const [reason, setReason] = useState('');
+  /* a draft per item and gate (#1006): emptied once a decision went through, kept when it failed */
+  const { reason, setReason, clearReason, key: reasonKey } = useGateReasonDraft(itemId, t?.machineId);
   const [busy, setBusy] = useState(false);
-  const phase = t?.phase;
-  useEffect(() => { setReason(''); }, [itemId, phase]);
-  const decide = (o: string) => { setBusy(true); void store.resolve(itemId, o, reason).catch(() => { /* the store already raised a toast */ }).finally(() => setBusy(false)); };
+  const decide = (o: string) => { const k = reasonKey; setBusy(true); void store.resolve(itemId, o, reason).then((ok) => { if (ok) clearReason(k); }).finally(() => setBusy(false)); };
   return (
     <>
       {gate && (
