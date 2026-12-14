@@ -1,7 +1,7 @@
 /**
  * The Factory's Schedulers: docks that have a clock and an agent (`SchedulerSpec`). At each slot of its schedule, or on
  * Run now, a Scheduler runs its persona on its prompt with no ticket. The agent answers with one ticket at most (the
- * answer's shape allows no second one); the Factory creates it, tags it `source:scheduler` and `scheduler:<slug>`,
+ * answer's shape allows no second one); the Factory creates it, tags it `source:scheduler` and its own tags (`schedulerTicketTags`),
  * writes where it comes from at the top of its thread, and it is born on the Scheduler's dock, released at once: the
  * first arm that wants it takes it into the floor's flow (`FactoryEngine.transfer`, as at a desk).
  *
@@ -50,6 +50,15 @@ export const SCHEDULER_OUTPUT_SCHEMA = {
     reason: { type: 'string' as const, description: 'Required when you give no ticket: why nothing was worth one this time.' },
   },
 };
+
+/**
+ * The tags a Scheduler's tickets carry: `source:scheduler` first, always, then its tags. A Scheduler whose tags were
+ * never edited carries `scheduler:<slug>` (nothing more when it has no slug yet); an empty list is kept as a choice.
+ */
+export function schedulerTicketTags(spec: Pick<SchedulerSpec, 'slug' | 'tags'>): string[] {
+  const own = spec.tags ?? (spec.slug ? [`scheduler:${spec.slug}`] : []);
+  return [...new Set(['source:scheduler', ...own])];
+}
 
 /** A Scheduler's schedule as a routine trigger, or null when it has none. */
 export function schedulerTrigger(schedule: SchedulerSchedule | undefined, timezone: string | undefined): RoutineTrigger | null {
@@ -444,7 +453,7 @@ export class SchedulerService {
     const author = `Factory → ${name}`;
     const created = await this.deps.createTicket({
       boardId: spec.defaults!.boardId!, title: t.title, description: t.description, type, priority,
-      tags: ['source:scheduler', `scheduler:${spec.slug ?? 'scheduler'}`], repos: spec.repos ?? [], author,
+      tags: schedulerTicketTags(spec), repos: spec.repos ?? [], author,
     });
     row.ticketId = created.id; row.outcome = 'ticket'; row.reason = notes.length ? notes.join('; ') : null;
     /* written now: a crash after this point never makes a second ticket for the same run */

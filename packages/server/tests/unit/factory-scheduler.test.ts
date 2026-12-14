@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { FactoryEngine, normaliseLayout } from '../../src/factory/engine.js';
 import type { FactoryStorePort, SchedulerStorePort } from '../../src/factory/factory-store.port.js';
-import { SchedulerService, previewRuns, upcomingRuns, readAnswer, schedulerBrief, schedulerGap, CATCH_UP_MS, type SchedulerView } from '../../src/factory/scheduler.js';
+import { SchedulerService, schedulerTicketTags, previewRuns, upcomingRuns, readAnswer, schedulerBrief, schedulerGap, CATCH_UP_MS, type SchedulerView } from '../../src/factory/scheduler.js';
 import type { AgentRunResult, StationRunResult } from '../../src/factory/station-runner.js';
 import type { FactoryFloorRow, FactoryRunRow, FactoryTicketInfo, FactoryTicketRow, MachineSpec, SchedulerRunRow, SchedulerSpec, SchedulerStateRow } from '../../src/factory/types.js';
 
@@ -162,6 +162,36 @@ describe('Scheduler layout', () => {
   });
 });
 
+describe('Scheduler tags', () => {
+  const norm = (m: Partial<SchedulerSpec>) => normaliseLayout({ w: 3, h: 3, machines: [{ ...SCHED, ...m } as MachineSpec] }).machines[0] as SchedulerSpec;
+
+  it('keeps the tag a Scheduler always had while its tags were never edited: no migration (RG2, CA2)', () => {
+    expect(schedulerTicketTags({ slug: 'veille-a' })).toEqual(['source:scheduler', 'scheduler:veille-a']);
+    expect(schedulerTicketTags({})).toEqual(['source:scheduler']);
+    expect(norm({}).tags).toBeUndefined();
+  });
+
+  it('carries the tags set on a copy, not the original\'s, and an emptied list stays empty (RG3, RG4, CA3, CA4)', () => {
+    expect(schedulerTicketTags({ slug: 'veille-a', tags: ['scheduler:veille-b', 'team:growth'] })).toEqual(['source:scheduler', 'scheduler:veille-b', 'team:growth']);
+    expect(schedulerTicketTags({ slug: 'veille-a', tags: [] })).toEqual(['source:scheduler']);
+    expect(norm({ tags: [] }).tags).toEqual([]);
+  });
+
+  it('never lets a source: tag in, and keeps the list short and clean whatever the API sends (RG6, RG7, CA7)', () => {
+    const long = 'x'.repeat(100);
+    const many = Array.from({ length: 25 }, (_, i) => `t${i}`);
+    const tags = norm({ tags: [' a ', 'a', '', 'source:manual', long, 3 as unknown as string, ...many] }).tags!;
+    expect(tags.slice(0, 2)).toEqual(['a', 'x'.repeat(80)]);
+    expect(tags).toHaveLength(20);
+    expect(tags.some((t) => t.startsWith('source:'))).toBe(false);
+    expect(schedulerTicketTags({ tags: ['source:scheduler', 'x'] })).toEqual(['source:scheduler', 'x']);
+  });
+
+  it('keeps its tags through a rename (RG8, CA8)', () => {
+    expect(norm({ name: 'Veille C', tags: ['scheduler:veille-b'] }).tags).toEqual(['scheduler:veille-b']);
+  });
+});
+
 describe('the agent answer', () => {
   it('holds one ticket at most, or nothing with a reason; anything else cannot be used', () => {
     expect(readAnswer({ ticket: { title: '  Show  gate waits ', description: 'x' } })).toEqual({ kind: 'ticket', ticket: { title: 'Show gate waits', description: 'x', type: null, priority: null } });
@@ -199,6 +229,14 @@ describe('Scheduler runs', () => {
     expect([v.last?.outcome, v.last?.reason, v.today, v.running.length, engine.snapshot().running]).toEqual(['ticket', 'type set to default: build', 1, 0, 0]);
     for (let i = 0; i < 20; i++) { clock += 100; engine.tick(0.1); await settle(); }
     expect(engine.snapshot().tickets.find((x) => x.ticketId === 't1')!.machineId).toBe('qualify');
+  });
+
+  it('tags the ticket a run creates with the tags set on the Scheduler, after source:scheduler (CA3)', async () => {
+    await boot([{ ...SCHED, tags: ['scheduler:veille', 'team:growth'] } as MachineSpec, ARM, ZONE]);
+    await svc.runNow('pm');
+    agents[0]!.resolve(answer({ ticket: { title: 'T', description: 'D' } }));
+    await settle();
+    expect(created[0]!.tags).toEqual(['source:scheduler', 'scheduler:veille', 'team:growth']);
   });
 
   it('lets nothing in from the floor: a ticket cannot be dropped on it', async () => {
