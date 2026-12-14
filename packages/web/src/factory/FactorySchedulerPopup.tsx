@@ -5,6 +5,7 @@ import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Select } from '../components/ui/Select';
 import { MultiSelect } from '../components/ui/MultiSelect';
+import { TagInput } from '../components/ui/TagInput';
 import { ModelSelect } from '../components/agents/ModelSelect';
 import { useAgentPersonaStore } from '../stores/agentPersonaStore';
 import { useTicketStore } from '../stores/ticketStore';
@@ -72,6 +73,9 @@ const TagChip = ({ children }: { children: ReactNode }) => (
     <span className="text-[var(--mc)]" aria-hidden><FIcon name="tag" size={11} /></span>{children}
   </span>
 );
+
+/** The tags its tickets carry besides `source:scheduler`: its own once edited, `scheduler:<slug>` until then. */
+export const schedulerTags = (m: SchedulerSpec): string[] => m.tags ?? (m.slug ? [`scheduler:${m.slug}`] : []);
 
 /**
  * A Scheduler, opened from the floor: the console of a station, for a dock that runs on a clock. Its plate (its lamp,
@@ -201,9 +205,7 @@ function SetupTab({ m, onPatch }: { m: SchedulerSpec; onPatch: Patch }) {
         <SectionHead icon="agent">What runs</SectionHead>
         <div className="flex flex-col gap-1.5">
           <CommitInput id="f-sched-name" label="Name" value={m.name ?? ''} placeholder="Scheduler" onCommit={(v) => onPatch({ name: v.trim().slice(0, 80) })} />
-          {m.slug
-            ? <div className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--theme-text-muted)]">Tag <TagChip>scheduler:{m.slug}</TagChip> It stays the same if you rename the Scheduler.</div>
-            : <Hint>The tag its tickets carry is set from the first name you save.</Hint>}
+          <Hint>The tags its tickets carry are set in the Ticket tab.</Hint>
         </div>
         <div className={cn('flex flex-col gap-1', !m.persona && '[&_select]:border-[var(--theme-warning)]')}>
           <Select id="f-sched-persona" label="Persona" value={m.persona ?? ''} onChange={(e) => onPatch({ persona: e.target.value || undefined } as Partial<SchedulerSpec>)}
@@ -342,6 +344,13 @@ function TicketTab({ m, takers, onPatch, onOpenMachine, onOpenTicket }: { m: Sch
     for (const key of Object.keys(next) as (keyof typeof next)[]) if (!next[key]) delete next[key];
     onPatch({ defaults: Object.keys(next).length ? next : undefined } as Partial<SchedulerSpec>);
   };
+  /* `source:` tags are Fleex's: refused here, and dropped by the server too */
+  const setTags = (next: string[]) => {
+    const kept = next.filter((t) => !t.startsWith('source:'));
+    if (kept.length < next.length) toast.error('Tags starting with "source:" are set by Fleex');
+    if (kept.join('\n') === schedulerTags(m).join('\n')) return;
+    onPatch({ tags: kept } as Partial<SchedulerSpec>);
+  };
   return (
     <Columns>
       <Card>
@@ -367,7 +376,12 @@ function TicketTab({ m, takers, onPatch, onOpenMachine, onOpenTicket }: { m: Sch
         <Hint>Always on this board. Type and priority apply when the agent does not set them.</Hint>
         <div className="flex flex-col gap-1">
           <FieldLabel>Tags it carries</FieldLabel>
-          <div className="flex flex-wrap gap-1.5"><TagChip>source:scheduler</TagChip><TagChip>scheduler:{m.slug ?? '…'}</TagChip></div>
+          <div className="flex flex-wrap items-start gap-1.5">
+            <span title="Set by Fleex: every ticket of a Scheduler carries it"><TagChip>source:scheduler</TagChip></span>
+            <div className="min-w-0 flex-1">
+              <TagInput id="f-sched-tags" ariaLabel="Tags its tickets carry" tags={schedulerTags(m)} onChange={setTags} placeholder="Add a tag…" size="compact" commitOnBlur />
+            </div>
+          </div>
           <Hint>An arm or a dispatch can sort on them.</Hint>
         </div>
       </Card>

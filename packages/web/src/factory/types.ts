@@ -140,7 +140,10 @@ export type SchedulerSchedule = { mode: 'daily'; time: string } | { mode: 'cron'
  * `scheduler:<slug>` tags). The slug is set from the first name saved and kept through a rename. Placed off.
  */
 export interface SchedulerSpec extends MachineBase {
-  kind: 'scheduler'; slug?: string; persona?: string; model?: string; prompt?: string; repos?: string[];
+  kind: 'scheduler'; slug?: string;
+  /** Its tickets' tags besides `source:scheduler`. Absent: `scheduler:<slug>`; an empty list is a choice. */
+  tags?: string[];
+  persona?: string; model?: string; prompt?: string; repos?: string[];
   schedule?: SchedulerSchedule; timezone?: string; defaults?: DeskDefaults; on?: boolean;
 }
 export type SchedulerTrigger = 'scheduled' | 'run_now' | 'catch_up';

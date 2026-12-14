@@ -183,6 +183,11 @@ export interface SchedulerSpec extends MachineBase {
   kind: 'scheduler';
   /** Set once, from the first name saved, and never computed again: the tag the arms route on survives a rename. */
   slug?: string;
+  /**
+   * The tags its tickets carry besides `source:scheduler` (always there, never here). Absent: `scheduler:<slug>`, as
+   * before this field existed; an empty list is a choice (only `source:scheduler`).
+   */
+  tags?: string[];
   persona?: string;
   model?: string;
   prompt?: string;

@@ -8,6 +8,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { FactoryMachinePopup } from './FactoryMachinePopup';
 import { useFactoryStore } from './factoryStore';
 import { factoryApi } from './factoryApi';
+import { resetToasts, useToastStore } from '../stores/toastStore';
 import type { FactoryView } from './renderer';
 import type { ArmSpec, FactorySnapshot, MachineSpec, SchedulerRun, SchedulerSpec, SchedulerState } from './types';
 
@@ -45,7 +46,7 @@ function open(m: SchedulerSpec, state: SchedulerState, takers: ArmSpec[] = [arm]
 const pill = () => screen.getAllByRole('status').find((e) => e.tagName === 'SPAN')?.textContent;
 const tab = (name: string) => fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${name}`) }));
 
-beforeEach(() => { vi.clearAllMocks(); });
+beforeEach(() => { vi.clearAllMocks(); resetToasts(); });
 afterEach(() => cleanup());
 
 describe('the console of a Scheduler', () => {
@@ -96,6 +97,38 @@ describe('the console of a Scheduler', () => {
     expect(panel.textContent).toContain('source:scheduler');
     expect(panel.textContent).toContain('scheduler:fleex-continuous-improvement');     // the slug, not the new name
     expect(panel.textContent).toContain('1 ticket per run');
+  });
+
+  it('lets the tags of a copied Scheduler be changed, so its tickets stop carrying the original\'s (the ticket\'s case, CA3)', () => {
+    const on = open(ready, idle);
+    tab('Ticket');
+    const field = screen.getByRole('textbox', { name: 'Tags its tickets carry' });
+    const chip = screen.getByText('scheduler:fleex-continuous-improvement');
+    fireEvent.click(chip.querySelector('button')!);
+    expect(on.onPatch).toHaveBeenLastCalledWith('sc', { tags: [] });
+    fireEvent.change(field, { target: { value: 'scheduler:veille' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(on.onPatch).toHaveBeenLastCalledWith('sc', { tags: ['scheduler:fleex-continuous-improvement', 'scheduler:veille'] });
+  });
+
+  it('keeps source:scheduler out of reach, and refuses a source: tag with a reason (RG5, RG6, CA5, CA6)', () => {
+    const on = open({ ...ready, tags: [] }, idle);
+    tab('Ticket');
+    const field = screen.getByRole('textbox', { name: 'Tags its tickets carry' });
+    expect(screen.getByText('source:scheduler').querySelector('button')).toBeNull();
+    fireEvent.keyDown(field, { key: 'Backspace' });
+    fireEvent.change(field, { target: { value: 'source:manual' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(on.onPatch).not.toHaveBeenCalled();
+    expect(JSON.stringify(useToastStore.getState().history)).toContain('Tags starting with \\"source:\\" are set by Fleex');
+  });
+
+  it('shows an emptied list as empty, not the default back (CA4), and Setup points to the Ticket tab (CA10)', () => {
+    open({ ...ready, tags: [] }, idle);
+    expect(screen.getByRole('tabpanel').textContent).toContain('The tags its tickets carry are set in the Ticket tab.');
+    expect(screen.getByRole('tabpanel').textContent).not.toContain('It stays the same if you rename');
+    tab('Ticket');
+    expect(screen.getByRole('tabpanel').textContent).not.toContain('scheduler:fleex-continuous-improvement');
   });
 
   it('lists each run with what it cost (D10: no ceiling, so the cost must be seen), and unfolds its reason', async () => {

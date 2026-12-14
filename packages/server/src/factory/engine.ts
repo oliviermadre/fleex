@@ -377,6 +377,8 @@ function normaliseScheduler(m: SchedulerSpec, before: readonly MachineSpec[]): v
   if (slug && !taken.includes(slug)) m.slug = slug;
   else if (m.name && m.name !== 'Scheduler') m.slug = schedulerSlug(m.name, taken);
   else delete m.slug;
+  if (Array.isArray(m.tags)) m.tags = [...new Set(m.tags.filter((x): x is string => typeof x === 'string').map((x) => x.trim().slice(0, 80)).filter((x) => x && !x.startsWith('source:')))].slice(0, 20);
+  else delete m.tags;
   for (const k of ['persona', 'model', 'timezone'] as const) { const v = str(m[k], 120); if (v) m[k] = v; else delete m[k]; }
   if (typeof m.prompt === 'string' && m.prompt.length > 60_000) throw new FactoryError(`the prompt of ${m.name || 'a Scheduler'} is too long`);
   if (typeof m.prompt !== 'string' || !m.prompt.trim()) delete m.prompt;
