@@ -1,0 +1,740 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fleex · 1:1 (tranche verticale)</title>
+<style>
+/* Layout: rail (208px) · people (288px) · one reading column. Everything opens in a sheet over a scrim.
+   Tokens mirror packages/web/src/lib/themes.ts (Verdant dark, Light) and lib/tints.ts, as docs/focus/prototype.html. */
+:root{
+  color-scheme:dark;
+  --bg-base:#09090b;--bg-surface:#18181b;--bg-overlay:#27272a;--bg-hover:rgba(39,39,42,.5);
+  --border:#27272a;--border-subtle:rgba(39,39,42,.6);--border-input:#3f3f46;
+  --t1:#fafafa;--t2:#a1a1aa;--t3:#82828b;--t4:#75757f;
+  --accent:#22c55e;--accent-hover:#4ade80;--accent-muted:rgba(34,197,94,.15);--on-accent:#052e16;
+  --scrim:rgba(0,0,0,.55);--shadow:0 30px 80px rgba(0,0,0,.55);
+  --red-t:#fca5a5;--red-bg:rgba(248,113,113,.15);--red-b:rgba(248,113,113,.25);--red-s:#f87171;
+  --orange-t:#fdba74;--orange-bg:rgba(251,146,60,.15);--orange-b:rgba(251,146,60,.25);--orange-s:#fb923c;
+  --yellow-t:#fde047;--yellow-bg:rgba(250,204,21,.15);--yellow-b:rgba(250,204,21,.25);--yellow-s:#facc15;
+  --green-t:#86efac;--green-bg:rgba(74,222,128,.15);--green-b:rgba(74,222,128,.25);--green-s:#4ade80;
+  --blue-t:#93c5fd;--blue-bg:rgba(96,165,250,.15);--blue-b:rgba(96,165,250,.25);--blue-s:#60a5fa;
+  --purple-t:#d8b4fe;--purple-bg:rgba(192,132,252,.15);--purple-b:rgba(192,132,252,.25);--purple-s:#c084fc;
+  --pink-t:#f9a8d4;--pink-bg:rgba(244,114,182,.15);--pink-b:rgba(244,114,182,.25);--pink-s:#f472b6;
+  --gray-t:#d4d4d8;--gray-bg:rgba(161,161,170,.15);--gray-b:rgba(161,161,170,.25);--gray-s:#a1a1aa;
+  --sans:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --serif:ui-serif,"Iowan Old Style","Palatino Linotype",Georgia,serif;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){
+  color-scheme:light;
+  --bg-base:#f4f4f5;--bg-surface:#ffffff;--bg-overlay:#e4e4e7;--bg-hover:rgba(228,228,231,.6);
+  --border:#d4d4d8;--border-subtle:rgba(212,212,216,.6);--border-input:#a1a1aa;
+  --t1:#18181b;--t2:#52525b;--t3:#646469;--t4:#828289;
+  --accent:#4f46e5;--accent-hover:#6366f1;--accent-muted:rgba(99,102,241,.12);--on-accent:#ffffff;
+  --scrim:rgba(24,24,27,.35);--shadow:0 30px 80px rgba(24,24,27,.25);
+  --red-t:#b91c1c;--red-bg:rgba(239,68,68,.10);--red-b:rgba(239,68,68,.30);--red-s:#dc2626;
+  --orange-t:#9a3412;--orange-bg:rgba(249,115,22,.10);--orange-b:rgba(249,115,22,.30);--orange-s:#c2410c;
+  --yellow-t:#854d0e;--yellow-bg:rgba(234,179,8,.10);--yellow-b:rgba(234,179,8,.30);--yellow-s:#a16207;
+  --green-t:#166534;--green-bg:rgba(34,197,94,.10);--green-b:rgba(34,197,94,.30);--green-s:#15803d;
+  --blue-t:#1d4ed8;--blue-bg:rgba(59,130,246,.10);--blue-b:rgba(59,130,246,.30);--blue-s:#2563eb;
+  --purple-t:#7e22ce;--purple-bg:rgba(168,85,247,.10);--purple-b:rgba(168,85,247,.30);--purple-s:#9333ea;
+  --pink-t:#be185d;--pink-bg:rgba(236,72,153,.10);--pink-b:rgba(236,72,153,.30);--pink-s:#db2777;
+  --gray-t:#52525b;--gray-bg:rgba(113,113,122,.10);--gray-b:rgba(113,113,122,.30);--gray-s:#71717a;
+}}
+:root[data-theme="light"]{
+  color-scheme:light;
+  --bg-base:#f4f4f5;--bg-surface:#ffffff;--bg-overlay:#e4e4e7;--bg-hover:rgba(228,228,231,.6);
+  --border:#d4d4d8;--border-subtle:rgba(212,212,216,.6);--border-input:#a1a1aa;
+  --t1:#18181b;--t2:#52525b;--t3:#646469;--t4:#828289;
+  --accent:#4f46e5;--accent-hover:#6366f1;--accent-muted:rgba(99,102,241,.12);--on-accent:#ffffff;
+  --scrim:rgba(24,24,27,.35);--shadow:0 30px 80px rgba(24,24,27,.25);
+  --red-t:#b91c1c;--red-bg:rgba(239,68,68,.10);--red-b:rgba(239,68,68,.30);--red-s:#dc2626;
+  --orange-t:#9a3412;--orange-bg:rgba(249,115,22,.10);--orange-b:rgba(249,115,22,.30);--orange-s:#c2410c;
+  --yellow-t:#854d0e;--yellow-bg:rgba(234,179,8,.10);--yellow-b:rgba(234,179,8,.30);--yellow-s:#a16207;
+  --green-t:#166534;--green-bg:rgba(34,197,94,.10);--green-b:rgba(34,197,94,.30);--green-s:#15803d;
+  --blue-t:#1d4ed8;--blue-bg:rgba(59,130,246,.10);--blue-b:rgba(59,130,246,.30);--blue-s:#2563eb;
+  --purple-t:#7e22ce;--purple-bg:rgba(168,85,247,.10);--purple-b:rgba(168,85,247,.30);--purple-s:#9333ea;
+  --pink-t:#be185d;--pink-bg:rgba(236,72,153,.10);--pink-b:rgba(236,72,153,.30);--pink-s:#db2777;
+  --gray-t:#52525b;--gray-bg:rgba(113,113,122,.10);--gray-b:rgba(113,113,122,.30);--gray-s:#71717a;
+}
+:root[data-theme="dark"]{color-scheme:dark}
+
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg-base);color:var(--t1);font:13.5px/1.5 var(--sans);-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg{display:block;flex:none}
+kbd{font-family:var(--mono);font-size:10px;border:1px solid var(--border-input);border-radius:4px;padding:0 4px;color:var(--t2);background:var(--bg-surface)}
+.muted{color:var(--t3)}
+
+.app{display:grid;grid-template-columns:208px 288px minmax(0,1fr);height:100%}
+.app.day{grid-template-columns:208px minmax(0,1fr)}
+
+/* ---------- rail ---------- */
+.rail{display:flex;flex-direction:column;border-right:1px solid var(--border);min-height:0;overflow:auto}
+.logo{display:flex;align-items:center;gap:8px;padding:16px 16px 12px}
+.logo svg{color:var(--accent)}
+.logo b{font-size:16px;letter-spacing:-.01em}
+.surf{display:grid;grid-template-columns:1fr 1fr;gap:2px;margin:0 12px 12px;padding:2px;border-radius:8px;background:var(--bg-overlay)}
+.surf button{height:26px;border:0;border-radius:6px;background:none;color:var(--t3);font-size:12px;font-weight:600}
+.surf button[aria-pressed="true"]{background:var(--bg-surface);color:var(--t1);box-shadow:0 1px 2px rgba(0,0,0,.18)}
+.ni{display:flex;align-items:center;gap:11px;width:100%;padding:8px 16px;border:0;border-left:2px solid transparent;background:none;color:var(--t3);text-align:left;font-size:13px}
+.ni:hover{background:var(--bg-hover);color:var(--t2)}
+.ni[aria-current="page"]{border-left-color:var(--accent);background:var(--bg-hover);color:var(--t1)}
+.ni[disabled]{opacity:.55;cursor:default}
+.ni .bd{margin-left:auto;min-width:18px;height:18px;padding:0 5px;border-radius:9px;display:grid;place-items:center;font-size:10.5px;font-weight:700;font-variant-numeric:tabular-nums;border:1px solid var(--yellow-b);background:var(--yellow-bg);color:var(--yellow-t)}
+.ni .soon{margin-left:auto;font-size:10px;color:var(--t4)}
+.rail .bottom{margin-top:auto;border-top:1px solid var(--border-subtle);padding:6px 0}
+.ni .on{margin-left:auto;font-size:10px;font-weight:700;letter-spacing:.05em;color:var(--accent)}
+
+/* ---------- people ---------- */
+.people{border-right:1px solid var(--border);min-height:0;overflow:auto;padding:22px 10px}
+.people header{display:flex;align-items:baseline;gap:8px;padding:0 10px 12px}
+.people h2{margin:0;font:600 20px/1.2 var(--serif);letter-spacing:-.01em}
+.prow{display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;align-items:center;width:100%;padding:9px 10px;border:1px solid transparent;border-radius:10px;background:none;text-align:left}
+.prow:hover{background:var(--bg-hover)}
+.prow[aria-current="true"]{background:var(--bg-surface);border-color:var(--border)}
+.av{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-family:var(--sans);font-size:11.5px;font-weight:700;letter-spacing:.02em;background:var(--h-bg);color:var(--h-t);border:1px solid var(--h-b)}
+.av.sm{width:22px;height:22px;font-size:9px}
+.av.lg{width:52px;height:52px;font-size:16px}
+.pb{display:grid;gap:1px;min-width:0}
+.pb b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pb i{font-style:normal;font-size:12px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pb .st{display:flex;align-items:center;gap:6px;margin-top:3px;flex-wrap:wrap}
+
+.chip{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:9999px;border:1px solid var(--k-b,var(--border));background:var(--k-bg,transparent);color:var(--k-t,var(--t2));font-size:11px;font-weight:600;white-space:nowrap}
+.k-yellow{--k-b:var(--yellow-b);--k-bg:var(--yellow-bg);--k-t:var(--yellow-t)}
+.k-green{--k-b:var(--green-b);--k-bg:var(--green-bg);--k-t:var(--green-t)}
+.k-blue{--k-b:var(--blue-b);--k-bg:var(--blue-bg);--k-t:var(--blue-t)}
+.k-purple{--k-b:var(--purple-b);--k-bg:var(--purple-bg);--k-t:var(--purple-t)}
+.k-orange{--k-b:var(--orange-b);--k-bg:var(--orange-bg);--k-t:var(--orange-t)}
+.k-gray{--k-b:var(--gray-b);--k-bg:var(--gray-bg);--k-t:var(--gray-t)}
+.h-purple{--h-bg:var(--purple-bg);--h-t:var(--purple-t);--h-b:var(--purple-b)}
+.h-blue{--h-bg:var(--blue-bg);--h-t:var(--blue-t);--h-b:var(--blue-b)}
+.h-orange{--h-bg:var(--orange-bg);--h-t:var(--orange-t);--h-b:var(--orange-b)}
+.h-pink{--h-bg:var(--pink-bg);--h-t:var(--pink-t);--h-b:var(--pink-b)}
+
+/* ---------- reading column ---------- */
+.doss{min-height:0;overflow:auto}
+.col{max-width:736px;margin:0 auto;padding:40px 32px 120px}
+.hd{display:flex;align-items:center;gap:16px}
+.hd h1{margin:0;font:600 30px/1.15 var(--serif);letter-spacing:-.015em}
+.hd .sub{margin-top:4px;color:var(--t3);font-size:13px}
+.sec{margin-top:36px}
+.sec>h3{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--t3)}
+.sec>h3 .n{font-variant-numeric:tabular-nums;color:var(--t4);font-weight:600;letter-spacing:0}
+.sec>h3 .sp{flex:1}
+.lk{border:0;background:none;padding:0;color:var(--accent);font-size:12px;font-weight:600;letter-spacing:0;text-transform:none}
+.lk:hover{color:var(--accent-hover)}
+
+.next{border:1px solid var(--border);border-radius:14px;background:var(--bg-surface);padding:18px 20px;margin-top:24px}
+.next .top{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.next .time{font:600 26px/1 var(--serif);font-variant-numeric:tabular-nums}
+.next .date{color:var(--t2)}
+.next .prep{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px;padding-top:14px;border-top:1px solid var(--border-subtle)}
+.next .prep .tx{min-width:0;flex:1 1 220px;color:var(--t2)}
+.next .prep .tx b{color:var(--t1);font-weight:600}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.b{height:32px;padding:0 13px;border-radius:8px;border:1px solid var(--border-input);background:var(--bg-surface);color:var(--t1);font-size:12.5px;font-weight:600;white-space:nowrap;display:inline-flex;align-items:center;gap:7px}
+.b:hover{border-color:var(--t3)}
+.b.pri{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.b.pri:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
+.b.quiet{border-color:transparent;background:none;color:var(--t2)}
+.b.quiet:hover{background:var(--bg-hover);color:var(--t1)}
+.b[disabled]{opacity:.5;cursor:default}
+.sim{margin-top:12px;font-size:12px;color:var(--t3)}
+
+.run{margin-top:14px;padding-top:14px;border-top:1px solid var(--border-subtle);display:grid;gap:5px}
+.run .l{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--t3)}
+.run .l.ok{color:var(--t2)}
+.run .l.cur{color:var(--t1)}
+.run .dot{width:14px;height:14px;display:grid;place-items:center}
+.spin{width:11px;height:11px;border-radius:50%;border:2px solid var(--border-input);border-top-color:var(--accent);animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+
+/* actions */
+.grp{font-size:12px;color:var(--t3);margin:12px 0 2px}
+.act{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:10px;align-items:start;padding:8px 0;border-bottom:1px solid var(--border-subtle)}
+.act:last-child{border-bottom:0}
+.cb{width:18px;height:18px;margin-top:1px;border-radius:5px;border:1.5px solid var(--border-input);background:none;padding:0;display:grid;place-items:center;color:transparent}
+.cb:hover{border-color:var(--accent);color:var(--accent)}
+.act .tx{min-width:0}
+.act .meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--t3);margin-top:1px}
+.act .meta .old{color:var(--orange-t)}
+.act .go{opacity:0;transition:opacity .12s}
+.act:hover .go,.act:focus-within .go{opacity:1}
+.mini{height:24px;padding:0 9px;border-radius:6px;border:1px solid var(--border);background:none;color:var(--t2);font-size:11.5px;font-weight:600;white-space:nowrap}
+.mini:hover{border-color:var(--border-input);color:var(--t1)}
+.empty{color:var(--t3);padding:6px 0}
+
+/* note */
+.note{display:block;width:calc(100% + 24px);min-height:120px;resize:vertical;border:1px solid transparent;border-radius:10px;background:none;padding:10px 12px;margin:0 -12px;font:15px/1.6 var(--serif);color:var(--t1)}
+.note:hover{border-color:var(--border-subtle)}
+.note:focus{outline:0;border-color:var(--border-input);background:var(--bg-surface)}
+.hint{font-size:12px;color:var(--t3);margin-top:4px}
+
+/* history */
+.occ{display:grid;grid-template-columns:84px minmax(0,1fr);gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border-subtle)}
+.occ:last-child{border-bottom:0}
+.occ .d{font-variant-numeric:tabular-nums;color:var(--t2)}
+.occ .docs{display:flex;gap:6px;flex-wrap:wrap}
+.dchip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:7px;border:1px solid var(--border);background:var(--bg-surface);color:var(--t2);font-size:12px}
+.dchip:hover{border-color:var(--border-input);color:var(--t1)}
+
+/* automatismes */
+.auto{display:grid;grid-template-columns:34px minmax(0,1fr);gap:12px;align-items:start;padding:10px 0;border-bottom:1px solid var(--border-subtle)}
+.auto:last-child{border-bottom:0}
+.tg{width:32px;height:18px;margin-top:2px;border-radius:9999px;border:0;background:var(--border-input);position:relative;padding:0}
+.tg::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform .12s}
+.tg[aria-checked="true"]{background:var(--accent)}
+.tg[aria-checked="true"]::after{transform:translateX(14px)}
+.auto .ln{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.auto .ln b{font-weight:600}
+.auto select{height:26px;border-radius:6px;border:1px solid var(--border);background:var(--bg-surface);padding:0 6px;font-size:12.5px}
+.auto .d{font-size:12px;color:var(--t3);margin-top:2px}
+.ag{color:var(--purple-t);font-weight:600}
+
+/* engine layer */
+.eng{display:none;align-items:center;gap:5px;height:18px;padding:0 6px;border-radius:4px;border:1px dashed var(--blue-b);background:var(--blue-bg);color:var(--blue-t);font:500 10.5px/1 var(--mono);letter-spacing:0;text-transform:none;white-space:nowrap}
+.eng.new{border-color:var(--orange-b);background:var(--orange-bg);color:var(--orange-t)}
+.eng.chk{border-color:var(--yellow-b);background:var(--yellow-bg);color:var(--yellow-t)}
+body.engine .eng{display:inline-flex}
+.engrow{display:none;gap:6px;flex-wrap:wrap;margin-top:8px}
+body.engine .engrow{display:flex}
+.legend{display:none;position:fixed;right:16px;bottom:16px;z-index:40;width:340px;max-width:calc(100vw - 32px);max-height:calc(100vh - 32px);overflow:auto;padding:14px 16px;border-radius:12px;border:1px solid var(--border-input);background:var(--bg-surface);box-shadow:0 10px 30px rgba(0,0,0,.3);font-size:12px}
+body.engine .legend{display:block}
+@media (min-width:1280px){body.engine .doss .col{margin-right:372px}}
+.legend h4{margin:0 0 8px;font-size:12.5px}
+.legend h5{margin:10px 0 4px;font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--t3)}
+.legend ul{margin:0;padding-left:16px;color:var(--t2)}
+.legend li{margin:2px 0}
+.legend code{font:11px var(--mono);color:var(--t1)}
+.legend .x{position:absolute;top:8px;right:8px}
+
+/* day */
+.dayrow{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;padding:11px 0;border:0;border-bottom:1px solid var(--border-subtle);background:none;text-align:left}
+.dayrow:last-child{border-bottom:0}
+.dayrow:hover .t{color:var(--accent)}
+.dayrow .h{font:600 16px/1 var(--serif);font-variant-numeric:tabular-nums}
+.dayrow .t{display:flex;align-items:center;gap:8px;min-width:0;font-weight:600}
+.lede{margin-top:8px;color:var(--t2);font:16px/1.5 var(--serif)}
+
+/* sheets */
+.scrim{position:fixed;inset:0;z-index:50;background:var(--scrim);display:grid;place-items:center;padding:24px;backdrop-filter:blur(3px)}
+.sheet{width:min(100%,720px);max-height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;border-radius:16px;border:1px solid var(--border);background:var(--bg-surface);box-shadow:var(--shadow);overflow:hidden}
+.sheet.wide{width:min(100%,1040px)}
+.sheet.narrow{width:min(100%,620px)}
+.sh{padding:22px 26px 14px}
+.sh .ey{font-size:12px;color:var(--t3)}
+.sh h2{margin:4px 0 0;font:600 23px/1.2 var(--serif);letter-spacing:-.01em}
+.sh .mt{display:flex;gap:6px 10px;flex-wrap:wrap;align-items:center;margin-top:8px;font-size:12px;color:var(--t3)}
+.sb{overflow:auto;padding:4px 26px 18px}
+.sf{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 26px;border-top:1px solid var(--border-subtle)}
+.sf .sp{flex:1}
+.sf .muted{font-size:12px}
+.md{font:15px/1.6 var(--serif)}
+.md h4{margin:18px 0 6px;font:700 11px/1.3 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--t3)}
+.md ul,.md ol{margin:0;padding-left:20px}
+.md li{margin:3px 0}
+.md .w{color:var(--orange-t);font:600 12px var(--sans)}
+.src{margin-top:18px;padding-top:12px;border-top:1px solid var(--border-subtle);font-size:12px;color:var(--t3)}
+.src span{display:inline-block;margin:3px 6px 0 0;padding:1px 7px;border-radius:5px;background:var(--bg-overlay);color:var(--t2)}
+
+.modes{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}
+.mode{display:block;text-align:left;padding:12px 14px;border-radius:10px;border:1px solid var(--border);background:none}
+.mode b{display:block;font-size:13px}
+.mode span{display:block;margin-top:3px;font-size:12px;color:var(--t3)}
+.mode[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-muted)}
+.fl{display:block;margin:16px 0 6px;font-size:12px;font-weight:600}
+.fl i{font-style:normal;font-weight:400;color:var(--t3)}
+.ta{width:100%;min-height:74px;resize:vertical;border:1px solid var(--border-input);border-radius:10px;background:var(--bg-base);padding:9px 11px}
+.ctx{display:flex;gap:6px;flex-wrap:wrap}
+.ctx span{padding:2px 8px;border-radius:6px;background:var(--bg-overlay);color:var(--t2);font-size:12px}
+
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,400px);min-height:0}
+.two>.sb+.sb{border-left:1px solid var(--border-subtle);background:var(--bg-base);padding-top:14px}
+.pg{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--t3);margin:14px 0 6px}
+.pg:first-child{margin-top:0}
+.prop{display:grid;grid-template-columns:20px minmax(0,1fr);gap:10px;padding:9px 10px;margin-bottom:6px;border:1px solid var(--border);border-radius:10px;background:var(--bg-surface)}
+.prop.off{opacity:.5}
+.prop.off .ptx{text-decoration:line-through}
+.pc{width:18px;height:18px;margin-top:1px;border-radius:5px;border:1.5px solid var(--accent);background:var(--accent);color:var(--on-accent);padding:0;display:grid;place-items:center}
+.prop.off .pc{background:none;border-color:var(--border-input);color:transparent}
+.prop .why{font-size:12px;color:var(--t3);margin-top:2px}
+.prop .opts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:7px}
+.seg{display:inline-flex;padding:2px;border-radius:7px;background:var(--bg-overlay)}
+.seg button{height:20px;padding:0 8px;border:0;border-radius:5px;background:none;color:var(--t3);font-size:11px;font-weight:600}
+.seg button[aria-pressed="true"]{background:var(--bg-surface);color:var(--t1)}
+.diff{font:12.5px/1.5 var(--mono);margin-top:4px}
+.diff .m{color:var(--red-t);text-decoration:line-through}
+.diff .p{color:var(--green-t)}
+
+.toast{position:fixed;left:50%;bottom:28px;z-index:70;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:8px 10px 8px 14px;border-radius:9999px;background:var(--bg-overlay);border:1px solid var(--border-input);box-shadow:0 10px 30px rgba(0,0,0,.35);font-size:12.5px;max-width:calc(100vw - 32px)}
+.toast button{border:0;background:var(--bg-surface);border-radius:9999px;padding:3px 10px;font-size:12px;color:var(--accent);font-weight:600}
+
+@media (max-width:1020px){
+  .app,.app.day{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr)}
+  .app.day{grid-template-rows:auto minmax(0,1fr)}
+  .rail{flex-direction:row;align-items:center;gap:4px;border-right:0;border-bottom:1px solid var(--border);overflow-x:auto;padding:6px 8px}
+  .rail .logo{padding:0 8px}.rail .surf{margin:0 6px;min-width:130px}
+  .rail nav,.rail .bottom{display:flex;margin:0;border:0;padding:0}
+  .ni{width:auto;padding:6px 10px;border-left:0;border-radius:6px;white-space:nowrap}
+  .ni .bd,.ni .soon,.ni .on{margin-left:6px}
+  .people{display:flex;gap:6px;border-right:0;border-bottom:1px solid var(--border);padding:8px;overflow-x:auto}
+  .people header{display:none}
+  .prow{width:auto;min-width:200px}
+  .col{padding:24px 18px 120px}
+  .two{grid-template-columns:minmax(0,1fr);overflow:auto}
+  .two>.sb{overflow:visible}
+  .two>.sb+.sb{border-left:0;border-top:1px solid var(--border-subtle)}
+  .modes{grid-template-columns:1fr}
+  .act .go{opacity:1}
+}
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+<div id="layer"></div>
+<aside class="legend" id="legend"></aside>
+
+<script>
+/* Simulated data only: nothing here talks to a Fleex server. "Today" is Thursday 17 December. */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let seq=0; const uid=p=>`${p}-${++seq}`;
+const I={
+  day:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/></svg>',
+  one:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8" cy="9" r="3"/><circle cx="17" cy="10" r="2.5"/><path d="M2.5 19c.6-3 2.8-4.5 5.5-4.5s4.900 1.500 5.500 4.500M15 14.600c3-.6 5.600.7 6.500 3.900"/></svg>',
+  proj:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  eng:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m8 7-5 5 5 5M16 7l5 5-5 5"/></svg>',
+  theme:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 4v16a8 8 0 0 0 0-16z" fill="currentColor"/></svg>',
+  doc:'<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M9 12h6M9 16h6"/></svg>',
+  spark:'<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.200 6.800L21 11l-6.800 2.200L12 20l-2.200-6.800L3 11l6.800-2.200z"/></svg>',
+  check:'<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>',
+  x:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  logo:'<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2" opacity=".55"/><rect x="3" y="13" width="8" height="8" rx="2" opacity=".55"/><rect x="13" y="13" width="8" height="8" rx="2" opacity=".3"/></svg>',
+};
+const eng=(t,k='')=>`<span class="eng ${k}">${esc(t)}</span>`;
+
+/* ---------- documents (deliverables) ---------- */
+const D={};
+const OFFSETS={eve:'la veille à 18:00',morning:'le matin même à 8:00',h2:'2 h avant'};
+const OFFSET_CODE={eve:'-1d@18:00',morning:'0d@08:00',h2:'-2h'};
+
+function ageTxt(a){ return a.age===0?'aujourd’hui':`${a.age} j`; }
+function openActs(p,who){ return p.actions.filter(a=>!a.done&&a.who===who); }
+
+/* The prep is written from the dossier as it stands: close an action, run it again, it changes. */
+function genPrep(p,extra){
+  const li=a=>`<li>${esc(a.text)} <span class="w">${a.age>=14?`· ${a.age} j, déjà reportée`:`· ${ageTxt(a)}`}</span></li>`;
+  const mine=openActs(p,'me'), theirs=openActs(p,'them');
+  const stale=[...mine,...theirs].filter(a=>a.age>=7).sort((a,b)=>b.age-a.age).slice(0,2).map(a=>`${a.who==='me'?'En retard de ton côté':'Demander où ça en est'} : ${a.text.charAt(0).toLowerCase()+a.text.slice(1)}`);
+  const topics=[...stale,...p.topics];
+  const id=uid('prep');
+  D[id]={id,kind:'prep',pid:p.id,title:`Prep · 1:1 avec ${p.name}`,date:p.next.date,agent:'@chief-of-staff',cost:'0,05 $',mode:'Brouillon',unread:true,
+    html:`<h4>Depuis le dernier 1:1 (${esc(p.last)})</h4><ul>${p.since.map(s=>`<li>${esc(s)}</li>`).join('')}</ul>
+      <h4>Actions ouvertes</h4>${mine.length?`<p style="margin:4px 0"><b>À toi</b></p><ul>${mine.map(li).join('')}</ul>`:''}${theirs.length?`<p style="margin:8px 0 4px"><b>À ${esc(p.first)}</b></p><ul>${theirs.map(li).join('')}</ul>`:''}${!mine.length&&!theirs.length?'<p>Aucune.</p>':''}
+      <h4>Sujets proposés</h4><ol>${topics.map(s=>`<li>${esc(s)}</li>`).join('')}</ol>
+      <h4>À garder en tête</h4><ul>${p.watch.map(s=>`<li>${esc(s)}</li>`).join('')}</ul>
+      ${extra?`<h4>Tes consignes</h4><p>${esc(extra)}</p>`:''}`,
+    sources:[`Note de ${p.first}`,...p.history.slice(0,2).map(h=>`Compte rendu du ${h.date}`),`${mine.length+theirs.length} actions ouvertes`,`Agenda · ${p.next.date} ${p.next.time}`]};
+  return id;
+}
+function crDoc(p,date,dec,unread=false){
+  const id=uid('cr');
+  D[id]={id,kind:'cr',pid:p.id,title:`Compte rendu · 1:1 avec ${p.name}`,date,agent:'@chief-of-staff',cost:'0,09 $',mode:'Brouillon',unread,
+    html:`<h4>Décisions et points clés</h4><ul>${dec.map(s=>`<li>${esc(s)}</li>`).join('')}</ul>`,
+    sources:['Transcript du meeting',`Prep du ${date}`,`Note de ${p.first}`]};
+  return id;
+}
+
+/* ---------- people (the new entity) ---------- */
+const P={
+  camille:{id:'camille',name:'Camille Roy',first:'Camille',ini:'CR',hue:'purple',role:'Lead Platform',cadence:'1:1 hebdo · jeudi 14:00 · 30 min',
+    last:'10 déc.',
+    next:{today:true,date:'jeu. 17 déc.',time:'14:00',sched:{eve:'mer. 16 déc. 18:00',morning:'jeu. 17 déc. 8:00',h2:'jeu. 17 déc. 12:00'},prep:{state:'ready'}},
+    note:'Lead de l’équipe Platform depuis mars. Très autonome, n’aime pas les décisions qui traînent.\nVeut évoluer vers staff d’ici l’été : en reparler une fois par mois.\nPoint carrière : dernier le 12 nov.\nPréférence : les sujets difficiles en début de 1:1, pas à la fin.',
+    since:['Migration des runners CI terminée mardi, avec deux jours d’avance.','Incident du 15 déc. sur la file de jobs : post-mortem rédigé, pas encore partagé.','A posé les 28 et 29 décembre.'],
+    topics:['Post-mortem du 15 déc. : à qui le partager, et quand.'],
+    watch:['Elle veut évoluer vers staff d’ici l’été. Dernier point carrière le 12 nov., il y a cinq semaines.','Elle préfère les sujets difficiles en début de 1:1.'],
+    actions:[
+      {id:'a1',who:'me',text:'Relire sa proposition de rotation d’astreinte',from:'1:1 du 3 déc.',age:14},
+      {id:'a2',who:'me',text:'Trancher le budget observabilité 2027',from:'1:1 du 10 déc.',age:7},
+      {id:'a3',who:'them',text:'Partager le draft d’OKR T1',from:'1:1 du 10 déc.',age:7},
+    ],
+    hist:[['10 déc.',['Budget observabilité : elle demande un arbitrage avant janvier.','OKR T1 : draft promis pour le 17.']],['3 déc.',['Rotation d’astreinte : proposition à cinq personnes, à relire.','Runners CI : migration planifiée sur deux semaines.']]],
+    autos:{prep:{on:true,offset:'eve'},follow:{on:true}}},
+  ines:{id:'ines',name:'Inès Morel',first:'Inès',ini:'IM',hue:'blue',role:'Engineering Manager · Marketplace',cadence:'1:1 toutes les deux semaines · jeudi 16:30 · 45 min',
+    last:'3 déc.',
+    next:{today:true,date:'jeu. 17 déc.',time:'16:30',sched:{eve:'mer. 16 déc. 18:00',morning:'jeu. 17 déc. 8:00',h2:'jeu. 17 déc. 14:30'},prep:{state:'read'}},
+    note:'Manage six personnes depuis septembre, première expérience de management.\nDemande du feedback direct, par écrit de préférence.\nRecrutement : un poste senior ouvert depuis octobre.',
+    since:['Deux candidats senior en dernier tour cette semaine.','A mené ses premiers entretiens annuels, plutôt à l’aise.'],
+    topics:['Recrutement senior : lequel des deux finalistes, et à quel niveau.','Retour sur ses premiers entretiens annuels.'],
+    watch:['Première expérience de management : demande du feedback direct, par écrit.'],
+    actions:[
+      {id:'b1',who:'me',text:'Lui envoyer mon feedback écrit sur le kick-off Marketplace',from:'1:1 du 3 déc.',age:14},
+      {id:'b2',who:'them',text:'Préparer la grille d’évaluation du dernier tour',from:'1:1 du 3 déc.',age:14},
+    ],
+    hist:[['3 déc.',['Kick-off Marketplace : bien mené, timing à resserrer.','Poste senior : deux candidats passent en dernier tour.']],['19 nov.',['Entretiens annuels : elle prépare sa trame.']]],
+    autos:{prep:{on:true,offset:'eve'},follow:{on:true}}},
+  theo:{id:'theo',name:'Théo Lambert',first:'Théo',ini:'TL',hue:'orange',role:'Staff Engineer',cadence:'1:1 hebdo · lundi 10:00 · 30 min',
+    last:'14 déc.',
+    next:{today:false,date:'lun. 21 déc.',time:'10:00',sched:{eve:'dim. 20 déc. 18:00',morning:'lun. 21 déc. 8:00',h2:'lun. 21 déc. 8:00'},prep:{state:'scheduled'}},
+    note:'Référent architecture. Parle peu en réunion, beaucoup en tête-à-tête.\nSujet de fond : il hésite entre staff+ et un retour au management.',
+    since:['RFC sur le découpage du monolithe publiée lundi, douze commentaires.','A décliné la session d’architecture de jeudi.'],
+    topics:['RFC monolithe : quels arbitrages il attend de toi.','Pourquoi il a décliné la session de jeudi.'],
+    watch:['Il hésite entre staff+ et un retour au management : ne pas forcer la décision.'],
+    actions:[
+      {id:'c1',who:'me',text:'Lire sa RFC et commenter avant lundi',from:'1:1 du 14 déc.',age:3},
+      {id:'c2',who:'them',text:'Proposer deux mentorés pour le T1',from:'1:1 du 7 déc.',age:10},
+    ],
+    hist:[['14 déc.',['RFC monolithe : publiée, il veut ton avis sur le phasage.']],['7 déc.',['Mentorat : il accepte deux mentorés au T1.']]],
+    autos:{prep:{on:true,offset:'eve'},follow:{on:true}}},
+  sacha:{id:'sacha',name:'Sacha Petit',first:'Sacha',ini:'SP',hue:'pink',role:'Product Designer',cadence:'1:1 mensuel · jeudi 11:00 · 45 min',
+    last:'3 déc.',
+    next:{today:false,date:'jeu. 7 janv.',time:'11:00',sched:{eve:'mer. 6 janv. 18:00',morning:'jeu. 7 janv. 8:00',h2:'jeu. 7 janv. 9:00'},prep:{state:'scheduled'}},
+    note:'En transverse sur trois équipes. Signale tôt quand la charge déborde.\nIntéressée par le design system comme sujet principal en 2027.',
+    since:['Audit du design system terminé, restitution prévue en janvier.'],
+    topics:['Design system : temps dédié en 2027.'],
+    watch:['Elle signale tôt quand la charge déborde : demander où elle en est.'],
+    actions:[{id:'d1',who:'me',text:'Confirmer son temps dédié au design system',from:'1:1 du 3 déc.',age:14}],
+    hist:[['3 déc.',['Design system : elle demande 40 % de son temps en 2027.']]],
+    autos:{prep:{on:true,offset:'eve'},follow:{on:false}}},
+};
+Object.values(P).forEach(p=>{
+  p.history=p.hist.map(([date,dec])=>({date,cr:crDoc(p,date,dec)})); // before genPrep, which lists them as sources
+  if(p.next.prep.state!=='scheduled'){ p.next.prep.doc=genPrep(p); p.next.prep.when=p.next.sched.eve; D[p.next.prep.doc].unread=p.next.prep.state==='ready'; }
+});
+
+/* What the follow-up agent proposes after each of today's two meetings. */
+const FOLLOW={
+  camille:{dec:['Rotation d’astreinte : validée à cinq personnes, à partir de janvier.','Budget observabilité : pas d’arbitrage sans chiffrage, deux scénarios attendus.','OKR T1 : draft partagé pendant le 1:1, retours attendus sous une semaine.','Carrière : elle veut prendre le lead du chantier fiabilité au T1.'],
+    since:['Rotation d’astreinte validée, annonce à faire à l’équipe.','OKR T1 : draft partagé le 17 déc.'],
+    topics:['Chantier fiabilité : périmètre et attentes pour le T1.'],
+    next:{today:false,date:'jeu. 24 déc.',time:'14:00',sched:{eve:'mer. 23 déc. 18:00',morning:'jeu. 24 déc. 8:00',h2:'jeu. 24 déc. 12:00'},prep:{state:'scheduled'}},
+    props:[
+      {type:'close',ref:'a3',text:'Partager le draft d’OKR T1',why:'Fait pendant le 1:1.'},
+      {type:'close',ref:'a1',text:'Relire sa proposition de rotation d’astreinte',why:'Décidé en séance.'},
+      {type:'new',who:'me',dest:'list',text:'Annoncer la nouvelle rotation d’astreinte à l’équipe avant le 8 janvier'},
+      {type:'new',who:'them',dest:'list',text:'Chiffrer deux scénarios pour le budget observabilité'},
+      {type:'new',who:'me',dest:'factory',text:'Ouvrir l’accès en lecture aux dashboards de coûts pour l’équipe Platform',why:'Demande du travail à quelqu’un d’autre : proposée pour l’usine.'},
+      {type:'note',find:'Point carrière : dernier le 12 nov.',repl:'Point carrière : dernier le 17 déc.',add:'Veut prendre le lead du chantier fiabilité au T1 2027 (dit le 17 déc.).'},
+    ]},
+  ines:{dec:['Recrutement senior : elle retient la candidate au profil backend, offre à préparer.','Entretiens annuels : deux cas difficiles, elle veut en reparler.'],
+    since:['Offre en préparation pour le poste senior.'],
+    topics:['Les deux entretiens annuels difficiles.'],
+    next:{today:false,date:'jeu. 31 déc.',time:'16:30',sched:{eve:'mer. 30 déc. 18:00',morning:'jeu. 31 déc. 8:00',h2:'jeu. 31 déc. 14:30'},prep:{state:'scheduled'}},
+    props:[
+      {type:'close',ref:'b2',text:'Préparer la grille d’évaluation du dernier tour',why:'Utilisée cette semaine.'},
+      {type:'new',who:'me',dest:'list',text:'Valider le niveau et la fourchette de l’offre senior'},
+      {type:'note',find:'Recrutement : un poste senior ouvert depuis octobre.',repl:'Recrutement : poste senior, offre en préparation (17 déc.).',add:''},
+    ]},
+};
+
+/* ---------- state ---------- */
+const S={view:'one',pid:'camille',modal:null,run:null,review:{},launchMode:'draft'};
+let runT=null,toastT=null,undoFn=null;
+
+function prepLabel(p){
+  const st=p.next.prep.state;
+  if(S.review[p.id]) return ['k-yellow','Compte rendu à valider'];
+  if(S.run&&S.run.pid===p.id) return ['k-purple',S.run.kind==='prep'?'Prep en cours':'Suivi en cours'];
+  if(st==='ready') return ['k-yellow','Prep à relire'];
+  if(st==='read') return ['k-green','Prep lue'];
+  return p.autos.prep.on?['k-gray','Prep planifiée']:['k-gray','Pas de prep'];
+}
+const toRead=()=>Object.values(P).filter(p=>p.next.prep.state==='ready'||S.review[p.id]).length;
+
+/* ---------- render ---------- */
+function rail(){
+  const n=toRead(), on=document.body.classList.contains('engine');
+  return `<aside class="rail">
+    <div class="logo">${I.logo}<b>Fleex</b></div>
+    <div class="surf"><button type="button" aria-pressed="true">Bureau</button><button type="button" data-act="usine">Usine</button></div>
+    <nav>
+      <button class="ni" data-act="view" data-v="day" ${S.view==='day'?'aria-current="page"':''}>${I.day}Ma journée</button>
+      <button class="ni" data-act="view" data-v="one" ${S.view==='one'?'aria-current="page"':''}>${I.one}1:1${n?`<span class="bd">${n}</span>`:''}</button>
+      <button class="ni" disabled>${I.proj}Projets<span class="soon">hors tranche</span></button>
+    </nav>
+    <div class="bottom">
+      <button class="ni" data-act="engine" aria-pressed="${on}">${I.eng}Sous le capot${on?'<span class="on">ON</span>':'<span class="soon"><kbd>M</kbd></span>'}</button>
+      <button class="ni" data-act="theme">${I.theme}Thème</button>
+    </div>
+  </aside>`;
+}
+function people(){
+  return `<section class="people" aria-label="Personnes"><header><h2>1:1</h2><span class="muted">${Object.keys(P).length} personnes</span></header>
+    ${Object.values(P).map(p=>{ const [k,l]=prepLabel(p); const n=p.actions.filter(a=>!a.done).length;
+      return `<button class="prow" data-act="pick" data-id="${p.id}" aria-current="${S.pid===p.id}">
+        <span class="av h-${p.hue}">${p.ini}</span>
+        <span class="pb"><b>${esc(p.name)}</b><i>${p.next.today?'Aujourd’hui':esc(p.next.date)} · ${p.next.time}</i>
+          <span class="st"><span class="chip ${k}">${l}</span>${n?`<span class="muted" style="font-size:11.5px">${n} action${n>1?'s':''}</span>`:''}</span></span>
+      </button>`; }).join('')}
+  </section>`;
+}
+function runBox(){
+  const r=S.run; if(!r) return '';
+  return `<div class="run" id="runbox" role="status">${r.steps.map((s,i)=>`<div class="l ${i<r.i?'ok':i===r.i?'cur':''}"><span class="dot">${i<r.i?I.check:i===r.i?'<span class="spin"></span>':''}</span>${esc(s)}</div>`).join('')}</div>`;
+}
+function nextCard(p){
+  const st=p.next.prep.state, r=S.run&&S.run.pid===p.id?S.run:null, rv=S.review[p.id];
+  let body;
+  if(rv){
+    const n=rv.props.length;
+    body=`<div class="prep"><div class="tx"><b>Compte rendu prêt.</b> ${n} propositions à valider : rien n’est appliqué avant.</div>
+      <div class="btns"><button class="b pri" data-act="review">Relire et valider</button></div></div>`;
+  } else if(r){
+    body=runBox();
+  } else if(st==='ready'||st==='read'){
+    body=`<div class="prep"><div class="tx"><b>${st==='ready'?'Prep prête, à relire.':'Prep lue.'}</b> Écrite ${esc(p.next.prep.when)} par <span class="ag">@chief-of-staff</span>, en brouillon.</div>
+      <div class="btns"><button class="b ${st==='ready'?'pri':''}" data-act="doc" data-id="${p.next.prep.doc}">${I.doc}Ouvrir la prep</button><button class="b quiet" data-act="launch">Refaire</button></div></div>`;
+  } else {
+    body=`<div class="prep"><div class="tx">${p.autos.prep.on?`<b>Prep planifiée</b> ${esc(p.next.sched[p.autos.prep.offset])}, ${OFFSETS[p.autos.prep.offset]}.`:'<b>Pas de prep automatique.</b> L’automatisme est coupé pour cette personne.'}</div>
+      <div class="btns"><button class="b" data-act="launch">${I.spark}Préparer maintenant</button></div></div>`;
+  }
+  const canEnd=p.next.today&&!r&&!rv;
+  return `<div class="next">
+    <div class="top"><span class="time">${p.next.time}</span><span class="date">${p.next.today?'Aujourd’hui · ':''}${esc(p.next.date)}</span>${eng('occurrence d’une série Google · AgendaItem external')}</div>
+    ${body}
+    <div class="engrow">${eng('prep = Deliverable lié à l’occurrence · calendarEventLinkKey')}${eng('run sans ticket · RunSubject {brief, documentIds}')}</div>
+    ${canEnd?`<div class="sim"><button class="lk" data-act="end">Le 1:1 est terminé</button> · simule la fin du meeting : c’est elle qui déclenche le suivi${p.autos.follow.on?'':' (automatisme coupé, lancement à la main)'}.</div>`:''}
+  </div>`;
+}
+function actRow(p,a){
+  return `<div class="act"><button class="cb" data-act="done" data-id="${a.id}" aria-label="Clore : ${esc(a.text)}">${I.check}</button>
+    <div class="tx">${esc(a.text)}<div class="meta"><span>${esc(a.from)}</span><span class="${a.age>=14?'old':''}">${ageTxt(a)}</span>${a.factory?'<span class="chip k-blue">Dans l’usine · intake manuel</span>':''}</div></div>
+    <div class="go">${a.factory?'':`<button class="mini" data-act="tofactory" data-id="${a.id}">Envoyer à l’usine</button>`}</div></div>`;
+}
+function dossier(){
+  const p=P[S.pid], mine=openActs(p,'me'), theirs=openActs(p,'them');
+  return `<main class="doss"><div class="col">
+    <div class="hd"><span class="av lg h-${p.hue}">${p.ini}</span><div><h1>${esc(p.name)}</h1>
+      <div class="sub">${esc(p.role)} · ${esc(p.cadence)} · dernier le ${esc(p.last)}</div>
+      <div class="engrow">${eng('Person { nom, emails, série agenda, note }','new')}${eng('cadence lue sur la série Google · AgendaAttendee')}</div></div></div>
+    ${nextCard(p)}
+
+    <section class="sec"><h3>Actions ouvertes <span class="n">${mine.length+theirs.length}</span>${eng('tickets du board Personal, liés à la personne','chk')}</h3>
+      ${mine.length?`<div class="grp">À toi</div>${mine.map(a=>actRow(p,a)).join('')}`:''}
+      ${theirs.length?`<div class="grp">À ${esc(p.first)}</div>${theirs.map(a=>actRow(p,a)).join('')}`:''}
+      ${!mine.length&&!theirs.length?'<div class="empty">Rien d’ouvert entre vous.</div>':''}
+      <div class="engrow">${eng('Envoyer à l’usine = POST /api/factory/items (source : fait main)')}</div>
+    </section>
+
+    <section class="sec"><h3>Note <span class="sp"></span>${eng('Deliverable standalone, versionné (044, 058)')}</h3>
+      <textarea class="note" id="note" spellcheck="false" rows="${p.note.split('\n').length+1}" aria-label="Note sur ${esc(p.name)}">${esc(p.note)}</textarea>
+      <div class="hint">Ce que tu sais durablement. Les agents la lisent à chaque prep ; ils ne la modifient que par proposition.</div>
+    </section>
+
+    <section class="sec"><h3>Historique <span class="n">${p.history.length}</span>${eng('une ligne = une occurrence, ses deliverables')}</h3>
+      ${p.history.map(h=>`<div class="occ"><span class="d">${esc(h.date)}</span><span class="docs">
+        ${h.prep?`<button class="dchip" data-act="doc" data-id="${h.prep}">${I.doc}Prep</button>`:''}
+        <button class="dchip" data-act="doc" data-id="${h.cr}">${I.doc}Compte rendu</button></span></div>`).join('')}
+    </section>
+
+    <section class="sec"><h3>Automatismes ${eng('RoutineTrigger { kind: \'event\' }','new')}</h3>
+      <div class="auto"><button class="tg" role="switch" aria-checked="${p.autos.prep.on}" data-act="auto" data-k="prep" aria-label="Prep automatique"></button>
+        <div><div class="ln"><b>Prep</b><select data-act="offset" aria-label="Quand préparer">${Object.entries(OFFSETS).map(([k,v])=>`<option value="${k}" ${p.autos.prep.offset===k?'selected':''}>${v}</option>`).join('')}</select><span>→ <span class="ag">@chief-of-staff</span> · Brouillon</span></div>
+          <div class="d">Lit la note, les deux derniers comptes rendus et les actions ouvertes. N’envoie rien.</div>
+          <div class="engrow">${eng(`{ kind:'event', series:'<iCalUID>', anchor:'start', offset:'${OFFSET_CODE[p.autos.prep.offset]}' }`,'new')}</div></div></div>
+      <div class="auto"><button class="tg" role="switch" aria-checked="${p.autos.follow.on}" data-act="auto" data-k="follow" aria-label="Suivi automatique"></button>
+        <div><div class="ln"><b>Suivi</b><span>à la fin du meeting, dès que le transcript est là → <span class="ag">@chief-of-staff</span> · Brouillon</span></div>
+          <div class="d">Écrit le compte rendu, propose les actions à clore et à ouvrir, et une mise à jour de la note.</div>
+          <div class="engrow">${eng(`{ kind:'event', anchor:'end', offset:'+0' }`,'new')}${eng('transcript : par le MCP de l’agent ? à vérifier','chk')}</div></div></div>
+    </section>
+  </div></main>`;
+}
+function dayView(){
+  const today=Object.values(P).filter(p=>p.next.today).sort((a,b)=>a.next.time.localeCompare(b.next.time));
+  const docs=Object.values(D).filter(d=>d.unread);
+  const mine=Object.values(P).flatMap(p=>openActs(p,'me').map(a=>({p,a}))).sort((x,y)=>y.a.age-x.a.age);
+  const rv=Object.keys(S.review).length;
+  return `<main class="doss"><div class="col">
+    <div class="hd"><div><h1>Jeudi 17 décembre</h1></div></div>
+    <p class="lede">${today.length?`${today.length} tête-à-tête aujourd’hui`:'Pas de 1:1 aujourd’hui'}, ${docs.length+rv} document${docs.length+rv>1?'s':''} à relire, ${mine.length} action${mine.length>1?'s':''} de ton côté.</p>
+    <section class="sec"><h3>Aujourd’hui ${eng('GET /api/agenda, filtré sur les séries liées à une Person')}</h3>
+      ${today.length?today.map(p=>{ const [k,l]=prepLabel(p); return `<button class="dayrow" data-act="goto" data-id="${p.id}"><span class="h">${p.next.time}</span><span class="t"><span class="av sm h-${p.hue}">${p.ini}</span>1:1 avec ${esc(p.name)}</span><span class="chip ${k}">${l}</span></button>`; }).join(''):'<div class="empty">Les deux 1:1 du jour sont passés.</div>'}
+    </section>
+    <section class="sec"><h3>À relire <span class="n">${docs.length+rv}</span>${eng('deliverables non lus + runs en needs_review')}</h3>
+      ${Object.keys(S.review).map(id=>`<button class="dayrow" data-act="goto" data-id="${id}"><span class="h muted" style="font:12px var(--sans)">suivi</span><span class="t">Compte rendu · ${esc(P[id].name)}</span><span class="chip k-yellow">${S.review[id].props.length} propositions</span></button>`).join('')}
+      ${docs.map(d=>`<button class="dayrow" data-act="doc" data-id="${d.id}"><span class="h muted" style="font:12px var(--sans)">${d.kind==='prep'?'prep':'suivi'}</span><span class="t">${esc(d.title)}</span><span class="muted" style="font-size:12px">${esc(d.date)}</span></button>`).join('')}
+      ${!docs.length&&!rv?'<div class="empty">Tout est lu.</div>':''}
+    </section>
+    <section class="sec"><h3>De ton côté <span class="n">${mine.length}</span>${eng('tickets Personal assignés à moi, toutes personnes')}</h3>
+      ${mine.map(({p,a})=>`<button class="dayrow" data-act="goto" data-id="${p.id}"><span class="h"><span class="av sm h-${p.hue}">${p.ini}</span></span><span class="t" style="font-weight:400">${esc(a.text)}</span><span class="muted" style="font-size:12px;${a.age>=14?'color:var(--orange-t)':''}">${ageTxt(a)}</span></button>`).join('')||'<div class="empty">Rien.</div>'}
+    </section>
+  </div></main>`;
+}
+function draw(){
+  const app=$('#app'); app.className='app'+(S.view==='day'?' day':'');
+  const sc=$('.doss')?.scrollTop||0;
+  app.innerHTML=rail()+(S.view==='day'?dayView():people()+dossier());
+  if($('.doss')) $('.doss').scrollTop=sc;
+  drawLayer();
+}
+
+/* ---------- sheets ---------- */
+function sheetDoc(d){
+  const p=P[d.pid];
+  return `<div class="scrim" data-act="close"><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(d.title)}">
+    <div class="sh"><div class="ey">${d.kind==='prep'?'Prep':'Compte rendu'} · ${esc(d.date)}</div><h2>${esc(d.title)}</h2>
+      <div class="mt"><span class="ag">${d.agent}</span><span>${d.mode}</span><span>${d.cost}</span>${eng('Deliverable · coût lu sur l’exécution')}</div></div>
+    <div class="sb"><div class="md">${d.html}</div><div class="src">Contexte transmis ${d.sources.map(s=>`<span>${esc(s)}</span>`).join('')}</div></div>
+    <div class="sf"><span class="sp"></span>${d.kind==='prep'&&p.next.prep.doc===d.id?'<button class="b quiet" data-act="launch">Refaire avec des consignes</button>':''}<button class="b pri" data-act="read" data-id="${d.id}">${d.unread?'Marquer comme lue':'Fermer'}</button></div>
+  </div></div>`;
+}
+function sheetLaunch(p){
+  const n=openActs(p,'me').length+openActs(p,'them').length, draft=S.launchMode==='draft';
+  return `<div class="scrim" data-act="close"><div class="sheet narrow" role="dialog" aria-modal="true" aria-label="Lancer une prep">
+    <div class="sh"><div class="ey">Lancer un agent sur</div><h2>Préparer le 1:1 avec ${esc(p.name)}</h2><div class="mt"><span>${esc(p.next.date)} · ${p.next.time}</span><span class="ag">@chief-of-staff</span></div></div>
+    <div class="sb">
+      <div class="modes">
+        <button class="mode" data-act="mode" data-m="draft" aria-pressed="${draft}"><b>Brouillon</b><span>Prépare un document à relire. N’envoie rien.</span></button>
+        <button class="mode" data-act="mode" data-m="exec" aria-pressed="${!draft}"><b>Exécution</b><span>Prépare, puis propose d’envoyer l’ordre du jour à ${esc(p.first)}. S’arrête avant l’envoi.</span></button>
+      </div>
+      <div class="engrow">${eng(draft?'run → Deliverable':'run → human_gate avant l’envoi (Focus)')}</div>
+      <label class="fl" for="extra">Consignes en plus <i>facultatif</i></label>
+      <textarea class="ta" id="extra" placeholder="Angle, ton, ce qu’il faut éviter…"></textarea>
+      <div class="fl">Contexte transmis</div>
+      <div class="ctx"><span>Note de ${esc(p.first)}</span>${p.history.slice(0,2).map(h=>`<span>Compte rendu du ${esc(h.date)}</span>`).join('')}<span>${n} actions ouvertes</span><span>Agenda · ${esc(p.next.date)}</span></div>
+      <div class="engrow">${eng(`RunSubject { heading:'1:1 prep', brief, documentIds:[note, cr, cr] }`)}</div>
+    </div>
+    <div class="sf"><span class="sp"></span><button class="b quiet" data-act="close-btn">Annuler</button><button class="b pri" data-act="go">${I.spark}Lancer en ${draft?'Brouillon':'Exécution'}</button></div>
+  </div></div>`;
+}
+function propRow(x,i,p){
+  const off=x.state==='no';
+  let inner;
+  if(x.type==='note') inner=`<div class="ptx">Mettre la note à jour</div><div class="diff"><div class="m">${esc(x.find)}</div><div class="p">${esc(x.repl)}</div>${x.add?`<div class="p">+ ${esc(x.add)}</div>`:''}</div>`;
+  else if(x.type==='close') inner=`<div class="ptx">${esc(x.text)}</div><div class="why">${esc(x.why)}</div>`;
+  else inner=`<div class="ptx">${esc(x.text)}</div>${x.why?`<div class="why">${esc(x.why)}</div>`:''}
+    <div class="opts"><span class="chip ${x.who==='me'?'k-gray':'k-'+p.hue}">${x.who==='me'?'À toi':'À '+esc(p.first)}</span>
+      <span class="seg" role="group" aria-label="Destination"><button data-act="dest" data-i="${i}" data-d="list" aria-pressed="${x.dest==='list'}">Liste</button><button data-act="dest" data-i="${i}" data-d="factory" aria-pressed="${x.dest==='factory'}">Usine</button></span></div>`;
+  return `<div class="prop ${off?'off':''}"><button class="pc" data-act="prop" data-i="${i}" aria-pressed="${!off}" aria-label="${off?'Reprendre':'Ignorer'} cette proposition">${I.check}</button><div>${inner}</div></div>`;
+}
+function sheetReview(p){
+  const r=S.review[p.id], d=D[r.doc], ok=r.props.filter(x=>x.state!=='no').length;
+  const g=(t,label,note)=>{ const rows=r.props.map((x,i)=>[x,i]).filter(([x])=>x.type===t); return rows.length?`<div class="pg">${label} · ${rows.length}</div>${note||''}${rows.map(([x,i])=>propRow(x,i,p)).join('')}`:''; };
+  return `<div class="scrim" data-act="close"><div class="sheet wide" role="dialog" aria-modal="true" aria-label="Valider le suivi">
+    <div class="sh"><div class="ey">Suivi · ${esc(d.date)}</div><h2>${esc(d.title)}</h2>
+      <div class="mt"><span class="ag">${d.agent}</span><span>${d.mode}</span><span>${d.cost}</span>${eng('run en needs_review · human gate')}</div></div>
+    <div class="two">
+      <div class="sb"><div class="md">${d.html}</div><div class="src">Contexte transmis ${d.sources.map(s=>`<span>${esc(s)}</span>`).join('')}</div></div>
+      <div class="sb">
+        ${g('close','Actions à clore')}
+        ${g('new','Nouvelles actions',`<div class="engrow" style="margin:0 0 6px">${eng('Liste = ticket.create (board Personal)')}${eng('Usine = item factory')}</div>`)}
+        ${g('note','Note',`<div class="engrow" style="margin:0 0 6px">${eng('nouvelle version du deliverable')}</div>`)}
+      </div>
+    </div>
+    <div class="sf"><span class="muted">Rien n’est appliqué avant validation.</span><span class="sp"></span><button class="b quiet" data-act="close-btn">Plus tard</button><button class="b pri" data-act="apply" ${ok?'':'disabled'}>Valider ${ok} proposition${ok>1?'s':''}</button></div>
+  </div></div>`;
+}
+function drawLayer(){
+  const L=$('#layer'), m=S.modal; if(m) L.querySelector('.toast')?.remove(); const t=L.querySelector('.toast'); let h='';
+  if(m?.type==='doc') h=sheetDoc(D[m.id]);
+  if(m?.type==='launch') h=sheetLaunch(P[S.pid]);
+  if(m?.type==='review') h=sheetReview(P[S.pid]);
+  const sc=L.querySelector('.two .sb+.sb')?.scrollTop||0, extra=L.querySelector('#extra')?.value;
+  L.innerHTML=h; if(t) L.appendChild(t);
+  if(L.querySelector('.two .sb+.sb')) L.querySelector('.two .sb+.sb').scrollTop=sc;
+  if(extra!=null&&L.querySelector('#extra')) L.querySelector('#extra').value=extra;
+}
+function legend(){
+  $('#legend').innerHTML=`<button class="b quiet x" data-act="engine" aria-label="Fermer" style="height:24px;padding:0 6px">${I.x}</button>
+    <h4>Ce que la tranche demande au moteur</h4>
+    <h5>Nouveau · 3</h5><ul>
+      <li><code>Person</code> : une entité durable, hors flux.</li>
+      <li><code>RoutineTrigger.kind = 'event'</code> : relatif au début ou à la fin d’une occurrence.</li>
+      <li>La surface « Bureau » : Ma journée, 1:1.</li></ul>
+    <h5>Déjà là, réutilisé</h5><ul>
+      <li><code>RunSubject</code> : un run sans ticket, avec brief et documents.</li>
+      <li>Deliverables : standalone, versionnés, liés à une occurrence d’agenda.</li>
+      <li>Agenda : séries Google, participants.</li>
+      <li><code>human_gate</code> / <code>needs_review</code> pour valider.</li>
+      <li>Tickets du board Personal pour les actions.</li>
+      <li>Items Factory pour passer à l’usine.</li></ul>
+    <h5>À vérifier avant de coder</h5><ul>
+      <li>Le transcript : un MCP donné à l’agent suffit-il, ou faut-il un connecteur ?</li>
+      <li>Les actions en tickets : il manque le lien ticket ↔ personne, et l’affichage en ligne de liste.</li></ul>`;
+}
+
+/* ---------- behaviour ---------- */
+function toast(msg,undo){ clearTimeout(toastT); undoFn=undo||null; const L=$('#layer'); L.querySelector('.toast')?.remove();
+  L.insertAdjacentHTML('beforeend',`<div class="toast" role="status"><span>${esc(msg)}</span>${undo?'<button type="button" data-act="undo">Annuler</button>':''}</div>`);
+  toastT=setTimeout(()=>{ $('#layer .toast')?.remove(); undoFn=null; },5000); }
+
+function startRun(pid,kind,extra){
+  const p=P[pid], n=openActs(p,'me').length+openActs(p,'them').length;
+  const steps=kind==='prep'
+    ?[`Lit la note de ${p.first}`,'Lit les deux derniers comptes rendus',`Lit ${n} actions ouvertes`,`Lit l’agenda : ${p.next.date} ${p.next.time}`,'Rédige la prep']
+    :['Récupère le transcript du meeting','Relit la prep et la note','Compare aux actions ouvertes','Rédige le compte rendu','Prépare ses propositions'];
+  S.run={pid,kind,steps,i:0,extra}; S.modal=null; draw(); tick();
+}
+function tick(){ clearTimeout(runT); runT=setTimeout(()=>{ const r=S.run; if(!r) return; r.i++;
+  if(r.i>=r.steps.length) return finishRun();
+  const box=$('#runbox'); if(box&&S.view==='one'&&S.pid===r.pid) box.outerHTML=runBox(); tick(); },750); }
+function finishRun(){
+  const r=S.run, p=P[r.pid]; S.run=null;
+  if(r.kind==='prep'){ p.next.prep={state:'ready',doc:genPrep(p,r.extra),when:'à l’instant, à ta demande,'}; toast(`Prep prête pour ${p.first}`); }
+  else { const f=FOLLOW[p.id]; S.review[p.id]={doc:crDoc(p,'17 déc.',f.dec,true),props:f.props.filter(x=>x.type!=='close'||p.actions.some(a=>a.id===x.ref&&!a.done)).map(x=>({...x}))};
+    toast(`Compte rendu prêt · ${S.review[p.id].props.length} propositions`); }
+  draw();
+}
+function applyReview(){
+  const p=P[S.pid], r=S.review[p.id], f=FOLLOW[p.id]; let n=0;
+  r.props.forEach(x=>{ if(x.state==='no') return; n++;
+    if(x.type==='close'){ const a=p.actions.find(a=>a.id===x.ref); if(a) a.done=true; }
+    if(x.type==='new') p.actions.push({id:uid('a'),who:x.who,text:x.text,from:'1:1 du 17 déc.',age:0,factory:x.dest==='factory'});
+    if(x.type==='note') p.note=p.note.replace(x.find,x.repl)+(x.add?'\n'+x.add:''); });
+  D[r.doc].unread=false; if(p.next.prep.doc) D[p.next.prep.doc].unread=false;
+  p.history.unshift({date:'17 déc.',prep:p.next.prep.doc,cr:r.doc});
+  p.last='17 déc.'; p.since=f.since; p.topics=f.topics; p.next=JSON.parse(JSON.stringify(f.next));
+  delete S.review[p.id]; S.modal=null; draw();
+  toast(`${n} proposition${n>1?'s':''} appliquée${n>1?'s':''} · prochain 1:1 ${p.next.date}`);
+}
+
+document.addEventListener('click',e=>{
+  const el=e.target.closest('[data-act]'); if(!el) return;
+  const act=el.dataset.act, p=P[S.pid];
+  if(act==='close'){ if(e.target!==el) return; S.modal=null; return drawLayer(); }
+  if(act==='close-btn'){ S.modal=null; return drawLayer(); }
+  if(act==='view'){ S.view=el.dataset.v; S.modal=null; return draw(); }
+  if(act==='pick'){ S.pid=el.dataset.id; draw(); return $('.doss').scrollTop=0; }
+  if(act==='goto'){ S.view='one'; S.pid=el.dataset.id; draw(); return $('.doss').scrollTop=0; }
+  if(act==='usine') return toast('L’usine reste où elle est : même serveur, autre surface.');
+  if(act==='theme'){ const dark=getComputedStyle(document.documentElement).colorScheme.includes('dark'); document.documentElement.dataset.theme=dark?'light':'dark'; return; }
+  if(act==='engine'){ document.body.classList.toggle('engine'); return draw(); }
+  if(act==='undo'){ const f=undoFn; undoFn=null; $('#layer .toast')?.remove(); if(f){ f(); draw(); } return; }
+  if(act==='doc'){ const d=D[el.dataset.id]; S.pid=d.pid; S.modal={type:'doc',id:d.id}; return drawLayer(); }
+  if(act==='read'){ const d=D[el.dataset.id]; d.unread=false; const q=P[d.pid]; if(q.next.prep.doc===d.id) q.next.prep.state='read'; S.modal=null; return draw(); }
+  if(act==='launch'){ S.launchMode='draft'; S.modal={type:'launch'}; return drawLayer(); }
+  if(act==='mode'){ S.launchMode=el.dataset.m; return drawLayer(); }
+  if(act==='go') return startRun(p.id,'prep',$('#extra').value.trim());
+  if(act==='end') return startRun(p.id,'follow');
+  if(act==='review'){ S.modal={type:'review'}; return drawLayer(); }
+  if(act==='prop'){ const x=S.review[p.id].props[+el.dataset.i]; x.state=x.state==='no'?'ok':'no'; return drawLayer(); }
+  if(act==='dest'){ S.review[p.id].props[+el.dataset.i].dest=el.dataset.d; return drawLayer(); }
+  if(act==='apply') return applyReview();
+  if(act==='done'){ const a=p.actions.find(a=>a.id===el.dataset.id); a.done=true; draw(); return toast('Action close',()=>{ a.done=false; }); }
+  if(act==='tofactory'){ const a=p.actions.find(a=>a.id===el.dataset.id); a.factory=true; draw(); return toast('Envoyée à l’usine comme item',()=>{ a.factory=false; }); }
+  if(act==='auto'){ const k=el.dataset.k; p.autos[k].on=!p.autos[k].on; draw(); return toast(`${k==='prep'?'Prep':'Suivi'} automatique ${p.autos[k].on?'activé':'coupé'} pour ${p.first}`); }
+});
+document.addEventListener('change',e=>{ if(e.target.dataset.act==='offset'){ P[S.pid].autos.prep.offset=e.target.value; draw(); } });
+document.addEventListener('input',e=>{ if(e.target.id==='note') P[S.pid].note=e.target.value; });
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&S.modal){ S.modal=null; return drawLayer(); }
+  if(e.target.closest('input,textarea,select')||e.metaKey||e.ctrlKey||e.altKey) return;
+  const k=e.key.toLowerCase();
+  if(k==='m'){ document.body.classList.toggle('engine'); return draw(); }
+  if(S.modal) return;
+  if(k==='1'){ S.view='day'; return draw(); }
+  if(k==='2'){ S.view='one'; return draw(); }
+  if((k==='j'||k==='k')&&S.view==='one'){ const ids=Object.keys(P), i=ids.indexOf(S.pid); S.pid=ids[Math.max(0,Math.min(ids.length-1,i+(k==='j'?1:-1)))]; draw(); $('.doss').scrollTop=0; }
+});
+legend(); draw();
+</script>
+</body>
+</html>
