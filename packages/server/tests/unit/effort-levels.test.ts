@@ -15,6 +15,7 @@ describe('inferModelCapabilities — effort ladder per model', () => {
     ['claude-opus-5', ['low', 'medium', 'high', 'xhigh', 'max']],
     ['claude-opus-4-8', ['low', 'medium', 'high', 'xhigh', 'max']],
     ['claude-opus-4-7', ['low', 'medium', 'high', 'xhigh', 'max']],
+    ['claude-sonnet-5-6', ['low', 'medium', 'high', 'xhigh', 'max']],
     ['claude-sonnet-5-5', ['low', 'medium', 'high', 'xhigh', 'max']],
     ['claude-sonnet-5', ['low', 'medium', 'high', 'xhigh', 'max']],
     ['claude-haiku-5-5', ['low', 'medium', 'high', 'xhigh', 'max']],
@@ -41,6 +42,11 @@ describe('inferModelCapabilities — effort ladder per model', () => {
       expect(caps.supportsEffort).toBe(expected.length > 0);
     });
   }
+
+  it('gives Sonnet 5.6 effort but not fast mode, and leaves Sonnet 5.5 as it was', () => {
+    expect(inferModelCapabilities('claude-sonnet-5-6')).toMatchObject({ supportsEffort: true, supportsFastMode: false });
+    expect(inferModelCapabilities('claude-sonnet-5-5').supportsFastMode).toBe(true);
+  });
 
   it('gives Haiku 5.5 effort but not fast mode', () => {
     expect(inferModelCapabilities('claude-haiku-5-5')).toMatchObject({ supportsEffort: true, supportsFastMode: false });

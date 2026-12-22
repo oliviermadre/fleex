@@ -94,6 +94,30 @@ describe('priceFor — Sonnet generations', () => {
   });
 });
 
+describe('priceFor — Sonnet 5.6', () => {
+  it('is priced at $2/$10 per MTok with $0.10 cache reads (×0.05, not ×0.1)', () => {
+    const p = priceFor('claude-sonnet-5-6')!;
+    const expected = { inp: 2e-6, out: 10e-6, read: 0.1e-6, w5: 2.5e-6, w1: 4e-6 };
+    for (const [k, v] of Object.entries(expected)) expect(p[k as keyof typeof p], k).toBeCloseTo(v, 15);
+  });
+
+  it('resolves a dated-snapshot id to the same entry', () => {
+    expect(priceFor('claude-sonnet-5-6-20261221')).toEqual(priceFor('claude-sonnet-5-6'));
+  });
+
+  // Overridden entries slip through `parseTable` below, so pin the line itself.
+  it('carries the same entry in the three pricing tables', () => {
+    const line = "'claude-sonnet-5-6': { ...price(2e-6, 10e-6), read: 0.1e-6 },";
+    for (const rel of [
+      '../../src/application/utils/cli-session-ingest.ts',
+      '../../scripts/backfill-agentic-costs.ts',
+      '../../scripts/lib/transcript-cost.ts',
+    ]) {
+      expect(readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf-8'), rel).toContain(line);
+    }
+  });
+});
+
 describe('priceFor — Haiku generations', () => {
   it('prices Haiku 5.5 at $0.10/$0.50 per MTok (≤100K-token prompt rate)', () => {
     const p = priceFor('claude-haiku-5-5');

@@ -128,6 +128,25 @@ describe('ModelService', () => {
     expect(models[0]).toMatchObject({ label: 'Claude Sonnet 5.5', family: 'sonnet' });
   });
 
+  it('ranks Sonnet 5.6 above Sonnet 5.5, live and in the static list, without fast mode', async () => {
+    const fake = makeFakeClient([{ id: 'claude-sonnet-5' }, { id: 'claude-sonnet-5-5' }, { id: 'claude-sonnet-5-6' }]);
+    const live = await new ModelService(new FakeLoggerPort(), 60_000, () => fake as never).getAvailableModels();
+    const down = makeFakeClient([], { throws: true });
+    const fallback = await new ModelService(new FakeLoggerPort(), 60_000, () => down as never).getAvailableModels();
+
+    expect(live.models.map((m) => m.id)).toEqual(['claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-sonnet-5']);
+    const expected = {
+      id: 'claude-sonnet-5-6',
+      label: 'Claude Sonnet 5.6',
+      family: 'sonnet',
+      supportsEffort: true,
+      supportsFastMode: false,
+      effortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+    };
+    expect(live.models[0]).toEqual(expected);
+    expect(fallback.models.filter((m) => m.family === 'sonnet')[0]).toEqual(expected);
+  });
+
   it('ranks Haiku 5.5 above Haiku 4.5 and derives its label', async () => {
     const fake = makeFakeClient([{ id: 'claude-haiku-4-5' }, { id: 'claude-haiku-5-5' }]);
     const svc = new ModelService(new FakeLoggerPort(), 60_000, () => fake as never);
