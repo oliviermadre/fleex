@@ -95,6 +95,25 @@ describe('ModelService', () => {
     expect(models[0]).toMatchObject({ label: 'Claude Opus 5.5', family: 'opus', supportsFastMode: true });
   });
 
+  it('ranks Opus 5.6 above Opus 5.5, live and in the static list, without fast mode', async () => {
+    const fake = makeFakeClient([{ id: 'claude-opus-5' }, { id: 'claude-opus-5-5' }, { id: 'claude-opus-5-6' }]);
+    const live = await new ModelService(new FakeLoggerPort(), 60_000, () => fake as never).getAvailableModels();
+    const down = makeFakeClient([], { throws: true });
+    const fallback = await new ModelService(new FakeLoggerPort(), 60_000, () => down as never).getAvailableModels();
+
+    expect(live.models.map((m) => m.id)).toEqual(['claude-opus-5-6', 'claude-opus-5-5', 'claude-opus-5']);
+    const expected = {
+      id: 'claude-opus-5-6',
+      label: 'Claude Opus 5.6',
+      family: 'opus',
+      supportsEffort: true,
+      supportsFastMode: false,
+      effortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+    };
+    expect(live.models[0]).toEqual(expected);
+    expect(fallback.models.filter((m) => m.family === 'opus')[0]).toEqual(expected);
+  });
+
   it('ranks Sonnet 5.5 above Sonnet 5 and derives its label', async () => {
     const fake = makeFakeClient([
       { id: 'claude-sonnet-4-6' },

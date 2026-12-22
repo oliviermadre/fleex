@@ -38,6 +38,8 @@ export interface ModelCapabilities {
  *  - `xhigh`       → Opus ≥ 4.7, Sonnet ≥ 5 and Haiku ≥ 5.5 (it never shipped on Sonnet 4.6)
  *
  * Fast mode is Opus/Sonnet/Fable only here — Haiku 5.5 takes effort but no `speed`.
+ * The 5.6 generation (Opus and Sonnet) dropped it on the Anthropic API: the CLI runs
+ * those at standard speed whatever the setting, so the toggle must not be offered.
  *
  * Conservative by construction: unknown/older ids get no effort at all, so the
  * UI hides the control instead of offering a level the API would 400 on.
@@ -69,7 +71,9 @@ export function inferModelCapabilities(id: string): ModelCapabilities {
   if (hasXhigh) effortLevels.push('xhigh');
   if (hasMax) effortLevels.push('max');
 
-  return { supportsEffort: true, supportsFastMode: !isHaiku, effortLevels };
+  const hasFastMode = isFable || (!isHaiku && weight < 506);
+
+  return { supportsEffort: true, supportsFastMode: hasFastMode, effortLevels };
 }
 
 /**
@@ -128,6 +132,7 @@ export const FALLBACK_MODELS: ModelOption[] = [
   staticModel('claude-fable-5-2', 'Claude Fable 5.2', 'fable'),
   staticModel('claude-fable-5-1', 'Claude Fable 5.1', 'fable'),
   staticModel('claude-fable-5', 'Claude Fable 5', 'fable'),
+  staticModel('claude-opus-5-6', 'Claude Opus 5.6', 'opus'),
   staticModel('claude-opus-5-5', 'Claude Opus 5.5', 'opus'),
   staticModel('claude-opus-5', 'Claude Opus 5', 'opus'),
   staticModel('claude-opus-4-8', 'Claude Opus 4.8', 'opus'),

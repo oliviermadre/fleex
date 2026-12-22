@@ -51,6 +51,30 @@ describe('priceFor — Fable 5.2', () => {
   });
 });
 
+describe('priceFor — Opus 5.6', () => {
+  it('is priced at $4/$20 per MTok with $0.20 cache reads (×0.05, not ×0.1)', () => {
+    const p = priceFor('claude-opus-5-6')!;
+    const expected = { inp: 4e-6, out: 20e-6, read: 0.2e-6, w5: 5e-6, w1: 8e-6 };
+    for (const [k, v] of Object.entries(expected)) expect(p[k as keyof typeof p], k).toBeCloseTo(v, 15);
+  });
+
+  it('resolves a dated-snapshot id to the same entry', () => {
+    expect(priceFor('claude-opus-5-6-20261221')).toEqual(priceFor('claude-opus-5-6'));
+  });
+
+  // Overridden entries slip through `parseTable` below, so pin the line itself.
+  it('carries the same entry in the three pricing tables', () => {
+    const line = "'claude-opus-5-6': { ...price(4e-6, 20e-6), read: 0.2e-6 },";
+    for (const rel of [
+      '../../src/application/utils/cli-session-ingest.ts',
+      '../../scripts/backfill-agentic-costs.ts',
+      '../../scripts/lib/transcript-cost.ts',
+    ]) {
+      expect(readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf-8'), rel).toContain(line);
+    }
+  });
+});
+
 describe('priceFor — Sonnet generations', () => {
   it('prices the Sonnet 5.x line at $2/$10 per MTok', () => {
     for (const id of ['claude-sonnet-5', 'claude-sonnet-5-5']) {

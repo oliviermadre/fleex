@@ -10,6 +10,7 @@ import { EFFORT_LEVELS, FALLBACK_MODELS, inferModelCapabilities, isEffortLevel, 
 describe('inferModelCapabilities — effort ladder per model', () => {
   const cases: Array<[string, string[]]> = [
     // Full ladder: Opus ≥ 4.7, Sonnet 5, Haiku 5.5, and the Fable line.
+    ['claude-opus-5-6', ['low', 'medium', 'high', 'xhigh', 'max']],
     ['claude-opus-5-5', ['low', 'medium', 'high', 'xhigh', 'max']],
     ['claude-opus-5', ['low', 'medium', 'high', 'xhigh', 'max']],
     ['claude-opus-4-8', ['low', 'medium', 'high', 'xhigh', 'max']],
@@ -43,6 +44,11 @@ describe('inferModelCapabilities — effort ladder per model', () => {
 
   it('gives Haiku 5.5 effort but not fast mode', () => {
     expect(inferModelCapabilities('claude-haiku-5-5')).toMatchObject({ supportsEffort: true, supportsFastMode: false });
+  });
+
+  it('gives Opus 5.6 effort but not fast mode, and leaves Opus 5.5 as it was', () => {
+    expect(inferModelCapabilities('claude-opus-5-6')).toMatchObject({ supportsEffort: true, supportsFastMode: false });
+    expect(inferModelCapabilities('claude-opus-5-5').supportsFastMode).toBe(true);
   });
 
   it('always lists levels ascending, matching the canonical ladder order', () => {
