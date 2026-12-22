@@ -1,6 +1,7 @@
 import type { JsonSchema } from '@fleex/shared';
 import type { FactoryLotRow, LotTrigger, Weekday, ZoneBatch, ZoneSlot, ZoneSpec } from './types.js';
 import { knownTimeZone, slotError } from './zoneHours.js';
+import { dateTimeFormat } from '../domain/services/date-time-format.js';
 
 /**
  * A zone that lets its tickets out together (`release: 'batch'`): a lot.
@@ -129,7 +130,7 @@ export function lotComment(o: { zone: string; persona: string; members: readonly
 /** The brief of a lot's run: which lot, and its tickets in full. The agent is told not to look for others. */
 export function lotBrief(zone: Pick<ZoneSpec, 'name'>, lot: Pick<FactoryLotRow, 'trigger' | 'createdAt' | 'attempts'>, members: readonly LotMember[], timezone = 'UTC'): string {
   const name = zone.name || 'Zone';
-  const when = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(lot.createdAt));
+  const when = dateTimeFormat('en-GB', { timeZone: timezone, weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(lot.createdAt));
   const why = lot.trigger === 'size' ? 'enough tickets were waiting' : lot.trigger === 'schedule' ? 'its schedule came' : 'someone asked for it';
   const clip = (s: string) => (s.length > 6000 ? `${s.slice(0, 6000)}\n[…cut]` : s);
   return [
@@ -155,7 +156,7 @@ export function lotBrief(zone: Pick<ZoneSpec, 'name'>, lot: Pick<FactoryLotRow, 
  */
 export function releaseBrief(zone: Pick<ZoneSpec, 'name'>, member: LotMember, timezone = 'UTC', at: string | number = Date.now()): string {
   const name = zone.name || 'Zone';
-  const when = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(at));
+  const when = dateTimeFormat('en-GB', { timeZone: timezone, weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(at));
   const description = member.description.trim();
   return [
     `You are the agent of the Factory zone "${name}". This ticket is being let out of the zone: it was let out on ${when} (${timezone}), and it leaves once you are done.`,

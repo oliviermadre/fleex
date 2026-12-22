@@ -21,6 +21,7 @@ import { FactoryError } from './engine.js';
 import type { SchedulerStorePort } from './factory-store.port.js';
 import type { AgentRunResult } from './station-runner.js';
 import type { SchedulerRunRow, SchedulerSchedule, SchedulerSpec, SchedulerStateRow, SchedulerTrigger } from './types.js';
+import { dateTimeFormat } from '../domain/services/date-time-format.js';
 
 /** How long a run may take before it is stopped and counted as a failure. */
 export const RUN_TIMEOUT_MS = 15 * 60_000;
@@ -70,11 +71,23 @@ export function schedulerTrigger(schedule: SchedulerSchedule | undefined, timezo
   return { kind: 'cron', cron: schedule.cron, timezone };
 }
 
+/* the page reads each Scheduler several times a second, and reading a cron is costly: what only depends on the schedule is kept */
+const errorCache = new Map<string, string | null>(), slotsCache = new Map<string, string[]>();
+function remember<T>(cache: Map<string, T>, key: string, read: () => T): T {
+  if (cache.has(key)) return cache.get(key) as T;
+  const value = read();
+  if (cache.size >= 128) cache.delete(cache.keys().next().value!);
+  cache.set(key, value);
+  return value;
+}
+
 /** Why a schedule cannot be used, in words; null when it can. */
 export function scheduleError(schedule: SchedulerSchedule | undefined, timezone: string | undefined): string | null {
   if (!schedule) return 'no schedule';
   if (!timezone) return 'no time zone';
-  try { assertTriggerValid(schedulerTrigger(schedule, timezone)!); return null; } catch (err) { return err instanceof Error ? err.message : String(err); }
+  return remember(errorCache, `${JSON.stringify(schedule)}|${timezone}`, () => {
+    try { assertTriggerValid(schedulerTrigger(schedule, timezone)!); return null; } catch (err) { return err instanceof Error ? err.message : String(err); }
+  });
 }
 
 /** What a Scheduler lacks to run, in a few words; null when it is set up (persona, prompt, schedule, board). */
@@ -96,7 +109,8 @@ export function previewRuns(schedule: SchedulerSchedule | undefined, timezone: s
 export function upcomingRuns(spec: Pick<SchedulerSpec, 'schedule' | 'timezone'>, nextRunAt: string, now: number): string[] {
   const end = now + 86_400_000, first = Date.parse(nextRunAt);
   if (!(first <= end)) return [];
-  const after = previewRuns(spec.schedule, spec.timezone, new Date(first), 47).filter((iso) => Date.parse(iso) <= end);
+  const slots = remember(slotsCache, `${JSON.stringify(spec.schedule)}|${spec.timezone}|${first}`, () => previewRuns(spec.schedule, spec.timezone, new Date(first), 47));
+  const after = slots.filter((iso) => Date.parse(iso) <= end);
   return [new Date(first).toISOString(), ...after];
 }
 
@@ -131,7 +145,7 @@ export function readAnswer(fields: Record<string, unknown>): ReadAnswer {
 
 /** The brief of a run (RG-06): what it is for, when, and how to answer. Nothing about earlier tickets. */
 export function schedulerBrief(spec: SchedulerSpec, at: Date): string {
-  const when = new Intl.DateTimeFormat('en-GB', { timeZone: spec.timezone || 'UTC', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(at);
+  const when = dateTimeFormat('en-GB', { timeZone: spec.timezone || 'UTC', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(at);
   return [
     `You are the agent of the Factory Scheduler "${spec.name || 'Scheduler'}". This run is on ${when} (${spec.timezone || 'UTC'}).`,
     spec.repos?.length ? `Repositories you can read: ${spec.repos.join(', ')}.` : '',
@@ -458,7 +472,7 @@ export class SchedulerService {
     row.ticketId = created.id; row.outcome = 'ticket'; row.reason = notes.length ? notes.join('; ') : null;
     /* written now: a crash after this point never makes a second ticket for the same run */
     await this.deps.store.saveSchedulerRun(row).catch(() => undefined);
-    const when = new Intl.DateTimeFormat('en-GB', { timeZone: spec.timezone || 'UTC', weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(Date.parse(row.dueAt ?? row.startedAt)));
+    const when = dateTimeFormat('en-GB', { timeZone: spec.timezone || 'UTC', weekday: 'short', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(Date.parse(row.dueAt ?? row.startedAt)));
     const how = row.trigger === 'run_now' ? 'Run now' : row.trigger === 'catch_up' ? 'Catch-up' : 'Scheduled';
     const origin = `**Proposed by ${name}, run of ${when} (${how})**\n\nCreated by the Factory from the agent's answer.${row.deliverableId ? ` The run also produced a deliverable: open it from the History tab of ${name}, on the floor.` : ''}`;
     await this.deps.writeOrigin(created.id, author, origin).catch((err) => this.deps.logger.warn('Factory: could not write a ticket\'s origin', { ticketId: created.id, error: String(err) }));
@@ -527,7 +541,7 @@ export class SchedulerService {
     for (const spec of this.deps.engine.schedulers()) {
       const st = this.state(spec.id), recent = this.recent.get(spec.id) ?? [];
       const done = recent.find((x) => x.outcome !== 'running') ?? null;
-      const day = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: spec.timezone || 'UTC' }).format(new Date(iso));
+      const day = (iso: string) => dateTimeFormat('en-CA', { timeZone: spec.timezone || 'UTC' }).format(new Date(iso));
       const today = day(this.iso()), nextRunAt = this.armedFor(spec) && !st.pausedAt ? st.nextRunAt : null;
       out[spec.id] = {
         nextRunAt,

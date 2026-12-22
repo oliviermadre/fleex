@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { FactoryEngine, normaliseLayout } from '../../src/factory/engine.js';
 import type { FactoryStorePort, SchedulerStorePort } from '../../src/factory/factory-store.port.js';
 import { SchedulerService, schedulerTicketTags, previewRuns, upcomingRuns, readAnswer, schedulerBrief, schedulerGap, CATCH_UP_MS, type SchedulerView } from '../../src/factory/scheduler.js';
@@ -465,5 +465,15 @@ describe('after the server was off', () => {
     store.runs.set('r', { id: 'r', floorId: 'default', machineId: 'pm', trigger: 'run_now', outcome: 'running', dueAt: null, startedAt: '2026-11-29T20:00:00.000Z', finishedAt: null, ticketId: null, reason: null, executionId: null, deliverableId: null });
     await boot();
     expect(store.runs.get('r')).toMatchObject({ outcome: 'failed', reason: 'Run interrupted by a server restart' });
+  });
+});
+
+describe('what the page is told, several times a second', () => {
+  it('builds no date formatter once warm (each one leaks native memory on Bun 1.3)', async () => {
+    await boot();
+    await svc.tick();
+    view();
+    const built = vi.spyOn(Intl, 'DateTimeFormat');
+    try { for (let i = 0; i < 20; i++) view(); expect(built).not.toHaveBeenCalled(); } finally { built.mockRestore(); }
   });
 });

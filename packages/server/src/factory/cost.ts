@@ -1,5 +1,6 @@
 import type { ExecutionCost } from './stats.js';
 import type { FactoryLotRow, FactoryRunRow, SchedulerRunRow } from './types.js';
+import { dateTimeFormat } from '../domain/services/date-time-format.js';
 
 /**
  * What the Factory spends, read by the calendar day of whoever looks at it.
@@ -40,12 +41,12 @@ export function spendsOf(input: { runs: FactoryRunRow[]; schedulerRuns?: Schedul
 /** A time zone as the browser names it (IANA), or UTC when it cannot be read. */
 export function zoneOf(raw: unknown): string {
   if (typeof raw !== 'string' || !raw || raw.length > 64) return 'UTC';
-  try { new Intl.DateTimeFormat('en-US', { timeZone: raw }); return raw; } catch { return 'UTC'; }
+  try { dateTimeFormat('en-US', { timeZone: raw }); return raw; } catch { return 'UTC'; }
 }
 /* the wall clock of a zone at an instant, read as if it were UTC: the difference with the instant is the zone's offset then */
 function wall(ms: number, zone: string): number {
   const p: Record<string, number> = {};
-  for (const { type, value } of new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(new Date(ms))) {
+  for (const { type, value } of dateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }).formatToParts(new Date(ms))) {
     if (type !== 'literal') p[type] = Number(value);
   }
   return Date.UTC(p.year!, p.month! - 1, p.day!, p.hour!, p.minute!, p.second!);
