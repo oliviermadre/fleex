@@ -190,11 +190,11 @@ fleex memory bench                       # how well retrieval does on this corpu
 
 | Command | Description |
 |---------|-------------|
-| `fleex start [--port <port>] [--workspace <name>]` | Start all services (gateway, server, web) for a workspace |
+| `fleex start [--port <port>] [--workspace <name>] [--allow-duplicate]` | Start all services (gateway, server, web) for a workspace. Refused when another instance already runs on the same workspace data |
 | `fleex stop [name]` | Stop current or named instance |
 | `fleex stop --all` | Stop all running instances |
 | `fleex restart [--workspace <name>]` | Restart current instance |
-| `fleex status` | Show status of all instances (with workspace + driver) |
+| `fleex status` | Show status of all instances (with workspace + driver). Says when a server is `frozen` (its timers stopped): restart it |
 | `fleex desktop [--workspace <name>]` | Open the Electron desktop window for a workspace |
 | `fleex logs [svc]` | Tail logs (all, gateway, server, web) |
 | `fleex remove [name]` | Remove a stopped instance |

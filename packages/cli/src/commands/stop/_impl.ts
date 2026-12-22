@@ -3,37 +3,43 @@ import path from 'node:path';
 import { info, warn, ok } from '../../core/colors.ts';
 import { FLEEX_HOME, resolveInstance, ensureDirs } from '../../core/instance.ts';
 import { SERVICES, retirePortsFile } from '../../core/ports.ts';
-import { isAlive, killByPort, killGroup, killTree, sleep } from '../../core/process.ts';
+import { isAlive, killByPort, killGroup, killTree, serviceProcesses, waitForExit } from '../../core/process.ts';
 import { countRunningInstances, stopCompanion } from '../../core/companion.ts';
 
-export async function stopInstance(slug: string): Promise<void> {
+/** Longer than the 5 s a server gives itself to shut down before it forces its own exit. */
+const GRACE_MS = 6000;
+
+export async function stopInstance(slug: string, opts: { graceMs?: number } = {}): Promise<void> {
   const runDir = path.join(FLEEX_HOME, '.run', slug);
   let stopped = 0;
 
+  /* Every process is listed before any signal: once the parent is dead its children cannot be found from it, and a
+     server that froze while shutting down has let go of its port too. It would go on beside the next one. */
+  const running: { svc: string; pid: number; pf: string; pids: number[] }[] = [];
   for (const svc of SERVICES) {
     const pf = path.join(runDir, `${svc}.pid`);
     if (!fs.existsSync(pf)) continue;
-    let pid: number;
-    try {
-      pid = parseInt(fs.readFileSync(pf, 'utf8').trim(), 10);
-    } catch {
-      try { fs.unlinkSync(pf); } catch { /* ignore */ }
+    let pid = NaN;
+    try { pid = parseInt(fs.readFileSync(pf, 'utf8').trim(), 10); } catch { /* unreadable: removed below */ }
+    if (Number.isFinite(pid) && isAlive(pid)) running.push({ svc, pid, pf, pids: serviceProcesses(pid) });
+    else try { fs.unlinkSync(pf); } catch { /* ignore */ }
+  }
+  for (const { pid } of running) {
+    killGroup(pid, 'SIGTERM');
+    killTree(pid, 'SIGTERM');
+  }
+  const stuck = await waitForExit(running.flatMap((r) => r.pids), opts.graceMs ?? GRACE_MS);
+  for (const pid of stuck) try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
+  const left = new Set(await waitForExit(stuck, 2000));
+
+  for (const { svc, pid, pf, pids } of running) {
+    const alive = pids.filter((p) => left.has(p)), forced = pids.filter((p) => stuck.includes(p));
+    if (alive.length > 0) {
+      warn(`[${slug}] ${svc} is still running (PID ${alive.join(', ')}): stop it by hand before starting again.`);
       continue;
     }
-    if (isAlive(pid)) {
-      // 1) kill the whole process group when possible
-      killGroup(pid, 'SIGTERM');
-      // 2) recursive fallback
-      killTree(pid, 'SIGTERM');
-      await sleep(200);
-      // 3) escalate to SIGKILL if anyone survived
-      if (isAlive(pid)) {
-        killGroup(pid, 'SIGKILL');
-        killTree(pid, 'SIGKILL');
-      }
-      info(`[${slug}] Stopped ${svc} (PID ${pid})`);
-      stopped += 1;
-    }
+    info(`[${slug}] Stopped ${svc} (PID ${pid})${forced.length > 0 ? `, by force: ${forced.join(', ')} did not answer` : ''}`);
+    stopped += 1;
     try { fs.unlinkSync(pf); } catch { /* ignore */ }
   }
 
@@ -56,6 +62,7 @@ export async function stopInstance(slug: string): Promise<void> {
 
   retirePortsFile(portsFile);
 
+  if (left.size > 0) return;
   if (stopped === 0) warn(`[${slug}] No services were running.`);
   else ok(`[${slug}] All services stopped.`);
 }

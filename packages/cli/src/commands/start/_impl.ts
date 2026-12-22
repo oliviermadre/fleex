@@ -15,6 +15,7 @@ import {
 } from '../../core/instance.ts';
 import { SERVICES, allocatePorts, writePorts } from '../../core/ports.ts';
 import { isRunning, savePid, waitForService } from '../../core/process.ts';
+import { refuseDuplicate } from '../../core/running-instances.ts';
 import { runStatus } from '../status/_impl.ts';
 import { launchDesktop } from '../desktop/_impl.ts';
 import { streamDeckPort, type StreamDeckOptions } from '../../core/stream-deck.ts';
@@ -23,6 +24,8 @@ import { checkClaudeHooks, installClaudeHooks } from '../../core/claude-hooks.ts
 import { expandSqlitePath, isPerInstanceSqlitePath } from '../../core/sqlite-path.ts';
 
 export interface StartOptions extends StreamDeckOptions {
+  /** Start beside another instance of the same workspace. */
+  allowDuplicate?: boolean;
   port?: string;
   desktop?: boolean;
   workspace?: string;
@@ -63,6 +66,8 @@ export async function runStart(opts: StartOptions = {}): Promise<void> {
     await runStatus();
     return;
   }
+
+  refuseDuplicate(opts.allowDuplicate, ctx);
 
   info('Installing dependencies...');
   await runCommand('bun', ['install', '--frozen-lockfile'], ctx.repoDir, logFile('install', ctx)).catch(async () => {
