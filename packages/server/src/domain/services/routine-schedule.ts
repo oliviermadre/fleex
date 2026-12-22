@@ -1,6 +1,7 @@
 import { CronExpressionParser } from 'cron-parser';
 import type { RoutineTrigger } from '@fleex/shared';
 import { InvalidRoutineTriggerError } from '../errors.js';
+import { dateTimeFormat } from './date-time-format.js';
 
 /**
  * Turns a routine trigger into fire times.
@@ -27,7 +28,7 @@ const CRON_FIELD_COUNT = 5;
 export function isValidTimezone(tz: string): boolean {
   if (typeof tz !== 'string' || tz.trim().length === 0) return false;
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    dateTimeFormat('en-US', { timeZone: tz });
     return true;
   } catch {
     return false;

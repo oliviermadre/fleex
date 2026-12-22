@@ -1,6 +1,7 @@
 import { CronExpressionParser } from 'cron-parser';
 import { assertTriggerValid } from '../domain/services/routine-schedule.js';
 import type { Weekday, ZoneSlot } from './types.js';
+import { dateTimeFormat } from '../domain/services/date-time-format.js';
 
 const CRON_DAY: Record<Weekday, number> = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
 
@@ -22,7 +23,7 @@ const formatters = new Map<string, Intl.DateTimeFormat | null>();
 function formatterOf(tz: string): Intl.DateTimeFormat | null {
   let f = formatters.get(tz);
   if (f === undefined) {
-    try { f = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); } catch { f = null; }
+    try { f = dateTimeFormat('en-US', { timeZone: tz, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); } catch { f = null; }
     formatters.set(tz, f);
   }
   return f;

@@ -1,6 +1,7 @@
 import { TICKET_COMPLEXITIES, TICKET_PRIORITIES } from '@fleex/shared';
 import type { ArmCondition, ArmField, ArmOp, ArmSpec, FactoryTicketInfo, PrSnapshot } from './types.js';
 import { compareTag, type TagCompare } from './tags.js';
+import { dateTimeFormat } from '../domain/services/date-time-format.js';
 
 /**
  * What an arm lets through. An arm carries a list of conditions and takes a
@@ -44,11 +45,11 @@ export function durationMs(text: string): number | null {
 const HOUR = /^([01]\d|2[0-3]):[0-5]\d$/;
 export function validTimeZone(tz: string): boolean {
   if (!tz) return false;
-  try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return true; } catch { return false; }
+  try { dateTimeFormat('en-US', { timeZone: tz }); return true; } catch { return false; }
 }
 /** The day of the week and the minute of the day, on the clock of a time zone. */
 export function wallClock(now: number, timeZone: string): { day: string; minute: number } {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(now));
+  const parts = dateTimeFormat('en-US', { timeZone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(now));
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
   return { day: get('weekday').toLowerCase().slice(0, 3), minute: (Number(get('hour')) % 24) * 60 + Number(get('minute')) };
 }
