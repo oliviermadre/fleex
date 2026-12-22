@@ -16,6 +16,8 @@ const PRICING: Record<string, Price> = {
   'claude-opus-4-7': price(5e-6, 25e-6),
   'claude-opus-4-6': price(5e-6, 25e-6),
   'claude-opus-4-5': price(5e-6, 25e-6),
+  // Sonnet 5.6 cache reads are $0.10/MTok (×0.05), not the usual ×0.1.
+  'claude-sonnet-5-6': { ...price(2e-6, 10e-6), read: 0.1e-6 },
   'claude-sonnet-5-5': price(2e-6, 10e-6),
   'claude-sonnet-5': price(2e-6, 10e-6),
   'claude-sonnet-4-6': price(3e-6, 15e-6),
