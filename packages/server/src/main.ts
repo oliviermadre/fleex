@@ -442,8 +442,6 @@ async function main() {
     if (shuttingDown) return;
     shuttingDown = true;
     container.logger.info('Shutting down server...', { signal });
-    await container.factory?.stop().catch(() => undefined);
-
     // Watchdog: if a clean shutdown stalls, force the process out so we never
     // leave an orphaned worker reconnecting to the hub forever.
     const forceExit = setTimeout(() => {
@@ -451,6 +449,8 @@ async function main() {
       process.exit(1);
     }, 5000);
     forceExit.unref();
+
+    await container.factory?.stop().catch(() => undefined);
 
     try {
       // Stop repository refresh scheduler

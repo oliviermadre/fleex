@@ -12,6 +12,8 @@ export interface ServiceStatus {
   status: ServiceState;
   pid: number | null;
   url: string | null;
+  /** The server answers but its timers stopped: the Factory no longer moves. */
+  frozen?: true;
 }
 
 export interface InstanceStatus {
@@ -146,7 +148,7 @@ function renderStatus(s: StackStatus): void {
         (first ? inst.workspace ?? '-' : '').padEnd(maxWs),
         (first ? inst.driver ?? '-' : '').padEnd(maxDr),
         c.cyan(svc.name.padEnd(10)),
-        statusFns[svc.status](svc.status.padEnd(10)),
+        svc.frozen ? c.red('frozen'.padEnd(10)) : statusFns[svc.status](svc.status.padEnd(10)),
         (svc.pid !== null ? String(svc.pid) : '-').padEnd(8),
         svc.url ?? '-',
       ]);
@@ -154,12 +156,29 @@ function renderStatus(s: StackStatus): void {
     process.stdout.write('\n');
   }
 
+  for (const inst of s.instances) {
+    if (!inst.services.some((svc) => svc.frozen)) continue;
+    process.stdout.write(`  ${c.red(`${inst.slug} is frozen`)}: its server answers, but its timers stopped, so the Factory no longer moves. Restart it: ${c.bold('fleex restart')}\n\n`);
+  }
+
   process.stdout.write(`  ${c.dim(`Logs: ${s.logsDir}/<instance>/`)}\n`);
   process.stdout.write(`  ${c.dim(`Current instance: ${s.currentInstance}`)}\n`);
   process.stdout.write(`  ${c.dim(`Source: ${s.source}`)}\n\n`);
 }
 
+/** Ask each running server whether its timers still run. One that does not answer is left as it is. */
+async function markFrozen(s: StackStatus): Promise<void> {
+  const servers = s.instances.flatMap((i) => i.services).filter((svc) => svc.name === 'server' && svc.status === 'running' && svc.url);
+  await Promise.all(servers.map(async (svc) => {
+    try {
+      const res = await fetch(`${svc.url}/health`, { signal: AbortSignal.timeout(2000) });
+      if (((await res.json()) as { timersFrozen?: boolean }).timersFrozen) svc.frozen = true;
+    } catch { /* no answer: nothing to say about its timers */ }
+  }));
+}
+
 export async function runStatus(): Promise<void> {
   const s = collectStatus();
+  await markFrozen(s);
   present(s, () => renderStatus(s));
 }

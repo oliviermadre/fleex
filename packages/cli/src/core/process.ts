@@ -54,6 +54,27 @@ function children(pid: number): number[] {
     .filter((n) => Number.isFinite(n));
 }
 
+/** `pid`, its descendants and the members of its process group: everything a service runs, as it stands now. */
+export function serviceProcesses(pid: number): number[] {
+  const pids = new Set<number>();
+  const walk = (p: number) => { if (pids.has(p)) return; pids.add(p); children(p).forEach(walk); };
+  walk(pid);
+  const r = spawnSync('pgrep', ['-g', String(pid)], { encoding: 'utf8' });
+  if (r.status === 0) for (const s of r.stdout.split('\n')) { const p = parseInt(s, 10); if (Number.isFinite(p)) pids.add(p); }
+  return [...pids];
+}
+
+/** Wait until none of `pids` is alive, `timeoutMs` at most. Returns those still alive. */
+export async function waitForExit(pids: readonly number[], timeoutMs: number): Promise<number[]> {
+  const deadline = Date.now() + timeoutMs;
+  let left = pids.filter(isAlive);
+  while (left.length > 0 && Date.now() < deadline) {
+    await sleep(50);
+    left = left.filter(isAlive);
+  }
+  return left;
+}
+
 /** Recursively kill `pid` and all its descendants with `signal`. */
 export function killTree(pid: number, signal: NodeJS.Signals | number = 'SIGTERM'): void {
   for (const child of children(pid)) {
